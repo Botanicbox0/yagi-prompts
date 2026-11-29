@@ -1,5 +1,6 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { HostKind } from '@/lib/contests/schemas';
+import { campaignOpsV2Ready } from './ops-v2-schema';
 import {
   parseGuidelines,
   parsePayoutRule,
@@ -182,21 +183,38 @@ interface RawApplication {
   version: string;
 }
 
-const CAMPAIGN_COLUMNS = `id, slug, status, title, summary, brief, host_name, host_kind, host_url, media,
+const CAMPAIGN_COLUMNS_V2 = `id, slug, status, title, summary, brief, host_name, host_kind, host_url, media,
                           style_slug, platforms, deliverable, slots, applications_close_at, post_deadline_at,
                           payout, requirements, budget_cents, campaign_mode, selection_mode, participant_cap,
                           review_timing, settlement_window_days, measurement_mode, guidelines, contest_id,
                           budget_cap_cents, created_at, published_at`;
 
+const CAMPAIGN_COLUMNS_LEGACY = `id, slug, status, title, summary, brief, host_name, host_kind, host_url, media,
+                          style_slug, platforms, deliverable, slots, applications_close_at, post_deadline_at,
+                          payout, requirements, budget_cents, created_at, published_at`;
+
 const VERSION_EXPR = `to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-const APPLICATION_COLUMNS = `id, campaign_id, creator_id, status, pitch, sns_url, follower_count, selected_at,
+const APPLICATION_COLUMNS_V2 = `id, campaign_id, creator_id, status, pitch, sns_url, follower_count, selected_at,
                              draft_url, draft_submitted_at, draft_approved_at, disclosure_confirmed,
                              post_url, post_platform, posted_at, verified_at, hold_until, views_snapshot,
                              latest_likes, latest_comments, latest_shares, latest_saves,
                              metrics_measured_at, computed_bonus_cents, settlement_lock_at,
                              metrics_source, payout_cents, paid_at, payout_ref, reject_reason,
                              created_at, updated_at, ${VERSION_EXPR} as version`;
+
+const APPLICATION_COLUMNS_LEGACY = `id, campaign_id, creator_id, status, pitch, sns_url, follower_count, selected_at,
+                             post_url, post_platform, posted_at, verified_at, hold_until, views_snapshot,
+                             metrics_source, payout_cents, paid_at, payout_ref, reject_reason,
+                             created_at, updated_at, ${VERSION_EXPR} as version`;
+
+async function campaignColumns(sql: SqlRunner): Promise<string> {
+  return (await campaignOpsV2Ready(sql)) ? CAMPAIGN_COLUMNS_V2 : CAMPAIGN_COLUMNS_LEGACY;
+}
+
+async function applicationColumns(sql: SqlRunner): Promise<string> {
+  return (await campaignOpsV2Ready(sql)) ? APPLICATION_COLUMNS_V2 : APPLICATION_COLUMNS_LEGACY;
+}
 
 function toIso(value: Date | string | null): string | null {
   if (value === null || value === undefined) return null;
@@ -310,8 +328,9 @@ function toApplication(raw: RawApplication): ApplicationRow {
  * campaigns (0056): one shown only to influencers or to invited accounts never reaches this cached page.
  */
 export async function loadPublicCampaigns(sql: SqlRunner): Promise<CampaignRow[]> {
+  const cols = await campaignColumns(sql);
   const { rows } = await sql.query<RawCampaign>(
-    `select ${CAMPAIGN_COLUMNS} from campaigns
+    `select ${cols} from campaigns
       where status in ('recruiting','selecting','running') and audience = 'public'
       order by (status = 'recruiting') desc, applications_close_at asc nulls last, slug asc`,
   );
@@ -320,24 +339,28 @@ export async function loadPublicCampaigns(sql: SqlRunner): Promise<CampaignRow[]
 
 /** By slug, whatever the status — the caller decides what a draft means. */
 export async function loadCampaignBySlug(sql: SqlRunner, slug: string): Promise<CampaignRow | null> {
-  const { rows } = await sql.query<RawCampaign>(`select ${CAMPAIGN_COLUMNS} from campaigns where slug = $1`, [slug]);
+  const cols = await campaignColumns(sql);
+  const { rows } = await sql.query<RawCampaign>(`select ${cols} from campaigns where slug = $1`, [slug]);
   return rows[0] ? toCampaign(rows[0]) : null;
 }
 
 export async function loadCampaignById(sql: SqlRunner, id: string): Promise<CampaignRow | null> {
   if (!UUID.test(id)) return null;
-  const { rows } = await sql.query<RawCampaign>(`select ${CAMPAIGN_COLUMNS} from campaigns where id = $1`, [id]);
+  const cols = await campaignColumns(sql);
+  const { rows } = await sql.query<RawCampaign>(`select ${cols} from campaigns where id = $1`, [id]);
   return rows[0] ? toCampaign(rows[0]) : null;
 }
 export async function loadCampaignsByIds(sql: SqlRunner, ids: string[]): Promise<CampaignRow[]> {
   if (!ids.length) return [];
-  return (await sql.query<RawCampaign>(`select ${CAMPAIGN_COLUMNS} from campaigns where id=any($1::uuid[])`, [ids])).rows.map(toCampaign);
+  const cols = await campaignColumns(sql);
+  return (await sql.query<RawCampaign>(`select ${cols} from campaigns where id=any($1::uuid[])`, [ids])).rows.map(toCampaign);
 }
 
 /** The admin board: drafts first, then the live ones, then newest. */
 export async function loadAllCampaigns(sql: SqlRunner): Promise<CampaignRow[]> {
+  const cols = await campaignColumns(sql);
   const { rows } = await sql.query<RawCampaign>(
-    `select ${CAMPAIGN_COLUMNS} from campaigns
+    `select ${cols} from campaigns
       order by (status = 'draft') desc,
                (status in ('recruiting','selecting','running')) desc,
                coalesce(published_at, created_at) desc, slug asc`,
@@ -410,6 +433,35 @@ export interface CampaignWriteArgs {
 }
 
 export async function insertCampaign(sql: SqlRunner, args: CampaignWriteArgs & { id: string }): Promise<void> {
+  if (!(await campaignOpsV2Ready(sql))) {
+    await sql.query(
+      `insert into campaigns
+         (id, slug, status, title, summary, brief, host_name, host_kind, host_url, style_slug, platforms,
+          deliverable, slots, applications_close_at, post_deadline_at, payout, requirements, budget_cents)
+       values ($1, $2, 'draft', $3::jsonb, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10::text[],
+               $11, $12, $13::timestamptz, $14::timestamptz, $15::jsonb, $16::jsonb, $17)`,
+      [
+        args.id,
+        args.slug,
+        JSON.stringify(args.title),
+        JSON.stringify(args.summary),
+        args.brief === null ? null : JSON.stringify(args.brief),
+        args.hostName,
+        args.hostKind,
+        args.hostUrl,
+        args.styleSlug,
+        args.platforms,
+        args.deliverable,
+        args.slots,
+        args.applicationsCloseAt,
+        args.postDeadlineAt,
+        JSON.stringify(args.payout),
+        JSON.stringify(args.requirements),
+        args.budgetCents,
+      ],
+    );
+    return;
+  }
   await sql.query(
     `insert into campaigns
        (id, slug, status, title, summary, brief, host_name, host_kind, host_url, style_slug, platforms,
@@ -451,6 +503,38 @@ export async function insertCampaign(sql: SqlRunner, args: CampaignWriteArgs & {
 }
 
 export async function updateCampaign(sql: SqlRunner, id: string, args: CampaignWriteArgs, preserveStoredPayout = false): Promise<boolean> {
+  if (!(await campaignOpsV2Ready(sql))) {
+    const { rows } = await sql.query<{ id: string }>(
+      `update campaigns
+          set slug = $2, title = $3::jsonb, summary = $4::jsonb, brief = $5::jsonb, host_name = $6, host_kind = $7,
+              host_url = $8, style_slug = $9, platforms = $10::text[], deliverable = $11, slots = $12,
+              applications_close_at = $13::timestamptz, post_deadline_at = $14::timestamptz,
+              payout = case when $18::boolean then payout else $15::jsonb end, requirements = $16::jsonb, budget_cents = $17
+        where id = $1
+        returning id`,
+      [
+        id,
+        args.slug,
+        JSON.stringify(args.title),
+        JSON.stringify(args.summary),
+        args.brief === null ? null : JSON.stringify(args.brief),
+        args.hostName,
+        args.hostKind,
+        args.hostUrl,
+        args.styleSlug,
+        args.platforms,
+        args.deliverable,
+        args.slots,
+        args.applicationsCloseAt,
+        args.postDeadlineAt,
+        JSON.stringify(args.payout),
+        JSON.stringify(args.requirements),
+        args.budgetCents,
+        preserveStoredPayout,
+      ],
+    );
+    return rows.length > 0;
+  }
   const { rows } = await sql.query<{ id: string }>(
     `update campaigns
         set slug = $2, title = $3::jsonb, summary = $4::jsonb, brief = $5::jsonb, host_name = $6, host_kind = $7,
@@ -518,8 +602,9 @@ export async function setCampaignStatus(sql: SqlRunner, id: string, status: Camp
 // ---------------------------------------------------------------------------
 
 export async function loadApplicationsForCampaign(sql: SqlRunner, campaignId: string): Promise<ApplicationRow[]> {
+  const cols = await applicationColumns(sql);
   const { rows } = await sql.query<RawApplication>(
-    `select ${APPLICATION_COLUMNS} from campaign_applications
+    `select ${cols} from campaign_applications
       where campaign_id = $1
       order by (status = 'applied') desc, (status = 'posted') desc, created_at asc`,
     [campaignId],
@@ -528,8 +613,9 @@ export async function loadApplicationsForCampaign(sql: SqlRunner, campaignId: st
 }
 
 export async function loadApplicationsByCreator(sql: SqlRunner, creatorId: string): Promise<ApplicationRow[]> {
+  const cols = await applicationColumns(sql);
   const { rows } = await sql.query<RawApplication>(
-    `select ${APPLICATION_COLUMNS} from campaign_applications
+    `select ${cols} from campaign_applications
       where creator_id = $1 order by created_at desc`,
     [creatorId],
   );
@@ -537,8 +623,9 @@ export async function loadApplicationsByCreator(sql: SqlRunner, creatorId: strin
 }
 
 export async function loadApplication(sql: SqlRunner, campaignId: string, creatorId: string): Promise<ApplicationRow | null> {
+  const cols = await applicationColumns(sql);
   const { rows } = await sql.query<RawApplication>(
-    `select ${APPLICATION_COLUMNS} from campaign_applications where campaign_id = $1 and creator_id = $2`,
+    `select ${cols} from campaign_applications where campaign_id = $1 and creator_id = $2`,
     [campaignId, creatorId],
   );
   return rows[0] ? toApplication(rows[0]) : null;
@@ -546,8 +633,9 @@ export async function loadApplication(sql: SqlRunner, campaignId: string, creato
 
 export async function loadApplicationById(sql: SqlRunner, id: string): Promise<ApplicationRow | null> {
   if (!UUID.test(id)) return null;
+  const cols = await applicationColumns(sql);
   const { rows } = await sql.query<RawApplication>(
-    `select ${APPLICATION_COLUMNS} from campaign_applications where id = $1`,
+    `select ${cols} from campaign_applications where id = $1`,
     [id],
   );
   return rows[0] ? toApplication(rows[0]) : null;
@@ -555,8 +643,9 @@ export async function loadApplicationById(sql: SqlRunner, id: string): Promise<A
 
 /** The payout queue across every campaign: verified, hold ended, oldest first. */
 export async function loadPayoutQueue(sql: SqlRunner, now: Date): Promise<ApplicationRow[]> {
+  const cols = await applicationColumns(sql);
   const { rows } = await sql.query<RawApplication>(
-    `select ${APPLICATION_COLUMNS} from campaign_applications
+    `select ${cols} from campaign_applications
       where status = 'verified' and hold_until <= $1::timestamptz
       order by hold_until asc`,
     [now.toISOString()],
@@ -673,6 +762,20 @@ export async function submitPost(
     settlementLockAt?: string | null;
   },
 ): Promise<boolean> {
+  if (!(await campaignOpsV2Ready(sql))) {
+    const { rows } = await sql.query<{ id: string }>(
+      `update campaign_applications
+          set status = 'posted',
+              post_url = $2,
+              post_platform = $3,
+              posted_at = now(),
+              reject_reason = null
+        where id = $1 and status in ('selected','rejected')
+        returning id`,
+      [id, post.postUrl, post.postPlatform],
+    );
+    return rows.length > 0;
+  }
   const { rows } = await sql.query<{ id: string }>(
     `update campaign_applications
         set status = 'posted',
@@ -700,6 +803,7 @@ export async function submitDraft(
   id: string,
   draftUrl: string,
 ): Promise<boolean> {
+  if (!(await campaignOpsV2Ready(sql))) return false;
   const { rows } = await sql.query<{ id: string }>(
     `update campaign_applications
         set draft_url = $2,
@@ -718,6 +822,7 @@ export async function approveDraft(
   id: string,
   approverId: string,
 ): Promise<boolean> {
+  if (!(await campaignOpsV2Ready(sql))) return false;
   const { rows } = await sql.query<{ id: string }>(
     `update campaign_applications
         set draft_approved_at = now(),

@@ -1,5 +1,6 @@
 import type { Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import { campaignOpsV2Ready } from './ops-v2-schema';
 import {
   ApplicationLocked,
   countRecentApplicationWrites,
@@ -154,14 +155,23 @@ export async function applyToCampaign(
   const recent = await countRecentApplicationWrites(deps.sql, userId, RATE_WINDOW_HOURS);
   if (recent >= APPLICATION_WRITES_PER_DAY) return { ok: false, code: 'rate_limited' };
 
+  const v2Ready = await campaignOpsV2Ready(deps.sql);
+
   try {
     const out = await deps.sql.transaction(async (tx) => {
-      const locked = (
-        await tx.query<{ selection_mode: string; participant_cap: number | null; slots: number }>(
-          `select selection_mode, participant_cap, slots from campaigns where id = $1 for update`,
-          [state.campaign.id],
-        )
-      ).rows[0];
+      const locked = v2Ready
+        ? (
+            await tx.query<{ selection_mode: string; participant_cap: number | null; slots: number }>(
+              `select selection_mode, participant_cap, slots from campaigns where id = $1 for update`,
+              [state.campaign.id],
+            )
+          ).rows[0]
+        : (
+            await tx.query<{ slots: number }>(
+              `select slots from campaigns where id = $1 for update`,
+              [state.campaign.id],
+            )
+          ).rows.map((r) => ({ selection_mode: 'brand_selects', participant_cap: null, slots: r.slots }))[0];
       if (!locked) return { full: false as const, notFound: true as const };
 
       if (locked.selection_mode === 'open_ugc') {
