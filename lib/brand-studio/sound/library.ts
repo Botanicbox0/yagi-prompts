@@ -7,6 +7,7 @@
  * them here.
  */
 import type { StudioAssetView, StudioJobView } from '../contracts';
+import { isV2MusicJob } from './v2-job';
 
 export const SOUND_TABS = ['music', 'sfx'] as const;
 export type SoundTab = (typeof SOUND_TABS)[number];
@@ -67,6 +68,12 @@ export interface SoundTrackView {
   careful?: boolean;
   /** Made versions: what went to the engine when the Prompt Architect took part ("보낸 문장 보기"), else null. */
   sent?: string | null;
+  /** Sound Studio composer v2 metadata (present on v2 jobs for "make similar" and WAV download naming). */
+  model?: string;
+  composerMode?: 'simple' | 'advanced';
+  targetSeconds?: number | null;
+  durationSeconds?: number | null;
+  title?: string;
   tab: SoundTab;
   /** The stored name (searched), and what the row draws (null: the screen's fallback). */
   name: string;
@@ -109,8 +116,34 @@ export function versionLetter(idx: number): string {
   return String.fromCharCode(65 + Math.max(0, Math.min(25, idx)));
 }
 
+/** Uses the shared B2 predicate `isV2MusicJob` to decide whether a `StudioJobView` belongs to composer v2. */
+export function isV2MusicJobView(
+  job: Pick<StudioJobView, 'kind' | 'model' | 'music' | 'lyricsDraftFailed'>,
+): boolean {
+  return isV2MusicJob({
+    kind: job.kind,
+    model: job.model ?? 'suno-v6',
+    params: job.music
+      ? {
+          music: {
+            mode: job.music.mode,
+            vocal: job.music.vocal,
+            language: 'ko',
+            title: job.music.title,
+            careful: job.music.careful,
+            made: { engine: '', endpoint: '', terms: '' },
+            ...(job.music.composerMode ? { composerMode: job.music.composerMode } : {}),
+            ...(job.music.durationSeconds != null ? { durationSeconds: job.music.durationSeconds } : {}),
+          },
+        }
+      : undefined,
+    work: job.lyricsDraftFailed ? { lyricsDraftFailed: job.lyricsDraftFailed } : undefined,
+  });
+}
+
 /**
- * The versions made here, as rows (§4.2): every ready result of a finished music run, named "<title> · A".
+ * The versions made here, as rows (§4.2): every ready result of a finished music run, named "<title> · A"
+ * (or "<title>" with no letter for a single-output `minimax-music-3` v2 job).
  * A version already saved to the assets keeps its asset id, so sending it needs no second save.
  */
 export function musicTracks(organizationId: string, jobs: readonly StudioJobView[], likedKeys: ReadonlySet<string> | readonly string[]): SoundTrackView[] {
@@ -119,25 +152,32 @@ export function musicTracks(organizationId: string, jobs: readonly StudioJobView
   for (const job of jobs) {
     if (job.kind !== 'music' || job.status !== 'succeeded') continue;
     const title = job.music?.title ?? '';
-    job.outputs
+    const v2Job = isV2MusicJobView(job);
+    const audioOutputs = job.outputs
       .filter((output) => output.kind === 'audio')
-      .sort(closestFirst(job.music?.targetSeconds ?? null))
-      .forEach((output, i) => {
-      const letter = versionLetter(i);
-      const name = title ? `${title} · ${letter}` : letter;
+      .sort(closestFirst(job.music?.targetSeconds ?? null));
+    const singleMinimax = v2Job && job.model === 'minimax-music-3' && audioOutputs.length === 1;
+    audioOutputs.forEach((output, i) => {
+      const letter = singleMinimax ? undefined : versionLetter(i);
+      const name = letter ? (title ? `${title} · ${letter}` : letter) : title;
       const key = `o:${output.id}`;
       rows.push({
         key,
         assetId: output.savedAssetId,
         outputId: output.id,
         jobId: job.id,
-        letter,
+        ...(letter ? { letter } : {}),
         waveform: output.waveform ?? null,
         prompt: job.prompt,
         vocal: job.music?.vocal ?? false,
         lyrics: job.music?.lyrics ?? null,
         careful: job.music?.careful ?? false,
         sent: job.finalPrompt,
+        ...(v2Job ? { model: job.model } : {}),
+        ...(job.music?.composerMode ? { composerMode: job.music.composerMode } : {}),
+        ...(job.music?.targetSeconds != null ? { targetSeconds: job.music.targetSeconds } : {}),
+        ...(job.music?.durationSeconds != null ? { durationSeconds: job.music.durationSeconds } : {}),
+        ...(v2Job && title ? { title } : {}),
         tab: 'music',
         name,
         displayName: title ? name : null,

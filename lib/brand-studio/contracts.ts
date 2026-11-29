@@ -1161,7 +1161,16 @@ export interface StudioJobView {
   /** `fill`: an internal "빈 곳 채우기" strip. Screens that list runs or results skip it. */
   purpose?: 'fill';
   /** Music only (docs/BRAND-SOUND-STUDIO.md §7.2): the list name and what the customer chose. */
-  music?: { title: string; vocal: boolean; mode: 'describe' | 'custom'; careful: boolean; lyrics: string | null; targetSeconds?: number | null };
+  music?: {
+    title: string;
+    vocal: boolean;
+    mode: 'describe' | 'custom';
+    careful: boolean;
+    lyrics: string | null;
+    targetSeconds?: number | null;
+    composerMode?: 'simple' | 'advanced';
+    durationSeconds?: number | null;
+  };
   /** Present when a MiniMax blank-lyrics vocal run ended `failed` at 0 credits because its lyric draft or existing-lyrics check failed. */
   lyricsDraftFailed?: LyricsDraftFailureReason;
   /** Remix only: how the reference video was used, what was kept and what was changed. */

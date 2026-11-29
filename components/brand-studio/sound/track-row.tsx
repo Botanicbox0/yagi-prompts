@@ -132,7 +132,8 @@ export function TrackRow(props: {
   const progress = track.seconds ? Math.min(1, props.position / track.seconds) : 0;
   const values = Array.isArray(peaks) ? peaks : null;
   const panelId = `sound-row-${track.key.replace(':', '-')}`;
-  const download = `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'audio'}`;
+  const baseDownload = `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'audio'}`;
+  const download = track.model === 'minimax-music-3' && !/\.wav$/i.test(baseDownload) ? `${baseDownload}.wav` : baseDownload;
 
   return (
     <li ref={row} className={s.row} data-sound-row={track.assetId ?? track.outputId} data-sound-key={track.key} data-open={open ? '' : undefined} data-playing={playing ? '' : undefined} data-sound-made={track.outputId ? '' : undefined}>

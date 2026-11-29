@@ -16,7 +16,7 @@ import { STUDIO_LIMITS } from '@/lib/brand-studio/contracts';
 import { billingPlanCatalogue } from '@/lib/brands/billing-page-data';
 import { assertBrandFeature, BrandFeatureDenied } from '@/lib/brands/entitlements';
 import { scopedHref } from '@/lib/brands/workspace/selection';
-import { brandSoundStudioOpen, brandStudioV2Open } from '@/lib/flags';
+import { brandSoundComposerV2For, brandSoundStudioOpen, brandStudioV2Open } from '@/lib/flags';
 
 /**
  * `/brand/studio/sound` — the sound studio (docs/BRAND-SOUND-STUDIO.md §4, §7.3, slice SS1).
@@ -74,6 +74,7 @@ export default async function StudioSoundPage({
     }),
   ]);
   const canCreate = !access.staff && (choice.role === 'owner' || choice.role === 'editor');
+  const composerV2Open = brandSoundComposerV2For(choice.id);
 
   const studio = (
     <SoundStudio
@@ -98,6 +99,7 @@ export default async function StudioSoundPage({
         video: scopedHref('/brand/studio/video', choice),
       }}
       {...(spine ? { spine, useFilmParam: true } : {})}
+      {...(composerV2Open ? { composerV2: { copy: dict.studioSoundV2 } } : {})}
     />
   );
 

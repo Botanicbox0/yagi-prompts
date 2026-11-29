@@ -13,6 +13,7 @@
  * the floating dock and the one overlay. One accent-filled button on the screen: 만들기 when the composer is
  * there, else the open row's main action (TASTE 19); with the composer, the row's main action is ink-filled.
  */
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { createStudioApi, isFailure, measureInBrowser } from '@/components/brand-studio/api';
 import { newRequestId } from '@/components/brand-studio/copy';
@@ -30,13 +31,18 @@ import type { BillingPlanCatalogueItem } from '@/lib/brands/billing-ui';
 import type { BrandBillingCopy } from '@/messages/brand-billing';
 import { interpolate } from '@/lib/i18n/format';
 import type { StudioSoundCopy } from '@/messages/studio-sound';
+import type { StudioSoundV2Copy } from '@/messages/studio-sound-v2';
 import { ProjectChip, ProjectGoneNotice, handleNotFoundForOpenProject, projectChipStyles, useProjectSpine } from '../project-chip';
 import { WorkspaceBell } from '@/components/brand-workspace/bell';
 import { StudioAllowanceNotice } from '../studio-allowance-notice';
-import { MusicComposer, type ComposerHandle, type ComposerInput } from './composer';
+import { MusicComposer, type ComposerDesign, type ComposerHandle, type ComposerInput, type LyricsDraftRequest } from './composer';
 import { SendToVideoDialog, type SendTarget } from './send-dialog';
 import { PendingRow, TrackRow, type RowActions } from './track-row';
+import type { ComposerV2Handle, soundMusicV2CreateInput, soundMusicV2DesignInput } from './v2/music-composer-v2';
 import s from './sound.module.css';
+
+const DynamicSoundStudioV2Split = dynamic(() => import('./v2/music-composer-v2').then((m) => m.SoundStudioV2Split));
+const DynamicMusicComposerV2 = dynamic(() => import('./v2/music-composer-v2').then((m) => m.MusicComposerV2));
 
 export interface SoundStudioProps {
   organizationId: string;
@@ -65,6 +71,8 @@ export interface SoundStudioProps {
   spine?: StudioSpineProps | null;
   /** Brand project spine open: video studio film links use `?film=` instead of `?project=` (§4.5). */
   useFilmParam?: boolean;
+  /** Sound Studio composer v2: passed ONLY when `brandSoundComposerV2For(organizationId)` is open. */
+  composerV2?: { copy: StudioSoundV2Copy };
 }
 
 /** Build the `job.create` input for music generation, attaching `brandProjectId` only when a project is open (§4.4). */
@@ -195,7 +203,9 @@ export function SoundStudio(props: SoundStudioProps) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const composer = useRef<ComposerHandle | null>(null);
+  const v2Composer = useRef<ComposerV2Handle | null>(null);
   const draftRequests = useRef<PressCache>(new Map());
+  const v2Copy = props.composerV2?.copy;
 
   /* ------------------------------------------------------------------ rows */
   const initialMadeLikes = useMemo(
@@ -274,14 +284,15 @@ export function SoundStudio(props: SoundStudioProps) {
     };
   }, [api, openIds, copy.composer.versions]);
 
-  const create = async (input: ComposerInput) => {
+  const postMusicJobCreate = async (
+    inputPayload: Record<string, unknown>,
+    quotedCredits: number | undefined,
+    targetBrandProjectId: string | null | undefined,
+  ) => {
     setCreating(true);
     setComposerError(null);
     setAllowanceErrorCode(null);
-    setLastNeededCredits(typeof input.quotedCredits === 'number' ? input.quotedCredits : null);
-    // One content-independent slot per scope (H1): exact `main` single `??=` slot without spine.
-    const targetBrandProjectId = spineActive ? openBrandProjectId : undefined;
-    const requestId = resolveSoundRequestId(draftRequests.current, targetBrandProjectId, newRequestId);
+    setLastNeededCredits(typeof quotedCredits === 'number' ? quotedCredits : null);
     let answer: unknown;
     try {
       const response = await fetch('/api/brand-studio', {
@@ -290,12 +301,7 @@ export function SoundStudio(props: SoundStudioProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           operation: 'job.create',
-          input: soundMusicCreateInput(input, {
-            organizationId,
-            locale,
-            requestId,
-            brandProjectId: openBrandProjectId,
-          }),
+          input: inputPayload,
         }),
       });
       answer = await response.json();
@@ -338,6 +344,74 @@ export function SoundStudio(props: SoundStudioProps) {
     // A refused request reserved nothing: the next press is a new one.
     if (result?.code) clearSoundRequestId(draftRequests.current, targetBrandProjectId);
     return false;
+  };
+
+  const create = async (input: ComposerInput) => {
+    // One content-independent slot per scope (H1): exact `main` single `??=` slot without spine.
+    const targetBrandProjectId = spineActive ? openBrandProjectId : undefined;
+    const requestId = resolveSoundRequestId(draftRequests.current, targetBrandProjectId, newRequestId);
+    return postMusicJobCreate(
+      soundMusicCreateInput(input, {
+        organizationId,
+        locale,
+        requestId,
+        brandProjectId: openBrandProjectId,
+      }),
+      input.quotedCredits,
+      targetBrandProjectId,
+    );
+  };
+
+  const createV2 = async (
+    payload: Omit<ReturnType<typeof soundMusicV2CreateInput>, 'requestId'>,
+    quotedCredits: number,
+  ) => {
+    const targetBrandProjectId = spineActive ? openBrandProjectId : undefined;
+    const requestId = resolveSoundRequestId(draftRequests.current, targetBrandProjectId, newRequestId);
+    return postMusicJobCreate({ ...payload, requestId }, quotedCredits, targetBrandProjectId);
+  };
+
+  const designV2 = async (payload: ReturnType<typeof soundMusicV2DesignInput>) => {
+    let answer: unknown;
+    try {
+      const response = await fetch('/api/brand-studio', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: 'music.design', input: payload }),
+      });
+      answer = await response.json();
+    } catch {
+      answer = null;
+    }
+    const result = answer as
+      | { ok: true; design: ComposerDesign }
+      | { ok: false; code?: StudioErrorCode; blocked?: string }
+      | null;
+    if (result?.ok) return { design: result.design };
+    const code = result && !result.ok ? result.code : undefined;
+    if (code === 'allowance_closed' || code === 'allowance_exhausted') {
+      setAllowanceErrorCode(code);
+      setLastNeededCredits(null);
+      return { allowanceCode: code };
+    }
+    const blocked = result && !result.ok ? result.blocked : undefined;
+    if (blocked === 'name') return { error: copy.errors.artist };
+    if (blocked === 'lyrics') return { error: copy.composer.lyricsBlocked };
+    return { error: code === 'too_many_running' ? copy.errors.busy : (v2Copy?.errors.designFailed ?? copy.architect.failed) };
+  };
+
+  const draftLyrics = async (request: LyricsDraftRequest) => {
+    const answer = await api.call('lyrics.draft', { organizationId, ...request });
+    if (!isFailure(answer)) return { lyrics: answer.lyrics, model: answer.model, bpm: answer.bpm };
+    if (answer.code === 'allowance_closed' || answer.code === 'allowance_exhausted') {
+      setAllowanceErrorCode(answer.code);
+      setLastNeededCredits(null);
+      return { allowanceCode: answer.code };
+    }
+    if ((answer as { blocked?: string }).blocked === 'name') return { error: request.flow === 'polish' ? copy.composer.lyricsBlocked : copy.errors.artist };
+    if (answer.code === 'too_many_running') return { error: copy.composer.draftBusy };
+    return { error: request.flow === 'polish' ? copy.lyricsKit.polishFailed : copy.composer.draftFailed };
   };
 
   /* ------------------------------------------------------------------ player */
@@ -521,6 +595,12 @@ export function SoundStudio(props: SoundStudioProps) {
     setVideoTarget({ track: sendTrack(track, assetId), kind: track.tab === 'sfx' ? 'sfx' : 'bgm' });
   };
 
+  const left = creditsLeft(allowance.capKrw, allowance.usedKrw);
+  const soundClosed = canCreate && (allowance.capKrw <= 0 || allowanceErrorCode === 'allowance_closed');
+  const soundExhausted = canCreate && !soundClosed && (left <= 0 || allowanceErrorCode === 'allowance_exhausted');
+  const v2Active = Boolean(v2Copy) && canCreate && tab === 'music';
+  const showComposer = !v2Active && canCreate && tab === 'music';
+
   const actions: RowActions = {
     toggle,
     seek,
@@ -529,6 +609,20 @@ export function SoundStudio(props: SoundStudioProps) {
     addVideo: (track) => void addToVideo(track),
     save: async (track) => Boolean(await ensureAsset(track)),
     similar: (track) => {
+      if (v2Active) {
+        v2Composer.current?.fill({
+          model: track.model,
+          composerMode: track.composerMode,
+          prompt: track.prompt ?? '',
+          vocal: track.vocal ?? false,
+          lyrics: track.lyrics,
+          careful: track.careful,
+          targetSeconds: track.targetSeconds,
+          durationSeconds: track.durationSeconds,
+          title: track.title,
+        });
+        return;
+      }
       composer.current?.fill({ prompt: track.prompt ?? '', vocal: track.vocal ?? false, lyrics: track.lyrics, careful: track.careful });
     },
     saveWaveform: (track, peaks) => {
@@ -536,11 +630,6 @@ export function SoundStudio(props: SoundStudioProps) {
       void api.call('output.waveform', { organizationId, outputId: track.outputId, peaks });
     },
   };
-
-  const left = creditsLeft(allowance.capKrw, allowance.usedKrw);
-  const soundClosed = canCreate && (allowance.capKrw <= 0 || allowanceErrorCode === 'allowance_closed');
-  const soundExhausted = canCreate && !soundClosed && (left <= 0 || allowanceErrorCode === 'allowance_exhausted');
-  const showComposer = canCreate && tab === 'music';
 
   // The dock's height, for the rows' scroll margin (an opened row comes into view above it).
   useEffect(() => {
@@ -554,8 +643,112 @@ export function SoundStudio(props: SoundStudioProps) {
     return () => observer.disconnect();
   }, [showComposer]);
 
+  const listSection = (
+    <section className={s.list} role="tabpanel" aria-label={copy.tabs[tab]} data-sound-list={tab} data-sound-count={shown.length}>
+      {tab === 'music' && !searching && (openJobs.length > 0 || failedJobs.length > 0) ? (
+        <ul className={s.rows} data-sound-runs>
+          {openJobs.map((job) => (
+            <PendingRow key={job.id} job={job} copy={copy} state="making" />
+          ))}
+          {failedJobs.map((job) => (
+            <PendingRow
+              key={job.id}
+              job={job}
+              copy={copy}
+              state="failed"
+              line={
+                v2Copy && job.lyricsDraftFailed
+                  ? v2Copy.errors.lyricsDraftFailed
+                  : job.errorCode === 'provider_rejected'
+                    ? copy.errors.blocked
+                    : copy.errors.failed
+              }
+              {...(job.errorCode === 'provider_rejected'
+                ? {
+                    onRedesign: () => {
+                      if (v2Active) {
+                        v2Composer.current?.redesign({
+                          model: job.model,
+                          composerMode: job.music?.composerMode,
+                          prompt: job.prompt ?? '',
+                          vocal: job.music?.vocal ?? false,
+                          lyrics: job.music?.lyrics ?? null,
+                          careful: job.music?.careful ?? false,
+                          targetSeconds: job.music?.targetSeconds,
+                          durationSeconds: job.music?.durationSeconds,
+                          title: job.music?.title,
+                        });
+                        return;
+                      }
+                      composer.current?.redesign({ prompt: job.prompt ?? '', vocal: job.music?.vocal ?? false, lyrics: job.music?.lyrics ?? null, careful: job.music?.careful ?? false });
+                    },
+                  }
+                : {})}
+            />
+          ))}
+        </ul>
+      ) : null}
+      {shown.length === 0 ? (
+        tab === 'music' && !searching && openJobs.length + failedJobs.length > 0 ? null : (
+          <p className={s.empty} data-sound-empty>
+            {tabCount === 0 ? copy.empty[tab] : copy.noMatch}
+          </p>
+        )
+      ) : (
+        <ul className={s.rows} data-sound-tracks>
+          {shown.map((track) => (
+            <TrackRow
+              key={track.key}
+              track={track}
+              name={nameOf(track)}
+              copy={copy}
+              open={openKey === track.key}
+              playing={playingKey === track.key}
+              position={audio.current?.dataset?.key === track.key ? position : 0}
+              canCreate={canCreate}
+              primaryInk={showComposer || v2Active}
+              onToggleOpen={() => setOpenKey((key) => (key === track.key ? null : track.key))}
+              actions={actions}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+
+  const closedNotice = soundClosed ? (
+    <StudioAllowanceNotice
+      kind="closed"
+      organizationId={organizationId}
+      organizationName={props.organizationName}
+      locale={locale}
+      billingCopy={props.billingCopy}
+      planCatalogue={props.planCatalogue}
+      surface="studio_sound"
+      solidCta
+    />
+  ) : null;
+
+  const exhaustedNotice = soundExhausted ? (
+    <StudioAllowanceNotice
+      kind="exhausted"
+      organizationId={organizationId}
+      organizationName={props.organizationName}
+      locale={locale}
+      billingCopy={props.billingCopy}
+      planCatalogue={props.planCatalogue}
+      neededCredits={lastNeededCredits}
+      remainingCredits={left}
+      resetsAt={allowance.resetsAt}
+      allowanceWindow={allowance.window}
+      allowanceRefill={allowance.refill}
+      surface="studio_sound"
+      solidCta={false}
+    />
+  ) : null;
+
   return (
-    <div ref={pageRef} className={`bs-page ${s.page}`} data-brand-studio-v2 data-studio-sound data-sound-tab-current={tab} data-sound-composer-open={showComposer ? '' : undefined}>
+    <div ref={pageRef} className={`bs-page ${s.page}`} data-brand-studio-v2 data-studio-sound data-sound-tab-current={tab} data-sound-composer-open={showComposer ? '' : undefined} data-sound-layout={v2Active ? 'v2' : undefined}>
       <header className={s.head}>
         <div className={s.titles}>
           {spineActive ? (
@@ -641,86 +834,11 @@ export function SoundStudio(props: SoundStudioProps) {
 
       {tab === 'sfx' ? <p className={s.use}>{copy.sfxUse}</p> : null}
 
-      <section className={s.list} role="tabpanel" aria-label={copy.tabs[tab]} data-sound-list={tab} data-sound-count={shown.length}>
-        {tab === 'music' && !searching && (openJobs.length > 0 || failedJobs.length > 0) ? (
-          <ul className={s.rows} data-sound-runs>
-            {openJobs.map((job) => (
-              <PendingRow key={job.id} job={job} copy={copy} state="making" />
-            ))}
-            {failedJobs.map((job) => (
-              <PendingRow
-                key={job.id}
-                job={job}
-                copy={copy}
-                state="failed"
-                line={job.errorCode === 'provider_rejected' ? copy.errors.blocked : copy.errors.failed}
-                {...(job.errorCode === 'provider_rejected'
-                  ? {
-                      onRedesign: () =>
-                        composer.current?.redesign({ prompt: job.prompt ?? '', vocal: job.music?.vocal ?? false, lyrics: job.music?.lyrics ?? null, careful: job.music?.careful ?? false }),
-                    }
-                  : {})}
-              />
-            ))}
-          </ul>
-        ) : null}
-        {shown.length === 0 ? (
-          tab === 'music' && !searching && openJobs.length + failedJobs.length > 0 ? null : (
-            <p className={s.empty} data-sound-empty>
-              {tabCount === 0 ? copy.empty[tab] : copy.noMatch}
-            </p>
-          )
-        ) : (
-          <ul className={s.rows} data-sound-tracks>
-            {shown.map((track) => (
-              <TrackRow
-                key={track.key}
-                track={track}
-                name={nameOf(track)}
-                copy={copy}
-                open={openKey === track.key}
-                playing={playingKey === track.key}
-                position={audio.current?.dataset.key === track.key ? position : 0}
-                canCreate={canCreate}
-                primaryInk={showComposer}
-                onToggleOpen={() => setOpenKey((key) => (key === track.key ? null : track.key))}
-                actions={actions}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+      {!v2Active ? listSection : null}
 
-      {soundClosed ? (
-        <StudioAllowanceNotice
-          kind="closed"
-          organizationId={organizationId}
-          organizationName={props.organizationName}
-          locale={locale}
-          billingCopy={props.billingCopy}
-          planCatalogue={props.planCatalogue}
-          surface="studio_sound"
-          solidCta
-        />
-      ) : null}
+      {!v2Active ? closedNotice : null}
 
-      {soundExhausted ? (
-        <StudioAllowanceNotice
-          kind="exhausted"
-          organizationId={organizationId}
-          organizationName={props.organizationName}
-          locale={locale}
-          billingCopy={props.billingCopy}
-          planCatalogue={props.planCatalogue}
-          neededCredits={lastNeededCredits}
-          remainingCredits={left}
-          resetsAt={allowance.resetsAt}
-          allowanceWindow={allowance.window}
-          allowanceRefill={allowance.refill}
-          surface="studio_sound"
-          solidCta={false}
-        />
-      ) : null}
+      {!v2Active ? exhaustedNotice : null}
 
       {showComposer ? (
         <MusicComposer
@@ -763,18 +881,35 @@ export function SoundStudio(props: SoundStudioProps) {
             if (blocked === 'lyrics') return { error: copy.composer.lyricsBlocked };
             return { error: answer.code === 'too_many_running' ? copy.errors.busy : copy.architect.failed };
           }}
-          onDraft={async (request) => {
-            const answer = await api.call('lyrics.draft', { organizationId, ...request });
-            if (!isFailure(answer)) return { lyrics: answer.lyrics, model: answer.model, bpm: answer.bpm };
-            if (answer.code === 'allowance_closed' || answer.code === 'allowance_exhausted') {
-              setAllowanceErrorCode(answer.code);
-              setLastNeededCredits(null);
-              return { allowanceCode: answer.code };
-            }
-            if ((answer as { blocked?: string }).blocked === 'name') return { error: request.flow === 'polish' ? copy.composer.lyricsBlocked : copy.errors.artist };
-            if (answer.code === 'too_many_running') return { error: copy.composer.draftBusy };
-            return { error: request.flow === 'polish' ? copy.lyricsKit.polishFailed : copy.composer.draftFailed };
-          }}
+          onDraft={draftLyrics}
+        />
+      ) : null}
+
+      {v2Active && v2Copy ? (
+        <DynamicSoundStudioV2Split
+          composer={
+            <DynamicMusicComposerV2
+              composerRef={v2Composer}
+              organizationId={organizationId}
+              brandProjectId={openBrandProjectId}
+              locale={locale}
+              copy={copy}
+              v2Copy={v2Copy}
+              amountTemplate={props.creditsCopy.amount}
+              busy={creating}
+              closed={soundClosed}
+              showExamples={!tracks.some((t) => t.outputId) && openJobs.length === 0}
+              maxMode={props.maxMode}
+              videos={props.initialVideos ?? []}
+              error={composerError}
+              onClearError={() => setComposerError(null)}
+              onCreate={(payload, quoted) => void createV2(payload, quoted)}
+              onDesign={designV2}
+              onDraft={draftLyrics}
+            />
+          }
+          notice={closedNotice ?? exhaustedNotice}
+          list={listSection}
         />
       ) : null}
 

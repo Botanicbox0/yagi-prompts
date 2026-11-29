@@ -140,8 +140,16 @@ function v2MusicJobView(row: JobRow, outputs: OutputRow[], media: StudioMediaSto
       ? { ...restWork, enhancer: { ...restWork.enhancer, profile: 'suno' as const } }
       : restWork;
   const base = jobView({ ...row, model: 'suno-v6', params: baseParams, work: normalizedWork }, outputs, media);
+  const v2Music = base.music
+    ? {
+        ...base.music,
+        ...(m?.composerMode ? { composerMode: m.composerMode } : {}),
+        ...(m?.durationSeconds !== undefined ? { durationSeconds: m.durationSeconds } : {}),
+      }
+    : undefined;
   return {
     ...base,
+    ...(v2Music ? { music: v2Music } : {}),
     model: row.model,
     ...(lyricsDraftFailed ? { lyricsDraftFailed } : {}),
   };

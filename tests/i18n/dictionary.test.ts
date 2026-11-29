@@ -125,6 +125,11 @@ describe('dictionary completeness (§3.9)', () => {
       // 2026-11-27 video studio modes VM-1: founder-specified mode names shared across locales.
       'studioVideoModes.modes.reArchitect',
       'studioVideoModes.modes.motionTransfer',
+      // 2026-11-29 sound studio composer v2 B4: model names and Prompt Architect name shared across locales.
+      'studioSoundV2.models.sunoV6.name',
+      'studioSoundV2.models.sunoV6Wild.name',
+      'studioSoundV2.models.minimaxMusic3.name',
+      'studioSoundV2.moreOptions.architectLabel',
     ]);
 
     const untranslated = enLeaves

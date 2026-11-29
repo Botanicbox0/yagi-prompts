@@ -23,6 +23,7 @@ import { studioReviewEn } from './studio-review';
 import { studioLayersEn } from './studio-layers';
 import { studioComposeEn } from './studio-compose';
 import { studioSoundEn } from './studio-sound';
+import { studioSoundV2En } from './studio-sound-v2';
 import { studioEditorEn } from './studio-editor';
 import { studioEditorChatEn } from './studio-editor-chat';
 import { studioEditorTracksEn } from './studio-editor-tracks';
@@ -82,6 +83,7 @@ export const en = {
   studioLayers: studioLayersEn,
   studioCompose: studioComposeEn,
   studioSound: studioSoundEn,
+  studioSoundV2: studioSoundV2En,
   studioEditor: studioEditorEn,
   studioEditorChat: studioEditorChatEn,
   studioEditorTracks: studioEditorTracksEn,
