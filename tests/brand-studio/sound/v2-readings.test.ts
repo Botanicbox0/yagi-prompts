@@ -349,8 +349,8 @@ describe('1. sound.read gates, consent evidence, cache hit, rate cap, and purge 
     await f.db.close();
   });
 
-  it('tests voice switch both ways: default false refuses voice; true reads voice-only traits', async () => {
-    expect(SOUND_VOICE_ATTACHMENT_ENABLED).toBe(false);
+  it('tests voice switch both ways: default true reads voice-only traits; explicit false refuses voice', async () => {
+    expect(SOUND_VOICE_ATTACHMENT_ENABLED).toBe(true);
     expect(SoundReadSchema.safeParse({ organizationId: OTHER_ORG, assetId: OTHER_ORG, purpose: 'voice' }).success).toBe(true);
 
     const f = await studioFixture({ capKrw: 100_000 });
@@ -363,16 +363,7 @@ describe('1. sound.read gates, consent evidence, cache hit, rate cap, and purge 
     });
     await seedAudioAsset(f.sql, deps.media, { id: voiceId, orgId: f.orgId, userId: f.ids.owner, name: 'voice-ref.wav' });
 
-    const offRes = await runSoundRead(deps, viewerOf(f.ids.owner), {
-      organizationId: f.orgId,
-      assetId: voiceId,
-      purpose: 'voice',
-      consent: { confirmed: true, version: SOUND_UPLOAD_CONSENT_VERSION },
-    });
-    expect(offRes).toEqual({ ok: false, code: 'invalid' });
-    expect(gemini.calls).toHaveLength(0);
-
-    const onRes = await runSoundRead(
+    const offRes = await runSoundRead(
       deps,
       viewerOf(f.ids.owner),
       {
@@ -381,8 +372,17 @@ describe('1. sound.read gates, consent evidence, cache hit, rate cap, and purge 
         purpose: 'voice',
         consent: { confirmed: true, version: SOUND_UPLOAD_CONSENT_VERSION },
       },
-      { voiceEnabled: true },
+      { voiceEnabled: false },
     );
+    expect(offRes).toEqual({ ok: false, code: 'invalid' });
+    expect(gemini.calls).toHaveLength(0);
+
+    const onRes = await runSoundRead(deps, viewerOf(f.ids.owner), {
+      organizationId: f.orgId,
+      assetId: voiceId,
+      purpose: 'voice',
+      consent: { confirmed: true, version: SOUND_UPLOAD_CONSENT_VERSION },
+    });
     expect(onRes.ok).toBe(true);
     if (!onRes.ok) throw new Error('expected ok');
     expect(onRes.reading.purpose).toBe('voice');

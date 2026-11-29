@@ -135,8 +135,8 @@ export const studioSoundV2En = {
     uploadButton: 'Choose audio file',
     uploading: 'Uploading…',
     uploadHint: 'MP3 or WAV up to {mb} MB',
-    // FOUNDER WORDING: draft uploaded-reference consent text (CONTRACT-v2 §B.3 / §F.3)
-    uploadConsent: 'I have rights to use this audio file and agree to its musical features being analyzed for reference.',
+    // Founder-approved upload consent copy (2026-11-29; paired with Privacy Policy §5 audio disclosure).
+    uploadConsent: 'I have the rights to use this audio (including any voice in it) and agree to external AI analysis of its musical and vocal traits for style reference.',
     consentRequired: 'Please check the consent box above before uploading.',
     libraryEmpty: 'No uploaded audio files in your library yet.',
     inspoEmpty: 'No tracks in your library yet.',
@@ -289,8 +289,8 @@ export const studioSoundV2Ko: StudioSoundV2Copy = {
     uploadButton: '오디오 파일 고르기',
     uploading: '올리는 중…',
     uploadHint: '최대 {mb}MB MP3 · WAV',
-    // FOUNDER WORDING: draft uploaded-reference consent text (CONTRACT-v2 §B.3 / §F.3)
-    uploadConsent: '사용 권한이 있는 음원 파일이며, 스타일 참고를 위한 음악 특징 분석에 동의합니다.',
+    // Founder-approved upload consent copy (2026-11-29; paired with Privacy Policy §5 audio disclosure).
+    uploadConsent: '이 음원(목소리 포함)을 사용할 권리가 있으며, 스타일 참고를 위해 외부 AI로 음악·보컬 특징을 분석하는 데 동의합니다.',
     consentRequired: '파일을 올리기 전에 위 동의 항목에 체크해 주세요.',
     libraryEmpty: '보관함에 올린 오디오 파일이 아직 없어요.',
     inspoEmpty: '음악 보관함에 선택할 곡이 아직 없어요.',

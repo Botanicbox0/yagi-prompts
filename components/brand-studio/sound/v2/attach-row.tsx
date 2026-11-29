@@ -3,7 +3,7 @@
  * Attach row (`+ 오디오`, `+ 보이스`, `+ 인스포`) and live reading chips for Sound Studio composer v2
  * (CONTRACT-v2 §A.2, §B.3):
  *  - `+ 오디오`: visible in both Simple and Advanced (whether `보컬 없이` is on or off).
- *  - `+ 보이스`: visible ONLY when `voiceEnabled` is true AND `!instrumental` (`false` by default).
+ *  - `+ 보이스`: visible ONLY when `voiceEnabled` is true AND `!instrumental` (`true` by default per founder decision 2026-11-29).
  *  - `+ 인스포`: visible ONLY in Advanced mode (up to 3 workspace tracks).
  *  - Truth rule: each chip carries an `(i)` `Tip` stating files are read into traits (and voice never clones
  *    identity); failed readings show retry + remove without blocking `[data-sound-create]`.

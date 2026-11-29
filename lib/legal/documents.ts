@@ -93,7 +93,7 @@ export function isLegalDoc(value: string): value is LegalDoc {
 }
 
 /** The effective date printed on every document. Bump it whenever the text below changes. */
-export const LEGAL_EFFECTIVE = '2026-11-27';
+export const LEGAL_EFFECTIVE = '2026-11-29';
 
 /** Stated once, used by the terms, the refund policy and the privacy policy alike. */
 const SHARE_LINK_DAYS = 3;
@@ -450,8 +450,8 @@ const PRIVACY_KO = `## 1. 수집하는 개인정보
 | BytePlus Pte. Ltd. (싱가포르) | 실인물 인증, 영상·이미지 생성(Seedance·Seedream) | 얼굴 사진, 인증 시 촬영되는 얼굴 영상 |
 | OpenAI, L.L.C. (미국) | 이미지 생성(GPT Image) | 얼굴 사진 |
 | Google LLC (미국) | 이미지 생성(Gemini), 저장한 사진의 적합성 확인 | 얼굴 사진 |
-| Google LLC (미국) | 참고 이미지·영상 분석, 생성 지시문 작성(Gemini) | 이용자가 올리거나 만든 이미지·영상, 요청 문구 |
-| Second Enlightenment Global Private Limited (Sunra 운영사, 싱가포르) | 브랜드 스튜디오 이미지·영상·효과음 생성(Seedream·Seedance·GPT Image·Gemini·ElevenLabs 모델 중개) | 이용자가 올리거나 만든 이미지·영상·오디오, 요청 문구 |
+| Google LLC (미국) | 참고 이미지·영상·오디오 분석, 생성 지시문 작성(Gemini) | 이용자가 올리거나 만든 이미지·영상·오디오, 요청 문구 |
+| Second Enlightenment Global Private Limited (Sunra 운영사, 싱가포르) | 브랜드 스튜디오 이미지·영상·음악·효과음 생성(Seedream·Seedance·GPT Image·Gemini·Suno·MiniMax·ElevenLabs 모델 중개) | 이용자가 올리거나 만든 이미지·영상·오디오, 요청 문구 |
 | Supabase Inc. (미국) | 데이터베이스·인증 | 회원 정보 |
 | Vercel Inc. (미국) | 웹 호스팅 | 접속 기록 |
 | Cloudflare, Inc. (미국) | 암호화 비공개 미디어 저장 및 공개 미디어 전송 | 얼굴 사진, 결과물, 접속 기록 |
@@ -531,8 +531,8 @@ Rendering, the suitability check of a saved photo, and verification are performe
 | BytePlus Pte. Ltd. (Singapore) | Real-person verification; film and image generation (Seedance, Seedream) | Face photo; face video captured during verification |
 | OpenAI, L.L.C. (United States) | Image generation (GPT Image) | Face photo |
 | Google LLC (United States) | Image generation (Gemini); suitability check of a saved photo | Face photo |
-| Google LLC (United States) | Analysis of reference images and video; writing generation instructions (Gemini) | Images and video you upload or make; request text |
-| Second Enlightenment Global Private Limited (operator of Sunra, Singapore) | Brand studio image, film and sound-effect generation (access to Seedream, Seedance, GPT Image, Gemini and ElevenLabs models) | Images, video and audio you upload or make; request text |
+| Google LLC (United States) | Analysis of reference images, video and audio; writing generation instructions (Gemini) | Images, video and audio you upload or make; request text |
+| Second Enlightenment Global Private Limited (operator of Sunra, Singapore) | Brand studio image, film, music and sound-effect generation (access to Seedream, Seedance, GPT Image, Gemini, Suno, MiniMax and ElevenLabs models) | Images, video and audio you upload or make; request text |
 | Supabase Inc. (United States) | Database, authentication | Account data |
 | Vercel Inc. (United States) | Web hosting | Access logs |
 | Cloudflare, Inc. (United States) | Encrypted private media storage and public media delivery | Face photo, results, access logs |

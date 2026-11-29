@@ -672,9 +672,9 @@ export const MusicDesignSchema = z
 
 export const MUSIC_MODEL_IDS = ['suno-v6', 'suno-v6-wild', 'minimax-music-3'] as const;
 
-/** Default false while founder decides on `+ 보이스` (`CONTRACT-v2.md` §B.3, §F.2). */
-export const SOUND_VOICE_ATTACHMENT_ENABLED = false;
-export const SOUND_UPLOAD_CONSENT_VERSION = '2026-11-28';
+/** Enabled per founder decision (2026-11-29). Hidden automatically when instrumental is on. */
+export const SOUND_VOICE_ATTACHMENT_ENABLED = true;
+export const SOUND_UPLOAD_CONSENT_VERSION = '2026-11-29';
 
 export const SOUND_READING_PURPOSES = ['audio', 'voice'] as const;
 export type SoundReadingPurpose = (typeof SOUND_READING_PURPOSES)[number];

@@ -201,26 +201,26 @@ afterEach(async () => {
 });
 
 describe('Attach row UI (B5)', () => {
-  it('shows + Audio in both Simple and Advanced, + Inspo in Advanced only, and keeps + Voice hidden when SOUND_VOICE_ATTACHMENT_ENABLED is false', async () => {
+  it('shows + Audio and + Voice in Simple, shows + Inspo in Advanced too when SOUND_VOICE_ATTACHMENT_ENABLED is true', async () => {
     expect(SOUND_ATTACHMENTS_OPEN).toBe(true);
-    expect(SOUND_VOICE_ATTACHMENT_ENABLED).toBe(false);
+    expect(SOUND_VOICE_ATTACHMENT_ENABLED).toBe(true);
     stubStudioFetch();
     const dom = await mountV2();
 
-    // Simple mode: + Audio present, + Inspo absent, + Voice absent
+    // Simple mode (vocal default): + Audio present, + Voice present, + Inspo absent
     expect(dom.query('[data-sound-attach-row]')).toBeTruthy();
     expect(dom.query('[data-sound-attach-audio]')).toBeTruthy();
+    expect(dom.query('[data-sound-attach-voice]')).toBeTruthy();
     expect(dom.query('[data-sound-attach-inspo]')).toBeNull();
-    expect(dom.query('[data-sound-attach-voice]')).toBeNull();
 
-    // Switch to Advanced: + Audio + Inspo present, + Voice still hidden (default false)
+    // Switch to Advanced: + Audio, + Voice, and + Inspo present
     await dom.click('[data-sound-v2-mode-option="advanced"]');
     expect(dom.query('[data-sound-attach-audio]')).toBeTruthy();
+    expect(dom.query('[data-sound-attach-voice]')).toBeTruthy();
     expect(dom.query('[data-sound-attach-inspo]')).toBeTruthy();
-    expect(dom.query('[data-sound-attach-voice]')).toBeNull();
   });
 
-  it('hides + Voice and omitted voice attachments when instrumental is switched ON even if voice UI is enabled', async () => {
+  it('hides + Voice when instrumental is switched ON and when voiceAttachmentEnabled is explicitly false', async () => {
     const { MusicComposerV2 } = await import('@/components/brand-studio/sound/v2/music-composer-v2');
     const dom = await mountDom(
       <MusicComposerV2
@@ -234,7 +234,6 @@ describe('Attach row UI (B5)', () => {
         maxMode={false}
         videos={[]}
         libraryTracks={[]}
-        voiceAttachmentEnabled={true}
         error={null}
         onClearError={() => undefined}
         onCreate={() => undefined}
@@ -246,6 +245,31 @@ describe('Attach row UI (B5)', () => {
     expect(dom.query('[data-sound-attach-voice]')).toBeTruthy();
     await dom.click('[data-sound-instrumental]');
     expect(dom.query('[data-sound-attach-voice]')).toBeNull();
+    await dom.click('[data-sound-instrumental]');
+    expect(dom.query('[data-sound-attach-voice]')).toBeTruthy();
+
+    const offDom = await mountDom(
+      <MusicComposerV2
+        organizationId={ORG}
+        locale="ko"
+        copy={dict.studioSound}
+        v2Copy={dict.studioSoundV2}
+        amountTemplate={dict.brandStudio.credits.amount}
+        busy={false}
+        showExamples={false}
+        maxMode={false}
+        videos={[]}
+        libraryTracks={[]}
+        voiceAttachmentEnabled={false}
+        error={null}
+        onClearError={() => undefined}
+        onCreate={() => undefined}
+        onDesign={async () => ({ error: 'unused' })}
+        onDraft={async () => ({ error: 'unused' })}
+      />,
+    );
+    mounted.push(offDom);
+    expect(offDom.query('[data-sound-attach-voice]')).toBeNull();
   });
 
   it('attaches audio from library, shows 1-line reading chip + (i) tip, and sends attachments with IDs only on music.design & job.create', async () => {
