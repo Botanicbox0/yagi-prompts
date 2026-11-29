@@ -4,17 +4,12 @@ import { interpolate, localize } from '@/lib/i18n/format';
 import { formatCampaignDateTime } from '@/lib/campaigns/dates';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { TypographicPoster } from '@/components/prompts/poster';
-import { posterRatio } from '@/components/ui/poster-seed';
 import type { CampaignLabels } from './labels';
 
 /**
- * A campaign on the listing (docs/CAMPAIGNS.md §6). The contest card's shape — poster-led, chips
- * on the poster, a stretched link — because a reader moving between the two tabs should not feel
- * they changed sites. What differs is what it SAYS: a contest names a prize and a clock; a campaign
- * names a fee, the slots left and the day applications close.
- *
- * The poster is the style's (the prompt catalog's card for `styleSlug`), joined by the page: the
- * format IS the image.
+ * Campaign card (`/{locale}/campaigns`, `/campaigns/open`, `/`).
+ * Follows TWINGS v2 PersonalIdentity (`docs/design/IDENTITY.md`): crisp portrait media, monochrome ink,
+ * zero price exposure on cards, and accessible soft-pink tint for recruiting badges.
  */
 export function CampaignCardView({
   card,
@@ -31,25 +26,41 @@ export function CampaignCardView({
 }) {
   const title = localize(card.title, locale);
   const summary = localize(card.summary, locale);
-  const ratio = style?.poster?.w && style.poster.h ? `${style.poster.w} / ${style.poster.h}` : posterRatio(card.slug);
   const recruiting = card.status === 'recruiting';
-  const closesIn = card.applicationsCloseAt ? Math.ceil((Date.parse(card.applicationsCloseAt) - new Date(now).getTime()) / 86_400_000) : null;
-  const dDay = recruiting && closesIn !== null && closesIn >= 0 ? (closesIn === 0 ? 'D-DAY' : `D-${closesIn}`) : null;
+  const closesIn = card.applicationsCloseAt
+    ? Math.ceil((Date.parse(card.applicationsCloseAt) - new Date(now).getTime()) / 86_400_000)
+    : null;
+  const dDay =
+    recruiting && closesIn !== null && closesIn >= 0
+      ? closesIn === 0
+        ? 'D-DAY'
+        : `D-${closesIn}`
+      : null;
   const slotsLeft = Math.max(0, card.slots - card.slotsTaken);
 
   return (
     <article
       data-campaign-card={card.slug}
       data-status={card.status}
-      className="card group relative flex h-full flex-col border border-hairline"
+      className="group relative flex h-full w-full flex-col overflow-hidden rounded-[20px] border border-[#09090B]/[0.08] bg-white transition-colors duration-[160ms] hover:border-[#09090B]/20"
     >
-      <div className="relative border-b border-hairline">
-        <div className="card__media overflow-hidden" style={{ aspectRatio: ratio }}>
+      <div className="relative overflow-hidden bg-[#F4F4F5]">
+        <div className="aspect-[4/5] w-full overflow-hidden">
           {style?.poster ? (
             // eslint-disable-next-line @next/next/no-img-element -- public bucket object, no loader
-            <img src={style.poster.src} alt={title} className="h-full w-full object-cover" loading="lazy" />
+            <img
+              src={style.poster.src}
+              alt={title}
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+              loading="lazy"
+            />
           ) : (
-            <TypographicPoster title={title} slug={card.slug} kicker={card.hostName} ratio={ratio} />
+            <TypographicPoster
+              title={title}
+              slug={card.slug}
+              kicker={card.hostName}
+              ratio="4 / 5"
+            />
           )}
         </div>
 
@@ -57,8 +68,10 @@ export function CampaignCardView({
           <span
             data-status-chip={card.status}
             className={[
-              'px-2 py-1 font-label text-[0.75rem] leading-none tracking-[0.12em] uppercase',
-              recruiting ? 'bg-blue text-white' : 'bg-black/70 text-white opacity-80',
+              'rounded-full px-3 py-1 text-xs font-semibold leading-none',
+              recruiting
+                ? 'bg-[#FFE0F1] text-[#09090B]'
+                : 'bg-[#09090B]/75 text-white backdrop-blur-sm',
             ].join(' ')}
           >
             {labels.status[card.status]}
@@ -66,42 +79,52 @@ export function CampaignCardView({
           {dDay && (
             <span
               data-dday
-              className="border border-white/35 bg-black/70 px-2 py-1 font-mono text-[0.75rem] leading-none tracking-[0.08em] text-white"
+              className="rounded-full bg-[#09090B]/75 px-2.5 py-1 text-xs font-medium leading-none tabular-nums text-white backdrop-blur-sm"
             >
               {dDay}
             </span>
           )}
         </div>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-2 p-3">
-          <span className="border border-white/35 bg-black/70 px-2 py-1 font-label text-[0.75rem] leading-none tracking-[0.12em] text-white uppercase">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-end gap-1.5 bg-gradient-to-t from-black/55 via-black/15 to-transparent p-3 pt-8">
+          <span className="rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold leading-none text-[#09090B]">
             {card.hostName}
           </span>
-          <span className="border border-white/25 px-2 py-1 font-label text-[0.75rem] leading-none tracking-[0.12em] text-white/75 uppercase">
+          <span className="rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium leading-none text-white backdrop-blur-sm">
             {labels.hostKind[card.hostKind]}
           </span>
         </div>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3 p-4">
-        {/* Public recruitment describes the work; payment terms belong to the creator's application. */}
-        <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <span className="font-label text-[0.7rem] tracking-[0.12em] uppercase opacity-55">
-            {card.platforms.map((p) => labels.platform[p]).join(' · ')} · {labels.deliverable[card.deliverable]}
-          </span>
+      <div className="flex flex-1 flex-col gap-2.5 p-5">
+        <p className="text-xs font-medium text-[#71717A]">
+          {card.platforms.map((p) => labels.platform[p]).join(' · ')} ·{' '}
+          {labels.deliverable[card.deliverable]}
         </p>
-        <h3 className="font-display text-[1.15rem] leading-[1.05] font-black uppercase">
-          <a href={campaignHref(locale, card.slug)} className="after:absolute after:inset-0 after:content-['']">
+        <h3 className="audience-subheading text-lg text-[#09090B]">
+          <a
+            href={campaignHref(locale, card.slug)}
+            className="after:absolute after:inset-0 after:content-['']"
+          >
             {title}
           </a>
         </h3>
-        <p className="text-[0.9rem] leading-snug opacity-70">{summary}</p>
-        <p className="mt-auto flex flex-wrap justify-between gap-x-4 gap-y-1 font-mono text-[0.72rem] opacity-55">
-          <span data-card-slots>{interpolate(labels.slotsLine, { left: String(slotsLeft), slots: String(card.slots) })}</span>
+        <p className="line-clamp-2 text-sm leading-relaxed text-[#52525B]">{summary}</p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[#09090B]/[0.06] pt-3 text-xs tabular-nums text-[#52525B]">
+          <span data-card-slots className="font-medium text-[#09090B]">
+            {interpolate(labels.slotsLine, {
+              left: String(slotsLeft),
+              slots: String(card.slots),
+            })}
+          </span>
           {card.applicationsCloseAt && recruiting && (
-            <span>{interpolate(labels.applyBy, { date: formatCampaignDateTime(card.applicationsCloseAt, locale) ?? '' })}</span>
+            <span>
+              {interpolate(labels.applyBy, {
+                date: formatCampaignDateTime(card.applicationsCloseAt, locale) ?? '',
+              })}
+            </span>
           )}
-        </p>
+        </div>
       </div>
     </article>
   );

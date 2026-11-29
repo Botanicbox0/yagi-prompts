@@ -1,11 +1,10 @@
 import type { CampaignCard } from '@/lib/campaigns/catalog';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { RevealGrid } from '@/components/motion/reveal-grid';
-import { TextSwap } from '@/components/ui/text-swap';
 import { CampaignCardView } from './card';
 import type { CampaignLabels } from './labels';
 
-/** A three-column grid, like the contests rails: the ORDER is the point (soonest close first). */
+/** Responsive 3-column grid ordered by soonest application close. */
 export function CampaignRail({
   id,
   heading,
@@ -27,14 +26,12 @@ export function CampaignRail({
 }) {
   if (cards.length === 0) return null;
   return (
-    <section data-campaign-rail={id} className="mt-16 first:mt-0 lg:mt-24">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-b border-hairline pb-4">
-        <h2 className="font-display text-[clamp(1.6rem,3.4vw,2.75rem)] leading-[0.92] font-black tracking-tight uppercase">
-          {heading}
-        </h2>
-        <p className="font-mono text-[0.75rem] opacity-55">{lede}</p>
+    <section data-campaign-rail={id} className="mt-12 first:mt-0 lg:mt-16">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-b border-[#09090B]/[0.08] pb-4">
+        <h2 className="audience-heading text-[#09090B]">{heading}</h2>
+        <p className="text-sm text-[#52525B]">{lede}</p>
       </div>
-      <RevealGrid itemSelector="[data-campaign-item]" className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <RevealGrid itemSelector="[data-campaign-item]" className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <li key={card.slug} data-campaign-item className="flex">
             <CampaignCardView
@@ -52,40 +49,72 @@ export function CampaignRail({
 }
 
 /**
- * The listing before the first client: a statement about how campaigns start here, with the one
- * CTA that turns an empty page into a lead — the same enquiry mailto the contests use, because it
- * lands in the same inbox.
+ * Quiet editorial readiness banner shown when zero public campaigns are recruiting right now.
  */
-export function CampaignsEmptyState({ title, body, cta, href }: { title: string; body: string; cta: string; href: string }) {
+export function CampaignsEmptyState({
+  title,
+  body,
+  cta,
+  href,
+}: {
+  title: string;
+  body: string;
+  cta: string;
+  href: string;
+}) {
   return (
-    <section data-campaigns-empty className="mt-8 border-t border-hairline pt-8 lg:mt-10 lg:pt-10">
-      <div className="max-w-detail">
-        <p className="font-display text-[clamp(2rem,5vw,3.5rem)] leading-[0.92] font-black whitespace-pre-line uppercase">{title}</p>
-        <p className="mt-6 text-body opacity-70">{body}</p>
+    <section
+      data-campaigns-empty
+      className="flex flex-col justify-between gap-6 rounded-[20px] border border-[#09090B]/[0.08] bg-[#F4F4F5] p-6 sm:flex-row sm:items-center sm:p-8"
+    >
+      <div className="max-w-xl">
+        <h2 className="audience-subheading text-xl text-[#09090B] sm:text-2xl">
+          {title.replace(/\n+/g, ' ')}
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-[#52525B]">{body}</p>
+      </div>
+      <div className="shrink-0">
         <a
           href={href}
           data-campaigns-empty-cta
-          className="text-accent mt-9 inline-flex min-h-12 items-center border border-current px-6 py-3.5 font-label text-[1rem] tracking-[0.1em] uppercase"
+          className="audience-button-quiet text-sm"
         >
-          <TextSwap>{cta} →</TextSwap>
+          {cta}
         </a>
       </div>
     </section>
   );
 }
 
-/** How it works, in five steps — the creator's whole journey, stated before they apply. */
+/** Clean numbered step cards shared between the listing and campaign detail pages. */
 export function CampaignSteps({ heading, steps }: { heading: string; steps: string[] }) {
+  const colsClass = steps.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-5';
   return (
-    <section data-campaign-steps className="mt-16 border-t border-hairline pt-10 lg:mt-24">
-      <h2 className="font-display text-[clamp(1.4rem,2.6vw,2.1rem)] leading-[0.95] font-black uppercase">{heading}</h2>
-      <ol className="mt-6 grid gap-4 sm:grid-cols-5">
-        {steps.map((step, index) => (
-          <li key={step} className="border-t border-current pt-3">
-            <p className="font-mono text-[0.7rem] opacity-50">0{index + 1}</p>
-            <p className="mt-2 text-[0.95rem] leading-snug">{step}</p>
-          </li>
-        ))}
+    <section data-campaign-steps className="mt-14 border-t border-[#09090B]/[0.08] pt-12 lg:mt-18 lg:pt-14">
+      <h2 className="audience-heading text-[#09090B]">{heading}</h2>
+      <ol className={`mt-6 grid gap-4 ${colsClass}`}>
+        {steps.map((raw, index) => {
+          const splitAt = raw.indexOf(' — ');
+          const stepTitle = splitAt > 0 ? raw.slice(0, splitAt) : null;
+          const rawBody = splitAt > 0 ? raw.slice(splitAt + 3) : raw;
+          const stepBody = stepTitle && rawBody.length > 0 ? rawBody.charAt(0).toUpperCase() + rawBody.slice(1) : rawBody;
+          return (
+            <li
+              key={raw}
+              className="flex flex-col rounded-[16px] border border-[#09090B]/[0.08] bg-white p-5"
+            >
+              <span className="text-xs font-semibold tabular-nums text-[#71717A]">0{index + 1}</span>
+              {stepTitle ? (
+                <p className="mt-2.5 text-base font-semibold tracking-[-0.02em] text-[#09090B]">
+                  {stepTitle}
+                </p>
+              ) : null}
+              <p className={`${stepTitle ? 'mt-1.5' : 'mt-2.5'} text-sm leading-relaxed text-[#52525B]`}>
+                {stepBody}
+              </p>
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

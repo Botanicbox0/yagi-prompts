@@ -13,9 +13,9 @@ import { RENDER_PIPELINE_PUBLIC } from '@/lib/flags';
 import { campaignMetadata, unresolvedCampaignMetadata } from '@/lib/seo/campaign-metadata';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { Markdown } from '@/components/playbook/markdown';
-import { TextSwap } from '@/components/ui/text-swap';
 import { CampaignSteps } from '@/components/campaigns/rails';
 import { campaignLabels } from '@/components/campaigns/labels';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FaqSection } from '@/lib/seo/faq-section';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { siteUrl } from '@/lib/seo/site-url';
@@ -25,10 +25,6 @@ import { campaignServiceStructuredData } from '@/lib/seo/structured-data';
  * `/[locale]/campaigns/[slug]` — docs/CAMPAIGNS.md §6, the detail: brief, the format's example
  * film, the payout rule as a sentence, the posting requirements, the timeline, and one door —
  * "apply", which is the login-gated (app) route.
- *
- * Read from the cached projection rather than the database: a public campaign is public to
- * everyone identically, so the same document the listing was built from serves the detail, and
- * the same tag invalidates both. A draft or archived campaign is not in the projection → 404.
  */
 export const revalidate = 3600;
 
@@ -75,76 +71,119 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
   const brief = campaign.brief ? localize(campaign.brief, locale) : '';
   const closeDate = formatCampaignDateTime(campaign.applicationsCloseAt, locale);
   const postDate = formatCampaignDateTime(campaign.postDeadlineAt, locale);
+  const dims = style?.poster?.w && style?.poster?.h
+    ? { w: style.poster.w, h: style.poster.h }
+    : style?.video?.w && style?.video?.h
+      ? { w: style.video.w, h: style.video.h }
+      : null;
+  const isPortraitFormat = dims ? dims.w <= dims.h : true;
+  const formatRatio = dims ? `${dims.w} / ${dims.h}` : '9 / 16';
 
   return (
-    <>
+    <PersonalIdentity>
       <MarketingNav locale={locale} dict={dict} rest={`/campaigns/${slug}`} initialTheme="light" />
-      <JsonLd id="campaign-service-structured-data" data={campaignServiceStructuredData({ origin: siteUrl(), path: `/${locale}/campaigns/${slug}`, locale, name: title, description: summary, serviceType: dict.seo.serviceType, offer: open })} />
+      <JsonLd
+        id="campaign-service-structured-data"
+        data={campaignServiceStructuredData({
+          origin: siteUrl(),
+          path: `/${locale}/campaigns/${slug}`,
+          locale,
+          name: title,
+          description: summary,
+          serviceType: dict.seo.serviceType,
+          offer: open,
+        })}
+      />
 
       <main id="main" data-section data-theme="light" className="section">
-        <div className="band pt-28 pb-24 lg:pt-36 lg:pb-32">
-          <a href={campaignsHref(locale)} className="font-mono text-[0.72rem] opacity-60">
+        <div className="audience-shell pt-24 pb-20 lg:pt-32 lg:pb-28">
+          <a
+            href={campaignsHref(locale)}
+            className="inline-flex min-h-11 items-center text-sm font-medium text-[#52525B] transition-colors hover:text-[#09090B]"
+          >
             ← {c.eyebrow}
           </a>
 
-          <div className="mt-6 flex flex-wrap items-center gap-2 font-label text-[0.72rem] tracking-[0.12em] uppercase">
-            <span data-status-chip={campaign.status} className={open ? 'bg-accent px-2 py-1 text-white' : 'border border-hairline px-2 py-1 opacity-70'}>
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span
+              data-status-chip={campaign.status}
+              className={
+                open
+                  ? 'rounded-full bg-[#FFE0F1] px-3 py-1 font-semibold text-[#09090B]'
+                  : 'rounded-full bg-[#F4F4F5] px-3 py-1 font-medium text-[#52525B]'
+              }
+            >
               {labels.status[campaign.status]}
             </span>
-            <span className="opacity-55">{labels.hostedBy}</span>
-            <span>{campaign.hostName}</span>
-            <span className="border border-hairline px-2 py-1 opacity-70">{labels.hostKind[campaign.hostKind]}</span>
+            <span className="rounded-full border border-[#09090B]/[0.08] bg-white px-3 py-1 font-medium text-[#09090B]">
+              {labels.hostedBy} · {campaign.hostName}
+            </span>
+            <span className="rounded-full bg-[#F4F4F5] px-3 py-1 font-medium text-[#52525B]">
+              {labels.hostKind[campaign.hostKind]}
+            </span>
           </div>
 
-          <h1 className="mt-6 max-w-[18ch] font-display text-[clamp(2.2rem,5vw,4rem)] leading-[0.92] font-black whitespace-pre-line uppercase">
+          <h1 className="audience-title mt-5 max-w-3xl whitespace-pre-line text-[#09090B]">
             {title}
           </h1>
-          <p className="mt-6 max-w-detail text-body opacity-70">{summary}</p>
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#52525B]">{summary}</p>
 
-          <div data-campaign-facts className="mt-10 grid gap-px border border-hairline bg-hairline sm:grid-cols-3">
-            <div className="bg-surface p-5">
-              <p className="font-label text-[0.68rem] tracking-[0.12em] uppercase opacity-50">{c.slotsLabel}</p>
-              <p className="mt-2 font-display text-[1.6rem] leading-none font-black">
+          <div data-campaign-facts className="mt-8 grid gap-4 sm:grid-cols-3">
+            <div className="rounded-[16px] bg-[#F4F4F5] p-5">
+              <p className="text-xs font-medium text-[#71717A]">{c.slotsLabel}</p>
+              <p className="mt-2 text-xl font-semibold tracking-[-0.02em] tabular-nums text-[#09090B]">
                 {interpolate(labels.slotsLine, { left: String(slotsLeft), slots: String(campaign.slots) })}
               </p>
             </div>
-            <div className="bg-surface p-5">
-              <p className="font-label text-[0.68rem] tracking-[0.12em] uppercase opacity-50">{c.timelineHeading}</p>
-              <p className="mt-2 font-mono text-[0.8rem]">{closeDate ? interpolate(labels.applyBy, { date: closeDate }) : '—'}</p>
-              <p className="mt-1 font-mono text-[0.8rem] opacity-60">{postDate ? interpolate(labels.postBy, { date: postDate }) : '—'}</p>
+            <div className="rounded-[16px] bg-[#F4F4F5] p-5">
+              <p className="text-xs font-medium text-[#71717A]">{c.timelineHeading}</p>
+              <p className="mt-2 text-sm font-medium tabular-nums text-[#09090B]">
+                {closeDate ? interpolate(labels.applyBy, { date: closeDate }) : '—'}
+              </p>
+              <p className="mt-1 text-sm tabular-nums text-[#52525B]">
+                {postDate ? interpolate(labels.postBy, { date: postDate }) : '—'}
+              </p>
             </div>
-            <div className="bg-surface p-5">
-              <p className="font-label text-[0.68rem] tracking-[0.12em] uppercase opacity-50">{c.reqPlatforms}</p>
-              <p className="mt-2 font-mono text-[0.8rem]">
+            <div className="rounded-[16px] bg-[#F4F4F5] p-5">
+              <p className="text-xs font-medium text-[#71717A]">{c.reqPlatforms}</p>
+              <p className="mt-2 text-sm font-medium text-[#09090B]">
                 {campaign.platforms.map((p) => labels.platform[p]).join(' · ')} · {labels.deliverable[campaign.deliverable]}
               </p>
             </div>
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             {open && slotsLeft > 0 ? (
               <a
                 href={campaignApplyPath(campaign.slug)}
                 data-campaign-apply
-                className="inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase"
+                className="audience-button text-sm"
               >
-                <TextSwap>{labels.applyCta} →</TextSwap>
+                {labels.applyCta}
               </a>
             ) : (
-              <span data-campaign-apply="closed" className="inline-block border border-hairline px-6 py-3 font-label text-label uppercase opacity-60">
+              <span
+                data-campaign-apply="closed"
+                className="inline-flex min-h-11 items-center rounded-full border border-[#09090B]/[0.08] bg-[#F4F4F5] px-5 py-2.5 text-sm font-medium text-[#71717A]"
+              >
                 {slotsLeft === 0 && open ? c.slotsFullNotice : labels.applyClosed}
               </span>
             )}
           </div>
 
-          {/* The format: the style's own example film, and the door into the studio. */}
           {style && (
-            <section data-campaign-format className="mt-16 border-t border-hairline pt-10">
-              <h2 className="font-display text-[clamp(1.4rem,2.6vw,2.1rem)] leading-[0.95] font-black uppercase">{c.formatHeading}</h2>
-              {/* Q3: while personal generation is closed the page must not promise "upload and it comes out". */}
-              <p className="mt-4 max-w-detail text-body opacity-70">{RENDER_PIPELINE_PUBLIC ? c.formatBody : c.formatBodyClosed}</p>
-              <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-start">
-                <div className="aspect-video overflow-hidden border border-hairline bg-black">
+            <section data-campaign-format className="mt-14 border-t border-[#09090B]/[0.08] pt-12">
+              <h2 className="audience-heading text-[#09090B]">{c.formatHeading}</h2>
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#52525B] sm:text-base">
+                {RENDER_PIPELINE_PUBLIC ? c.formatBody : c.formatBodyClosed}
+              </p>
+              <div className="mt-6 grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start">
+                <div
+                  className={`w-full overflow-hidden rounded-[20px] border border-[#09090B]/[0.08] bg-[#F4F4F5] ${
+                    isPortraitFormat ? 'max-w-[320px]' : 'max-w-[560px]'
+                  }`}
+                  style={{ aspectRatio: formatRatio }}
+                >
                   {style.video ? (
                     <video
                       src={style.video.src}
@@ -154,26 +193,35 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
                       loop
                       playsInline
                       preload="metadata"
-                      className="h-full w-full object-contain"
+                      className="h-full w-full object-cover"
                     />
                   ) : style.poster ? (
                     // eslint-disable-next-line @next/next/no-img-element -- public bucket object
-                    <img src={style.poster.src} alt={localize({ en: style.title, ko: style.titleKo ?? style.title }, locale)} className="h-full w-full object-cover" />
+                    <img
+                      src={style.poster.src}
+                      alt={localize({ en: style.title, ko: style.titleKo ?? style.title }, locale)}
+                      className="h-full w-full object-cover"
+                    />
                   ) : null}
                 </div>
-                <div>
-                  <p className="font-label text-[0.7rem] tracking-[0.12em] uppercase opacity-50">{c.seeStyle}</p>
-                  <p className="mt-2 font-display text-[1.3rem] leading-[1] font-black uppercase">
+                <div className="rounded-[20px] border border-[#09090B]/[0.08] bg-white p-6">
+                  <p className="text-xs font-medium text-[#71717A]">{c.seeStyle}</p>
+                  <p className="audience-subheading mt-2 text-xl text-[#09090B]">
                     {locale === 'ko' && style.titleKo ? style.titleKo : style.title}
                   </p>
-                  <div className="mt-5 flex flex-wrap gap-x-6 gap-y-3">
-                    {/* Audit P2-11: straight to this template's make section — `/{locale}/studio` 308'd
-                        to the generic listing and dropped the template. */}
-                    <a href={`${templateHref(locale, style.slug)}#make`} data-campaign-make className="text-accent font-label text-label uppercase">
-                      <TextSwap>{RENDER_PIPELINE_PUBLIC ? c.makeItCta : c.makeItCtaClosed} →</TextSwap>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <a
+                      href={`${templateHref(locale, style.slug)}#make`}
+                      data-campaign-make
+                      className="audience-button-quiet text-sm"
+                    >
+                      {RENDER_PIPELINE_PUBLIC ? c.makeItCta : c.makeItCtaClosed}
                     </a>
-                    <a href={promptHref(locale, style.slug)} className="font-label text-label uppercase opacity-70">
-                      <TextSwap>{dict.studio.seePrompt} →</TextSwap>
+                    <a
+                      href={promptHref(locale, style.slug)}
+                      className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
+                    >
+                      {dict.studio.seePrompt}
                     </a>
                   </div>
                 </div>
@@ -182,45 +230,56 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
           )}
 
           {brief && (
-            <section data-campaign-brief className="mt-16 border-t border-hairline pt-10">
-              <h2 className="font-display text-[clamp(1.4rem,2.6vw,2.1rem)] leading-[0.95] font-black uppercase">{c.briefHeading}</h2>
-              <article className="mt-6 max-w-detail">
+            <section data-campaign-brief className="mt-14 border-t border-[#09090B]/[0.08] pt-12">
+              <h2 className="audience-heading text-[#09090B]">{c.briefHeading}</h2>
+              <article className="mt-5 max-w-2xl text-sm leading-relaxed text-[#52525B] sm:text-base">
                 <Markdown source={brief} />
               </article>
             </section>
           )}
 
-          <section data-campaign-requirements className="mt-16 border-t border-hairline pt-10">
-            <h2 className="font-display text-[clamp(1.4rem,2.6vw,2.1rem)] leading-[0.95] font-black uppercase">{c.requirementsHeading}</h2>
-            <dl className="mt-6 grid max-w-detail gap-x-8 gap-y-3 font-mono text-[0.8rem] sm:grid-cols-[auto_1fr]">
+          <section data-campaign-requirements className="mt-14 border-t border-[#09090B]/[0.08] pt-12">
+            <h2 className="audience-heading text-[#09090B]">{c.requirementsHeading}</h2>
+            <dl className="mt-6 grid max-w-2xl gap-3 sm:grid-cols-2">
               {campaign.requirements.disclosure && (
-                <>
-                  <dt className="opacity-50">{c.reqDisclosureLabel}</dt>
-                  <dd className="text-accent">{c.reqDisclosure}</dd>
-                </>
+                <div className="rounded-[16px] bg-[#F4F4F5] p-4">
+                  <dt className="text-xs font-medium text-[#71717A]">{c.reqDisclosureLabel}</dt>
+                  <dd className="mt-1.5 text-sm font-semibold text-[#09090B]">{c.reqDisclosure}</dd>
+                </div>
               )}
+              <div className="rounded-[16px] bg-[#F4F4F5] p-4">
+                <dt className="text-xs font-medium text-[#71717A]">{c.reqPlatforms}</dt>
+                <dd className="mt-1.5 text-sm font-medium text-[#09090B]">
+                  {campaign.platforms.map((p) => labels.platform[p]).join(', ')}
+                </dd>
+              </div>
               {campaign.requirements.hashtags.length > 0 && (
-                <>
-                  <dt className="opacity-50">{c.reqHashtags}</dt>
-                  <dd>{campaign.requirements.hashtags.map((tag) => `#${tag}`).join(' ')}</dd>
-                </>
+                <div className="rounded-[16px] bg-[#F4F4F5] p-4">
+                  <dt className="text-xs font-medium text-[#71717A]">{c.reqHashtags}</dt>
+                  <dd className="mt-1.5 text-sm font-medium text-[#09090B]">
+                    {campaign.requirements.hashtags.map((tag) => `#${tag}`).join(' ')}
+                  </dd>
+                </div>
               )}
               {campaign.requirements.mentions.length > 0 && (
-                <>
-                  <dt className="opacity-50">{c.reqMentions}</dt>
-                  <dd>{campaign.requirements.mentions.map((m) => `@${m}`).join(' ')}</dd>
-                </>
+                <div className="rounded-[16px] bg-[#F4F4F5] p-4">
+                  <dt className="text-xs font-medium text-[#71717A]">{c.reqMentions}</dt>
+                  <dd className="mt-1.5 text-sm font-medium text-[#09090B]">
+                    {campaign.requirements.mentions.map((m) => `@${m}`).join(' ')}
+                  </dd>
+                </div>
               )}
-              <dt className="opacity-50">{c.reqPlatforms}</dt>
-              <dd>{campaign.platforms.map((p) => labels.platform[p]).join(', ')}</dd>
             </dl>
           </section>
 
-          <CampaignSteps heading={c.stepsHeading} steps={[c.step1, c.step2, c.step3, c.step4, c.step5]} />
+          <CampaignSteps
+            heading={c.stepsHeading}
+            steps={[c.step1, c.step2, c.step3, c.step4, c.step5]}
+          />
         </div>
       </main>
       <FaqSection dict={dict} locale={locale} placement="campaign" path={`/${locale}/campaigns/${slug}`} />
       <MarketingFooter locale={locale} dict={dict} />
-    </>
+    </PersonalIdentity>
   );
 }
