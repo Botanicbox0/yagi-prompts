@@ -77,6 +77,10 @@ export interface MusicDesignInput {
   durationSeconds?: number | null;
   /** Sound Studio v2: optional reference readings (`audio`, `voice`, `inspo`). */
   readings?: MusicDesignReadings | null;
+  /** Sound Studio v2 (B5): studio-made inspo lyrics checked to ensure no line is copied. */
+  inspoLyrics?: readonly string[];
+  /** Sound Studio v2 (B5): studio-made inspo titles checked to ensure no title is copied. */
+  inspoTitles?: readonly string[];
   /** Sound Studio v2: true when `lyrics` came from the customer (passed through untouched) vs studio-drafted. */
   customerLyrics?: boolean;
   /** Optional organization id for `guardRequest` (`PROMPT_GUARD_ORGS`). */
@@ -216,6 +220,53 @@ export function safeNotes(notes: string | null | undefined): string | null {
 }
 
 const squash = (text: string) => text.replace(/[\s.,!?()\[\]'"·…-]+/g, '').toLowerCase();
+
+/**
+ * Checks if any sung non-tag line (at least 4 normalized characters) in `candidateText` copies a line
+ * from any attached studio-made inspiration track (`CONTRACT-v2` §B.3 / B5b).
+ */
+export function findCopiedInspoLyricLine(
+  candidateText: string,
+  inspoLyricsList: readonly string[],
+): string | null {
+  if (!candidateText.trim() || inspoLyricsList.length === 0) return null;
+  const inspoLines = new Set<string>();
+  for (const block of inspoLyricsList) {
+    for (const raw of block.replace(/\r\n?/g, '\n').split('\n')) {
+      const cleaned = raw.replace(/\s+/g, ' ').trim();
+      if (!cleaned || /^\[[^\]]+\]$/.test(cleaned)) continue;
+      const key = squash(cleaned);
+      if (key.length >= 4) inspoLines.add(key);
+    }
+  }
+  if (inspoLines.size === 0) return null;
+
+  const candidateSquashed = squash(candidateText);
+  for (const raw of candidateText.replace(/\r\n?/g, '\n').split('\n')) {
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    if (!cleaned || /^\[[^\]]+\]$/.test(cleaned)) continue;
+    const key = squash(cleaned);
+    if (key.length >= 4 && inspoLines.has(key)) return cleaned;
+  }
+  for (const lineKey of inspoLines) {
+    if (lineKey.length >= 10 && candidateSquashed.includes(lineKey)) return lineKey;
+  }
+  return null;
+}
+
+/** Returns the matched title if `title` copies any attached studio-made inspiration track title. */
+export function findCopiedInspoTitle(
+  title: string,
+  inspoTitles: readonly string[],
+): string | null {
+  const key = squash(title);
+  if (key.length < 3 || inspoTitles.length === 0) return null;
+  for (const raw of inspoTitles) {
+    const inspoKey = squash(raw);
+    if (inspoKey.length >= 3 && inspoKey === key) return raw.trim();
+  }
+  return null;
+}
 
 /**
  * Problems in a design, for the one rewrite (empty when it may be sent). Pure. `request` (the customer's words) lets
@@ -1083,6 +1134,8 @@ export interface MusicDesignCheckContext {
   brand?: MusicDesignInput['brand'];
   words?: MusicWords | null;
   readings?: MusicDesignReadings | null;
+  inspoLyrics?: readonly string[];
+  inspoTitles?: readonly string[];
   styleMax?: number;
   /** When true, `design.lyrics` is the customer's own text (passed through byte-for-byte; never re-checked for bare tags). */
   customerLyrics?: boolean;
@@ -1213,8 +1266,11 @@ export function inspectMusicDesignForModel(
       lyrics: lyricsText,
     });
     const titleIssues = checkMusicTitle(design.title ?? '', context.prompt);
+    const copiedInspoTitle = findCopiedInspoTitle(design.title ?? '', context.inspoTitles ?? []);
+    if (copiedInspoTitle) titleIssues.push('the title must not copy an attached inspiration track title');
     // Delegate style validation directly to today's `checkMusicDesign` (zero duplicated checks or era rules).
     const styleIssues = checkMusicDesign({ style, title: PLAIN_TITLE.en }, mode, undefined, styleMax);
+    const copiedInspoLine = findCopiedInspoLyricLine(style, context.inspoLyrics ?? []);
     const pickStyleIssue = (expected: string) => styleIssues.find((msg) => msg === expected);
     const minIssue = pickStyleIssue('the style paragraph is too short');
     const maxIssue = pickStyleIssue(`the style is over ${styleMax} characters`);
@@ -1273,8 +1329,12 @@ export function inspectMusicDesignForModel(
         category: 'caption',
         rule: 'No real artist, band, or song names in style',
         support: 'official',
-        passed: !artistIssue,
-        ...(artistIssue ? { problem: artistIssue } : {}),
+        passed: !artistIssue && !copiedInspoLine,
+        ...(artistIssue
+          ? { problem: artistIssue }
+          : copiedInspoLine
+            ? { problem: 'the style must not quote lyrics from an attached inspiration track' }
+            : {}),
       },
       // [official] no written length in seconds or minutes (`checkMusicDesign` `SECONDS`, `PROMPTING-RESEARCH.md:53`)
       {
@@ -1314,6 +1374,9 @@ export function inspectMusicDesignForModel(
   const support = summarizeMinimaxSupport(context, vocal);
   const englishIssue = checkMinimaxEnglishOnly(caption, context);
   const titleIssues = checkMusicTitle(design.title ?? '', context.prompt);
+  const copiedInspoTitle = findCopiedInspoTitle(design.title ?? '', context.inspoTitles ?? []);
+  if (copiedInspoTitle) titleIssues.push('the title must not copy an attached inspiration track title');
+  const copiedInspoLine = findCopiedInspoLyricLine(caption, context.inspoLyrics ?? []);
 
   // Rule M1 [official]: Three headings `Global Metadata:`, `Vocal Details:`, `Arrangement:` present and in order (`PROMPTING-RESEARCH.md:24`).
   const headingsOk = sections !== null;
@@ -1435,8 +1498,12 @@ export function inspectMusicDesignForModel(
       category: 'caption',
       rule: 'No real artist, band, or song names in caption',
       support: 'official',
-      passed: !artistHit,
-      ...(artistHit ? { problem: 'the caption names a real artist or song' } : {}),
+      passed: !artistHit && !copiedInspoLine,
+      ...(artistHit
+        ? { problem: 'the caption names a real artist or song' }
+        : copiedInspoLine
+          ? { problem: 'the caption must not quote lyrics from an attached inspiration track' }
+          : {}),
     },
     {
       id: 'minimax_no_internal_terms',
@@ -1569,9 +1636,16 @@ export function checkMusicDesignForModel(
 function v2SunoTaskBlock(input: MusicDesignInput, mode: MusicWay, styleMax: number, readings: NormalizedReadings | null): string {
   const base = taskBlock(input, mode, styleMax);
   if (!readings) return base;
-  const readingsBullet =
-    '- Reference readings are given in `readings` (priority: customer request > audio/voice reading > inspo). Fold their musical traits into the paragraph without naming any artist or technical source.';
-  return base.replace('\n- Notes language:', `\n${readingsBullet}\n- Notes language:`);
+  const extra = [
+    '- Reference readings are given in `readings` (priority: customer request > audio/voice reading > inspo). Fold their musical traits into the paragraph without naming any artist or technical source.',
+    ...(!input.vocal && readings.audio
+      ? ['- Vocals are OFF: apply only genre, groove, instruments, and production traits from `readings.audio` (never mention vocals or singers).']
+      : []),
+    ...(readings.inspo?.length
+      ? ['- Blend the reference inspiration directions (`readings.inspo`) naturally, and never copy any title or lyric line from them.']
+      : []),
+  ].join('\n');
+  return base.replace('\n- Notes language:', `\n${extra}\n- Notes language:`);
 }
 
 function minimaxTaskBlock(input: MusicDesignInput, readings: NormalizedReadings | null): string {
@@ -1615,6 +1689,12 @@ function minimaxTaskBlock(input: MusicDesignInput, readings: NormalizedReadings 
     ...(readings
       ? [
           'Reference readings are attached in `readings` (priority: customer request > audio/voice reading > inspo). Translate their musical traits into English without naming any artist.',
+          ...(!input.vocal && readings.audio
+            ? ['Vocals are OFF: use only musical traits (genre, groove, instruments, mix) from `readings.audio`, never vocals or singers.']
+            : []),
+          ...(readings.inspo?.length
+            ? ['Blend `readings.inspo` directions cleanly and never copy any title or lyric line from inspiration tracks.']
+            : []),
         ]
       : []),
     `Notes language: ${input.locale === 'ko' ? 'Korean (해요체, one sentence)' : 'English (one sentence)'}.`,
@@ -1772,12 +1852,19 @@ export async function designMusicForModel(
     let captionProblems: string[];
     let titleProblems: string[];
     if (!isMinimax) {
-      const sunoAll = [
+      const inspoTitleHit = findCopiedInspoTitle(trimmedTitle, input.inspoTitles ?? []);
+      const inspoLyricHit = findCopiedInspoLyricLine(normalizedStyle, input.inspoLyrics ?? []);
+      const baseTitleIssues = checkMusicTitle(trimmedTitle, input.prompt);
+      const sunoStyleIssues = checkMusicDesign({ style: normalizedStyle, title: PLAIN_TITLE.en }, mode, undefined, styleMax);
+      captionProblems = [
         ...planProblems(normalizedStyle, input),
-        ...checkMusicDesign({ style: normalizedStyle, title: trimmedTitle }, mode, input.prompt, styleMax),
+        ...sunoStyleIssues,
+        ...(inspoLyricHit ? ['the style must not quote lyrics from an attached inspiration track'] : []),
       ];
-      titleProblems = checkMusicTitle(trimmedTitle, input.prompt);
-      captionProblems = sunoAll.slice(0, sunoAll.length - titleProblems.length);
+      titleProblems = [
+        ...baseTitleIssues,
+        ...(inspoTitleHit ? ['the title must not copy an attached inspiration track title'] : []),
+      ];
     } else {
       ({ captionProblems, titleProblems } = partitionMusicDesignProblemsForModel(
         modelId,
@@ -1795,6 +1882,8 @@ export async function designMusicForModel(
           brand: input.brand,
           words: input.words ?? null,
           readings: input.readings ?? null,
+          inspoLyrics: input.inspoLyrics,
+          inspoTitles: input.inspoTitles,
           styleMax,
           customerLyrics,
           source: 'model',

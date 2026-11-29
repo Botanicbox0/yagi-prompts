@@ -131,10 +131,12 @@ export function extractStoredFilmSheet(
 }
 
 async function clearAssetFilmSheetColumns(sql: SqlRunner, assetId: string, organizationId: string): Promise<void> {
+  const preserveConsentExpr =
+    "case when film_sheets ? 'sound:consent' then jsonb_build_object('sound:consent', film_sheets -> 'sound:consent') else null end";
   try {
     await sql.query(
       `update brand_studio_assets
-          set film_sheets = null,
+          set film_sheets = ${preserveConsentExpr},
               film_sheets_updated_at = null,
               film_sheets_expires_at = null
         where id = $1 and organization_id = $2`,
@@ -144,7 +146,7 @@ async function clearAssetFilmSheetColumns(sql: SqlRunner, assetId: string, organ
     if (!isMissingColumn(error)) throw error;
     try {
       await sql.query(
-        'update brand_studio_assets set film_sheets = null where id = $1 and organization_id = $2',
+        `update brand_studio_assets set film_sheets = ${preserveConsentExpr} where id = $1 and organization_id = $2`,
         [assetId, organizationId],
       );
     } catch (innerError) {
@@ -278,7 +280,11 @@ export async function sweepExpiredFilmSheets(sql: SqlRunner, now: Date = new Dat
   try {
     const result = await sql.query<{ id: string }>(
       `update brand_studio_assets
-          set film_sheets = null,
+          set film_sheets = case
+                when film_sheets ? 'sound:consent'
+                  then jsonb_build_object('sound:consent', film_sheets -> 'sound:consent')
+                else null
+              end,
               film_sheets_updated_at = null,
               film_sheets_expires_at = null
         where film_sheets is not null
@@ -335,6 +341,7 @@ export async function purgeProjectFilmSheets(
         `update brand_studio_assets a
             set ${setClause}
           where a.organization_id = $1
+            and a.kind = 'video'
             and a.id = any($2::uuid[])
             and a.film_sheets is not null
             and not exists (
@@ -356,6 +363,7 @@ export async function purgeProjectFilmSheets(
       `update brand_studio_assets a
           set ${setClause}
         where a.organization_id = $1
+          and a.kind = 'video'
           and a.id = any($2::uuid[])
           and a.film_sheets is not null
         returning a.id`,

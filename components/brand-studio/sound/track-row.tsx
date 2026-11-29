@@ -86,6 +86,7 @@ export function TrackRow(props: {
   canCreate: boolean;
   /** The composer holds the screen's accent button: the row's main action is ink-filled instead. */
   primaryInk: boolean;
+  sentAttachmentsLabel?: string;
   onToggleOpen: () => void;
   actions: RowActions;
 }) {
@@ -217,6 +218,16 @@ export function TrackRow(props: {
             <div className={s.sent} data-sound-sent>
               <span className={s.lyricsLabel}>{copy.architect.yourWords}</span>
               <p className={s.sungText}>{track.prompt}</p>
+              {track.attachments?.length && props.sentAttachmentsLabel ? (
+                <div data-sound-sent-attachments>
+                  <span className={s.lyricsLabel}>{props.sentAttachmentsLabel}</span>
+                  <p className={s.sungText}>
+                    {track.attachments
+                      .map((att) => att.name || att.summary || att.purpose)
+                      .join(' · ')}
+                  </p>
+                </div>
+              ) : null}
               <span className={s.lyricsLabel}>{copy.architect.sentLabel}</span>
               <p className={s.sungText}>{track.sent}</p>
             </div>

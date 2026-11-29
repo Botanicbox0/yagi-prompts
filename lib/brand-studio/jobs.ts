@@ -65,6 +65,8 @@ export const FREE_INTEL_LIMITS = {
   lyricsPerMinute: 6,
   /** The existing-lyrics judgment before a music run is reserved (lib/brand-studio/sound/music-jobs.ts, §12.5). */
   lyricsJudgePerMinute: 12,
+  /** `sound.read` (lib/brand-studio/sound/reading-op.ts): reference audio / voice listening call per org. */
+  soundReadPerMinute: 10,
 } as const;
 
 const freeIntelBuckets = new Map<string, number[]>();

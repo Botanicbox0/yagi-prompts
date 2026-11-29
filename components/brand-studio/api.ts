@@ -35,6 +35,8 @@ import {
   type StudioLyricsDraft,
   type MusicDesignSchema,
   type StudioMusicDesign,
+  type SoundReadSchema,
+  type StudioSoundReading,
   type FilmAnalyzeSchema,
   type ImageJobGroupSchema,
   type JobAssignProjectSchema,
@@ -104,6 +106,7 @@ export interface StudioOps {
   "output.waveform": [z.input<typeof OutputWaveformSchema>, StudioDone];
   "lyrics.draft": [z.input<typeof LyricsDraftSchema>, StudioLyricsDraft];
   "music.design": [z.input<typeof MusicDesignSchema>, StudioMusicDesign];
+  "sound.read": [z.input<typeof SoundReadSchema>, StudioSoundReading];
   "output.edit.reserve": [z.input<typeof OutputEditReserveSchema> & BrandProjectFilingInput, StudioOutputEditReserved];
   "output.edit.complete": [z.input<typeof OutputEditCompleteSchema> & BrandProjectFilingInput, StudioOutputEditSaved];
 }

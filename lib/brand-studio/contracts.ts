@@ -672,6 +672,89 @@ export const MusicDesignSchema = z
 
 export const MUSIC_MODEL_IDS = ['suno-v6', 'suno-v6-wild', 'minimax-music-3'] as const;
 
+/** Default false while founder decides on `+ 보이스` (`CONTRACT-v2.md` §B.3, §F.2). */
+export const SOUND_VOICE_ATTACHMENT_ENABLED = false;
+export const SOUND_UPLOAD_CONSENT_VERSION = '2026-11-28';
+
+export const SOUND_READING_PURPOSES = ['audio', 'voice'] as const;
+export type SoundReadingPurpose = (typeof SOUND_READING_PURPOSES)[number];
+
+export const SOUND_ATTACHMENT_PURPOSES = ['audio', 'voice', 'inspo'] as const;
+export type SoundAttachmentPurpose = (typeof SOUND_ATTACHMENT_PURPOSES)[number];
+
+export interface AudioReading {
+  genre: string;
+  tempoFeel: string;
+  bpmEstimate: number | null;
+  bpmConfidence: 'high' | 'low';
+  groove: string;
+  instruments: string[];
+  mood: string;
+  production: string;
+  hasVocals: boolean;
+  vocalLanguage: 'ko' | 'en' | 'other' | 'none';
+  vocalGender: 'female' | 'male' | 'mixed' | 'unknown';
+}
+
+export interface VoiceReading {
+  gender: 'female' | 'male' | 'unknown';
+  register: 'soprano' | 'alto' | 'mezzo' | 'tenor' | 'baritone' | 'bass' | 'mid';
+  timbre: string;
+  delivery: string;
+  language: 'ko' | 'en' | 'other';
+}
+
+export interface SoundReadingView {
+  purpose: SoundReadingPurpose;
+  version: string;
+  summary: { ko: string; en: string };
+  audio?: AudioReading;
+  voice?: VoiceReading;
+}
+
+export const SoundReadSchema = z
+  .object({
+    organizationId: Id,
+    assetId: Id,
+    purpose: z.enum(SOUND_READING_PURPOSES),
+    consent: z
+      .object({
+        confirmed: z.literal(true),
+        version: z.string().trim().min(1).max(40),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type SoundReadInput = z.infer<typeof SoundReadSchema>;
+
+export type StudioSoundReading = {
+  ok: true;
+  reading: SoundReadingView;
+  cached: boolean;
+};
+
+export const MusicAttachmentItemSchema = z
+  .object({
+    purpose: z.enum(SOUND_ATTACHMENT_PURPOSES),
+    assetId: Id.optional(),
+    outputId: Id.optional(),
+  })
+  .strict()
+  .superRefine((item, ctx) => {
+    const hasAsset = item.assetId !== undefined;
+    const hasOutput = item.outputId !== undefined;
+    if (hasAsset === hasOutput) {
+      ctx.addIssue({ code: 'custom', message: 'exactly one of assetId or outputId is required' });
+    }
+    if ((item.purpose === 'audio' || item.purpose === 'voice') && !hasAsset) {
+      ctx.addIssue({ code: 'custom', path: ['assetId'], message: 'audio and voice attachments require an assetId' });
+    }
+  });
+export type MusicAttachmentItem = z.infer<typeof MusicAttachmentItemSchema>;
+
+export const MusicAttachmentsSchema = z.array(MusicAttachmentItemSchema).max(5);
+
 export const MusicDesignReadingsSchema = z
   .object({
     audio: z.string().trim().min(1).max(500).optional(),
@@ -707,6 +790,7 @@ export const MusicDesignV2Schema = z
     bpm: z.number().int().min(60).max(160).optional(),
     lyricsBy: z.object({ flow: z.enum(['topic', 'polish']), model: z.string().max(40) }).strict().optional(),
     readings: MusicDesignReadingsSchema.optional(),
+    attachments: MusicAttachmentsSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -998,6 +1082,7 @@ export const STUDIO_OPERATIONS = [
   'output.waveform',
   'lyrics.draft',
   'music.design',
+  'sound.read',
   'output.edit.reserve',
   'output.edit.complete',
 ] as const;
@@ -1170,6 +1255,13 @@ export interface StudioJobView {
     targetSeconds?: number | null;
     composerMode?: 'simple' | 'advanced';
     durationSeconds?: number | null;
+    attachments?: Array<{
+      purpose: 'audio' | 'voice' | 'inspo';
+      assetId?: string;
+      outputId?: string;
+      name?: string;
+      summary?: string;
+    }>;
   };
   /** Present when a MiniMax blank-lyrics vocal run ended `failed` at 0 credits because its lyric draft or existing-lyrics check failed. */
   lyricsDraftFailed?: LyricsDraftFailureReason;

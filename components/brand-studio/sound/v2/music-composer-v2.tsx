@@ -9,8 +9,15 @@
  *  - Credits come strictly from `musicQuoteForModel` + `creditsOf` (zero client price tables).
  */
 import { useEffect, useId, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import {
+  SOUND_VOICE_ATTACHMENT_ENABLED,
+  type MusicAttachmentItem,
+  type SoundReadingPurpose,
+  type SoundReadingView,
+} from '@/lib/brand-studio/contracts';
 import { creditsOf, formatCredits } from '@/lib/brand-studio/credits';
 import { musicEngineOfModel, type MusicModelId } from '@/lib/brand-studio/sound/engine';
+import type { SoundTrackView } from '@/lib/brand-studio/sound/library';
 import { defaultStructure, LYRICS_LIMITS, ownLyrics } from '@/lib/brand-studio/sound/lyrics';
 import { MUSIC_LIMITS, musicQuoteForModel } from '@/lib/brand-studio/sound/music-limits';
 import { namedArtist } from '@/lib/brand-studio/sound/names';
@@ -21,14 +28,15 @@ import type { StudioSoundV2Copy } from '@/messages/studio-sound-v2';
 import { StudioIcon } from '../../icons';
 import type { ComposerDesign, LyricsDraftRequest } from '../composer';
 import type { LyricsVideo } from '../lyrics-kit';
+import { AttachRow, type AttachedInspoChip, type AttachedReferenceChip } from './attach-row';
 import v2s from './composer-v2.module.css';
 import { LyricsCard } from './lyrics-card';
 import { isMusicModelId, readStoredSoundModel, SoundModelMenu, writeStoredSoundModel } from './model-menu';
 import { MoreOptionsCard, type MinimaxLengthMode, type SunoLengthChoice } from './more-options-card';
 import { StylesCard } from './styles-card';
 
-/** B4 keeps the attach row unmounted; B5 flips this single constant when audio/inspo/voice ship. */
-export const SOUND_ATTACHMENTS_OPEN = false;
+/** Flipped to true in B5 for the reference audio, voice, and inspo attach row. */
+export const SOUND_ATTACHMENTS_OPEN = true;
 
 export type ComposerV2Mode = 'simple' | 'advanced';
 
@@ -76,6 +84,7 @@ export interface ComposerV2StateInput {
   lyricsBy?: { flow: 'topic' | 'polish'; model: string };
   bpm?: number;
   designed?: { style: string; title?: string };
+  attachments?: MusicAttachmentItem[];
 }
 
 export function soundMusicV2CreateInput(
@@ -123,6 +132,7 @@ export function soundMusicV2CreateInput(
       : {}),
     ...(videoId ? { videoAssetId: videoId } : {}),
     ...(!isSimple && input.architect && input.designed ? { designed: input.designed } : {}),
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
   };
 }
 
@@ -162,6 +172,7 @@ export function soundMusicV2DesignInput(
       ? { durationSeconds: Math.min(75, Math.max(1, Math.round(input.minimaxDuration))) }
       : {}),
     ...(videoId ? { videoAssetId: videoId } : {}),
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     ...(input.avoid ? { avoid: true } : {}),
   };
 }
@@ -179,11 +190,16 @@ export function MusicComposerV2({
   showExamples,
   maxMode,
   videos,
+  libraryTracks = [],
+  audioMaxMb = 15,
+  voiceAttachmentEnabled = SOUND_VOICE_ATTACHMENT_ENABLED,
   error,
   onClearError,
   onCreate,
   onDesign,
   onDraft,
+  onUploadAudio,
+  onReadSound,
 }: {
   composerRef?: RefObject<ComposerV2Handle | null>;
   organizationId: string;
@@ -197,6 +213,9 @@ export function MusicComposerV2({
   showExamples: boolean;
   maxMode: boolean;
   videos: readonly LyricsVideo[];
+  libraryTracks?: readonly SoundTrackView[];
+  audioMaxMb?: number;
+  voiceAttachmentEnabled?: boolean;
   error: string | null;
   onClearError: () => void;
   onCreate: (payload: ReturnType<typeof soundMusicV2CreateInput>, quotedCredits: number) => void;
@@ -206,6 +225,16 @@ export function MusicComposerV2({
   onDraft: (
     request: LyricsDraftRequest,
   ) => Promise<{ lyrics: string; model: string; bpm?: number } | { error: string } | { allowanceCode: 'allowance_closed' | 'allowance_exhausted' }>;
+  onUploadAudio?: (file: File) => Promise<{ assetId: string; name: string } | { error: string }>;
+  onReadSound?: (input: {
+    assetId: string;
+    purpose: SoundReadingPurpose;
+    consent?: { confirmed: true; version: string };
+  }) => Promise<
+    | { reading: SoundReadingView; cached: boolean }
+    | { error: string; code?: string }
+    | { allowanceCode: 'allowance_closed' | 'allowance_exhausted' }
+  >;
 }) {
   const [model, setModel] = useState<MusicModelId>('suno-v6');
   const [composerMode, setComposerMode] = useState<ComposerV2Mode>('simple');
@@ -227,6 +256,9 @@ export function MusicComposerV2({
   const [drafting, setDrafting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [designAsked, setDesignAsked] = useState<{ avoid: boolean } | null>(null);
+  const [audioRef, setAudioRef] = useState<AttachedReferenceChip | null>(null);
+  const [voiceRef, setVoiceRef] = useState<AttachedReferenceChip | null>(null);
+  const [inspoRefs, setInspoRefs] = useState<AttachedInspoChip[]>([]);
   const simpleField = useRef<HTMLTextAreaElement | null>(null);
   const hintId = useId();
   const errorId = useId();
@@ -285,6 +317,25 @@ export function MusicComposerV2({
     if (error) onClearError();
   };
 
+  const activeReadyAttachments = (): MusicAttachmentItem[] | undefined => {
+    const out: MusicAttachmentItem[] = [];
+    if (audioRef?.status === 'ready') {
+      out.push({ purpose: 'audio', assetId: audioRef.assetId });
+    }
+    if (voiceAttachmentEnabled && vocal && voiceRef?.status === 'ready') {
+      out.push({ purpose: 'voice', assetId: voiceRef.assetId });
+    }
+    if (!isSimple) {
+      for (const item of inspoRefs) {
+        if (item.status !== 'ready') continue;
+        if (item.outputId) out.push({ purpose: 'inspo', outputId: item.outputId });
+        else if (item.assetId) out.push({ purpose: 'inspo', assetId: item.assetId });
+      }
+    }
+    return out.length > 0 ? out : undefined;
+  };
+  const readyAttachments = activeReadyAttachments();
+
   const designKey = JSON.stringify([
     model,
     composerMode,
@@ -298,6 +349,7 @@ export function MusicComposerV2({
     selectedVideo?.assetId ?? null,
     architect,
     effectiveCareful,
+    readyAttachments ?? null,
   ]);
   const designKeyRef = useRef(designKey);
   designKeyRef.current = designKey;
@@ -323,6 +375,7 @@ export function MusicComposerV2({
     minimaxLengthMode,
     minimaxDuration,
     videoAssetId: activeVideoAssetId,
+    ...(readyAttachments ? { attachments: readyAttachments } : {}),
     ...(lyricsBy ? { lyricsBy } : {}),
     ...(draftBpm ? { bpm: draftBpm } : {}),
     ...(designed ? { designed: { style: designed.style, ...(designed.title ? { title: designed.title } : {}) } } : {}),
@@ -464,7 +517,120 @@ export function MusicComposerV2({
     setLyricsBy(null);
     setDraftBpm(null);
     setDesigned(null);
+    setAudioRef(null);
+    setVoiceRef(null);
+    setInspoRefs([]);
     clearErrors();
+  };
+
+  const runRead = async (
+    purpose: 'audio' | 'voice' | 'inspo',
+    target: { key?: string; assetId: string; name: string; consent?: { confirmed: true; version: string } },
+  ) => {
+    const readPurpose: SoundReadingPurpose = purpose === 'voice' ? 'voice' : 'audio';
+    if (!onReadSound) {
+      if (purpose === 'audio') setAudioRef({ assetId: target.assetId, name: target.name, status: 'failed' });
+      else if (purpose === 'voice') setVoiceRef({ assetId: target.assetId, name: target.name, status: 'failed' });
+      else if (target.key) {
+        setInspoRefs((all) => all.map((i) => (i.key === target.key ? { ...i, status: 'failed' } : i)));
+      }
+      return;
+    }
+    const answer = await onReadSound({
+      assetId: target.assetId,
+      purpose: readPurpose,
+      ...(target.consent ? { consent: target.consent } : {}),
+    });
+    const needsConsent = 'error' in answer && answer.code === 'invalid' && !target.consent;
+    const updateRef = (
+      set: (updater: (cur: AttachedReferenceChip | null) => AttachedReferenceChip | null) => void,
+    ) => {
+      set((current) => {
+        if (!current || current.assetId !== target.assetId) return current;
+        if ('reading' in answer) {
+          return { assetId: target.assetId, name: target.name, status: 'ready', reading: answer.reading, consent: target.consent };
+        }
+        return {
+          assetId: target.assetId,
+          name: target.name,
+          status: 'failed',
+          consent: target.consent,
+          ...(needsConsent ? { needsConsent: true } : {}),
+        };
+      });
+    };
+    if (purpose === 'audio') updateRef(setAudioRef);
+    else if (purpose === 'voice') updateRef(setVoiceRef);
+    else if (target.key) {
+      setInspoRefs((all) =>
+        all.map((item) => {
+          if (item.key !== target.key) return item;
+          return 'reading' in answer
+            ? { ...item, status: 'ready', reading: answer.reading, consent: target.consent }
+            : { ...item, status: 'failed', ...(needsConsent ? { needsConsent: true } : {}) };
+        }),
+      );
+    }
+  };
+
+  const handlePickLibraryAudio = (track: SoundTrackView, purpose: 'audio' | 'voice') => {
+    if (!track.assetId) return;
+    const chip: AttachedReferenceChip = {
+      assetId: track.assetId,
+      name: track.displayName ?? track.key,
+      status: 'loading',
+    };
+    if (purpose === 'audio') setAudioRef(chip);
+    else setVoiceRef(chip);
+    void runRead(purpose, { assetId: track.assetId, name: chip.name });
+  };
+
+  const handleUploadReferenceAudio = async (
+    file: File,
+    purpose: 'audio' | 'voice',
+    consent: { confirmed: true; version: string },
+  ): Promise<{ ok: true } | { error: string }> => {
+    if (!onUploadAudio) return { error: v2Copy.attach.uploadFailed };
+    const uploaded = await onUploadAudio(file);
+    if ('error' in uploaded) return { error: uploaded.error };
+    const chip: AttachedReferenceChip = {
+      assetId: uploaded.assetId,
+      name: uploaded.name,
+      status: 'loading',
+      consent,
+    };
+    if (purpose === 'audio') setAudioRef(chip);
+    else setVoiceRef(chip);
+    void runRead(purpose, { assetId: uploaded.assetId, name: uploaded.name, consent });
+    return { ok: true };
+  };
+
+  const handlePickInspo = (track: SoundTrackView) => {
+    if (inspoRefs.length >= 3 || inspoRefs.some((i) => i.key === track.key)) return;
+    if (track.outputId) {
+      setInspoRefs((all) => [
+        ...all.slice(0, 2),
+        {
+          key: track.key,
+          outputId: track.outputId!,
+          ...(track.assetId ? { assetId: track.assetId } : {}),
+          name: track.displayName ?? track.key,
+          isMadeHere: true,
+          status: 'ready',
+        },
+      ]);
+      return;
+    }
+    if (!track.assetId) return;
+    const item: AttachedInspoChip = {
+      key: track.key,
+      assetId: track.assetId,
+      name: track.displayName ?? track.key,
+      isMadeHere: false,
+      status: 'loading',
+    };
+    setInspoRefs((all) => [...all.slice(0, 2), item]);
+    void runRead('inspo', { key: track.key, assetId: track.assetId, name: item.name });
   };
 
   const handleDraftLyrics = async (topic: string): Promise<{ ok: true } | { error: string }> => {
@@ -537,8 +703,48 @@ export function MusicComposerV2({
         <SoundModelMenu value={model} copy={v2Copy.models} disabled={busy} onChange={selectModel} />
       </div>
 
-      {/* Row 2 (attach row) is intentionally NOT rendered while SOUND_ATTACHMENTS_OPEN === false (B5). */}
-      {SOUND_ATTACHMENTS_OPEN ? null : null}
+      {/* Row 2: Attach row (renders when SOUND_ATTACHMENTS_OPEN === true) */}
+      {SOUND_ATTACHMENTS_OPEN ? (
+        <AttachRow
+          composerMode={composerMode}
+          instrumental={instrumental}
+          voiceEnabled={voiceAttachmentEnabled}
+          locale={locale}
+          copy={v2Copy.attach}
+          libraryTracks={libraryTracks}
+          audioMaxMb={audioMaxMb}
+          audioRef={audioRef}
+          voiceRef={voiceRef}
+          inspoRefs={inspoRefs}
+          onPickLibraryAudio={handlePickLibraryAudio}
+          onUploadAudio={handleUploadReferenceAudio}
+          onPickInspo={handlePickInspo}
+          onRetryAudio={(consent) => {
+            if (!audioRef) return;
+            const nextConsent = consent ?? audioRef.consent;
+            setAudioRef({ ...audioRef, status: 'loading', needsConsent: false, consent: nextConsent });
+            void runRead('audio', { assetId: audioRef.assetId, name: audioRef.name, consent: nextConsent });
+          }}
+          onRetryVoice={(consent) => {
+            if (!voiceRef) return;
+            const nextConsent = consent ?? voiceRef.consent;
+            setVoiceRef({ ...voiceRef, status: 'loading', needsConsent: false, consent: nextConsent });
+            void runRead('voice', { assetId: voiceRef.assetId, name: voiceRef.name, consent: nextConsent });
+          }}
+          onRetryInspo={(key, consent) => {
+            const target = inspoRefs.find((i) => i.key === key);
+            if (!target?.assetId) return;
+            const nextConsent = consent ?? target.consent;
+            setInspoRefs((all) =>
+              all.map((i) => (i.key === key ? { ...i, status: 'loading', needsConsent: false, consent: nextConsent } : i)),
+            );
+            void runRead('inspo', { key, assetId: target.assetId, name: target.name, consent: nextConsent });
+          }}
+          onRemoveAudio={() => setAudioRef(null)}
+          onRemoveVoice={() => setVoiceRef(null)}
+          onRemoveInspo={(key) => setInspoRefs((all) => all.filter((i) => i.key !== key))}
+        />
+      ) : null}
 
       {isSimple ? (
         <div className={v2s.simpleBody} data-sound-simple>

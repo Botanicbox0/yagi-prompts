@@ -145,6 +145,7 @@ function v2MusicJobView(row: JobRow, outputs: OutputRow[], media: StudioMediaSto
         ...base.music,
         ...(m?.composerMode ? { composerMode: m.composerMode } : {}),
         ...(m?.durationSeconds !== undefined ? { durationSeconds: m.durationSeconds } : {}),
+        ...(m?.attachments?.length ? { attachments: m.attachments } : {}),
       }
     : undefined;
   return {

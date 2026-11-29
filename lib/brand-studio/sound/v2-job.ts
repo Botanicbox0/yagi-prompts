@@ -27,6 +27,7 @@ export function isV2MusicJob(job: MusicJobLike): boolean {
     m?.titleSource !== undefined ||
     m?.durationSeconds !== undefined ||
     m?.durationSource !== undefined ||
+    Boolean(m?.attachments?.length) ||
     Boolean(job.work?.lyricsDraftFailed) ||
     Boolean(job.work?.minimaxDraft)
   );

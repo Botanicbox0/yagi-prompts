@@ -19,6 +19,7 @@ import {
   designMusic,
   designMusicForModel,
   fallbackDesignForModel,
+  findCopiedInspoLyricLine,
   markMinimaxLyrics,
   minimaxFallbackDesign,
   MUSIC_PROFILE_VERSION,
@@ -88,6 +89,8 @@ export function musicDesignInputOf(job: Pick<JobRow, 'prompt' | 'params' | 'orga
     ...(m.targetSeconds !== undefined ? { targetSeconds: m.targetSeconds } : {}),
     ...(m.durationSeconds !== undefined ? { durationSeconds: m.durationSeconds } : {}),
     ...(m.readings ? { readings: m.readings } : {}),
+    ...(m.inspoLyrics?.length ? { inspoLyrics: m.inspoLyrics } : {}),
+    ...(m.inspoTitles?.length ? { inspoTitles: m.inspoTitles } : {}),
     ...(job.organization_id ? { organizationId: job.organization_id } : {}),
   };
 }
@@ -191,7 +194,12 @@ function minimaxStanzasText(answer: unknown): string {
     .join('\n\n');
 }
 
-function minimaxDraftProblems(req: LyricsRequest, text: string, bpm: number): { hard: string[]; soft: string[] } {
+function minimaxDraftProblems(
+  req: LyricsRequest,
+  text: string,
+  bpm: number,
+  inspoLyrics?: readonly string[],
+): { hard: string[]; soft: string[] } {
   const maxChars = minimaxMusic3Sunra.capabilities.limits.lyrics;
   const input: LyricCheckInput = {
     lyrics: text,
@@ -208,6 +216,9 @@ function minimaxDraftProblems(req: LyricsRequest, text: string, bpm: number): { 
   if (text.replace(/\r\n?/g, '\n').length > maxChars) {
     hard.push(`over ${maxChars} characters`);
   }
+  if (inspoLyrics?.length && findCopiedInspoLyricLine(text, inspoLyrics)) {
+    hard.push('must not copy any lyric line from an attached inspiration track');
+  }
   if (req.flow === 'topic' && !input.stanzaLines) {
     const count = text ? text.split(/\n\s*\n/).length : 0;
     const want = STANZAS[req.structure];
@@ -222,7 +233,7 @@ async function writeMinimaxLyrics(
   config: GeminiConfig,
   fetchImpl: typeof fetch,
   log?: (event: string, detail: Record<string, unknown>) => void,
-  options: { callMs?: number; deadline?: number } = {},
+  options: { callMs?: number; deadline?: number; inspoLyrics?: readonly string[] } = {},
 ): Promise<{ text: string; bpm: number } | null> {
   const deadline = options.deadline ?? Date.now() + LYRICS_TIMEOUTS.totalMs;
   let problems: string[] = [];
@@ -242,7 +253,7 @@ async function writeMinimaxLyrics(
     });
     const text = minimaxStanzasText(answer);
     const bpm = draftBpm(req, (answer as { bpm?: unknown })?.bpm);
-    const found = minimaxDraftProblems(req, text, bpm);
+    const found = minimaxDraftProblems(req, text, bpm, options.inspoLyrics);
     if (found.hard.length === 0 && (found.soft.length === 0 || attempt === 1)) return { text, bpm };
     kept = found.hard.length === 0 ? { text, bpm } : null;
     problems = [...found.hard, ...found.soft];
@@ -256,6 +267,7 @@ export async function writeMinimaxLyricsWithFallback(
   config: GeminiConfig,
   fetchImpl: typeof fetch,
   log?: (event: string, detail: Record<string, unknown>) => void,
+  inspoLyrics?: readonly string[],
 ): Promise<WrittenLyrics> {
   const deadline = Date.now() + LYRICS_TIMEOUTS.totalMs;
   const as = (written: { text: string; bpm: number } | null, model: string): WrittenLyrics => ({
@@ -264,13 +276,13 @@ export async function writeMinimaxLyricsWithFallback(
     model,
   });
   try {
-    return as(await writeMinimaxLyrics(req, config, fetchImpl, log, { callMs: LYRICS_TIMEOUTS.firstCallMs, deadline }), config.model);
+    return as(await writeMinimaxLyrics(req, config, fetchImpl, log, { callMs: LYRICS_TIMEOUTS.firstCallMs, deadline, inspoLyrics }), config.model);
   } catch (error) {
     if (config.model === LYRICS_FALLBACK_MODEL || !isTransportFailure(error)) throw error;
     if (deadline - Date.now() < LYRICS_TIMEOUTS.minCallMs) throw error;
     log?.('studio_lyrics_fallback_model', { from: config.model, to: LYRICS_FALLBACK_MODEL, message: error instanceof Error ? error.message.slice(0, 120) : 'unknown' });
     const fast = { ...config, model: LYRICS_FALLBACK_MODEL };
-    return as(await writeMinimaxLyrics(req, fast, fetchImpl, log, { callMs: LYRICS_TIMEOUTS.fallbackCallMs, deadline }), LYRICS_FALLBACK_MODEL);
+    return as(await writeMinimaxLyrics(req, fast, fetchImpl, log, { callMs: LYRICS_TIMEOUTS.fallbackCallMs, deadline, inspoLyrics }), LYRICS_FALLBACK_MODEL);
   }
 }
 
@@ -325,7 +337,7 @@ async function draftMinimaxLyrics(deps: StudioDeps, job: JobRow): Promise<Drafte
 
   let written: WrittenLyrics;
   try {
-    written = await writeMinimaxLyricsWithFallback(req, config, deps.intelDeps.fetch, deps.log);
+    written = await writeMinimaxLyricsWithFallback(req, config, deps.intelDeps.fetch, deps.log, m.inspoLyrics);
   } catch (error) {
     deps.log?.('studio_minimax_lyrics_draft_failed', {
       jobId: job.id,
@@ -349,6 +361,11 @@ async function draftMinimaxLyrics(deps: StudioDeps, job: JobRow): Promise<Drafte
 
   if (namedArtist(lyrics)) {
     deps.log?.('studio_minimax_lyrics_draft_failed', { jobId: job.id, reason: 'unusable' });
+    throw new PrepareFailure('failed', MINIMAX_LYRICS_DRAFT_FAILED_DETAIL);
+  }
+
+  if (m.inspoLyrics?.length && findCopiedInspoLyricLine(rawLyrics, m.inspoLyrics)) {
+    deps.log?.('studio_minimax_lyrics_draft_failed', { jobId: job.id, reason: 'inspo_lyric_copy' });
     throw new PrepareFailure('failed', MINIMAX_LYRICS_DRAFT_FAILED_DETAIL);
   }
 

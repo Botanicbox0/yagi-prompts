@@ -25,6 +25,7 @@ import { ownLyrics } from './lyrics';
 import { designInputOf, V2_MUSIC_FIELDS, wordsText } from './music-jobs';
 import { namedArtist } from './names';
 import { designForDeps, designForDepsV2 } from './prepare-music';
+import { resolveMusicAttachments } from './reading-op';
 import { parseRequestedSeconds } from './requested-seconds';
 import { videoFitOf, videoStructure, videoTargetSeconds } from './video-fit';
 
@@ -78,7 +79,17 @@ async function designMusicPreviewV2(
             })
           : null;
         if (v.videoAssetId && !video) throw new StudioDenied('invalid');
-        return { ok: true as const, name: seat.organizationName, video };
+        const resolved = v.attachments?.length
+          ? await resolveMusicAttachments(sql, {
+              organizationId: v.organizationId,
+              attachments: v.attachments,
+              vocal: v.vocal,
+              composerMode: v.composerMode,
+              locale: viewer.locale === 'en' ? 'en' : 'ko',
+              now,
+            })
+          : null;
+        return { ok: true as const, name: seat.organizationName, video, resolved };
       } catch (error) {
         if (
           error instanceof StudioDenied &&
@@ -96,7 +107,14 @@ async function designMusicPreviewV2(
   if (v.title && namedArtist(v.title)) return { ok: false, code: 'invalid', blocked: 'name' };
   if (v.vocal && v.lyrics && namedArtist(v.lyrics)) return { ok: false, code: 'invalid', blocked: 'lyrics' };
   if (v.words && namedArtist(wordsText(v.words))) return { ok: false, code: 'invalid', blocked: 'name' };
-  if (v.readings && namedArtist(readingsText(v.readings, v.vocal))) return { ok: false, code: 'invalid', blocked: 'name' };
+  const mergedReadings =
+    gate.resolved && (gate.resolved.readings.audio || gate.resolved.readings.voice || gate.resolved.readings.inspo)
+      ? { ...v.readings, ...gate.resolved.readings }
+      : v.readings;
+
+  if (mergedReadings && namedArtist(readingsText(mergedReadings, v.vocal))) {
+    return { ok: false, code: 'invalid', blocked: 'name' };
+  }
   if (v.careful === true && (v.model === 'minimax-music-3' || deps.env.soundMaxMode !== true)) return failure('invalid');
   if (!takeFreeIntelSlot(`music-design:${v.organizationId}`, FREE_INTEL_LIMITS.enhancePerMinute, now.getTime())) {
     return failure('too_many_running');
@@ -127,7 +145,9 @@ async function designMusicPreviewV2(
     ...baseInput,
     ...(v.model === 'minimax-music-3' ? { plan: null, durationSeconds: resolvedMinimaxDuration } : { targetSeconds: resolvedSunoTarget ?? null }),
     ...(v.composerMode ? { composerMode: v.composerMode } : {}),
-    ...(v.readings ? { readings: v.readings } : {}),
+    ...(mergedReadings ? { readings: mergedReadings } : {}),
+    ...(gate.resolved?.inspoLyrics.length ? { inspoLyrics: gate.resolved.inspoLyrics } : {}),
+    ...(gate.resolved?.inspoTitles.length ? { inspoTitles: gate.resolved.inspoTitles } : {}),
     ...(v.avoid ? { avoid: true } : {}),
     ...(gate.video ? { video: gate.video, structure: v.structure ?? videoStructure(gate.video) } : {}),
     customerLyrics: Boolean(v.vocal && ownLyrics(v.lyrics)),

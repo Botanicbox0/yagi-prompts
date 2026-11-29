@@ -414,6 +414,51 @@ export function SoundStudio(props: SoundStudioProps) {
     return { error: request.flow === 'polish' ? copy.lyricsKit.polishFailed : copy.composer.draftFailed };
   };
 
+  const uploadReferenceAudio = async (file: File): Promise<{ assetId: string; name: string } | { error: string }> => {
+    const result = await api.upload(file, {
+      measure: measureInBrowser,
+      ...(openBrandProjectId ? { brandProjectId: openBrandProjectId } : {}),
+    });
+    if (isFailure(result)) {
+      if (
+        spineCtx &&
+        (await handleNotFoundForOpenProject({
+          code: result.code,
+          openProjectId: openBrandProjectId,
+          listProjects: () => api.listBrandProjects(),
+          onProjectGone: (goneId) => spineCtx.markProjectGone(goneId),
+        }))
+      ) {
+        return { error: v2Copy?.attach.uploadFailed ?? copy.upload.failed };
+      }
+      return { error: v2Copy?.attach.uploadFailed ?? copy.upload.failed };
+    }
+    if (result.asset.kind !== 'audio') {
+      return { error: v2Copy?.attach.uploadFailed ?? copy.upload.failed };
+    }
+    const [row] = soundTracks(organizationId, [result.asset], []);
+    if (row) setFiles((all) => [row, ...all.filter((t) => t.key !== row.key)]);
+    return { assetId: result.asset.id, name: result.asset.name };
+  };
+
+  const readSoundV2 = async (input: {
+    assetId: string;
+    purpose: 'audio' | 'voice';
+    consent?: { confirmed: true; version: string };
+  }) => {
+    const answer = await api.call('sound.read', { organizationId, ...input });
+    if (!isFailure(answer)) return { reading: answer.reading, cached: answer.cached };
+    if (answer.code === 'allowance_closed' || answer.code === 'allowance_exhausted') {
+      setAllowanceErrorCode(answer.code);
+      setLastNeededCredits(null);
+      return { allowanceCode: answer.code };
+    }
+    return {
+      error: answer.code === 'too_many_running' ? copy.errors.busy : (v2Copy?.attach.readFailed ?? copy.errors.generic),
+      code: answer.code,
+    };
+  };
+
   /* ------------------------------------------------------------------ player */
   useEffect(() => {
     const element = new Audio();
@@ -707,6 +752,7 @@ export function SoundStudio(props: SoundStudioProps) {
               position={audio.current?.dataset?.key === track.key ? position : 0}
               canCreate={canCreate}
               primaryInk={showComposer || v2Active}
+              sentAttachmentsLabel={v2Active && v2Copy ? v2Copy.attach.sentLabel : undefined}
               onToggleOpen={() => setOpenKey((key) => (key === track.key ? null : track.key))}
               actions={actions}
             />
@@ -901,11 +947,15 @@ export function SoundStudio(props: SoundStudioProps) {
               showExamples={!tracks.some((t) => t.outputId) && openJobs.length === 0}
               maxMode={props.maxMode}
               videos={props.initialVideos ?? []}
+              libraryTracks={tracks}
+              audioMaxMb={props.audioMaxMb}
               error={composerError}
               onClearError={() => setComposerError(null)}
               onCreate={(payload, quoted) => void createV2(payload, quoted)}
               onDesign={designV2}
               onDraft={draftLyrics}
+              onUploadAudio={uploadReferenceAudio}
+              onReadSound={readSoundV2}
             />
           }
           notice={closedNotice ?? exhaustedNotice}

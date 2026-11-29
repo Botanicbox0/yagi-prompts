@@ -25,6 +25,25 @@ const EXTENSION_MIMES: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mov', webm: 'video/webm', mpeg: 'video/mpeg', mpg: 'video/mpg',
 };
 
+const GEMINI_AUDIO_MIMES = new Set(['audio/mpeg', 'audio/wav']);
+const AUDIO_EXTENSION_MIMES: Record<string, string> = {
+  mp3: 'audio/mpeg', mpeg: 'audio/mpeg', wav: 'audio/wav',
+};
+
+/** The type Gemini accepts for an audio file, or null when unsupported. */
+export function geminiAudioMime(mime: string | null | undefined, url?: string): string | null {
+  const base = (mime ?? '').split(';')[0]!.trim().toLowerCase();
+  const mapped =
+    base === 'audio/mp3'
+      ? 'audio/mpeg'
+      : base === 'audio/x-wav' || base === 'audio/wave' || base === 'audio/vnd.wave'
+        ? 'audio/wav'
+        : base;
+  if (GEMINI_AUDIO_MIMES.has(mapped)) return mapped;
+  const ext = url ? /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(url)?.[1]?.toLowerCase() : undefined;
+  return ext ? (AUDIO_EXTENSION_MIMES[ext] ?? null) : null;
+}
+
 /** The type Gemini accepts for this file, or null when it does not take it. */
 export function geminiVideoMime(mime: string | null | undefined, url?: string): string | null {
   const base = (mime ?? '').split(';')[0]!.trim().toLowerCase();
@@ -106,10 +125,10 @@ function fileFrom(body: unknown): UploadedFile | null {
 }
 
 /** Resumable upload to the Files API; resolves once the file is ACTIVE. Throws on any failure. */
-export async function uploadVideoFile(
+export async function uploadGeminiMediaFile(
   config: GeminiConfig,
   fetchImpl: typeof fetch,
-  video: { bytes: Uint8Array; mime: string },
+  media: { bytes: Uint8Array; mime: string; displayName?: string },
   options: { pollMs?: number; maxWaitMs?: number } = {},
 ): Promise<{ name: string; uri: string }> {
   const start = await fetchImpl(uploadBase(config.baseUrl), {
@@ -118,11 +137,11 @@ export async function uploadVideoFile(
       'x-goog-api-key': config.apiKey,
       'X-Goog-Upload-Protocol': 'resumable',
       'X-Goog-Upload-Command': 'start',
-      'X-Goog-Upload-Header-Content-Length': String(video.bytes.byteLength),
-      'X-Goog-Upload-Header-Content-Type': video.mime,
+      'X-Goog-Upload-Header-Content-Length': String(media.bytes.byteLength),
+      'X-Goog-Upload-Header-Content-Type': media.mime,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ file: { display_name: 'studio-reference' } }),
+    body: JSON.stringify({ file: { display_name: media.displayName ?? 'studio-reference' } }),
   });
   const uploadUrl = start.ok ? start.headers.get('x-goog-upload-url') : null;
   if (!uploadUrl) throw new Error('gemini_upload_start');
@@ -130,7 +149,7 @@ export async function uploadVideoFile(
   const sent = await fetchImpl(uploadUrl, {
     method: 'POST',
     headers: { 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' },
-    body: new Blob([video.bytes as Uint8Array<ArrayBuffer>], { type: video.mime }),
+    body: new Blob([media.bytes as Uint8Array<ArrayBuffer>], { type: media.mime }),
   });
   if (!sent.ok) throw new Error('gemini_upload_send');
   let file = fileFrom(await sent.json());
@@ -153,11 +172,23 @@ export async function uploadVideoFile(
   return { name: file.name, uri: file.uri };
 }
 
+/** Resumable upload to the Files API for video references. */
+export function uploadVideoFile(
+  config: GeminiConfig,
+  fetchImpl: typeof fetch,
+  video: { bytes: Uint8Array; mime: string },
+  options: { pollMs?: number; maxWaitMs?: number } = {},
+): Promise<{ name: string; uri: string }> {
+  return uploadGeminiMediaFile(config, fetchImpl, { ...video, displayName: 'studio-reference' }, options);
+}
+
 /** Best effort; the file expires on its own after 48 h. */
-export async function deleteVideoFile(config: GeminiConfig, fetchImpl: typeof fetch, name: string): Promise<void> {
+export async function deleteGeminiMediaFile(config: GeminiConfig, fetchImpl: typeof fetch, name: string): Promise<void> {
   try {
     await fetchImpl(`${config.baseUrl}/${name}`, { method: 'DELETE', headers: { 'x-goog-api-key': config.apiKey } });
   } catch {
     // ignore
   }
 }
+
+export const deleteVideoFile = deleteGeminiMediaFile;

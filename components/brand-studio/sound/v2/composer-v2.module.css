@@ -486,6 +486,230 @@
   vertical-align: -1px;
 }
 
+.attachSection {
+  display: grid;
+  gap: 8px;
+}
+
+.attachRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attachChips {
+  display: grid;
+  gap: 6px;
+}
+
+.readingChip {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--ys-border-subtle);
+  border-radius: 12px;
+  background: var(--ys-subtle-bg);
+}
+
+.readingChipHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.readingChipKind {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-panel);
+  color: var(--ys-ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.readingChipName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ys-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipRemove {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ys-ink-muted);
+  cursor: pointer;
+}
+
+.chipRemove:hover {
+  background: var(--ys-hover);
+  color: var(--ys-ink);
+}
+
+.readingLine {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ys-ink-secondary);
+  word-break: keep-all;
+}
+
+.readingFailBox {
+  display: grid;
+  gap: 6px;
+}
+
+.readingConsentBox {
+  display: grid;
+  gap: 4px;
+}
+
+.readingFailRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.readingFailText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ys-danger);
+  word-break: keep-all;
+}
+
+.pickerPopover {
+  left: 0;
+  top: calc(100% + 6px);
+  bottom: auto;
+  width: min(360px, 100%);
+  max-height: 360px;
+  overflow-y: auto;
+  z-index: 20;
+}
+
+.pickerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pickerBody {
+  display: grid;
+  gap: 8px;
+}
+
+.pickerTabs {
+  display: flex;
+  gap: 6px;
+}
+
+.pickerMeta {
+  margin: 0;
+  font-family: var(--ys-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--ys-ink-muted);
+}
+
+.pickerList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.pickerItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--ys-border-subtle);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickerItem:hover:not(:disabled) {
+  background: var(--ys-hover);
+}
+
+.pickerItem:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pickerItemName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerBadge {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--ys-ink-muted);
+}
+
+.uploadPane {
+  display: grid;
+  gap: 8px;
+}
+
+.consentLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ys-ink-secondary);
+  cursor: pointer;
+  word-break: keep-all;
+}
+
+.consentLabel input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.uploadActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chipRemove:focus-visible,
+.pickerItem:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
+}
+
 .error {
   margin: 0;
   font-size: 12.5px;

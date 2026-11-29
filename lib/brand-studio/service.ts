@@ -28,6 +28,7 @@ import {
   type StudioOutputEditSaved,
   type StudioReviseMarkRead,
   type StudioRevisePlan,
+  type StudioSoundReading,
   type StudioState,
   type StudioStateScope,
   type StudioVideoUnderstand,
@@ -54,6 +55,7 @@ import { failure, guarded } from './outcome';
 import { saveOutputWaveform } from './sound/waveform-store';
 import { draftLyrics } from './sound/lyrics-draft';
 import { designMusicPreview } from './sound/design-op';
+import { runSoundRead } from './sound/reading-op';
 import { planStudioRevise } from './revision/advise';
 import { talkStudioRevise } from './revision/talk';
 import { readStudioMark } from './revision/mark';
@@ -76,6 +78,7 @@ export type StudioOperationResult =
   | StudioDone
   | StudioLyricsDraft
   | StudioMusicDesign
+  | StudioSoundReading
   | StudioPromptPreview
   | StudioShieldedPromptPreview
   | StudioFilmAnalysis
@@ -98,6 +101,7 @@ const SELF_STUDIO_OPS: ReadonlySet<StudioOperation> = new Set([
   'revise.mark',
   'revise.talk',
   'video.understand',
+  'sound.read',
   'handoff.campaign',
   'job.assign_project',
   'output.edit.reserve',
@@ -185,6 +189,8 @@ export async function runStudioOperation(deps: StudioDeps, viewer: Viewer, opera
       return draftLyrics(deps, viewer, input);
     case 'music.design':
       return designMusicPreview(deps, viewer, input);
+    case 'sound.read':
+      return runSoundRead(deps, viewer, input);
     case 'output.delete':
       return deleteStudioOutput(deps, viewer, input);
     case 'job.delete':

@@ -68,12 +68,13 @@ export interface SoundTrackView {
   careful?: boolean;
   /** Made versions: what went to the engine when the Prompt Architect took part ("보낸 문장 보기"), else null. */
   sent?: string | null;
-  /** Sound Studio composer v2 metadata (present on v2 jobs for "make similar" and WAV download naming). */
+  /** Sound Studio composer v2 metadata (present on v2 jobs for "make similar", "what was sent", and WAV naming). */
   model?: string;
   composerMode?: 'simple' | 'advanced';
   targetSeconds?: number | null;
   durationSeconds?: number | null;
   title?: string;
+  attachments?: NonNullable<StudioJobView['music']>['attachments'];
   tab: SoundTab;
   /** The stored name (searched), and what the row draws (null: the screen's fallback). */
   name: string;
@@ -134,6 +135,7 @@ export function isV2MusicJobView(
             made: { engine: '', endpoint: '', terms: '' },
             ...(job.music.composerMode ? { composerMode: job.music.composerMode } : {}),
             ...(job.music.durationSeconds != null ? { durationSeconds: job.music.durationSeconds } : {}),
+            ...(job.music.attachments?.length ? { attachments: job.music.attachments } : {}),
           },
         }
       : undefined,
@@ -178,6 +180,7 @@ export function musicTracks(organizationId: string, jobs: readonly StudioJobView
         ...(job.music?.targetSeconds != null ? { targetSeconds: job.music.targetSeconds } : {}),
         ...(job.music?.durationSeconds != null ? { durationSeconds: job.music.durationSeconds } : {}),
         ...(v2Job && title ? { title } : {}),
+        ...(v2Job && job.music?.attachments?.length ? { attachments: job.music.attachments } : {}),
         tab: 'music',
         name,
         displayName: title ? name : null,

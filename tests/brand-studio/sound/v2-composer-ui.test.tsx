@@ -166,11 +166,11 @@ afterEach(async () => {
 });
 
 describe('Composer v2 UI (B4)', () => {
-  it('renders default Simple state, Suno v6, 16 credits, 2-song note, and hides the attach row', async () => {
+  it('renders default Simple state, Suno v6, 16 credits, 2-song note, and mounts the attach row', async () => {
     const dom = await mountV2();
-    expect(SOUND_ATTACHMENTS_OPEN).toBe(false);
+    expect(SOUND_ATTACHMENTS_OPEN).toBe(true);
     expect(dom.query('[data-sound-layout="v2"]')).toBeTruthy();
-    expect(dom.query('[data-sound-attach-row]')).toBeNull();
+    expect(dom.query('[data-sound-attach-row]')).toBeTruthy();
     expect(dom.query('[data-sound-v2-mode]')?.getAttribute('data-sound-v2-mode')).toBe('simple');
     expect(dom.query('[data-sound-model]')?.getAttribute('data-sound-model')).toBe('suno-v6');
     expect(dom.query('[data-sound-cost]')?.textContent).toBe('16 크레딧');

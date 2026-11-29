@@ -23,14 +23,20 @@ import type { Viewer } from '@/lib/auth/identity';
 import { assertBrandFeature, BrandFeatureDenied } from '@/lib/brands/entitlements';
 import { brandSoundComposerV2For } from '@/lib/flags';
 import { lockOrganization, requireCreate, StudioDenied, studioSeat } from '../access';
-import { STUDIO_LIMITS, type StudioFailure, type StudioJobCreated, type StudioJobKind } from '../contracts';
+import {
+  MusicAttachmentsSchema,
+  STUDIO_LIMITS,
+  type StudioFailure,
+  type StudioJobCreated,
+  type StudioJobKind,
+} from '../contracts';
 import { routeJob } from '../lanes';
 import { failure, guarded } from '../outcome';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { FREE_INTEL_LIMITS, takeFreeIntelSlot } from '../jobs';
 import { jobView, openJobCount } from '../repo';
 import { brandProjectFiling, brandProjectForNew, fileStudioJob, hasBrandProjectField, withoutBrandProjectField } from '../brand-projects';
-import type { JobRow, OutputRow, StudioDeps, StudioJobParams, StudioJobWork } from '../types';
+import type { JobRow, OutputRow, StoredSoundAttachment, StudioDeps, StudioJobParams, StudioJobWork } from '../types';
 import { usageKrw } from '../usage-rate';
 import { loadAllowance, reserveAllowance } from '../usage';
 import { musicEngine, musicEngineOfModel, type MusicEngine, type MusicModelId, type MusicRequest } from './engine';
@@ -44,18 +50,22 @@ import { planRecord, sungPlan } from './length-plan';
 import { LYRIC_STRUCTURES, LYRICS_LIMITS, markLyrics, musicWay, ownLyrics } from './lyrics';
 import { LYRICS_MODELS, lyricsGeminiConfig } from './lyrics-model';
 import { parseRequestedSeconds } from './requested-seconds';
+import { isVoiceAttachmentEnabled } from './reading';
+import { resolveMusicAttachments, type ResolvedAttachmentsResult } from './reading-op';
 import { videoFitOf, videoStructure, videoTargetSeconds, type MusicVideoFit } from './video-fit';
 import { FAKE_EXISTING, judgeExistingLyrics, logMusicBlock, musicPaused, noteMusicBlock, strictMusicChecks, type MusicBlockRecord } from './warnings';
 import {
   DESIGN_LIMITS,
   designMeta,
   fallbackDesign,
+  fallbackDesignForModel,
   markMinimaxLyrics,
   minimaxFallbackDesign,
   reviewedDesign,
   reviewedMinimaxDesign,
   type MusicDesign,
   type MusicDesignInput,
+  type MusicDesignReadings,
   type MusicWords,
 } from './architect';
 
@@ -139,6 +149,7 @@ export interface MusicPlan {
   estimateUsd: number;
   estimateKrw: number;
   params: StudioJobParams;
+  refs?: Array<{ assetId?: string; outputId?: string; purpose: string }>;
 }
 
 /** Pure: the request, the name, the quote and what the row keeps. Throws `StudioDenied('invalid')` on a request the engine refuses. */
@@ -459,7 +470,7 @@ export async function createMusicJob(deps: StudioDeps, viewer: Viewer, raw: unkn
 const V2_MODEL_IDS = ['suno-v6', 'suno-v6-wild', 'minimax-music-3'] as const satisfies readonly MusicModelId[];
 const MINIMAX_DEFAULT_DURATION = 60;
 
-export const V2_MUSIC_FIELDS = ['model', 'composerMode', 'durationSeconds', 'title'] as const;
+export const V2_MUSIC_FIELDS = ['model', 'composerMode', 'durationSeconds', 'title', 'attachments'] as const;
 
 export function hasV2MusicFields(raw: unknown): boolean {
   if (!raw || typeof raw !== 'object') return false;
@@ -516,6 +527,7 @@ export const MusicJobCreateV2Schema = z
       .object({ style: z.string().max(minimaxMusic3Sunra.capabilities.limits.style), title: z.string().max(80).optional() })
       .strict()
       .optional(),
+    attachments: MusicAttachmentsSchema.optional(),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -536,12 +548,30 @@ export const MusicJobCreateV2Schema = z
     } else if (v.careful === true) {
       ctx.addIssue({ code: 'custom', path: ['careful'], message: 'careful mode is not supported on MiniMax Music 3.0' });
     }
+    if (v.attachments?.length) {
+      const inspoCount = v.attachments.filter((a) => a.purpose === 'inspo').length;
+      if (inspoCount > 3) {
+        ctx.addIssue({ code: 'custom', path: ['attachments'], message: 'at most 3 inspiration tracks are allowed' });
+      }
+      if (v.composerMode === 'simple' && inspoCount > 0) {
+        ctx.addIssue({ code: 'custom', path: ['attachments'], message: 'inspo is available in advanced mode only' });
+      }
+      const hasVoice = v.attachments.some((a) => a.purpose === 'voice');
+      if (hasVoice && (!v.vocal || !isVoiceAttachmentEnabled())) {
+        ctx.addIssue({ code: 'custom', path: ['attachments'], message: 'voice attachment is disabled or unavailable without vocals' });
+      }
+    }
   });
 export type MusicJobCreateV2 = z.infer<typeof MusicJobCreateV2Schema>;
 
 export type MusicPlanV2Input = Omit<MusicJobCreateV2, 'architect'> & {
   architect?: boolean;
   video?: MusicVideoFit | null;
+  readings?: MusicDesignReadings | null;
+  storedAttachments?: StoredSoundAttachment[];
+  refs?: ResolvedAttachmentsResult['refs'];
+  inspoLyrics?: string[];
+  inspoTitles?: string[];
 };
 
 function clampMinimaxDuration(seconds: number): number {
@@ -599,12 +629,23 @@ export function planMusicV2(
     const language = input.language ?? screenLocale;
     const lyrics = input.vocal ? ownLyrics(input.lyrics) : '';
     const way = musicWay({ vocal: input.vocal, lyrics, careful: false });
-    const designInput: MusicDesignInput = { ...designInputOf(input, screenLocale), plan: null };
+    const hasReadings = Boolean(input.readings && (input.readings.audio || input.readings.voice || input.readings.inspo?.length));
+    const designInput: MusicDesignInput = {
+      ...designInputOf(input, screenLocale),
+      plan: null,
+      durationSeconds,
+      ...(hasReadings ? { readings: input.readings } : {}),
+      ...(input.inspoLyrics?.length ? { inspoLyrics: input.inspoLyrics } : {}),
+      ...(input.inspoTitles?.length ? { inspoTitles: input.inspoTitles } : {}),
+    };
     let design: MusicDesign;
     if (input.designed) {
       const reviewed = reviewedMinimaxDesign(designInput, input.designed);
       if ('problems' in reviewed) throw new MusicDesignRefused(reviewed.named);
       design = reviewed;
+    } else if (architect === false && hasReadings) {
+      // Attached references are deterministically folded in even when the customer switches Architect off.
+      design = fallbackDesignForModel(engine.model.id as MusicModelId, designInput, 'off');
     } else {
       design = minimaxFallbackDesign(designInput, architect === false ? 'off' : undefined);
     }
@@ -640,6 +681,7 @@ export function planMusicV2(
       prepared,
       estimateUsd,
       estimateKrw: usageKrw(estimateUsd, 'audio'),
+      ...(input.refs?.length ? { refs: input.refs } : {}),
       params: {
         aspect: null,
         resolution: null,
@@ -661,6 +703,10 @@ export function planMusicV2(
           ...(lyrics && input.structure ? { structure: input.structure } : {}),
           ...(input.video ? { video: input.video } : {}),
           ...(designInput.words ? { words: designInput.words } : {}),
+          ...(hasReadings && input.readings ? { readings: input.readings } : {}),
+          ...(input.storedAttachments?.length ? { attachments: input.storedAttachments } : {}),
+          ...(input.inspoLyrics?.length ? { inspoLyrics: input.inspoLyrics } : {}),
+          ...(input.inspoTitles?.length ? { inspoTitles: input.inspoTitles } : {}),
           ...(lyrics
             ? {
                 lyricsBy: input.lyricsBy
@@ -685,12 +731,20 @@ export function planMusicV2(
   const sentenceSeconds = parseRequestedSeconds(input.prompt);
   const clampedSentenceTarget = sentenceSeconds !== null ? Math.min(240, Math.max(5, sentenceSeconds)) : undefined;
   const resolvedTargetSeconds = input.targetSeconds ?? (input.video ? videoTargetSeconds(input.video) : clampedSentenceTarget);
-  const designInput = designInputOf({ ...input, targetSeconds: resolvedTargetSeconds }, screenLocale);
+  const hasReadings = Boolean(input.readings && (input.readings.audio || input.readings.voice || input.readings.inspo?.length));
+  const designInput: MusicDesignInput = {
+    ...designInputOf({ ...input, targetSeconds: resolvedTargetSeconds }, screenLocale),
+    ...(hasReadings ? { readings: input.readings } : {}),
+    ...(input.inspoLyrics?.length ? { inspoLyrics: input.inspoLyrics } : {}),
+    ...(input.inspoTitles?.length ? { inspoTitles: input.inspoTitles } : {}),
+  };
   let design: MusicDesign;
   if (input.designed) {
     const reviewed = reviewedDesign(designInput, input.designed);
     if ('problems' in reviewed) throw new MusicDesignRefused(reviewed.named);
     design = reviewed;
+  } else if (architect === false && hasReadings) {
+    design = fallbackDesignForModel(engine.model.id as MusicModelId, designInput, 'off');
   } else {
     design = fallbackDesign(designInput, architect === false ? 'off' : undefined);
   }
@@ -724,6 +778,7 @@ export function planMusicV2(
     prepared,
     estimateUsd,
     estimateKrw: usageKrw(estimateUsd, 'audio'),
+    ...(input.refs?.length ? { refs: input.refs } : {}),
     params: {
       aspect: null,
       resolution: null,
@@ -745,6 +800,10 @@ export function planMusicV2(
         ...(input.video ? { video: input.video } : {}),
         ...(designInput.words ? { words: designInput.words } : {}),
         ...(designInput.plan ? { plan: planRecord(designInput.plan) } : {}),
+        ...(hasReadings && input.readings ? { readings: input.readings } : {}),
+        ...(input.storedAttachments?.length ? { attachments: input.storedAttachments } : {}),
+        ...(input.inspoLyrics?.length ? { inspoLyrics: input.inspoLyrics } : {}),
+        ...(input.inspoTitles?.length ? { inspoTitles: input.inspoTitles } : {}),
         ...(lyrics
           ? {
               lyricsBy: input.lyricsBy
@@ -835,15 +894,39 @@ async function createMusicJobV2(
         video = await videoFitOf(sql, { organizationId: org, assetId: asked.videoAssetId, locale, now });
         if (!video) throw new StudioDenied('invalid');
       }
+      const resolvedAttachments = asked.attachments?.length
+        ? await resolveMusicAttachments(sql, {
+            organizationId: org,
+            attachments: asked.attachments,
+            vocal: asked.vocal,
+            composerMode: asked.composerMode,
+            locale,
+            now,
+          })
+        : null;
       const strictInput = strict ? { ...asked, architect: true, designed: undefined } : asked;
-      const v = video
-        ? {
-            ...strictInput,
-            video,
-            targetSeconds: strictInput.targetSeconds ?? videoTargetSeconds(video),
-            structure: strictInput.structure ?? videoStructure(video),
-          }
-        : strictInput;
+      const v: MusicPlanV2Input = {
+        ...(video
+          ? {
+              ...strictInput,
+              video,
+              targetSeconds: strictInput.targetSeconds ?? videoTargetSeconds(video),
+              structure: strictInput.structure ?? videoStructure(video),
+            }
+          : strictInput),
+        ...(resolvedAttachments &&
+        (resolvedAttachments.readings.audio ||
+          resolvedAttachments.readings.voice ||
+          resolvedAttachments.readings.inspo?.length)
+          ? {
+              readings: resolvedAttachments.readings,
+              storedAttachments: resolvedAttachments.stored,
+              refs: resolvedAttachments.refs,
+              inspoLyrics: resolvedAttachments.inspoLyrics,
+              inspoTitles: resolvedAttachments.inspoTitles,
+            }
+          : {}),
+      };
       let plan: MusicPlan;
       try {
         plan = planMusicV2(v, locale);
@@ -917,7 +1000,7 @@ async function createMusicJobV2(
         await sql.query<JobRow>(
           `insert into brand_studio_jobs (organization_id, created_by, request_id, kind, status, lane, model, prompt, final_prompt, enhance, params, refs,
               parent_output_id, estimate_usd, estimate_krw, work)
-            values ($1, $2, $3, 'music', $4, $5, $6, $7, $8, $13, $9::jsonb, '[]'::jsonb, null, $10, $11, $12::jsonb) returning *`,
+            values ($1, $2, $3, 'music', $4, $5, $6, $7, $8, $13, $9::jsonb, $14::jsonb, null, $10, $11, $12::jsonb) returning *`,
           [
             org,
             seat.userId,
@@ -932,6 +1015,7 @@ async function createMusicJobV2(
             plan.estimateKrw,
             JSON.stringify(initialWork),
             v.architect !== false,
+            JSON.stringify(plan.refs ?? []),
           ],
         )
       ).rows[0]!;

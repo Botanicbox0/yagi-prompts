@@ -403,6 +403,14 @@ export interface AssetRow {
   deleted_at: Date | string | null;
 }
 
+export interface StoredSoundAttachment {
+  purpose: 'audio' | 'voice' | 'inspo';
+  assetId?: string;
+  outputId?: string;
+  name?: string;
+  summary?: string;
+}
+
 /** A music run's settings (docs/BRAND-SOUND-STUDIO.md §7.2). Never sent to a screen as engine words. */
 export interface StudioMusicParams {
   mode: 'describe' | 'custom';
@@ -439,6 +447,12 @@ export interface StudioMusicParams {
   words?: { brand?: { name: string; readAs?: string | null } | null; mustInclude?: readonly string[] };
   /** Sound Studio v2 (B5): optional reference readings (`audio`, `voice`, `inspo`) folded into the Prompt Architect. */
   readings?: import('./sound/architect').MusicDesignReadings | null;
+  /** Sound Studio v2 (B5): attached IDs and reading summaries for truth-keeping ("보낸 문장 보기"). */
+  attachments?: StoredSoundAttachment[];
+  /** Sound Studio v2 (B5): studio-made inspo lyrics lines used server-side to prevent lyric copying. */
+  inspoLyrics?: string[];
+  /** Sound Studio v2 (B5): studio-made inspo titles used server-side to prevent title copying. */
+  inspoTitles?: string[];
   /** The conditions snapshot: engine, endpoint, and our terms version. */
   made: { engine: string; endpoint: string; terms: string };
 }

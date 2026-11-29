@@ -85,6 +85,8 @@ function validInput(operation: StudioOperation, organizationId: string): Record<
       return { organizationId, topic: 'a calm morning', language: 'ko' };
     case 'music.design':
       return { organizationId, prompt: 'calm piano', vocal: false };
+    case 'sound.read':
+      return { organizationId, assetId: id, purpose: 'audio' };
     case 'handoff.campaign':
       return { organizationId, requestId: requestId(), outputId: id, newProject: { title: 'A campaign', objective: 'An objective' } };
   }
