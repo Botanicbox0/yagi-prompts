@@ -5970,6 +5970,10 @@ export const ko: Dictionary = {
     feedbackMarkReplied: '회신함',
     feedbackMarkClosed: '처리 완료',
     feedbackRender: '결과물',
+    feedbackInputLabel: '원본 사진',
+    feedbackResultLabel: '생성 결과물',
+    feedbackOpenDetail: '원본·결과물 상세',
+    feedbackDownloadResult: '결과물 다운로드',
     dashFeedbackNew: '피드백 대기 {count}',
     inquiriesEmpty: '들어온 의뢰가 없습니다.',
     inquiryStatuses: {

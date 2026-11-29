@@ -12,6 +12,7 @@ vi.mock('@/lib/i18n/server', () => ({ getLocaleFromHeaders: async () => 'ko' }))
 vi.mock('@/lib/routing/request-surface', () => ({ requestSurface: async () => ({ admin: true }), publicHref: (path: string) => `https://twings.app${path}` }));
 
 import { insertRenderJob } from '@/lib/renders/repo';
+import { upsertRenderFeedback } from '@/lib/renders/feedback';
 import { FIXTURE_USERS } from '@/scripts/fixtures';
 import { promptHarness, type PromptHarness } from '@/tests/helpers/prompts';
 import { getDictionary } from '@/lib/i18n/dictionaries';
@@ -75,9 +76,23 @@ describe('render board and payment check screens', () => {
     expect(images).toMatch(/data-filter="image"[^>]*aria-current="true"|aria-current="true"[^>]*data-filter="image"/);
   });
 
-  it('shows one render with its payment, timeline and a read-only notice', async () => {
+  it('shows one render with its payment, timeline, input/output inspection panel and feedback message', async () => {
+    await upsertRenderFeedback(h.sql, {
+      renderId: paid,
+      userId: FIXTURE_USERS.free.id,
+      reason: 'face',
+      message: '원본이랑 얼굴이 달라 보여요',
+    });
     const markup = await html(RenderDetailPage({ params: Promise.resolve({ id: paid }) }));
     expect(markup).toContain(`data-admin-render-detail="${paid}"`);
+    expect(markup).toContain('data-admin-render-media');
+    expect(markup).toContain('data-admin-render-input');
+    expect(markup).toContain('data-admin-render-output');
+    expect(markup).toContain(`/api/admin/renders/${paid}/media?kind=input`);
+    expect(markup).toContain('data-admin-render-feedback-message');
+    expect(markup).toContain('원본이랑 얼굴이 달라 보여요');
+    expect(markup).not.toContain('private/');
+    expect(markup).not.toContain(FIXTURE_USERS.free.email);
     expect(markup).toContain('data-admin-read-only');
     expect(markup).toContain(ko.payments.reasons.refund_manual.label);
     expect(markup).toContain('href="/admin/payments"');

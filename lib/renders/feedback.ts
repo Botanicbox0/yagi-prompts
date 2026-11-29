@@ -51,6 +51,12 @@ export interface RenderFeedbackRow extends RenderFeedback {
   renderStatus: string;
   medium: string;
   email: string | null;
+  hasInput?: boolean;
+  hasResult?: boolean;
+  hasPoster?: boolean;
+  paymentAmountKrw?: number | null;
+  paymentStatus?: string | null;
+  paymentEnvironment?: string | null;
 }
 
 interface RawRow {
@@ -67,6 +73,12 @@ interface RawRow {
   render_status?: string;
   medium?: string;
   email?: string | null;
+  has_input?: boolean;
+  has_result?: boolean;
+  has_poster?: boolean;
+  payment_amount_krw?: number | string | null;
+  payment_status?: string | null;
+  payment_environment?: string | null;
 }
 
 const COLUMNS = 'f.id, f.created_at, f.updated_at, f.render_id, f.user_id, f.reason, f.message, f.status, f.replied_at';
@@ -115,22 +127,50 @@ export async function loadRenderFeedback(sql: SqlRunner, renderId: string): Prom
 export async function listRenderFeedback(sql: SqlRunner, args: { statuses: readonly FeedbackStatus[]; limit: number }): Promise<RenderFeedbackRow[]> {
   if (args.statuses.length === 0) return [];
   const { rows } = await sql.query<RawRow>(
-    `select ${COLUMNS}, j.template_slug, j.status as render_status, j.medium, p.email
+    `select ${COLUMNS},
+            j.template_slug,
+            j.status as render_status,
+            j.medium,
+            p.email,
+            (j.input_key is not null or (bp.input_key is not null and (to_jsonb(bp) ->> 'input_deleted_at') is null)) as has_input,
+            (j.status = 'succeeded' and j.result_key is not null and j.result_mime is not null) as has_result,
+            (to_jsonb(j) ->> 'poster_key' is not null) as has_poster,
+            bp.amount_krw as payment_amount_krw,
+            bp.status as payment_status,
+            bp.environment as payment_environment
        from render_feedback f
        join render_jobs j on j.id = f.render_id
        left join profiles p on p.id = f.user_id
+       left join lateral (
+         select amount_krw, status, environment, input_key, input_deleted_at
+           from billing_payments
+          where render_id = j.id
+          order by created_at desc
+          limit 1
+       ) bp on true
       where f.status = any($1::text[])
       order by f.updated_at desc
       limit $2::int`,
     [args.statuses as string[], args.limit],
   );
-  return rows.map((row) => ({
-    ...toFeedback(row),
-    templateSlug: row.template_slug ?? '',
-    renderStatus: row.render_status ?? '',
-    medium: row.medium ?? '',
-    email: row.email ?? null,
-  }));
+  return rows.map((row) => {
+    const amount = row.payment_amount_krw === null || row.payment_amount_krw === undefined
+      ? null
+      : Number(row.payment_amount_krw);
+    return {
+      ...toFeedback(row),
+      templateSlug: row.template_slug ?? '',
+      renderStatus: row.render_status ?? '',
+      medium: row.medium ?? '',
+      email: row.email ?? null,
+      hasInput: Boolean(row.has_input),
+      hasResult: Boolean(row.has_result),
+      hasPoster: Boolean(row.has_poster),
+      paymentAmountKrw: amount !== null && Number.isFinite(amount) ? amount : null,
+      paymentStatus: row.payment_status ?? null,
+      paymentEnvironment: row.payment_environment ?? null,
+    };
+  });
 }
 
 export async function countRenderFeedback(sql: SqlRunner, status: FeedbackStatus): Promise<number> {

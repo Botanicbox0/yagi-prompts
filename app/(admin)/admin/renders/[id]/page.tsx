@@ -14,6 +14,7 @@ import {
   paymentTone,
   renderTone,
 } from "@/lib/admin/render-board";
+import { adminRenderMediaHref, loadAdminRenderMediaSummary } from "@/lib/admin/render-media";
 import { formatAdminTime, formatKrw, formatUsd, shortId } from "@/lib/admin/format";
 
 /**
@@ -45,7 +46,10 @@ export default async function RenderDetailPage({
     searchParams ? searchParams : Promise.resolve({}),
   ]);
   if (sql === null) notFound();
-  const job = await loadRenderDetail(sql, id);
+  const [job, media] = await Promise.all([
+    loadRenderDetail(sql, id),
+    loadAdminRenderMediaSummary(sql, id),
+  ]);
   if (job === null) notFound();
 
   let gatewayKind: string | null = null;
@@ -69,6 +73,7 @@ export default async function RenderDetailPage({
   });
   const canResend = canResendRenderNotice({ status: job.status });
   const feedbackReasons = dict.renders.feedback.reasons as Record<string, string>;
+  const mp = r.mediaPanel;
   const mono = (value: string) => <code className="admin-id">{value}</code>;
 
   return (
@@ -103,6 +108,224 @@ export default async function RenderDetailPage({
         err={oneParam(query, "err")}
         detail={oneParam(query, "detail")}
       />
+
+      <section className="admin-section" data-admin-render-media aria-labelledby="render-media-heading">
+        <h2 id="render-media-heading">{mp.heading}</h2>
+        <div className="admin-render-media-grid">
+          <div className="admin-render-media-card" data-admin-render-input>
+            <div className="admin-render-media-head">
+              <h3>{mp.inputTitle}</h3>
+              {media?.inputMime ? <span className="admin-cell-sub">{media.inputMime}</span> : null}
+            </div>
+            {media?.hasInput ? (
+              <>
+                <div className="admin-render-preview-frame">
+                  <img
+                    src={adminRenderMediaHref(job.id, { kind: "input" })}
+                    alt={mp.inputTitle}
+                    className="admin-render-preview-img"
+                  />
+                </div>
+                <div className="admin-action-row">
+                  <a
+                    href={adminRenderMediaHref(job.id, { kind: "input" })}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="admin-btn"
+                  >
+                    {mp.openOriginal}
+                  </a>
+                  <a
+                    href={adminRenderMediaHref(job.id, { kind: "input", download: true })}
+                    className="admin-btn"
+                  >
+                    {mp.downloadInput}
+                  </a>
+                </div>
+              </>
+            ) : (
+              <p className="admin-empty">{mp.noInput}</p>
+            )}
+
+            {media?.selfiePhotoCheck ? (
+              <div
+                className="admin-render-photo-check"
+                data-admin-render-photo-check={media.selfiePhotoCheck.status}
+              >
+                <div className="admin-render-media-head">
+                  <span>{mp.photoCheckHeading}</span>
+                  <StatusPill
+                    tone={
+                      media.selfiePhotoCheck.status === "good"
+                        ? "done"
+                        : media.selfiePhotoCheck.status === "check"
+                          ? "hold"
+                          : "action"
+                    }
+                  >
+                    {mp.photoCheckStatuses[media.selfiePhotoCheck.status]}
+                  </StatusPill>
+                </div>
+                {media.selfiePhotoCheck.issues.length > 0 ? (
+                  <ul className="admin-render-photo-check-list">
+                    {media.selfiePhotoCheck.issues.map((issue) => (
+                      <li key={issue}>{dict.selfie.photoCheck.issues[issue]}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+
+            {media && media.slots.length > 0 ? (
+              <div className="admin-render-slot-grid" data-admin-render-slots>
+                <h4>{mp.slotsHeading}</h4>
+                <div className="admin-render-slot-items">
+                  {media.slots.map((slotItem) => (
+                    <div key={slotItem.slot} className="admin-render-slot-item" data-render-slot={slotItem.slot}>
+                      <span className="admin-render-slot-label">{mp.slotLabels[slotItem.slot]}</span>
+                      {slotItem.available ? (
+                        <>
+                          <a
+                            href={adminRenderMediaHref(job.id, { kind: "slot", slot: slotItem.slot })}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="admin-render-slot-thumb"
+                          >
+                            <img
+                              src={adminRenderMediaHref(job.id, { kind: "slot", slot: slotItem.slot })}
+                              alt={mp.slotLabels[slotItem.slot]}
+                            />
+                          </a>
+                          <a
+                            href={adminRenderMediaHref(job.id, { kind: "slot", slot: slotItem.slot })}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="admin-btn"
+                          >
+                            {mp.openOriginal}
+                          </a>
+                        </>
+                      ) : (
+                        <span className="admin-cell-sub">{mp.slotDeleted}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="admin-render-media-card" data-admin-render-output>
+            <div className="admin-render-media-head">
+              <h3>{mp.outputTitle}</h3>
+              {media?.resultMime ? <span className="admin-cell-sub">{media.resultMime}</span> : null}
+            </div>
+            {media?.hasResult ? (
+              media.resultMime?.startsWith("video/") ? (
+                <>
+                  <div className="admin-render-preview-frame">
+                    <video
+                      controls
+                      playsInline
+                      preload="metadata"
+                      poster={
+                        media.hasPoster
+                          ? adminRenderMediaHref(job.id, { kind: "result", poster: true })
+                          : undefined
+                      }
+                      src={adminRenderMediaHref(job.id, { kind: "result" })}
+                      className="admin-render-preview-video"
+                    />
+                  </div>
+                  <div className="admin-action-row">
+                    <a
+                      href={adminRenderMediaHref(job.id, { kind: "result", download: true })}
+                      className="admin-btn admin-btn-primary"
+                    >
+                      {mp.downloadResult}
+                    </a>
+                    <a
+                      href={adminRenderMediaHref(job.id, { kind: "result" })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="admin-btn"
+                    >
+                      {mp.openResult}
+                    </a>
+                  </div>
+                </>
+              ) : media.outputCount > 1 ? (
+                <div className="admin-render-set-grid">
+                  {Array.from({ length: media.outputCount }, (_, index) => index + 1).map((frame) => {
+                    const frameText = interpolate(mp.frameLabel, {
+                      i: String(frame),
+                      n: String(media.outputCount),
+                    });
+                    return (
+                      <div key={frame} className="admin-render-set-item">
+                        <div className="admin-render-preview-frame">
+                          <img
+                            src={adminRenderMediaHref(job.id, { kind: "result", frame })}
+                            alt={frameText}
+                            className="admin-render-preview-img"
+                          />
+                        </div>
+                        <div className="admin-render-media-head">
+                          <span className="admin-cell-sub">{frameText}</span>
+                          <div className="admin-action-row">
+                            <a
+                              href={adminRenderMediaHref(job.id, { kind: "result", frame })}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="admin-btn"
+                            >
+                              {mp.openResult}
+                            </a>
+                            <a
+                              href={adminRenderMediaHref(job.id, { kind: "result", frame, download: true })}
+                              className="admin-btn admin-btn-primary"
+                            >
+                              {mp.downloadResult}
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  <div className="admin-render-preview-frame">
+                    <img
+                      src={adminRenderMediaHref(job.id, { kind: "result" })}
+                      alt={mp.outputTitle}
+                      className="admin-render-preview-img"
+                    />
+                  </div>
+                  <div className="admin-action-row">
+                    <a
+                      href={adminRenderMediaHref(job.id, { kind: "result", download: true })}
+                      className="admin-btn admin-btn-primary"
+                    >
+                      {mp.downloadResult}
+                    </a>
+                    <a
+                      href={adminRenderMediaHref(job.id, { kind: "result" })}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="admin-btn"
+                    >
+                      {mp.openResult}
+                    </a>
+                  </div>
+                </>
+              )
+            ) : (
+              <p className="admin-empty">{mp.noResult}</p>
+            )}
+          </div>
+        </div>
+      </section>
 
       {canRetry ? (
         <section className="admin-section" data-admin-render-retry aria-labelledby="render-retry-heading">
@@ -292,6 +515,11 @@ export default async function RenderDetailPage({
             {job.feedbackReason ? ` · ${feedbackReasons[job.feedbackReason] ?? job.feedbackReason}` : ""}
             {job.feedbackAt ? ` · ${formatAdminTime(job.feedbackAt, locale)}` : ""}
           </p>
+          {media?.feedbackMessage ? (
+            <p className="mt-2 text-sm leading-relaxed whitespace-pre-line" data-admin-render-feedback-message>
+              {media.feedbackMessage}
+            </p>
+          ) : null}
         </section>
       ) : null}
     </AdminShell>

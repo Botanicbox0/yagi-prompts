@@ -747,6 +747,153 @@ html[data-admin-console] .admin-detail-grid {
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 0 36px;
 }
+html[data-admin-console] .admin-render-media-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+html[data-admin-console] .admin-render-media-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--admin-paper);
+  box-shadow: var(--admin-ring);
+}
+html[data-admin-console] .admin-render-media-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+html[data-admin-console] .admin-render-media-head h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--admin-ink);
+}
+html[data-admin-console] .admin-render-preview-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--admin-canvas);
+  box-shadow: var(--admin-ring);
+}
+html[data-admin-console] .admin-render-preview-img,
+html[data-admin-console] .admin-render-preview-video {
+  display: block;
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  background: #0e1013;
+}
+html[data-admin-console] .admin-render-set-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+html[data-admin-console] .admin-render-set-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html[data-admin-console] .admin-render-set-item .admin-render-preview-img {
+  max-height: 240px;
+}
+html[data-admin-console] .admin-render-photo-check {
+  padding-top: 10px;
+  border-top: 1px solid var(--admin-line);
+  font-size: 12.5px;
+  color: var(--admin-body);
+}
+html[data-admin-console] .admin-render-photo-check-list {
+  margin-top: 6px;
+  padding-left: 16px;
+  list-style: disc;
+  color: var(--admin-muted);
+  line-height: 1.5;
+}
+html[data-admin-console] .admin-render-slot-grid {
+  padding-top: 10px;
+  border-top: 1px solid var(--admin-line);
+}
+html[data-admin-console] .admin-render-slot-grid h4 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--admin-muted);
+}
+html[data-admin-console] .admin-render-slot-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+html[data-admin-console] .admin-render-slot-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--admin-wash);
+  font-size: 12px;
+}
+html[data-admin-console] .admin-render-slot-label {
+  font-weight: 600;
+  color: var(--admin-ink);
+}
+html[data-admin-console] .admin-render-slot-thumb {
+  display: block;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+html[data-admin-console] .admin-render-slot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html[data-admin-console] .admin-feedback-media-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(156px, 220px));
+  gap: 12px;
+  margin-top: 12px;
+}
+html[data-admin-console] .admin-feedback-media-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--admin-canvas);
+  box-shadow: var(--admin-ring);
+}
+html[data-admin-console] .admin-feedback-media-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--admin-muted);
+}
+html[data-admin-console] .admin-feedback-media-card img,
+html[data-admin-console] .admin-feedback-media-card video {
+  display: block;
+  width: 100%;
+  height: 180px;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #0e1013;
+}
+@media (max-width: 780px) {
+  html[data-admin-console] .admin-render-media-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-admin-console] .admin-feedback-media-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 html[data-admin-console] .admin-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
