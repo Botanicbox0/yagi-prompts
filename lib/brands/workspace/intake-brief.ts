@@ -17,7 +17,7 @@ export function parseAllowedIntakeTrack(
   allowTemplate: boolean,
 ): IntakeTrackId | null {
   if (typeof raw !== 'string') return null;
-  if (raw === 'template_build') return allowTemplate ? 'template_build' : null;
+  if (raw === 'template_build' || raw === 'template_only') return allowTemplate ? 'template_build' : null;
   if (raw === 'creator_campaign' || raw === 'studio_film' || raw === 'other') return raw;
   return null;
 }

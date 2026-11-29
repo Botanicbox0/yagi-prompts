@@ -43,7 +43,7 @@ export function TemplatePassesView({
         <p>{copy.emptyBody}</p>
         <a
           className={styles.primaryCta}
-          href={`/brand/projects/new?organizationId=${encodeURIComponent(organizationId)}&track=template_only`}
+          href={`/brand/projects/new?organizationId=${encodeURIComponent(organizationId)}&track=template_build&start=ops`}
         >
           {copy.commissionCta}
         </a>

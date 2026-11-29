@@ -923,17 +923,22 @@
   z-index: 95;
   display: flex;
   align-items: flex-end;
-  background: rgba(17, 17, 19, 0.32);
+  background: rgba(0, 0, 0, 0.64);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   animation: bw-rail-fade 200ms var(--ys-ease) both;
 }
 .bw-shell:has([data-brand-layout-mode="rail"]) .bw-rail-sheet {
+  position: relative;
+  isolation: isolate;
   display: grid;
   gap: 12px;
   width: 100%;
   max-height: 82svh;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--ys-line-strong);
   border-radius: 24px 24px 0 0;
   background: var(--ys-surface);
   box-shadow: var(--ys-shadow-3);
@@ -1484,8 +1489,8 @@
   to { opacity: 1; }
 }
 @keyframes bw-rail-sheet-in {
-  from { transform: translateY(24px); opacity: 0; }
-  to { transform: none; opacity: 1; }
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 /* ------------------------------------------------------------------ the two modes (components/brand-workspace/rail-mode.ts)

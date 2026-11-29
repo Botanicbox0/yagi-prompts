@@ -4,7 +4,6 @@ import { getVerifiedEmail } from '@/lib/auth/verified-email';
 import { getSqlRunner } from '@/lib/db/connect';
 import { brandScope } from '@/components/brand-workspace/scope';
 import { campaignOpsOpenForViewer } from '@/lib/brands/workspace/campaign-ops';
-import { campaignOpsV2Ready } from '@/lib/campaigns/ops-v2-schema';
 import { listAvailableMeetingSlots } from '@/lib/brands/meetings/service';
 
 export const dynamic = 'force-dynamic';
@@ -26,9 +25,6 @@ export async function GET(request: NextRequest) {
   const { choice } = await brandScope({ sql, verifiedEmail }, viewer, organizationId);
   if (!campaignOpsOpenForViewer(choice)) {
     return NextResponse.json({ ok: false, code: 'not_found' }, { status: 404, headers: HEADERS });
-  }
-  if (!(await campaignOpsV2Ready(sql))) {
-    return NextResponse.json({ ok: false, code: 'unavailable' }, { status: 404, headers: HEADERS });
   }
   const fromDateKst = request.nextUrl.searchParams.get('fromDate') ?? undefined;
   const rawDays = Number.parseInt(request.nextUrl.searchParams.get('days') ?? '14', 10);

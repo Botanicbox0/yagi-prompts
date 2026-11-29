@@ -332,7 +332,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                 className={s.doorThumb}
               />
               <img
-                src="/reel/studio-demo/designed-format.jpg"
+                src="/reel/studio-demo/different-person.jpg"
                 alt={v2.doors.template.title}
                 loading="lazy"
                 decoding="async"
@@ -416,41 +416,44 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
             <ul className={s.postGrid}>
               {props.posts.slice(0, 8).map((post) => (
                 <li key={post.id} className={s.postCard}>
-                  {post.thumbnailUrl ? (
-                    <div className={s.postThumbWrap}>
-                      <img src={post.thumbnailUrl} alt={post.projectTitle} loading="lazy" decoding="async" />
-                    </div>
-                  ) : null}
-                  <div className={s.rowMain}>
+                  <div className={s.postTopBar}>
+                    <span className={s.platformBadge}>{post.platform.toUpperCase()}</span>
                     <a
                       href={scope(`/brand/projects/${post.projectId}#performance`)}
                       className={s.rowTitle}
                     >
                       {post.handle ? `@${post.handle}` : post.projectTitle}
                     </a>
-                    <span className={s.rowMeta}>
-                      {post.projectTitle} · {post.platform.toUpperCase()}
-                    </span>
                   </div>
-                  <div className={s.postStats}>
-                    <span>
-                      {v2.performanceWall.viewsMetric}:{' '}
-                      <strong>{post.views !== null ? post.views.toLocaleString(locale) : '—'}</strong>
-                    </span>
-                    <span>
-                      {v2.performanceWall.engagementMetric}:{' '}
-                      <strong>
+                  <div className={s.rowMain}>
+                    {post.thumbnailUrl ? (
+                      <div className={s.postThumbWrap}>
+                        <img src={post.thumbnailUrl} alt={post.projectTitle} loading="lazy" decoding="async" />
+                      </div>
+                    ) : null}
+                    <span className={s.postProjectTitle}>{post.projectTitle}</span>
+                  </div>
+                  <dl className={s.postStats}>
+                    <div className={s.postStatCell}>
+                      <dt className={s.postStatLabel}>{v2.performanceWall.viewsMetric}</dt>
+                      <dd className={s.postStatValue}>
+                        {post.views !== null ? post.views.toLocaleString(locale) : '—'}
+                      </dd>
+                    </div>
+                    <div className={s.postStatCell}>
+                      <dt className={s.postStatLabel}>{v2.performanceWall.engagementMetric}</dt>
+                      <dd className={s.postStatValue}>
                         {post.likes !== null || post.comments !== null
                           ? ((post.likes ?? 0) + (post.comments ?? 0)).toLocaleString(locale)
                           : '—'}
-                      </strong>
-                    </span>
-                  </div>
+                      </dd>
+                    </div>
+                  </dl>
                   <a
                     href={post.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={s.sectionLink}
+                    className={`${s.sectionLink} ${s.postFooterLink}`}
                   >
                     {v2.performanceWall.openPost} ↗
                   </a>
