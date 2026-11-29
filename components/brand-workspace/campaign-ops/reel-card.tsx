@@ -74,6 +74,13 @@ export function ReelCard({
           className={`${s.reelVideo} ${active ? s.reelVideoVisible : ''}`}
         />
       ) : null}
+      {video && !active ? (
+        <span className={s.reelPlayChip} aria-hidden="true" data-reel-play-chip="">
+          <svg viewBox="0 0 16 16">
+            <path d="M5.5 3.6v8.8l7-4.4-7-4.4Z" />
+          </svg>
+        </span>
+      ) : null}
       {label ? <span className={s.reelBadge}>{label}</span> : null}
     </div>
   );

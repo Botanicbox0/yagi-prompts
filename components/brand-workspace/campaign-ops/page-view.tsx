@@ -123,7 +123,7 @@ export function CampaignOpsPageView({
               <div className={s.heroVisual} data-campaign-ops-hero-media="">
                 <div className={s.transformInput}>
                   <ReelCard
-                    poster="/reel/campaigns/retro-phone-01.jpg"
+                    poster="/reel/landing/yunseol-peach.jpg"
                     alt={cHero.visualInputLabel}
                     ratio="4 / 5"
                     className={s.transformPoster}
@@ -136,21 +136,21 @@ export function CampaignOpsPageView({
                 <div className={s.transformOutputs}>
                   <div className={s.transformGrid}>
                     <ReelCard
-                      poster="/reel/campaigns/retro-phone-01.jpg"
-                      video="/reel/campaigns/retro-phone-01.mp4"
+                      poster="/reel/landing/v7/rx-runway-duo.jpg"
+                      video="/reel/landing/v7/rx-runway-duo.mp4"
                       alt={cHero.visualOutputLabel}
                       ratio="4 / 5"
                       autoPlay
                     />
                     <ReelCard
-                      poster="/reel/campaigns/highteen.jpg"
-                      video="/reel/campaigns/highteen.mp4"
+                      poster="/reel/landing/v7/rx-runway-model.jpg"
+                      video="/reel/landing/v7/rx-runway-model.mp4"
                       alt={cHero.visualOutputLabel}
                       ratio="4 / 5"
                     />
                     <ReelCard
-                      poster="/reel/campaigns/beauty-rose.jpg"
-                      video="/reel/campaigns/beauty-rose.mp4"
+                      poster="/reel/campaigns/retro-phone-01.jpg"
+                      video="/reel/campaigns/retro-phone-01.mp4"
                       alt={cHero.visualOutputLabel}
                       ratio="4 / 5"
                     />
@@ -161,15 +161,15 @@ export function CampaignOpsPageView({
             ) : (
               <div className={s.prodVisual} data-campaign-ops-hero-media="">
                 <ReelCard
-                  poster="/reel/brands/studio-rain-editorial-1080p.jpg"
-                  video="/reel/brands/studio-rain-editorial-1080p.mp4"
+                  poster="/reel/brands/house-french-blue-hero-1080p.jpg"
+                  video="/reel/brands/house-french-blue-hero-1080p.mp4"
                   alt={copy.production.tracks.film.title}
                   ratio="4 / 5"
                   autoPlay
                 />
                 <ReelCard
-                  poster="/reel/brands/house-runway-1080p.jpg"
-                  video="/reel/brands/house-runway-1080p.mp4"
+                  poster="/reel/brands/studio-editorial-blue-1080p.jpg"
+                  video="/reel/brands/studio-editorial-blue-1080p.mp4"
                   alt={copy.production.tracks.template.title}
                   ratio="4 / 5"
                 />
@@ -216,7 +216,8 @@ export function CampaignOpsPageView({
                           data-variant="ghost"
                           data-size="sm"
                         >
-                          {copy.campaigns.audience.influencers.cta}
+                          <span>{copy.campaigns.audience.influencers.cta}</span>
+                          <span aria-hidden="true">→</span>
                         </a>
                       ) : null}
                     </div>
@@ -247,7 +248,8 @@ export function CampaignOpsPageView({
                           data-variant="ghost"
                           data-size="sm"
                         >
-                          {copy.campaigns.audience.everyday.cta}
+                          <span>{copy.campaigns.audience.everyday.cta}</span>
+                          <span aria-hidden="true">→</span>
                         </a>
                       ) : null}
                     </div>
@@ -289,7 +291,8 @@ export function CampaignOpsPageView({
                             data-variant="ghost"
                             data-size="sm"
                           >
-                            {copy.campaigns.formats.cta}
+                            <span>{copy.campaigns.formats.cta}</span>
+                            <span aria-hidden="true">→</span>
                           </a>
                         ) : null}
                       </div>
@@ -312,8 +315,8 @@ export function CampaignOpsPageView({
               <div className={s.tracksGrid}>
                 <article className={s.audienceCard} data-production-track="studio_film">
                   <ReelCard
-                    poster="/reel/brands/studio-rain-editorial-1080p.jpg"
-                    video="/reel/brands/studio-rain-editorial-1080p.mp4"
+                    poster="/reel/brands/house-french-blue-hero-1080p.jpg"
+                    video="/reel/brands/house-french-blue-hero-1080p.mp4"
                     alt={copy.production.tracks.film.title}
                     ratio="4 / 5"
                     className={s.audienceMedia}
@@ -328,7 +331,8 @@ export function CampaignOpsPageView({
                         data-variant="ghost"
                         data-size="sm"
                       >
-                        {copy.production.tracks.film.cta}
+                        <span>{copy.production.tracks.film.cta}</span>
+                        <span aria-hidden="true">→</span>
                       </a>
                     ) : null}
                   </div>
@@ -353,7 +357,8 @@ export function CampaignOpsPageView({
                           data-variant="ghost"
                           data-size="sm"
                         >
-                          {copy.production.tracks.template.cta}
+                          <span>{copy.production.tracks.template.cta}</span>
+                          <span aria-hidden="true">→</span>
                         </a>
                       ) : null}
                     </div>

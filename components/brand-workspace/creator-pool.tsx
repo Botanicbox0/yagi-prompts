@@ -88,7 +88,7 @@ export function CreatorPoolView({ pool, query, b, locale, organizationId, showca
     return (
       <div data-creator-pool={pool.state}>
         {heading}
-        <p className="bw-note" role={pool.state === "unavailable" ? "alert" : undefined}>{t[pool.state]}</p>
+        <p className={showcase ? "bw-note bw-creator-status-pill" : "bw-note"} role={pool.state === "unavailable" ? "alert" : undefined}>{t[pool.state]}</p>
         {showcase && pool.state === "closed" ? <CreatorShowcaseBlock showcase={showcase} /> : null}
       </div>
     );

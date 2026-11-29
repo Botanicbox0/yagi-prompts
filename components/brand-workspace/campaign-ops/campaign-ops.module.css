@@ -399,6 +399,28 @@
   opacity: 1;
 }
 
+.reelPlayChip {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-glass-dark);
+  color: var(--ys-ink);
+  pointer-events: none;
+}
+
+.reelPlayChip svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
 .reelBadge {
   position: absolute;
   left: 10px;
@@ -406,12 +428,12 @@
   z-index: 2;
   padding: 4px 10px;
   border-radius: var(--ys-r-pill);
-  background: var(--ys-glass-dark);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-canvas);
   color: var(--ys-ink);
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.3;
-  backdrop-filter: blur(8px);
 }
 
 .sectionBlock {
@@ -458,6 +480,12 @@
   border-radius: var(--ys-r-card);
   background: var(--ys-surface);
   box-shadow: var(--ys-card);
+  transition: border-color var(--ys-dur) var(--ys-ease), box-shadow var(--ys-dur) var(--ys-ease);
+}
+
+.audienceCard:hover {
+  border-color: var(--ys-line-strong);
+  box-shadow: var(--ys-card-hover);
 }
 
 .audienceMedia {
@@ -500,6 +528,29 @@
 
 .cardCta {
   justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--ys-dur) var(--ys-ease), background-color var(--ys-dur) var(--ys-ease);
+}
+
+.cardCta:hover {
+  border-color: var(--ys-ink);
+  background: var(--ys-hover);
+}
+
+.cardCta:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
 }
 
 .formatsGrid {
@@ -517,6 +568,12 @@
   background: var(--ys-surface);
   box-shadow: var(--ys-card);
   align-content: start;
+  transition: border-color var(--ys-dur) var(--ys-ease), box-shadow var(--ys-dur) var(--ys-ease);
+}
+
+.formatCard:hover {
+  border-color: var(--ys-line-strong);
+  box-shadow: var(--ys-card-hover);
 }
 
 .afterQuickBar {
@@ -581,6 +638,15 @@
 
   .heroVisual {
     grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .transformInput {
+    justify-items: center;
+  }
+
+  .transformOutputs {
+    width: 100%;
   }
 
   .transformArrow {
@@ -689,7 +755,12 @@
 @media (prefers-reduced-motion: reduce) {
   .howLink,
   .filterChip,
-  .dialogClose {
+  .dialogClose,
+  .audienceCard,
+  .formatCard,
+  .cardCta,
+  .quickChip,
+  .reelVideo {
     transition: none;
   }
 }

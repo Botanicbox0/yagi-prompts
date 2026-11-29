@@ -73,10 +73,14 @@ describe('Campaign ops overhaul — /brand/campaigns & /brand/production views',
       />,
     );
     expect(html).toContain('data-campaign-ops-hero-media');
+    expect(html).toContain('/reel/landing/yunseol-peach.jpg');
+    expect(html).toContain('data-reel-play-chip');
     expect(html).toContain('data-campaign-ops-audience');
     expect(html).toContain('data-audience-card="influencers"');
     expect(html).toContain('data-audience-card="everyday"');
     expect(html).toContain('data-campaign-ops-formats');
+    expect(html).toContain('→');
+    expect(html).not.toContain('-&gt;');
     expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;mix=influencers&amp;organizationId=${ORG}`);
     expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;mix=everyday&amp;organizationId=${ORG}`);
     expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;preset=wearable_look&amp;organizationId=${ORG}`);
@@ -194,6 +198,8 @@ describe('Campaign ops overhaul — WorkspaceTeamHome visual hub', () => {
     expect(opsHtml).toContain('data-home-door="production"');
     expect(opsHtml).toContain(`data-home-campaign-detail="${PROJ}"`);
     expect(opsHtml).not.toContain(`data-home-campaign-detail="${PROD}"`);
+    // Single primary Magnific Pink solid CTA across the viewport in ops mode (on campaigns door).
+    expect((opsHtml.match(/data-variant="solid"/g) ?? []).length).toBe(1);
   });
 });
 
@@ -246,6 +252,8 @@ describe('Campaign ops overhaul — IntakeBriefSchema, wizard options, and summa
     );
     expect(campaignWizardHtml).toContain('data-intake-campaign-options');
     expect(campaignWizardHtml).toMatch(/data-active="true"[^>]*data-intake-mix="everyday_users"/);
+    expect(campaignWizardHtml).toMatch(/data-active="true"[^>]*data-intake-format-style="product_closeup"/);
+    expect(campaignWizardHtml).toContain('/reel/brands/house-runway-1080p.jpg');
 
     const filmWizardHtml = renderToStaticMarkup(
       <ProjectIntakeWizard
@@ -296,6 +304,41 @@ describe('Campaign ops overhaul — RoomOverview campaign bridge and CreatorPool
     expect(bridgedHtml).toContain('data-room-campaign-bridge');
     expect(bridgedHtml).toContain(`href="/brand/projects/${PROJ}?organizationId=${ORG}#shortlist"`);
     expect(bridgedHtml).toContain(`href="/brand/projects/${PROJ}?organizationId=${ORG}#reports"`);
+
+    const countedEmptyShortlist = renderToStaticMarkup(
+      <RoomOverview
+        overview={overviewData}
+        copy={ko.roomsShell.overview}
+        locale="ko"
+        href={href}
+        campaignBridge={{
+          detailBaseHref: `/brand/projects/${PROJ}?organizationId=${ORG}`,
+          copy: ko.campaignOps.roomBridge,
+          counts: { shortlist: 0, applicants: 4, review: 2, reports: 1 },
+        }}
+      />,
+    );
+    expect(countedEmptyShortlist).not.toContain('data-bridge-link="shortlist"');
+    expect(countedEmptyShortlist).toContain('data-bridge-link="performance"');
+    expect(countedEmptyShortlist).toContain('data-bridge-link="applicants"');
+    expect(countedEmptyShortlist).toContain('>4<');
+    expect(countedEmptyShortlist).toContain('>2<');
+
+    const countedWithShortlist = renderToStaticMarkup(
+      <RoomOverview
+        overview={overviewData}
+        copy={ko.roomsShell.overview}
+        locale="ko"
+        href={href}
+        campaignBridge={{
+          detailBaseHref: `/brand/projects/${PROJ}?organizationId=${ORG}`,
+          copy: ko.campaignOps.roomBridge,
+          counts: { shortlist: 3, applicants: 0, review: 0, reports: 0 },
+        }}
+      />,
+    );
+    expect(countedWithShortlist).toContain('data-bridge-link="shortlist"');
+    expect(countedWithShortlist).toContain('>3<');
   });
 
   it('renders CreatorPoolView recruiting showcase on closed and empty open pools, never on forbidden', () => {

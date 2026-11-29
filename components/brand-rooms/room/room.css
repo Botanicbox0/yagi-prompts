@@ -401,18 +401,34 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
 .brr-bridge-link {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 36px;
   padding: 0 14px;
+  border: 1px solid var(--ys-hairline);
   border-radius: 999px;
   background: var(--ys-raised);
   color: var(--ys-ink);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
-  transition: background-color var(--ys-dur, 180ms) var(--ys-ease, ease);
+  transition: border-color var(--ys-dur, 180ms) var(--ys-ease, ease), background-color var(--ys-dur, 180ms) var(--ys-ease, ease);
 }
 .brr-bridge-link:hover {
+  border-color: var(--ys-line-strong);
   background: var(--ys-hover, var(--ys-raised));
+}
+.brr-bridge-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ys-active-bg);
+  color: var(--ys-active-fg);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .brr-bridge-link:focus-visible {
   outline: 2px solid var(--ys-accent);

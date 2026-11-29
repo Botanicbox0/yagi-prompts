@@ -21,6 +21,8 @@ import { PROJECT_ONLY_RETENTION_DAYS } from "@/lib/brands/plans";
 import { loadOrganizationStorageSummary } from "@/lib/brands/storage-quota";
 import { scopedHref } from "@/lib/brands/workspace/selection";
 import { brandRoomInvitesOpen, brandStudioV2Open } from "@/lib/flags";
+import { loadBrandShortlist } from "@/lib/brands/shortlist/service";
+import { loadProjectApplicants } from "@/lib/campaigns/collaboration/service";
 import { campaignOpsOpenForViewer } from "@/lib/brands/workspace/campaign-ops";
 import { brandSendOpenFor, brandSendSwitchesOn } from "@/lib/brand-rooms/members-channel";
 import { memberSeesBrandProjects } from "@/lib/brand-studio/brand-projects";
@@ -134,11 +136,27 @@ export default async function ProjectRoomPage({
           label: dict.campaignOps.roomBridge.backProduction,
         }
     : null;
+  let campaignBridgeCounts:
+    | { shortlist: number; applicants: number; review: number; reports: number }
+    | undefined;
+  if (opsOpen && project.track === "creator_campaign") {
+    const [shortlistRes, applicantsRes] = await Promise.all([
+      loadBrandShortlist({ sql }, ctx.viewer, project.id).catch(() => null),
+      loadProjectApplicants({ sql }, ctx.viewer, project.id).catch(() => null),
+    ]);
+    campaignBridgeCounts = {
+      shortlist: shortlistRes?.candidates.length ?? 0,
+      applicants: applicantsRes?.campaigns.reduce((sum, c) => sum + c.applicants.length, 0) ?? 0,
+      review: overview.counts.review,
+      reports: 0,
+    };
+  }
   const campaignBridge =
     opsOpen && project.track === "creator_campaign"
       ? {
           detailBaseHref: scopedHref(`/brand/projects/${project.id}`, choice),
           copy: dict.campaignOps.roomBridge,
+          ...(campaignBridgeCounts ? { counts: campaignBridgeCounts } : {}),
         }
       : null;
 

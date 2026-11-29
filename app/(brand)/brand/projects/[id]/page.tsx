@@ -80,10 +80,15 @@ export default async function BrandProject({
   const formatTitle = requested ? (locale === "ko" && requested.titleKo ? requested.titleKo : requested.title) : null;
   const prototypeLayer = await buildProjectPrototypeLayer({ project, locale, generativeMediaAllowed });
   const opsOpen = campaignOpsOpenForViewer({ id: project.organizationId, name: project.organizationName, denied: policy.denied, role: project.role });
+  const track = roomTrack(project);
+  const backHref =
+    opsOpen && !search.returnTo
+      ? scopedHref(track === "creator_campaign" ? "/brand/campaigns" : "/brand/production", { id: project.organizationId })
+      : campaignListReturnPath(search.returnTo, project.organizationId);
   // `studio` here is the TWINGS team's read-only view (never the customer's seat): no approve, upload or comment.
   return (
     <ProjectDetail
-      backHref={campaignListReturnPath(search.returnTo, project.organizationId)}
+      backHref={backHref}
       project={project}
       b={b}
       locale={locale}
@@ -91,7 +96,7 @@ export default async function BrandProject({
       prototypeLayer={prototypeLayer}
       usage={usage}
       formatTitle={formatTitle}
-      {...(opsOpen ? { opsTrack: roomTrack(project) } : {})}
+      {...(opsOpen ? { opsTrack: track } : {})}
       {...(roomEntry ? { roomEntry } : {})}
       staffManageHref={project.role === "studio" && viewer.isAdmin ? adminProjectHref(project.id, brandHost) : null}
       staffTools={studioTools ? (

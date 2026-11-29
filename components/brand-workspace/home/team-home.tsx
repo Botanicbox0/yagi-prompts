@@ -108,9 +108,9 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
       <div className={s.headActions}>
         <a
           href={scope('/brand/projects/new?track=creator_campaign&start=ops')}
-          className="bs-btn"
-          data-variant="solid"
-          data-size="md"
+          className={`bs-btn ${s.headActionBtn}`}
+          data-variant="ghost"
+          data-size="sm"
           data-home-action="commission"
         >
           <Icon d={RAIL_ICON.commission} className={s.teamActionIcon} />
@@ -118,9 +118,9 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
         </a>
         <a
           href={scope('/brand/projects/new?track=studio_film&start=ops')}
-          className="bs-btn"
+          className={`bs-btn ${s.headActionBtn}`}
           data-variant="ghost"
-          data-size="md"
+          data-size="sm"
           data-home-action="production"
         >
           <span>{campaignOps.copy.productionSecondaryAction}</span>
@@ -211,21 +211,21 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
             <article className={s.opsDoorCard} data-home-door="campaigns">
               <div className={s.opsDoorMedia}>
                 <img
+                  src="/reel/landing/v7/rx-runway-duo.jpg"
+                  alt={campaignOps.copy.campaignsTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+                <img
+                  src="/reel/landing/v7/rx-beauty-orig.jpg"
+                  alt={campaignOps.copy.campaignsTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+                <img
                   src="/reel/campaigns/retro-phone-01.jpg"
-                  alt={campaignOps.copy.campaignsTitle}
-                  loading="lazy"
-                  decoding="async"
-                  className={s.opsDoorThumb}
-                />
-                <img
-                  src="/reel/campaigns/highteen.jpg"
-                  alt={campaignOps.copy.campaignsTitle}
-                  loading="lazy"
-                  decoding="async"
-                  className={s.opsDoorThumb}
-                />
-                <img
-                  src="/reel/campaigns/beauty-rose.jpg"
                   alt={campaignOps.copy.campaignsTitle}
                   loading="lazy"
                   decoding="async"
@@ -246,8 +246,9 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
                       {campaignOps.copy.campaignsCta}
                     </a>
                   ) : null}
-                  <a href={scope('/brand/campaigns')} className="bs-btn" data-variant="ghost" data-size="sm">
-                    {campaignOps.copy.campaignsMore}
+                  <a href={scope('/brand/campaigns')} className={s.opsDoorSecondary}>
+                    <span>{campaignOps.copy.campaignsMore}</span>
+                    <span aria-hidden="true">→</span>
                   </a>
                 </div>
               </div>
@@ -256,14 +257,14 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
             <article className={s.opsDoorCard} data-home-door="production">
               <div className={`${s.opsDoorMedia} ${s.opsDoorMediaTwo}`}>
                 <img
-                  src="/reel/brands/studio-rain-editorial-1080p.jpg"
+                  src="/reel/brands/house-french-blue-hero-1080p.jpg"
                   alt={campaignOps.copy.productionTitle}
                   loading="lazy"
                   decoding="async"
                   className={s.opsDoorThumb}
                 />
                 <img
-                  src="/reel/brands/house-runway-1080p.jpg"
+                  src="/reel/brands/studio-editorial-blue-1080p.jpg"
                   alt={campaignOps.copy.productionTitle}
                   loading="lazy"
                   decoding="async"
@@ -277,11 +278,9 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
                   {props.canRequest ? (
                     <a
                       href={scope('/brand/projects/new?track=studio_film&start=ops')}
-                      className="bs-btn"
-                      data-variant="ghost"
-                      data-size="sm"
+                      className={s.opsDoorSecondary}
                     >
-                      {campaignOps.copy.productionCta}
+                      <span>{campaignOps.copy.productionCta}</span>
                     </a>
                   ) : null}
                   <a href={scope('/brand/production')} className={s.opsDoorLink}>

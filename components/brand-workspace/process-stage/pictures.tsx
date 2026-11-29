@@ -78,7 +78,7 @@ export function ProcessPicture({
             <div className={`${s.picSideCard} ${s.picArriveRight}`}>
               <div className={s.picSidePreview}>
                 <img
-                  src="/reel/campaigns/beauty-rose.jpg"
+                  src="/reel/landing/v7/rx-beauty-orig.jpg"
                   alt=""
                   loading="lazy"
                   decoding="async"
@@ -99,7 +99,7 @@ export function ProcessPicture({
             <div className={`${s.picInputTile} ${s.picSlideIn}`}>
               <div className={s.picPortraitSquare}>
                 <img
-                  src="/reel/studio-demo/reference-selfie.jpeg"
+                  src="/reel/landing/yunseol-peach.jpg"
                   alt=""
                   loading="lazy"
                   decoding="async"
@@ -124,7 +124,7 @@ export function ProcessPicture({
               <div className={s.picDualVertical}>
                 <div className={s.picPortraitCard}>
                   <img
-                    src="/reel/campaigns/retro-phone-01.jpg"
+                    src="/reel/landing/v7/rx-runway-duo.jpg"
                     alt=""
                     loading="lazy"
                     decoding="async"
@@ -136,7 +136,7 @@ export function ProcessPicture({
                 </div>
                 <div className={s.picPortraitCard}>
                   <img
-                    src="/reel/brands/y2k-flip-phone.jpg"
+                    src="/reel/landing/v7/rx-runway-model.jpg"
                     alt=""
                     loading="lazy"
                     decoding="async"
@@ -413,7 +413,7 @@ export function ProcessPicture({
               <div className={s.picPlayerWrap}>
                 <div className={s.picPlayerBox}>
                   <img
-                    src="/reel/brands/studio-rain-editorial-1080p.jpg"
+                    src="/reel/landing/v7/rx-runway-duo.jpg"
                     alt=""
                     loading="lazy"
                     decoding="async"

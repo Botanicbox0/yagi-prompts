@@ -51,6 +51,12 @@ function activityLine(item: RoomActivity, copy: RoomsShellCopy['overview']['acti
 export interface RoomCampaignBridge {
   detailBaseHref: string;
   copy: CampaignOpsCopy['roomBridge'];
+  counts?: {
+    shortlist?: number;
+    applicants?: number;
+    review?: number;
+    reports?: number;
+  };
 }
 
 export function RoomOverview({
@@ -104,17 +110,43 @@ export function RoomOverview({
             <p className="brr-bridge-line">{campaignBridge.copy.body}</p>
           </div>
           <div className="brr-bridge-links">
-            <a href={`${campaignBridge.detailBaseHref}#shortlist`} className="brr-bridge-link" data-bridge-link="shortlist">
-              {campaignBridge.copy.shortlist} →
+            <a href={`${campaignBridge.detailBaseHref}#performance`} className="brr-bridge-link" data-bridge-link="performance">
+              <span>{campaignBridge.copy.performance}</span>
+              <span aria-hidden="true">→</span>
             </a>
+            {campaignBridge.counts === undefined || (campaignBridge.counts.shortlist ?? 0) > 0 ? (
+              <a href={`${campaignBridge.detailBaseHref}#shortlist`} className="brr-bridge-link" data-bridge-link="shortlist">
+                <span>{campaignBridge.copy.shortlist}</span>
+                {campaignBridge.counts?.shortlist ? (
+                  <span className="brr-bridge-count">{campaignBridge.counts.shortlist}</span>
+                ) : (
+                  <span aria-hidden="true">→</span>
+                )}
+              </a>
+            ) : null}
             <a href={`${campaignBridge.detailBaseHref}#applicants`} className="brr-bridge-link" data-bridge-link="applicants">
-              {campaignBridge.copy.applicants} →
+              <span>{campaignBridge.copy.applicants}</span>
+              {campaignBridge.counts?.applicants ? (
+                <span className="brr-bridge-count">{campaignBridge.counts.applicants}</span>
+              ) : (
+                <span aria-hidden="true">→</span>
+              )}
             </a>
             <a href={`${campaignBridge.detailBaseHref}#review`} className="brr-bridge-link" data-bridge-link="review">
-              {campaignBridge.copy.review} →
+              <span>{campaignBridge.copy.review}</span>
+              {campaignBridge.counts?.review ? (
+                <span className="brr-bridge-count">{campaignBridge.counts.review}</span>
+              ) : (
+                <span aria-hidden="true">→</span>
+              )}
             </a>
             <a href={`${campaignBridge.detailBaseHref}#reports`} className="brr-bridge-link" data-bridge-link="reports">
-              {campaignBridge.copy.reports} →
+              <span>{campaignBridge.copy.reports}</span>
+              {campaignBridge.counts?.reports ? (
+                <span className="brr-bridge-count">{campaignBridge.counts.reports}</span>
+              ) : (
+                <span aria-hidden="true">→</span>
+              )}
             </a>
           </div>
         </section>

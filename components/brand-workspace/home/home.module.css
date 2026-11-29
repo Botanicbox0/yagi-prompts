@@ -907,6 +907,18 @@ a.teamProject {
   gap: 8px;
 }
 
+.headActionBtn {
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+}
+
+.headActionBtn:hover {
+  border-color: var(--ys-ink-secondary);
+  background: var(--ys-raised);
+}
+
 .opsDoors {
   display: grid;
   gap: 14px;
@@ -977,8 +989,29 @@ a.teamProject {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 10px 12px;
   padding-top: 4px;
+}
+
+.opsDoorSecondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--ys-dur) var(--ys-ease), background-color var(--ys-dur) var(--ys-ease);
+}
+
+.opsDoorSecondary:hover {
+  border-color: var(--ys-ink);
+  background: var(--ys-hover);
 }
 
 .opsDoorLink {
@@ -990,6 +1023,12 @@ a.teamProject {
 
 .opsDoorLink:hover {
   color: var(--ys-ink);
+}
+
+.opsDoorLink:focus-visible,
+.opsDoorSecondary:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
 }
 
 .teamProjectItem {
@@ -1018,6 +1057,13 @@ a.teamProject {
 @media (max-width: 900px) {
   .opsDoorGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .head {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 

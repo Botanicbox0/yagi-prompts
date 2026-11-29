@@ -232,3 +232,172 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.optionCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 86px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--ys-dur, 180ms) var(--ys-ease, ease),
+    background-color var(--ys-dur, 180ms) var(--ys-ease, ease);
+}
+
+.optionCard:hover {
+  border-color: var(--ys-line-strong);
+  background: var(--ys-raised);
+}
+
+.optionCardActive,
+.optionCardActive:hover {
+  border-color: var(--ys-accent);
+  background: var(--ys-raised);
+  box-shadow: inset 0 0 0 1px var(--ys-accent);
+}
+
+.optionCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.optionCardTitle {
+  margin: 0;
+  color: var(--ys-ink);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.optionCardLine {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.optionMark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ys-line-strong);
+}
+
+.optionCardActive .optionMark {
+  border-color: var(--ys-accent);
+  background: var(--ys-accent);
+}
+
+.formatVisualGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.formatVisualCard {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  align-content: start;
+  transition:
+    border-color var(--ys-dur, 180ms) var(--ys-ease, ease),
+    background-color var(--ys-dur, 180ms) var(--ys-ease, ease);
+}
+
+.formatVisualCard:hover {
+  border-color: var(--ys-line-strong);
+  background: var(--ys-raised);
+}
+
+.formatVisualCardActive,
+.formatVisualCardActive:hover {
+  border-color: var(--ys-accent);
+  background: var(--ys-raised);
+  box-shadow: inset 0 0 0 1px var(--ys-accent);
+}
+
+.formatVisualThumb {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 15%;
+  border-radius: 8px;
+  background: var(--ys-panel);
+  display: block;
+}
+
+.formatVisualCustom {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 8px;
+  border: 1px dashed var(--ys-line-strong);
+  background: var(--ys-panel);
+  color: var(--ys-ink-secondary);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.formatVisualLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 2px 2px;
+  color: var(--ys-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.campaignStepSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.campaignStepSummary strong {
+  color: var(--ys-ink);
+  font-weight: 600;
+}
+
+@media (max-width: 960px) {
+  .formatVisualGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .formatVisualGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

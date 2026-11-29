@@ -49,17 +49,17 @@ export const campaignOpsEn = {
       wearable: {
         title: 'Editorial & lookbook rollout',
         body: 'Every participant steps into the same styling and camera move without shipping physical outfits.',
-        meta: 'Single portrait -> lookbook cut',
+        meta: 'Single portrait → lookbook cut',
       },
       beauty: {
         title: 'Beauty & product closeup',
         body: 'Pair tactile product shots with natural skin texture across multiple creators cleanly.',
-        meta: 'Brand packshot -> social reel',
+        meta: 'Brand packshot → social reel',
       },
       challenge: {
         title: 'Trend & short-form hook',
         body: 'Launch fast vertical reels designed to spread organically across feeds with a synced beat.',
-        meta: 'One photo -> vertical reel',
+        meta: 'One photo → vertical reel',
       },
     },
     afterGuide: {
@@ -171,6 +171,7 @@ export const campaignOpsEn = {
   roomBridge: {
     title: 'Campaign operations tools',
     body: 'Use this room to align on brief files, master format, and chat with the YAGI team. Casting, post checks, and performance reports live in the campaign manager.',
+    performance: 'Overview & timeline',
     shortlist: 'Creator shortlist',
     applicants: 'Applicants',
     review: 'Post checks',
@@ -306,17 +307,17 @@ export const campaignOpsKo: typeof campaignOpsEn = {
       wearable: {
         title: '패션 · 착장 룩북 확산',
         body: '의상을 직접 보내지 않아도 여러 참여자가 같은 무드와 카메라 워킹의 룩북 주인공이 돼요.',
-        meta: '참여자 사진 한 장 -> 룩북 영상',
+        meta: '참여자 사진 한 장 → 룩북 영상',
       },
       beauty: {
         title: '뷰티 · 제품 클로즈업',
         body: '브랜드가 전달한 제품 컷과 자연스러운 피부 톤을 유지하면서 여러 인물의 후기성 릴스를 만들어요.',
-        meta: '제품 컷 고정 -> 인물 릴스 확산',
+        meta: '제품 컷 고정 → 인물 릴스 확산',
       },
       challenge: {
         title: '트렌드 · 챌린지 숏폼',
         body: '비트와 컷 전환이 살아 있는 세로형 포맷으로 여러 SNS 계정에 같은 브랜드 메시지를 퍼뜨려요.',
-        meta: '사진 한 장 -> 세로형 숏폼',
+        meta: '사진 한 장 → 세로형 숏폼',
       },
     },
     afterGuide: {
@@ -428,6 +429,7 @@ export const campaignOpsKo: typeof campaignOpsEn = {
   roomBridge: {
     title: '인플루언서·참여자 운영 메뉴',
     body: '이 룸에서는 마스터 포맷 시사와 야기 팀 대화를 진행해요. 크리에이터 후보 선택, 지원자 확인, 게시물 검수와 성과 리포트는 캠페인·성과 상세에서 바로 관리할 수 있어요.',
+    performance: '성과 · 진행 타임라인',
     shortlist: '크리에이터 후보',
     applicants: '지원자 관리',
     review: '콘텐츠 확인',

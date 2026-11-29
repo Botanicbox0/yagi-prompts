@@ -1537,14 +1537,26 @@ button.bw-wizard-step:hover { border-color:var(--ys-ink); }
 .bw-applicant-badges { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 [data-invited-creators] li { display:grid; gap:4px; }
 [data-invite-from-pool] { margin:4px 0 8px; }
+.bw-creator-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-surface);
+  color: var(--ys-ink-secondary);
+  font-size: 13px;
+}
 .bw-creator-showcase {
   display: grid;
   gap: 18px;
-  margin-top: 20px;
-  padding: 22px 24px;
+  margin-top: 14px;
+  padding: 24px 26px;
   border: 1px solid var(--ys-hairline);
   border-radius: var(--ys-r-card, 14px);
   background: var(--ys-surface);
+  box-shadow: var(--ys-card);
 }
 .bw-creator-showcase-top {
   display: grid;
