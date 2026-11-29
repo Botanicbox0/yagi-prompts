@@ -508,7 +508,14 @@ export default async function RenderDetailPage({
         {job.payment ? (
           <FactList
             items={[
-              { label: r.paymentFacts.id, value: <span title={job.payment.id}>{shortId(job.payment.id)}</span> },
+              {
+                label: r.paymentFacts.id,
+                value: (
+                  <a href={`/admin/payments?q=${shortId(job.payment.id)}`} className="admin-row-link" title={job.payment.id}>
+                    <span>{shortId(job.payment.id)}</span>
+                  </a>
+                ),
+              },
               {
                 label: r.paymentFacts.status,
                 value: (
@@ -516,6 +523,10 @@ export default async function RenderDetailPage({
                     {c.payments.statuses[job.payment.status as keyof typeof c.payments.statuses] ?? job.payment.status}
                   </StatusPill>
                 ),
+              },
+              {
+                label: r.paymentFacts.environment,
+                value: c.payments.environments[job.payment.environment],
               },
               { label: r.paymentFacts.amount, value: formatKrw(job.payment.amountKrw, locale) },
               { label: r.paymentFacts.approved, value: when(job.payment.approvedAt) ?? "—" },
@@ -560,6 +571,26 @@ export default async function RenderDetailPage({
             <p className="mt-2 text-sm leading-relaxed whitespace-pre-line" data-admin-render-feedback-message>
               {media.feedbackMessage}
             </p>
+          ) : null}
+          {media?.feedbackId && job.feedbackStatus !== "closed" ? (
+            <div className="admin-action-row mt-4" data-admin-render-feedback-actions>
+              {job.feedbackStatus === "new" ? (
+                <OpForm op="renderFeedback.status" back={`/admin/renders/${job.id}#render-feedback`}>
+                  <input type="hidden" name="id" value={media.feedbackId} />
+                  <input type="hidden" name="status" value="replied" />
+                  <button type="submit" className={BUTTON_PRIMARY}>
+                    {a.feedbackMarkReplied}
+                  </button>
+                </OpForm>
+              ) : null}
+              <OpForm op="renderFeedback.status" back={`/admin/renders/${job.id}#render-feedback`}>
+                <input type="hidden" name="id" value={media.feedbackId} />
+                <input type="hidden" name="status" value="closed" />
+                <button type="submit" className={BUTTON}>
+                  {a.feedbackMarkClosed}
+                </button>
+              </OpForm>
+            </div>
           ) : null}
         </section>
       ) : null}

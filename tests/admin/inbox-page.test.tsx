@@ -81,7 +81,9 @@ describe('admin inquiry queue SSR', () => {
     const html = await render({ kind: 'feedback', status: 'new' });
     expect(html).toContain('data-feedback-user-name');
     expect(html).toContain('홍길동');
+    expect(html).toContain('href="/admin/users?q=fixture-"');
     expect(html).toContain('data-feedback-payment');
+    expect(html).toContain('href="/admin/payments?q=fixture-"');
     expect(html).toContain('4,900원');
     expect(html).toContain('data-feedback-media-strip');
     expect(html).toContain('data-feedback-media="input"');

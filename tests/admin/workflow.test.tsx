@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prerender } from "react-dom/static";
 import {
   campaignWorkCounts,
   ADMIN_NAV_GROUPS,
   ADMIN_NAV_PATHS,
+  ADMIN_NAV_PRIMARY_GROUPS,
+  ADMIN_NAV_SECONDARY_GROUPS,
 } from "@/lib/admin/workflow";
 import { adminNextActions } from "@/lib/admin/queues";
 import { campaignWorkflow } from "@/lib/admin/campaign-workflow";
@@ -117,9 +119,13 @@ describe("admin task queues", () => {
       }),
     ).toEqual([]);
   });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   it.each(["ko", "en"] as const)(
-    "exposes every menu route once, with its name and group, in %s",
+    "exposes primary menu groups, puts dormant/system items in a drawer, and honors BRAND_ROOMS in %s",
     async (locale) => {
+      vi.stubEnv("BRAND_ROOMS", "on");
       const dict = getDictionary(locale);
       const { prelude } = await prerender(
         <AdminShell dict={dict.admin} locale={locale} active="campaigns">
@@ -137,7 +143,11 @@ describe("admin task queues", () => {
       for (const group of ADMIN_NAV_GROUPS) {
         expect(html).toContain(dict.adminConsole.groups[group.key].replaceAll("&", "&amp;"));
       }
-      // Contests is reachable from the menu now; the old product's screens are not (docs/ADMIN.md §2.1).
+      expect(ADMIN_NAV_PRIMARY_GROUPS.map((g) => g.key)).toEqual(["operations", "service", "brands"]);
+      expect(ADMIN_NAV_SECONDARY_GROUPS.map((g) => g.key)).toEqual(["dormant", "system"]);
+      // Secondary drawer opens automatically when an entry inside it is active.
+      expect(html).toMatch(/<details[^>]*data-admin-nav-more[^>]*open/);
+      // Contests is reachable inside the secondary drawer; the old product's screens are not (docs/ADMIN.md §2.1).
       expect(html).toContain('href="/admin/contests"');
       expect(html).not.toContain('href="/admin/playbooks"');
       expect(html).not.toContain('href="/admin/policy"');
@@ -145,6 +155,19 @@ describe("admin task queues", () => {
       expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     },
   );
+  it("hides brandRooms when BRAND_ROOMS is off and keeps the secondary drawer collapsed for primary tabs", async () => {
+    vi.stubEnv("BRAND_ROOMS", "off");
+    const dict = getDictionary("ko");
+    const { prelude } = await prerender(
+      <AdminShell dict={dict.admin} locale="ko" active="home">
+        <p>Content</p>
+      </AdminShell>,
+    );
+    const html = await new Response(prelude).text();
+    expect(html).not.toContain('href="/admin/brand-rooms"');
+    expect(html).toContain("data-admin-nav-more");
+    expect(html).not.toMatch(/<details[^>]*data-admin-nav-more[^>]*open/);
+  });
 });
 
 describe("campaign workflow uses recorded facts", () => {

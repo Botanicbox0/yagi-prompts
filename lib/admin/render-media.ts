@@ -36,6 +36,7 @@ export interface AdminRenderMediaSummary {
   outputCount: number;
   slots: AdminRenderSlotSummary[];
   selfiePhotoCheck: PhotoCheck | null;
+  feedbackId: string | null;
   feedbackMessage: string | null;
   templateVideoUrl: string | null;
   templatePosterUrl: string | null;
@@ -151,6 +152,7 @@ interface JobMediaRow {
   identity_selfie_id: string | null;
   payment_input_key: string | null;
   payment_input_mime: string | null;
+  feedback_id: string | null;
   feedback_message: string | null;
 }
 
@@ -174,6 +176,7 @@ async function loadJobMediaRow(sql: SqlRunner, renderId: string): Promise<JobMed
               else null
             end as payment_input_key,
             bp.input_mime as payment_input_mime,
+            fb.id as feedback_id,
             fb.message as feedback_message
        from render_jobs j
        left join profiles pr on pr.id = j.user_id
@@ -264,6 +267,7 @@ export async function loadAdminRenderMediaSummary(
     outputCount,
     slots,
     selfiePhotoCheck: selfie?.photoCheck ?? null,
+    feedbackId: row.feedback_id ?? null,
     feedbackMessage: row.feedback_message ?? null,
     templateVideoUrl: templatePreview.videoUrl,
     templatePosterUrl: templatePreview.posterUrl,

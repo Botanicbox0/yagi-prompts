@@ -155,6 +155,51 @@ html[data-admin-console] .admin-nav-icon {
 html[data-admin-console] .admin-nav-group a[aria-current="page"] .admin-nav-icon {
   color: var(--admin-accent);
 }
+html[data-admin-console] .admin-nav-more {
+  padding-top: 6px;
+  border-top: 1px solid var(--admin-line);
+}
+html[data-admin-console] .admin-nav-more-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--admin-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+  transition: background-color 160ms var(--admin-ease), color 160ms var(--admin-ease);
+}
+html[data-admin-console] .admin-nav-more-summary::-webkit-details-marker {
+  display: none;
+}
+html[data-admin-console] .admin-nav-more-summary:hover {
+  background: var(--admin-wash);
+  color: var(--admin-ink);
+}
+html[data-admin-console] .admin-nav-more-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--admin-wash);
+  color: var(--admin-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-admin-console] .admin-nav-more-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
 html[data-admin-console] .admin-rail-foot {
   display: grid;
   gap: 0;
@@ -490,6 +535,29 @@ html[data-admin-console] .admin-system-list a {
   color: var(--admin-body);
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+/* Home: dormant / rare-maintenance queues, folded unless active. */
+html[data-admin-console] .admin-dormant-queues {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fafbfc;
+  box-shadow: var(--admin-ring);
+}
+html[data-admin-console] .admin-dormant-queues > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--admin-body);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+html[data-admin-console] .admin-dormant-queues[open] > summary {
+  margin-bottom: 10px;
 }
 
 /* Home: the first-time guide, folded. */

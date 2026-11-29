@@ -17,6 +17,18 @@ export const RENDER_MEDIA = ["video", "image"] as const;
 export type RenderMediumFilter = (typeof RENDER_MEDIA)[number];
 export const RENDER_PAGE_SIZE = 50;
 
+export const PAYMENT_STATUS_FILTERS = [
+  "all",
+  "manual",
+  "paid",
+  "refund_pending",
+  "refunded",
+  "failed",
+  "pending",
+] as const;
+export type PaymentStatusFilter = (typeof PAYMENT_STATUS_FILTERS)[number];
+export const PAYMENT_PAGE_SIZE = 50;
+
 /** Who the render was for, read from the table that holds its reason to exist. */
 export type RenderKind = "payment" | "brand" | "campaign" | "reward" | "other";
 
@@ -54,6 +66,8 @@ export interface RenderBoardRow {
   errorMessage: string | null;
   costUsd: number | null;
   notifyStatus: string;
+  paymentId: string | null;
+  paymentAmountKrw: number | null;
   paymentStatus: string | null;
   paymentFailure: string | null;
   feedbackStatus: string | null;
@@ -61,6 +75,54 @@ export interface RenderBoardRow {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+}
+
+export interface PaymentLedgerFilter {
+  environment: PaymentEnvironmentBucket;
+  defaultEnvironment: PaymentEnvironmentBucket;
+  status: PaymentStatusFilter;
+  query: string;
+  page: number;
+}
+
+export interface PaymentLedgerRow {
+  id: string;
+  userId: string | null;
+  userDisplayName: string | null;
+  environment: PaymentEnvironment;
+  orderName: string;
+  templateSlug: string | null;
+  amountKrw: number;
+  status: string;
+  failureCode: string | null;
+  isManual: boolean;
+  hasPaymentKey: boolean;
+  refundAttempts: number | null;
+  fulfilAttempts: number | null;
+  renderId: string | null;
+  renderStatus: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+  refundedAt: string | null;
+  updatedAt: string;
+}
+
+export interface PaymentLedgerSummary {
+  paidCount: number;
+  paidAmountKrw: number;
+  recent7dPaidCount: number;
+  recent7dPaidAmountKrw: number;
+  refundedCount: number;
+  refundedAmountKrw: number;
+  manualCount: number;
+}
+
+export interface PaymentLedger {
+  rows: PaymentLedgerRow[];
+  total: number;
+  byStatus: Record<PaymentStatusFilter, number>;
+  byEnvironment: Record<PaymentEnvironmentBucket, number>;
+  summary: PaymentLedgerSummary;
 }
 
 export interface RenderBoardSummary {
@@ -165,6 +227,7 @@ const ROW_COLUMNS = `
   j.template_id, j.template_slug, j.medium, j.engine, j.aspect, j.resolution, j.status,
   j.attempts, j.error_code, j.error_message, j.cost_usd, j.notify_status, j.created_at, j.started_at,
   j.finished_at, pi.title as template_title, pi.title_ko as template_title_ko,
+  p.id as payment_id, p.amount_krw as payment_amount_krw,
   p.status as payment_status, p.failure_code as payment_failure, fb.status as feedback_status`;
 
 const ROW_JOINS = `
@@ -202,6 +265,8 @@ function toRow(raw: RawRow): RenderBoardRow {
     errorMessage: (raw.error_message as string | null) ?? null,
     costUsd: num(raw.cost_usd),
     notifyStatus: String(raw.notify_status),
+    paymentId: (raw.payment_id as string | null) ?? null,
+    paymentAmountKrw: num(raw.payment_amount_krw),
     paymentStatus: (raw.payment_status as string | null) ?? null,
     paymentFailure: (raw.payment_failure as string | null) ?? null,
     feedbackStatus: (raw.feedback_status as string | null) ?? null,
@@ -212,7 +277,7 @@ function toRow(raw: RawRow): RenderBoardRow {
   };
 }
 
-/** The list filter: status, medium, and a slug fragment or the start of an id. */
+/** The list filter: status, medium, and a slug fragment, user name, or the start of an id. */
 function where(filter: RenderBoardFilter): { clause: string; params: unknown[] } {
   const params: unknown[] = [];
   const parts: string[] = [];
@@ -230,7 +295,7 @@ function where(filter: RenderBoardFilter): { clause: string; params: unknown[] }
     params.push(`%${escaped}%`);
     params.push(`${escaped}%`);
     parts.push(
-      `(lower(j.template_slug) like $${params.length - 1} escape '\\' or j.id::text like $${params.length} escape '\\' or (position('@' in coalesce(pr.display_name, '')) = 0 and lower(coalesce(pr.display_name, '')) like $${params.length - 1} escape '\\'))`,
+      `(lower(j.template_slug) like $${params.length - 1} escape '\\' or j.id::text like $${params.length} escape '\\' or j.user_id::text like $${params.length} escape '\\' or (position('@' in coalesce(pr.display_name, '')) = 0 and lower(coalesce(pr.display_name, '')) like $${params.length - 1} escape '\\'))`,
     );
   }
   return { clause: parts.length ? `where ${parts.join(" and ")}` : "", params };
@@ -299,7 +364,7 @@ export async function loadRenderDetail(sql: SqlRunner, id: string): Promise<Rend
             j.claimed_at, j.updated_at,
             to_jsonb(j) ->> 'finishing_at' as finishing_at,
             to_jsonb(j) ->> 'cost_source' as cost_source,
-            p.id as payment_id, p.environment as payment_environment, p.amount_krw as payment_amount, p.approved_at as payment_approved_at,
+            p.environment as payment_environment, p.amount_krw as payment_amount, p.approved_at as payment_approved_at,
             p.refunded_at as payment_refunded_at,
             to_jsonb(p) ->> 'refund_attempts' as payment_refund_attempts,
             to_jsonb(p) ->> 'fulfil_attempts' as payment_fulfil_attempts,
@@ -451,6 +516,225 @@ export async function loadManualPayments(
     approvedAt: iso(raw.approved_at),
     updatedAt: iso(raw.updated_at) ?? "",
   }));
+}
+
+export function paymentLedgerFilter(
+  params: Record<string, string | string[] | undefined>,
+  env: Record<string, string | undefined> = process.env,
+): PaymentLedgerFilter {
+  const defaultEnvironment = defaultPaymentEnvironment(env);
+  const one = (key: string) => {
+    const value = params[key];
+    return typeof value === "string" ? value : undefined;
+  };
+  const rawEnv = one("env");
+  const rawStatus = one("status");
+  const parsedPage = Number.parseInt(one("page") ?? "1", 10);
+  return {
+    environment: rawEnv === "live" || rawEnv === "test" ? rawEnv : defaultEnvironment,
+    defaultEnvironment,
+    status:
+      rawStatus && (PAYMENT_STATUS_FILTERS as readonly string[]).includes(rawStatus)
+        ? (rawStatus as PaymentStatusFilter)
+        : "all",
+    query: (one("q") ?? "").trim().slice(0, 80),
+    page: Number.isFinite(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 10_000) : 1,
+  };
+}
+
+export function paymentLedgerHref(
+  filter: PaymentLedgerFilter,
+  patch: Partial<Pick<PaymentLedgerFilter, "environment" | "status" | "query" | "page">> = {},
+): string {
+  const resetPage =
+    "environment" in patch || "status" in patch || "query" in patch;
+  const next: PaymentLedgerFilter = {
+    ...filter,
+    ...patch,
+    page: "page" in patch ? (patch.page ?? 1) : resetPage ? 1 : filter.page,
+  };
+  const search = new URLSearchParams();
+  if (next.environment !== next.defaultEnvironment) {
+    search.set("env", next.environment);
+  }
+  if (next.status !== "all") {
+    search.set("status", next.status);
+  }
+  if (next.query.trim()) {
+    search.set("q", next.query.trim());
+  }
+  if (next.page > 1) {
+    search.set("page", String(next.page));
+  }
+  const qs = search.toString();
+  return qs ? `/admin/payments?${qs}` : "/admin/payments";
+}
+
+function ledgerWhere(filter: PaymentLedgerFilter): { clause: string; params: unknown[] } {
+  const parts: string[] = [
+    "p.payment_type = 'NORMAL'",
+    filter.environment === "live"
+      ? "p.environment = 'live'"
+      : "p.environment in ('test', 'fake')",
+  ];
+  const params: unknown[] = [];
+
+  if (filter.status === "manual") {
+    parts.push(`(${MANUAL_PAYMENT_WHERE})`);
+  } else if (filter.status === "pending") {
+    parts.push("p.status in ('pending', 'confirming')");
+  } else if (filter.status !== "all") {
+    params.push(filter.status);
+    parts.push(`p.status = $${params.length}`);
+  }
+
+  const query = filter.query.trim().toLowerCase();
+  if (query !== "") {
+    const escaped = query.replace(/[\\%_]/g, (c) => `\\${c}`);
+    params.push(`%${escaped}%`);
+    params.push(`${escaped}%`);
+    const subIdx = params.length - 1;
+    const prefixIdx = params.length;
+    parts.push(
+      `(lower(p.order_name) like $${subIdx} escape '\\' or lower(coalesce(p.template_slug, '')) like $${subIdx} escape '\\' or lower(p.id::text) like $${prefixIdx} escape '\\' or lower(coalesce(p.render_id::text, '')) like $${prefixIdx} escape '\\' or lower(coalesce(p.user_id::text, '')) like $${prefixIdx} escape '\\' or (position('@' in coalesce(pr.display_name, '')) = 0 and lower(coalesce(pr.display_name, '')) like $${subIdx} escape '\\'))`,
+    );
+  }
+
+  return { clause: `where ${parts.join(" and ")}`, params };
+}
+
+function isManualRow(status: string, failureCode: string | null): boolean {
+  if (status === "refund_pending" && (failureCode === "refund_manual" || failureCode === "partial_balance")) {
+    return true;
+  }
+  return status === "paid" && failureCode === "fulfil_manual";
+}
+
+/**
+ * Full single-payment ledger (`billing_payments`, `payment_type = 'NORMAL'`). Never selects or
+ * returns raw emails, `payment_key` values, or selfie/input storage keys.
+ */
+export async function loadPaymentLedger(
+  sql: SqlRunner,
+  filter: PaymentLedgerFilter,
+  now: Date = new Date(),
+): Promise<PaymentLedger> {
+  const { clause, params } = ledgerWhere(filter);
+  const page = Math.max(1, Math.floor(filter.page));
+  const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const envCond =
+    filter.environment === "live"
+      ? "p.environment = 'live'"
+      : "p.environment in ('test', 'fake')";
+  const orderClause =
+    filter.status === "manual"
+      ? "order by p.updated_at asc, p.id asc"
+      : "order by p.created_at desc, p.id desc";
+
+  const [listRes, totalRes, statsRes, envRes] = await Promise.all([
+    sql.query<RawRow>(
+      `select p.id, p.user_id, nullif(btrim(pr.display_name), '') as user_display_name,
+              p.environment, p.order_name, p.template_slug, p.amount_krw, p.status, p.failure_code,
+              (p.payment_key is not null) as has_payment_key,
+              to_jsonb(p) ->> 'refund_attempts' as refund_attempts,
+              to_jsonb(p) ->> 'fulfil_attempts' as fulfil_attempts,
+              p.render_id, j.status as render_status,
+              p.created_at, p.approved_at, p.refunded_at, p.updated_at
+         from billing_payments p
+         left join profiles pr on pr.id = p.user_id
+         left join render_jobs j on j.id = p.render_id
+        ${clause}
+        ${orderClause}
+        limit $${params.length + 1}::int offset $${params.length + 2}::int`,
+      [...params, PAYMENT_PAGE_SIZE, (page - 1) * PAYMENT_PAGE_SIZE],
+    ),
+    sql.query<{ n: number | string }>(
+      `select count(*)::int as n
+         from billing_payments p
+         left join profiles pr on pr.id = p.user_id
+        ${clause}`,
+      params,
+    ),
+    sql.query<Record<string, number | string | null>>(
+      `select
+         count(*)::int as all_count,
+         count(*) filter (where ${MANUAL_PAYMENT_WHERE})::int as manual_count,
+         count(*) filter (where p.status = 'paid')::int as paid_count,
+         coalesce(sum(p.amount_krw) filter (where p.status = 'paid'), 0)::bigint as paid_krw,
+         count(*) filter (where p.status = 'paid' and coalesce(p.approved_at, p.created_at) >= $1::timestamptz)::int as recent_paid_count,
+         coalesce(sum(p.amount_krw) filter (where p.status = 'paid' and coalesce(p.approved_at, p.created_at) >= $1::timestamptz), 0)::bigint as recent_paid_krw,
+         count(*) filter (where p.status = 'refund_pending')::int as refund_pending_count,
+         count(*) filter (where p.status = 'refunded')::int as refunded_count,
+         coalesce(sum(p.amount_krw) filter (where p.status = 'refunded'), 0)::bigint as refunded_krw,
+         count(*) filter (where p.status = 'failed')::int as failed_count,
+         count(*) filter (where p.status in ('pending', 'confirming'))::int as pending_count
+       from billing_payments p
+       where p.payment_type = 'NORMAL' and ${envCond}`,
+      [weekAgo],
+    ),
+    sql.query<{ live: number | string; test: number | string }>(
+      `select
+         count(*) filter (where p.environment = 'live')::int as live,
+         count(*) filter (where p.environment in ('test', 'fake'))::int as test
+       from billing_payments p
+       where p.payment_type = 'NORMAL'`,
+    ),
+  ]);
+
+  const s: Partial<Record<string, number | string | null>> = statsRes.rows[0] ?? {};
+  const e: Partial<{ live: number | string; test: number | string }> = envRes.rows[0] ?? {};
+  const byStatus: Record<PaymentStatusFilter, number> = {
+    all: Number(s.all_count ?? 0),
+    manual: Number(s.manual_count ?? 0),
+    paid: Number(s.paid_count ?? 0),
+    refund_pending: Number(s.refund_pending_count ?? 0),
+    refunded: Number(s.refunded_count ?? 0),
+    failed: Number(s.failed_count ?? 0),
+    pending: Number(s.pending_count ?? 0),
+  };
+
+  return {
+    rows: listRes.rows.map((raw) => {
+      const status = String(raw.status);
+      const failureCode = (raw.failure_code as string | null) ?? null;
+      return {
+        id: String(raw.id),
+        userId: (raw.user_id as string | null) ?? null,
+        userDisplayName: safeDisplayName(raw.user_display_name),
+        environment: (raw.environment as PaymentEnvironment | null) ?? "test",
+        orderName: String(raw.order_name),
+        templateSlug: (raw.template_slug as string | null) ?? null,
+        amountKrw: Number(raw.amount_krw ?? 0),
+        status,
+        failureCode,
+        isManual: isManualRow(status, failureCode),
+        hasPaymentKey: raw.has_payment_key === true,
+        refundAttempts: num(raw.refund_attempts),
+        fulfilAttempts: num(raw.fulfil_attempts),
+        renderId: (raw.render_id as string | null) ?? null,
+        renderStatus: (raw.render_status as string | null) ?? null,
+        createdAt: iso(raw.created_at) ?? "",
+        approvedAt: iso(raw.approved_at),
+        refundedAt: iso(raw.refunded_at),
+        updatedAt: iso(raw.updated_at) ?? "",
+      };
+    }),
+    total: Number(totalRes.rows[0]?.n ?? 0),
+    byStatus,
+    byEnvironment: {
+      live: Number(e.live ?? 0),
+      test: Number(e.test ?? 0),
+    },
+    summary: {
+      paidCount: Number(s.paid_count ?? 0),
+      paidAmountKrw: Number(s.paid_krw ?? 0),
+      recent7dPaidCount: Number(s.recent_paid_count ?? 0),
+      recent7dPaidAmountKrw: Number(s.recent_paid_krw ?? 0),
+      refundedCount: Number(s.refunded_count ?? 0),
+      refundedAmountKrw: Number(s.refunded_krw ?? 0),
+      manualCount: Number(s.manual_count ?? 0),
+    },
+  };
 }
 
 /** The board's address for a filter; changing anything but the page goes back to page one. */

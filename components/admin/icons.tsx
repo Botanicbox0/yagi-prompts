@@ -40,6 +40,13 @@ const PATHS: Record<string, ReactNode> = {
       <path d="M6 5V3.5h4V5M2.5 8.8h11" />
     </>
   ),
+  brandRooms: <path d="M2.8 3.5h10.4a1.2 1.2 0 0 1 1.2 1.2v6a1.2 1.2 0 0 1-1.2 1.2H6.6L3.4 14v-2.1h-.6a1.2 1.2 0 0 1-1.2-1.2v-6a1.2 1.2 0 0 1 1.2-1.2z" />,
+  brandNews: (
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <path d="M5 6.2h6M5 9h4" />
+    </>
+  ),
   campaigns: <path d="M2.8 6.6v2.8h2l5 3V3.6l-5 3zM12 6.1a2.6 2.6 0 0 1 0 3.8" />,
   inquiries: <path d="M2.5 9.2l1.8-5.7h7.4l1.8 5.7v4.3h-11zM2.5 9.2h3.2l1 1.4h2.6l1-1.4h3.2" />,
   funding: <path d="M4 2.5h8v11l-2-1.2-2 1.2-2-1.2-2 1.2zM6 6h4M6 8.5h4" />,
@@ -58,6 +65,12 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   risk: <path d="M8 2l5 1.9v4c0 3-2.2 5.2-5 6.1-2.8-.9-5-3.1-5-6.1v-4z" />,
+  accountDeletions: (
+    <>
+      <circle cx="6.8" cy="5.5" r="2.3" />
+      <path d="M2.5 13.5a4.3 4.3 0 0 1 8.6 0M11 7h3" />
+    </>
+  ),
   landingMedia: (
     <>
       <rect x="2.5" y="3" width="11" height="10" rx="1.6" />

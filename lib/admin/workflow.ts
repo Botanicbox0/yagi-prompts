@@ -1,17 +1,26 @@
 import type { CampaignCounts } from "@/lib/campaigns/repo";
+import { brandRoomsOpen } from "@/lib/flags";
 
 /**
- * The admin menu (docs/ADMIN.md §2.1). Groups follow the operator's day: operations first, then the
- * work people wait on, then settings. An entry carries no description — the page header says what a
- * screen is for, and a two-line menu no longer fits a laptop screen (audit 2026-11-03 §3.1).
+ * The admin menu (docs/ADMIN.md §2.1). Primary groups reflect daily operator workflows
+ * (consumer ops & inbox/payments/renders, core catalog & users, brand studio & billing).
+ * Dormant / unlaunched / rare-maintenance tabs stay reachable inside a collapsible drawer so
+ * every route remains one click away without cluttering the sidebar.
  */
+export const ADMIN_NAV_PRIMARY_GROUPS = [
+  { key: "operations", items: ["home", "inquiries", "payments", "renders"] },
+  { key: "service", items: ["prompts", "users", "landingMedia"] },
+  { key: "brands", items: ["brandWorkspace", "brandRooms", "brandStudio", "brandBilling"] },
+] as const;
+
+export const ADMIN_NAV_SECONDARY_GROUPS = [
+  { key: "dormant", items: ["campaigns", "community", "contests", "funding", "payouts"] },
+  { key: "system", items: ["brandNews", "accountDeletions", "risk", "subscriptions"] },
+] as const;
+
 export const ADMIN_NAV_GROUPS = [
-  { key: "operations", items: ["home", "renders", "brandStudio"] },
-  { key: "templates", items: ["prompts", "community", "contests"] },
-  { key: "brands", items: ["brandWorkspace", "brandBilling", "brandNews", "campaigns", "inquiries", "funding"] },
-  { key: "money", items: ["payments", "payouts", "subscriptions"] },
-  { key: "people", items: ["users", "risk", "accountDeletions"] },
-  { key: "settings", items: ["landingMedia"] },
+  ...ADMIN_NAV_PRIMARY_GROUPS,
+  ...ADMIN_NAV_SECONDARY_GROUPS,
 ] as const;
 
 export const ADMIN_NAV_PATHS = {
@@ -22,6 +31,7 @@ export const ADMIN_NAV_PATHS = {
   community: "/admin/community",
   contests: "/admin/contests",
   brandWorkspace: "/admin/brand-workspace",
+  brandRooms: "/admin/brand-rooms",
   brandBilling: "/admin/brand-billing",
   brandNews: "/admin/brand-news",
   campaigns: "/admin/campaigns",
@@ -45,6 +55,26 @@ export type AdminNavGroupKey = (typeof ADMIN_NAV_GROUPS)[number]["key"];
  */
 export const ADMIN_LEGACY_KEYS = ["playbooks", "policy"] as const;
 export type AdminShellKey = AdminNavKey | (typeof ADMIN_LEGACY_KEYS)[number];
+
+export function isSecondaryAdminNav(key: AdminShellKey): boolean {
+  for (const group of ADMIN_NAV_SECONDARY_GROUPS) {
+    if ((group.items as readonly string[]).includes(key)) return true;
+  }
+  return false;
+}
+
+export function visiblePrimaryNavGroups(
+  env: NodeJS.ProcessEnv = process.env,
+  active?: AdminShellKey,
+): Array<{ key: (typeof ADMIN_NAV_PRIMARY_GROUPS)[number]["key"]; items: AdminNavKey[] }> {
+  const showRooms = brandRoomsOpen(env) || active === "brandRooms";
+  return ADMIN_NAV_PRIMARY_GROUPS.map((group) => ({
+    key: group.key,
+    items: (group.items as readonly AdminNavKey[]).filter(
+      (item) => item !== "brandRooms" || showRooms,
+    ),
+  }));
+}
 
 export function adminNavGroupOf(key: AdminShellKey): AdminNavGroupKey | null {
   for (const group of ADMIN_NAV_GROUPS) {

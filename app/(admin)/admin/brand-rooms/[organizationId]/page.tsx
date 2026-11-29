@@ -47,7 +47,7 @@ export default async function AdminBrandRoom({
   const workQuery = current.projectId ? `?organizationId=${room.organization.id}&projectId=${current.projectId}` : "";
   const roomLocale = locale === "en" ? "en" : "ko";
   return (
-    <AdminShell dict={dict.admin} locale={locale} active="brandWorkspace">
+    <AdminShell dict={dict.admin} locale={locale} active="brandRooms">
       <OutcomeBanner
         dict={dict.admin}
         ok={typeof search.ok === "string" ? search.ok : undefined}

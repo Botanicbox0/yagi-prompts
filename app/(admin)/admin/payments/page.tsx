@@ -5,22 +5,25 @@ import { getLocaleFromHeaders } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/format";
 import { getTossGateway } from "@/lib/billing/toss-gateway";
 import { AdminShell, BUTTON, BUTTON_PRIMARY, Field, INPUT, OpForm, OutcomeBanner, Panel } from "@/components/admin/chrome";
-import { AdminPageHeader, AdminTable, FilterPills, StatusPill } from "@/components/admin/patterns";
+import { AdminPageHeader, AdminTable, FilterPills, MetricStrip, Pager, StatusPill } from "@/components/admin/patterns";
 import {
-  countManualPaymentsByEnvironment,
-  loadManualPayments,
-  paymentChecksFilter,
+  PAYMENT_PAGE_SIZE,
+  PAYMENT_STATUS_FILTERS,
+  loadPaymentLedger,
+  paymentLedgerFilter,
+  paymentLedgerHref,
+  paymentTone,
   type PaymentEnvironment,
 } from "@/lib/admin/render-board";
 import { formatAdminTime, formatCount, formatKrw, shortId } from "@/lib/admin/format";
 
 /**
- * `/admin/payments` — the payment check (docs/ADMIN.md §7.2, docs/PLATFORM-2.0.md §2.3).
+ * `/admin/payments` — full single-payment ledger & Toss check (docs/ADMIN.md §7.2, docs/PLATFORM-2.0.md §2.3).
  *
- * Scoped to the deployment's own Toss environment by default (`live` vs `test`), with a filter
- * toggle to inspect the other environment. Supports `billing.payment.recheck` so an operator can
- * refresh a single consumer payment from Toss via the existing reconcile/webhook seam without
- * altering settlement rules, and records an audit row in `platform_audit`.
+ * Scoped to the deployment's own Toss environment by default (`live` vs `test`), with filters for
+ * status (`all`, `manual`, `paid`, `refund_pending`, `refunded`, `failed`, `pending`) and search by
+ * order name, template, user name, or UUID prefix. Supports `billing.payment.recheck` for orders in
+ * the active deployment environment.
  */
 export const dynamic = "force-dynamic";
 
@@ -53,32 +56,24 @@ export default async function PaymentChecksPage(props?: {
   const c = dict.adminConsole;
   const p = c.payments;
 
-  const filter = paymentChecksFilter(query);
+  const filter = paymentLedgerFilter(query);
   const otherEnv = filter.defaultEnvironment === "live" ? "test" : "live";
-  const currentHref =
-    filter.environment === filter.defaultEnvironment
-      ? "/admin/payments"
-      : `/admin/payments?env=${filter.environment}`;
+  const currentHref = paymentLedgerHref(filter);
   const gatewayKind = activeGatewayKind();
 
-  const [rows, envCounts] =
-    sql === null
-      ? [null, null]
-      : await Promise.all([
-          loadManualPayments(sql, filter.environment),
-          countManualPaymentsByEnvironment(sql),
-        ]);
-
+  const ledger = sql === null ? null : await loadPaymentLedger(sql, filter);
   const pillOrder = [filter.defaultEnvironment, otherEnv] as const;
+  const first = ledger && ledger.total > 0 ? (filter.page - 1) * PAYMENT_PAGE_SIZE + 1 : 0;
+  const last = ledger ? Math.min(filter.page * PAYMENT_PAGE_SIZE, ledger.total) : 0;
 
   return (
     <AdminShell dict={a} locale={locale} active="payments">
       <AdminPageHeader
         title={p.title}
-        {...(rows && rows.length > 0
+        {...(ledger
           ? {
-              count: formatCount(rows.length, locale),
-              countLabel: interpolate(c.home.waiting, { count: formatCount(rows.length, locale) }),
+              count: formatCount(ledger.total, locale),
+              countLabel: interpolate(c.home.waiting, { count: formatCount(ledger.total, locale) }),
             }
           : {})}
         lede={p.lede}
@@ -96,16 +91,94 @@ export default async function PaymentChecksPage(props?: {
         detail={one(query, "detail")}
       />
 
-      <FilterPills
-        label={p.envFilterLabel}
-        pills={pillOrder.map((env) => ({
-          key: env,
-          label: p.environments[env],
-          href: env === filter.defaultEnvironment ? "/admin/payments" : `/admin/payments?env=${env}`,
-          ...(envCounts ? { count: formatCount(envCounts[env], locale) } : {}),
-          current: filter.environment === env,
-        }))}
-      />
+      {ledger ? (
+        <div data-admin-payment-summary>
+          <MetricStrip
+            label={p.title}
+            items={[
+              {
+                key: "revenue7d",
+                label: p.summary.revenue7d,
+                value: formatKrw(ledger.summary.recent7dPaidAmountKrw, locale),
+                sub: interpolate(p.summary.countSuffix, {
+                  count: formatCount(ledger.summary.recent7dPaidCount, locale),
+                }),
+                tone: ledger.summary.recent7dPaidCount > 0 ? "action" : undefined,
+              },
+              {
+                key: "revenueTotal",
+                label: p.summary.revenueTotal,
+                value: formatKrw(ledger.summary.paidAmountKrw, locale),
+                sub: interpolate(p.summary.countSuffix, {
+                  count: formatCount(ledger.summary.paidCount, locale),
+                }),
+              },
+              {
+                key: "refunded",
+                label: p.summary.refunded,
+                value: formatKrw(ledger.summary.refundedAmountKrw, locale),
+                sub: interpolate(p.summary.countSuffix, {
+                  count: formatCount(ledger.summary.refundedCount, locale),
+                }),
+              },
+              {
+                key: "manual",
+                label: p.summary.manual,
+                value: interpolate(p.summary.countSuffix, {
+                  count: formatCount(ledger.summary.manualCount, locale),
+                }),
+                tone: ledger.summary.manualCount > 0 ? "action" : "done",
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+
+      <div className="admin-toolbar">
+        <FilterPills
+          label={p.envFilterLabel}
+          pills={pillOrder.map((env) => ({
+            key: env,
+            label: p.environments[env],
+            href: paymentLedgerHref(filter, { environment: env }),
+            ...(ledger ? { count: formatCount(ledger.byEnvironment[env], locale) } : {}),
+            current: filter.environment === env,
+          }))}
+        />
+
+        <FilterPills
+          label={p.statusFilter}
+          pills={PAYMENT_STATUS_FILTERS.map((status) => ({
+            key: status,
+            label: p.filters[status],
+            href: paymentLedgerHref(filter, { status }),
+            ...(ledger ? { count: formatCount(ledger.byStatus[status], locale) } : {}),
+            current: filter.status === status,
+          }))}
+        />
+
+        <form method="get" action="/admin/payments" className="admin-search" role="search">
+          {filter.environment !== filter.defaultEnvironment ? (
+            <input type="hidden" name="env" value={filter.environment} />
+          ) : null}
+          {filter.status !== "all" ? <input type="hidden" name="status" value={filter.status} /> : null}
+          <input
+            type="search"
+            name="q"
+            defaultValue={filter.query}
+            placeholder={p.searchPlaceholder}
+            aria-label={c.list.search}
+          />
+          <button type="submit" className="admin-btn">
+            {c.list.find}
+          </button>
+          {filter.query ? (
+            <a href={paymentLedgerHref(filter, { query: "" })} className="admin-btn">
+              {c.list.clear}
+            </a>
+          ) : null}
+        </form>
+      </div>
 
       {filter.environment !== filter.defaultEnvironment ? (
         <p role="status" className="admin-notice" data-admin-payments-other-env>
@@ -113,62 +186,92 @@ export default async function PaymentChecksPage(props?: {
         </p>
       ) : null}
 
-      {rows === null ? (
+      {ledger === null ? (
         <p role="status" className="admin-notice">
           {dict.adminWorkflow.unavailable}
         </p>
       ) : (
-        <section className="admin-section" data-admin-payments={rows.length} aria-label={p.title}>
+        <section className="admin-section" data-admin-payments={ledger.rows.length} aria-label={p.title}>
           <AdminTable
             caption={p.title}
-            empty={p.empty}
+            empty={ledger.byStatus.all === 0 && !filter.query && filter.status === "all" ? p.emptyAll : p.empty}
             columns={[
               { key: "created", label: p.columns.created },
               { key: "order", label: p.columns.order },
-              { key: "environment", label: p.columns.environment },
-              { key: "amount", label: p.columns.amount, numeric: true },
-              { key: "reason", label: p.columns.reason },
-              { key: "attempts", label: p.columns.attempts },
-              { key: "render", label: p.columns.render },
               { key: "account", label: p.columns.account },
+              { key: "amount", label: p.columns.amount, numeric: true },
+              { key: "status", label: p.columns.status },
+              { key: "render", label: p.columns.render },
               { key: "action", label: p.columns.action },
             ]}
-            rows={rows.map((row) => {
-              const reason = p.reasons[row.failureCode];
-              const canRecheckRow = gatewayKind !== null && row.environment === gatewayKind;
+            rows={ledger.rows.map((row) => {
+              const reasonKey =
+                row.failureCode && row.failureCode in p.reasons
+                  ? (row.failureCode as keyof typeof p.reasons)
+                  : null;
+              const reason = reasonKey ? p.reasons[reasonKey] : null;
+              const statusLabel = p.statuses[row.status as keyof typeof p.statuses] ?? row.status;
+              const canRecheckRow =
+                gatewayKind !== null &&
+                row.environment === gatewayKind &&
+                (row.hasPaymentKey || row.isManual);
+              const metaParts = [
+                row.templateSlug,
+                p.environments[row.environment],
+                shortId(row.id),
+              ].filter(Boolean);
+              const attemptsText =
+                (row.refundAttempts ?? 0) > 0 || (row.fulfilAttempts ?? 0) > 0
+                  ? interpolate(p.attempts, {
+                      refund: String(row.refundAttempts ?? "—"),
+                      fulfil: String(row.fulfilAttempts ?? "—"),
+                    })
+                  : null;
+
               return {
                 key: row.id,
                 data: {
                   "data-payment-row": row.id,
-                  "data-reason": row.failureCode,
+                  "data-status": row.status,
                   "data-environment": row.environment,
+                  ...(row.failureCode ? { "data-reason": row.failureCode } : {}),
                 },
                 cells: {
-                  created: <span className="admin-nowrap">{formatAdminTime(row.createdAt, locale)}</span>,
+                  created: <span className="admin-nowrap">{formatAdminTime(row.approvedAt ?? row.createdAt, locale)}</span>,
                   order: (
                     <span title={row.id}>
                       {row.orderName}
-                      <span className="admin-cell-sub">
-                        {[row.templateSlug, shortId(row.id)].filter(Boolean).join(" · ")}
-                      </span>
+                      <span className="admin-cell-sub">{metaParts.join(" · ")}</span>
                     </span>
                   ),
-                  environment: (
-                    <StatusPill tone={row.environment === "live" ? "action" : "hold"}>
-                      {p.environments[row.environment]}
-                    </StatusPill>
+                  account: row.userId ? (
+                    <a
+                      href={`/admin/users?q=${shortId(row.userId)}`}
+                      className="admin-row-link"
+                      title={row.userId}
+                    >
+                      <span>{row.userDisplayName ?? shortId(row.userId)}</span>
+                      {row.userDisplayName ? <span className="admin-cell-sub">{shortId(row.userId)}</span> : null}
+                    </a>
+                  ) : (
+                    "—"
                   ),
                   amount: formatKrw(row.amountKrw, locale),
-                  reason: (
+                  status: (
                     <span>
-                      <StatusPill tone="action">{reason.label}</StatusPill>
-                      <span className="admin-cell-sub admin-cell-wrap">{reason.hint}</span>
+                      <StatusPill tone={paymentTone(row.status, row.isManual ? row.failureCode : null)}>
+                        {row.isManual && reason ? reason.label : statusLabel}
+                      </StatusPill>
+                      {row.isManual && reason ? (
+                        <span className="admin-cell-sub admin-cell-wrap">{reason.hint}</span>
+                      ) : row.failureCode ? (
+                        <span className="admin-cell-sub">
+                          <code>{row.failureCode}</code>
+                        </span>
+                      ) : null}
+                      {attemptsText ? <span className="admin-cell-sub">{attemptsText}</span> : null}
                     </span>
                   ),
-                  attempts: interpolate(p.attempts, {
-                    refund: String(row.refundAttempts ?? "—"),
-                    fulfil: String(row.fulfilAttempts ?? "—"),
-                  }),
                   render: row.renderId ? (
                     <a href={`/admin/renders/${row.renderId}`} className="admin-row-link" title={row.renderId}>
                       <span>{shortId(row.renderId)}</span>
@@ -181,17 +284,6 @@ export default async function PaymentChecksPage(props?: {
                   ) : (
                     p.noRender
                   ),
-                  account: row.userId ? (
-                    <a
-                      href={`/admin/users?q=${shortId(row.userId)}`}
-                      className="admin-row-link"
-                      title={row.userId}
-                    >
-                      <span>{shortId(row.userId)}</span>
-                    </a>
-                  ) : (
-                    <span title={row.userId ?? undefined}>{shortId(row.userId)}</span>
-                  ),
                   action: canRecheckRow ? (
                     <OpForm op="billing.payment.recheck" back={currentHref}>
                       <input type="hidden" name="paymentId" value={row.id} />
@@ -201,13 +293,32 @@ export default async function PaymentChecksPage(props?: {
                     </OpForm>
                   ) : (
                     <span className="admin-cell-sub">
-                      {gatewayKind === null ? p.recheckUnavailable : p.recheckOtherEnv}
+                      {gatewayKind === null
+                        ? p.recheckUnavailable
+                        : row.environment !== gatewayKind
+                          ? p.recheckOtherEnv
+                          : "—"}
                     </span>
                   ),
                 },
               };
             })}
           />
+
+          {ledger.total > 0 ? (
+            <Pager
+              label={c.list.pages}
+              summary={interpolate(c.list.range, {
+                from: formatCount(first, locale),
+                to: formatCount(last, locale),
+                total: formatCount(ledger.total, locale),
+              })}
+              prev={filter.page > 1 ? paymentLedgerHref(filter, { page: filter.page - 1 }) : null}
+              next={last < ledger.total ? paymentLedgerHref(filter, { page: filter.page + 1 }) : null}
+              prevLabel={c.list.prev}
+              nextLabel={c.list.next}
+            />
+          ) : null}
         </section>
       )}
 

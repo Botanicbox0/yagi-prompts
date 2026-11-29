@@ -307,18 +307,24 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             <p className="font-mono text-code">
               <strong>{reasonLabel[f.reason]}</strong> · {f.templateSlug} · {a.templateMedia[f.medium as keyof typeof a.templateMedia] ?? a.unknownValue} · {a.renderStatuses[f.renderStatus as keyof typeof a.renderStatuses] ?? a.unknownValue}
               {hasPayment && (
-                <span className="ml-2 inline-flex flex-wrap items-center gap-1.5 font-mono text-[0.72rem]" data-feedback-payment>
+                <a
+                  href={`/admin/payments?q=${shortId(f.renderId)}`}
+                  className="ml-2 inline-flex flex-wrap items-center gap-1.5 font-mono text-[0.72rem] text-accent underline"
+                  data-feedback-payment
+                >
                   {' · '}
                   {formatKrw(f.paymentAmountKrw!, locale)}
                   {f.paymentStatus ? ` · ${paymentStatuses[f.paymentStatus] ?? f.paymentStatus}` : ''}
                   {f.paymentEnvironment ? ` · ${paymentEnvs[f.paymentEnvironment] ?? f.paymentEnvironment}` : ''}
-                </span>
+                </a>
               )}
             </p>
             <p className="mt-1 font-mono text-[0.72rem] opacity-55">
               {f.userName && (!f.email || f.userName.toLowerCase() !== f.email.toLowerCase()) && (
                 <>
-                  <strong className="opacity-100" data-feedback-user-name>{f.userName}</strong>
+                  <a href={`/admin/users?q=${shortId(f.userId)}`} className="text-accent underline" title={f.userId}>
+                    <strong className="opacity-100" data-feedback-user-name>{f.userName}</strong>
+                  </a>
                   {' · '}
                 </>
               )}
@@ -482,6 +488,8 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         <p role="status" className="mt-6 text-sm">{interpolate(t.resultCount, { count: shown })}</p>
         {shown === 0 && workspaceBriefs.length === 0 && !teamInbox.available && <p className="mt-5 border border-hairline p-6 text-sm">{t.noResults}</p>}
         {shown === 0 && (workspaceBriefs.length > 0 || teamInbox.available) && filters.kind !== 'team' && <p className="mt-5 border border-hairline p-6 text-sm">{t.noResults}</p>}
+        {fresh.length > 0 && <Panel title={`${a.inquiriesBrandsHeading} · ${a.inquiryStatuses.new} (${fresh.length})`}><ul data-brand-inquiries="new" className="flex flex-col divide-y divide-hairline">{fresh.map(q => <Row key={q.id} q={q} />)}</ul></Panel>}
+        {feedbackNew.length > 0 && <Panel title={`${a.feedbackHeading} · ${a.feedbackStatuses.new} (${feedbackNew.length})`}><ul data-render-feedback-list="new" className="flex flex-col divide-y divide-hairline">{feedbackNew.map(f => <FeedbackRow key={f.id} f={f} />)}</ul></Panel>}
         {(filters.kind === 'all' || filters.kind === 'team') && teamInbox.available && (
           <Panel
             id="team-notices"
@@ -654,8 +662,6 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             </ul>
           </Panel>
         )}
-        {fresh.length > 0 && <Panel title={`${a.inquiriesBrandsHeading} · ${a.inquiryStatuses.new} (${fresh.length})`}><ul data-brand-inquiries="new" className="flex flex-col divide-y divide-hairline">{fresh.map(q => <Row key={q.id} q={q} />)}</ul></Panel>}
-        {feedbackNew.length > 0 && <Panel title={`${a.feedbackHeading} · ${a.feedbackStatuses.new} (${feedbackNew.length})`}><ul data-render-feedback-list="new" className="flex flex-col divide-y divide-hairline">{feedbackNew.map(f => <FeedbackRow key={f.id} f={f} />)}</ul></Panel>}
         {contacted.length > 0 && <Panel title={`${a.inquiriesBrandsHeading} · ${a.inquiryStatuses.contacted} (${contacted.length})`}><ul data-brand-inquiries="contacted" className="flex flex-col divide-y divide-hairline">{contacted.map(q => <Row key={q.id} q={q} />)}</ul></Panel>}
         {feedbackReplied.length > 0 && <Panel title={`${a.feedbackHeading} · ${a.feedbackStatuses.replied} (${feedbackReplied.length})`}><ul data-render-feedback-list="replied" className="flex flex-col divide-y divide-hairline">{feedbackReplied.map(f => <FeedbackRow key={f.id} f={f} />)}</ul></Panel>}
         {closedMatches.length > 0 && <Panel title={`${a.inquiriesBrandsHeading} · ${a.inquiryStatuses.closed} (${closedMatches.length})`}><ul data-brand-inquiries="closed" className="flex flex-col divide-y divide-hairline">{closedMatches.map(q => <Row key={q.id} q={q} />)}</ul></Panel>}

@@ -155,7 +155,7 @@ describe('the admin queue', () => {
     expect(ADMIN_QUEUES.find((queue) => queue.key === 'accountDeletions')).toMatchObject({ group: 'customers', href: ADMIN_NAV_PATHS.accountDeletions });
     expect(adminNextActions({ accountDeletions: 2, templates: 1 }).map((queue) => queue.key)).toEqual(['accountDeletions', 'templates']);
     expect(adminNextActions({ accountDeletions: 0 })).toEqual([]);
-    expect(ADMIN_NAV_GROUPS.find((group) => group.key === 'people')?.items).toContain('accountDeletions');
+    expect(ADMIN_NAV_GROUPS.find((group) => group.key === 'system')?.items).toContain('accountDeletions');
     for (const dict of [ko, en]) {
       expect(dict.adminWorkflow.tasks.accountDeletions.title).toBeTruthy();
       expect(dict.adminConsole.nav.accountDeletions).toBeTruthy();

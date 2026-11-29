@@ -14,7 +14,7 @@ import type { SqlRunner } from "@/lib/db/sql-runner";
  *   e-mail address (`lower(p.email) = $n`). Substring e-mail search is intentionally disallowed.
  */
 
-export const USER_ROLES = ["admin", "creative", "social", "brand"] as const;
+export const USER_ROLES = ["paid", "admin", "brand", "creative", "social"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 export const USER_PAGE_SIZE = 50;
 
@@ -45,6 +45,7 @@ export interface AdminUserRow {
   socials: UserSocialSummary[];
   selfieCount: number;
   paidOrderCount: number;
+  paidTotalKrw: number;
   renderCount: number;
 }
 
@@ -151,6 +152,10 @@ async function hasColumn(sql: SqlRunner, table: string, column: string): Promise
 
 function roleCondition(role: UserRole, present: Set<string>): string {
   switch (role) {
+    case "paid":
+      return present.has("billing_payments")
+        ? "exists (select 1 from billing_payments b where b.user_id = p.id and b.status = 'paid')"
+        : "false";
     case "admin":
       return "p.is_admin = true";
     case "creative":
@@ -228,12 +233,14 @@ type RawUserRow = {
   is_admin: boolean;
   created_at: unknown;
   updated_at: unknown;
+  is_paid: boolean;
   is_creative: boolean;
   creative_handle: string | null;
   has_verified_social: boolean;
   is_brand_member: boolean;
   selfie_count: number | string;
   paid_order_count: number | string;
+  paid_total_krw: number | string;
   render_count: number | string;
   last_active_at: unknown;
 };
@@ -254,6 +261,9 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
   const { clause, params } = buildWhere(filter, present, hasCreatorHandle);
   const page = Math.max(1, Math.floor(filter.page));
 
+  const isPaidExpr = present.has("billing_payments")
+    ? "exists (select 1 from billing_payments b where b.user_id = p.id and b.status = 'paid')"
+    : "false";
   const creativeExpr = present.has("platform_creators")
     ? "exists (select 1 from platform_creators pc where pc.user_id = p.id and pc.active = true)"
     : "false";
@@ -272,6 +282,9 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
     : "0";
   const paidOrderExpr = present.has("billing_payments")
     ? "(select count(*)::int from billing_payments b where b.user_id = p.id and b.status = 'paid')"
+    : "0";
+  const paidTotalExpr = present.has("billing_payments")
+    ? "coalesce((select sum(b.amount_krw)::bigint from billing_payments b where b.user_id = p.id and b.status = 'paid'), 0)"
     : "0";
   const renderExpr = present.has("render_jobs")
     ? "(select count(*)::int from render_jobs r where r.user_id = p.id)"
@@ -298,12 +311,14 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
          p.is_admin,
          p.created_at,
          p.updated_at,
+         ${isPaidExpr} as is_paid,
          ${creativeExpr} as is_creative,
          ${handleExpr} as creative_handle,
          ${socialExpr} as has_verified_social,
          ${brandExpr} as is_brand_member,
          ${selfieExpr} as selfie_count,
          ${paidOrderExpr} as paid_order_count,
+         ${paidTotalExpr} as paid_total_krw,
          ${renderExpr} as render_count,
          ${lastActiveExpr} as last_active_at
        from profiles p
@@ -315,6 +330,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
     sql.query<{ n: number | string }>(`select count(*)::int as n from profiles p ${clause}`, params),
     sql.query<{
       all_count: number | string;
+      paid_count: number | string;
       admin_count: number | string;
       creative_count: number | string;
       social_count: number | string;
@@ -322,6 +338,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
     }>(
       `select
          count(*)::int as all_count,
+         count(*) filter (where ${roleCondition("paid", present)})::int as paid_count,
          count(*) filter (where ${roleCondition("admin", present)})::int as admin_count,
          count(*) filter (where ${roleCondition("creative", present)})::int as creative_count,
          count(*) filter (where ${roleCondition("social", present)})::int as social_count,
@@ -363,6 +380,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
   const rows: AdminUserRow[] = listRes.rows.map((raw) => {
     const id = String(raw.id);
     const roles: UserRole[] = [];
+    if (raw.is_paid === true) roles.push("paid");
     if (raw.is_admin === true) roles.push("admin");
     if (raw.is_creative === true) roles.push("creative");
     if (raw.has_verified_social === true) roles.push("social");
@@ -382,6 +400,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
       socials: socialsByUser.get(id) ?? [],
       selfieCount: Number(raw.selfie_count ?? 0),
       paidOrderCount: Number(raw.paid_order_count ?? 0),
+      paidTotalKrw: Number(raw.paid_total_krw ?? 0),
       renderCount: Number(raw.render_count ?? 0),
     };
   });
@@ -392,6 +411,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
     total: Number(totalRes.rows[0]?.n ?? 0),
     allCount: Number(summaryRow?.all_count ?? 0),
     byRole: {
+      paid: Number(summaryRow?.paid_count ?? 0),
       admin: Number(summaryRow?.admin_count ?? 0),
       creative: Number(summaryRow?.creative_count ?? 0),
       social: Number(summaryRow?.social_count ?? 0),
