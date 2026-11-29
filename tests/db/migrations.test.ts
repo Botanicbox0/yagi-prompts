@@ -56,6 +56,8 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'brand_invoice_events',
       'brand_invoices',
       'brand_looks',
+      // 2026-11-29 — Campaign Ops v2 meeting scheduler (0212).
+      'brand_meeting_bookings',
       'brand_memberships',
       'brand_memory_events',
       'brand_messages',
@@ -114,6 +116,10 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'brand_subscription_events',
       'brand_subscriptions',
       'brand_support_messages',
+      // 2026-11-29 — Campaign Ops v2 template-only passes & in-platform contracts (0212).
+      'brand_template_contracts',
+      'brand_template_passes',
+      'brand_template_seat_usages',
       // 2026-09-23 — secondary usage (docs/SECONDARY-USAGE.md): inquiry case → studio scope, creator
       // compensation and consent (studio-only) → brand quote → payment → grants, plus history/outcomes.
       'brand_usage_buyers',
@@ -147,6 +153,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'campaign_participant_files',
       'campaign_participant_invites',
       'campaign_participant_messages',
+      'campaign_post_snapshots',
       'campaign_productions',
       'campaign_render_jobs',
       'campaign_risk_access',
@@ -246,6 +253,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'store_iap_transactions',
       'store_iap_wallets',
       'stripe_events',
+      'studio_meeting_availability',
       'subscriptions',
       // 2026-11-23 — durable team notice outbox (0178).
       'support_synced_replies',

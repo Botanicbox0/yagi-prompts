@@ -62,6 +62,10 @@ export const intakeBriefEn = {
         title: 'YAGI team selects',
         line: 'We screen profiles and confirm final casting for you',
       },
+      open_ugc: {
+        title: 'Open UGC (cap enforced)',
+        line: 'All eligible participants up to your cap reserve a spot automatically',
+      },
     },
     formatStyleLabel: 'Format direction',
     formatStyle: {
@@ -241,6 +245,10 @@ export const intakeBriefKo: typeof intakeBriefEn = {
       studio_picks: {
         title: '야기 팀 추천·일괄 선정',
         line: '캠페인 목표에 맞는 참여자를 야기 팀이 검수 후 확정합니다',
+      },
+      open_ugc: {
+        title: '무선별 전체 보상 (UGC · 상한 제한)',
+        line: '설정한 참여 인원 상한까지 누구나 선착순으로 즉시 참여합니다',
       },
     },
     formatStyleLabel: '원하는 포맷 방향',

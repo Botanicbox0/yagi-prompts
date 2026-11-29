@@ -150,8 +150,15 @@ describe('campaign ops rail model, pathRailMode, and railActive', () => {
     expect(
       railModeSwitchTarget('/brand/studio/video', 'team', railModeItems(groups, 'team'), (id) => RAIL_HREF[id], {
         campaignOps: true,
+        homeHref: '/brand/home',
       }),
-    ).toBe('/brand/campaigns');
+    ).toBe('/brand/home');
+    expect(
+      railModeSwitchTarget('/brand/home', 'team', railModeItems(groups, 'team'), (id) => RAIL_HREF[id], {
+        campaignOps: true,
+        homeHref: '/brand/home',
+      }),
+    ).toBeNull();
   });
 
   it('SF1 & SF2: marks nothing until track is known, marks the exact track via CampaignOpsTrackMarker (including /brand/projects/new), and keeps useSearchParams out of rail-nav.tsx', async () => {

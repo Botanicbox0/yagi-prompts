@@ -1,0 +1,95 @@
+.scheduler {
+  display: grid;
+  gap: 16px;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--ys-r-media, 10px);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+  color: var(--ys-ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.rowThree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rowTwo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.choiceBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-media, 10px);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choiceBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.choiceBtnActive {
+  border-color: var(--ys-ink);
+  background: var(--ys-active-bg);
+  color: var(--ys-active-fg);
+}
+
+.dateStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.slotGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slotBtn {
+  min-width: 74px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: 999px;
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.slotBtnActive {
+  border-color: var(--ys-active-bg);
+  background: var(--ys-active-bg);
+  color: var(--ys-active-fg);
+}
+
+@media (max-width: 640px) {
+  .rowThree,
+  .rowTwo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -59,9 +59,14 @@ const MY_CAMPAIGNS_PATTERN = /^\/campaigns\/(?:mine|open)\/?$/;
  * unprefixed app surface. Anchored like the campaigns.
  */
 const CREATOR_PROGRAM_PATTERN = /^\/creators\/(?:apply|workspace(?:\/(?:formats|posts)\/(?:new|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?)\/?$/;
+const TEMPLATE_PASS_PATTERN = /^\/t\/[A-Za-z0-9_-]{8,48}\/?$/;
 
 export function isCreatorProgramAppPath(pathname: string): boolean {
   return CREATOR_PROGRAM_PATTERN.test(pathname);
+}
+
+export function isTemplatePassAppPath(pathname: string): boolean {
+  return TEMPLATE_PASS_PATTERN.test(pathname);
 }
 
 export function isCampaignAppPath(pathname: string): boolean {
@@ -72,7 +77,8 @@ export function isAppPath(pathname: string): boolean {
   return (
     APP_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ||
     isCampaignAppPath(pathname) ||
-    isCreatorProgramAppPath(pathname)
+    isCreatorProgramAppPath(pathname) ||
+    isTemplatePassAppPath(pathname)
   );
 }
 

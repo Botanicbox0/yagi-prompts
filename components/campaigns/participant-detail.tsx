@@ -1,5 +1,7 @@
 import { collaborationCopy } from "@/messages/campaign-collaboration";
+import { campaignOpsV2En, campaignOpsV2Ko } from "@/messages/campaign-ops-v2";
 import type { Participation } from "@/lib/campaigns/collaboration/service";
+import { formatWon } from "@/lib/campaigns/state";
 import { ParticipantForms } from "./collaboration-forms";
 export function ParticipantDetail({
   participation: p,
@@ -11,6 +13,7 @@ export function ParticipantDetail({
   adminForms?: React.ReactNode;
 }) {
   const t = collaborationCopy(locale),
+    v2Copy = locale === "en" ? campaignOpsV2En.consumer : campaignOpsV2Ko.consumer,
     title = locale === "en" ? p.title.en : p.title.ko,
     state = t.states[p.status as keyof typeof t.states] ?? t.states.expired;
   return (
@@ -124,6 +127,63 @@ export function ParticipantDetail({
                   {p.postUrl}
                 </a>
               </p>
+            )}
+            {p.draftUrl && (
+              <div className="mt-6 rounded-xl border border-hairline p-4 text-sm">
+                <p className="text-xs font-medium opacity-75">
+                  {p.draftApprovedAt
+                    ? v2Copy.draftApprovedBadge
+                    : v2Copy.draftWaitingBadge}
+                </p>
+                <a
+                  href={p.draftUrl}
+                  rel="noreferrer noopener"
+                  target="_blank"
+                  className="mt-2 block break-all text-xs text-accent underline"
+                >
+                  {p.draftUrl}
+                </a>
+              </div>
+            )}
+            {(p.postUrl || p.viewsSnapshot != null || p.settlementLockAt) && (
+              <div
+                className="mt-6 rounded-xl border border-hairline p-4 text-xs"
+                data-measurement-summary
+              >
+                <p className="font-semibold">
+                  {v2Copy.measurementTitle.replace(
+                    "{days}",
+                    String(p.settlementWindowDays ?? 14),
+                  )}
+                </p>
+                {p.viewsSnapshot != null && (
+                  <p className="mt-2 opacity-85">
+                    {v2Copy.latestMetricsLabel
+                      .replace("{views}", p.viewsSnapshot.toLocaleString())
+                      .replace("{likes}", "-")
+                      .replace("{comments}", "-")}
+                  </p>
+                )}
+                {p.computedBonusCents != null && p.computedBonusCents > 0 && (
+                  <p className="mt-1 font-medium text-accent">
+                    {v2Copy.estimatedBonusLabel.replace(
+                      "{amount}",
+                      formatWon(p.computedBonusCents, locale),
+                    )}
+                  </p>
+                )}
+                {p.settlementLockAt && (
+                  <p className="mt-1 opacity-70">
+                    {v2Copy.settlementDateLabel.replace(
+                      "{date}",
+                      new Intl.DateTimeFormat(
+                        locale === "en" ? "en-US" : "ko-KR",
+                        { dateStyle: "medium", timeZone: "Asia/Seoul" },
+                      ).format(new Date(p.settlementLockAt)),
+                    )}
+                  </p>
+                )}
+              </div>
             )}
           </aside>
         </div>

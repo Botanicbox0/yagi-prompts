@@ -488,7 +488,7 @@ describe('campaigns route contract (docs/CAMPAIGNS.md §6)', () => {
     expect(actions).toContain('submitCampaignPost');
     expect(actions).toContain('reportCampaignViews');
     const readFields = [...actions.matchAll(/(?:str|text|bool|file)\(form, '([^']+)'\)/g)].map((match) => match[1]!);
-    expect([...new Set(readFields)].sort()).toEqual(['id', 'postUrl', 'views']);
+    expect([...new Set(readFields)].sort()).toEqual(['draftUrl', 'id', 'postUrl', 'views']);
     // Ownership is decided in the service by creator id, never by a field.
     expect(actions.includes("form, 'creatorId'")).toBe(false);
     expect(actions.includes("form, 'status'")).toBe(false);

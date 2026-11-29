@@ -223,6 +223,11 @@ const NON_WRITER_OPS: readonly string[] = [
   'brandEngine.storageQuota',
   'brandEngine.storageReconcile',
   'brandInquiry.status',
+  'brandMeeting.availability.save',
+  'brandMeeting.cancel',
+  'brandMeeting.complete',
+  'brandMeeting.confirm',
+  'brandMeeting.reschedule',
   // docs/BRAND-PROJECT-SPINE.md §6 (slice 3b + N2): the home's news slots (brand_announcements + an audit row), nothing billed.
   'brandNews.delete',
   'brandNews.end',
@@ -291,6 +296,9 @@ const NON_WRITER_OPS: readonly string[] = [
   'brand_studio.review.status',
   'caches.refresh',
   'campaign.create',
+  'campaign.draft.approve',
+  'campaign.snapshot.lock',
+  'campaign.snapshot.record',
   'campaign.status',
   'campaign.update',
   'campaignApplication.decline',
@@ -375,6 +383,8 @@ const NON_WRITER_OPS: readonly string[] = [
   'support.delivery.retry',
   'support.reply',
   'support.slack.connectionTest',
+  'templatePass.create',
+  'templatePass.status',
 ];
 
 async function attentionNotices() {

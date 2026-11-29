@@ -5,11 +5,14 @@ import { useRouter } from 'next/navigation';
 import {
   INTAKE_ASPECT_RATIOS,
   INTAKE_BUDGET_BANDS,
+  INTAKE_CAMPAIGN_MODES,
   INTAKE_CHANNELS,
   INTAKE_CONTACT_CHANNELS,
   INTAKE_FORMAT_STYLES,
   INTAKE_PARTICIPANT_MIXES,
   INTAKE_PARTICIPANT_SCALES,
+  INTAKE_PAYOUT_MODELS,
+  INTAKE_REVIEW_TIMINGS,
   INTAKE_SELECTION_MODES,
   INTAKE_TRACK_IDS,
   budgetKrwFromIntakeBand,
@@ -22,15 +25,23 @@ import {
   type IntakeAspectRatio,
   type IntakeBudgetBand,
   type IntakeBrief,
+  type IntakeCampaignMode,
   type IntakeChannel,
   type IntakeContactChannel,
   type IntakeFormatStyle,
   type IntakeParticipantMix,
   type IntakeParticipantScale,
+  type IntakePayoutModel,
+  type IntakeReviewTiming,
   type IntakeSelectionMode,
   type IntakeTrackId,
 } from '@/lib/brands/workspace/intake-brief';
 import type { IntakeBriefCopy } from '@/messages/intake-brief';
+import type { CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
+import {
+  MeetingScheduler,
+  type PendingMeetingSelection,
+} from '@/components/brand-workspace/meetings/meeting-scheduler';
 import { interpolate } from '@/lib/i18n/format';
 import styles from './project-intake-wizard.module.css';
 
@@ -64,10 +75,21 @@ interface StudioAssetPick {
 interface DraftState {
   step: StepKey;
   track: IntakeTrackId;
+  campaignMode: IntakeCampaignMode;
   participantMix: IntakeParticipantMix;
   selectionMode: IntakeSelectionMode;
+  participantCap: string;
   formatStyle: IntakeFormatStyle;
   participantScale: IntakeParticipantScale;
+  payoutModel: IntakePayoutModel;
+  baseFeeHintKrw: string;
+  viewBonusCapKrw: string;
+  settlementWindowDays: number;
+  reviewTiming: IntakeReviewTiming;
+  freestyleGuidelinesText: string;
+  templateExpectedCreators: string;
+  templateUsageScope: string;
+  budgetNote: string;
   title: string;
   summary: string;
   briefText: string;
@@ -98,14 +120,26 @@ function initialDraft(
   defaultTrack: IntakeTrackId,
   initialMix?: IntakeParticipantMix,
   initialPreset?: IntakeFormatStyle,
+  initialMode?: IntakeCampaignMode,
 ): DraftState {
   return {
     step: 'what',
     track: defaultTrack,
+    campaignMode: initialMode ?? 'locked_format',
     participantMix: initialMix ?? 'mixed',
     selectionMode: 'brand_picks',
+    participantCap: '30',
     formatStyle: initialPreset ?? 'wearable_look',
     participantScale: 'undecided',
+    payoutModel: 'flat',
+    baseFeeHintKrw: '',
+    viewBonusCapKrw: '',
+    settlementWindowDays: 7,
+    reviewTiming: 'post_publish',
+    freestyleGuidelinesText: '',
+    templateExpectedCreators: '',
+    templateUsageScope: '',
+    budgetNote: '',
     title: '',
     summary: '',
     briefText: '',
@@ -188,7 +222,9 @@ export function ProjectIntakeWizard({
   opsStart = false,
   initialPreset,
   initialMix,
+  initialMode,
   initialAssets,
+  opsV2Copy,
 }: {
   copy: IntakeBriefCopy;
   organizations: Array<{ id: string; name: string }>;
@@ -199,7 +235,9 @@ export function ProjectIntakeWizard({
   opsStart?: boolean;
   initialPreset?: IntakeFormatStyle;
   initialMix?: IntakeParticipantMix;
+  initialMode?: IntakeCampaignMode;
   initialAssets?: StudioAssetPick[];
+  opsV2Copy?: { intake: CampaignOpsV2Copy['intake']; meetings: CampaignOpsV2Copy['meetings'] };
 }) {
   const router = useRouter();
   const [organizationId, setOrganizationId] = useState(organizations[0]?.id ?? '');
@@ -209,7 +247,11 @@ export function ProjectIntakeWizard({
   );
   const opsRequestedTrack = opsStart ? parseAllowedIntakeTrack(initialTrack, !selfStudioClosed) : null;
   const defaultTrack = resolveInitialTrack(initialTrack, !selfStudioClosed);
-  const [draft, setDraft] = useState<DraftState>(() => initialDraft(defaultTrack, initialMix, initialPreset));
+  const [draft, setDraft] = useState<DraftState>(() =>
+    initialDraft(defaultTrack, initialMix, initialPreset, initialMode),
+  );
+  const [bookMeeting, setBookMeeting] = useState(false);
+  const [pendingMeeting, setPendingMeeting] = useState<PendingMeetingSelection | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [extractedFileTexts, setExtractedFileTexts] = useState<Record<string, string>>({});
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
@@ -270,15 +312,16 @@ export function ProjectIntakeWizard({
         const opsParsed = opsRaw ? (JSON.parse(opsRaw) as Partial<DraftState>) : null;
         if (opsParsed && typeof opsParsed === 'object') {
           setDraft({
-            ...initialDraft(opsRequestedTrack, initialMix, initialPreset),
+            ...initialDraft(opsRequestedTrack, initialMix, initialPreset, initialMode),
             ...opsParsed,
             track: opsRequestedTrack,
             ...(initialMix ? { participantMix: initialMix } : {}),
             ...(initialPreset ? { formatStyle: initialPreset } : {}),
+            ...(initialMode ? { campaignMode: initialMode } : {}),
           });
           setHasSavedDraft(true);
         } else {
-          setDraft(initialDraft(opsRequestedTrack, initialMix, initialPreset));
+          setDraft(initialDraft(opsRequestedTrack, initialMix, initialPreset, initialMode));
           setHasSavedDraft(false);
         }
         return;
@@ -487,6 +530,18 @@ export function ProjectIntakeWizard({
       .join('\n\n')
       .slice(0, 8000);
 
+    const capInt = draft.participantCap.trim() ? Number.parseInt(draft.participantCap.trim(), 10) : null;
+    const baseFeeInt = draft.baseFeeHintKrw.trim() ? Number.parseInt(draft.baseFeeHintKrw.replace(/[,\s]/g, ''), 10) : null;
+    const bonusCapInt = draft.viewBonusCapKrw.trim() ? Number.parseInt(draft.viewBonusCapKrw.replace(/[,\s]/g, ''), 10) : null;
+    const expectedCreatorsInt = draft.templateExpectedCreators.trim()
+      ? Number.parseInt(draft.templateExpectedCreators.trim(), 10)
+      : null;
+    const freestyleGuidelines = draft.freestyleGuidelinesText
+      .split('\n')
+      .map((line) => line.trim().slice(0, 160))
+      .filter(Boolean)
+      .slice(0, 12);
+
     const intakeBrief: IntakeBrief = {
       version: 1,
       track: draft.track,
@@ -507,6 +562,7 @@ export function ProjectIntakeWizard({
         dueOn: draft.dueOn || null,
       },
       budgetBand: draft.budgetBand,
+      ...(draft.budgetNote.trim() ? { budgetNote: draft.budgetNote.trim().slice(0, 200) } : {}),
       contact: {
         name: draft.contactName.trim().slice(0, 80),
         channel: draft.contactChannel,
@@ -516,10 +572,34 @@ export function ProjectIntakeWizard({
       ...(draft.track === 'creator_campaign'
         ? {
             campaign: {
+              campaignMode: draft.campaignMode,
               participantMix: draft.participantMix,
               selectionMode: draft.selectionMode,
+              ...(draft.selectionMode === 'open_ugc' && capInt && capInt >= 1 && capInt <= 5000
+                ? { participantCap: capInt }
+                : {}),
               formatStyle: draft.formatStyle,
               participantScale: draft.participantScale,
+              payoutModel: draft.payoutModel,
+              ...(baseFeeInt !== null && Number.isFinite(baseFeeInt) && baseFeeInt >= 0
+                ? { baseFeeHintKrw: baseFeeInt }
+                : {}),
+              ...(bonusCapInt !== null && Number.isFinite(bonusCapInt) && bonusCapInt >= 0
+                ? { viewBonusCapKrw: bonusCapInt }
+                : {}),
+              settlementWindowDays: Math.min(14, Math.max(7, draft.settlementWindowDays || 7)),
+              reviewTiming: draft.reviewTiming,
+              ...(freestyleGuidelines.length > 0 ? { freestyleGuidelines } : {}),
+            },
+          }
+        : {}),
+      ...(draft.track === 'template_build'
+        ? {
+            templatePass: {
+              ...(expectedCreatorsInt !== null && Number.isFinite(expectedCreatorsInt) && expectedCreatorsInt >= 1
+                ? { expectedCreators: expectedCreatorsInt }
+                : {}),
+              usageScope: draft.templateUsageScope.trim().slice(0, 500),
             },
           }
         : {}),
@@ -576,6 +656,28 @@ export function ProjectIntakeWizard({
           body: JSON.stringify({
             operation: 'intake.attachFiles',
             input: { projectId, attachmentIds: uploadedIds },
+          }),
+        }).catch(() => {});
+      }
+
+      if (opsStart && bookMeeting && pendingMeeting) {
+        await fetch('/api/brand-meetings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'create',
+            input: {
+              organizationId,
+              projectId,
+              contactName: pendingMeeting.contactName,
+              contactEmail: pendingMeeting.contactEmail,
+              contactPhone: pendingMeeting.contactPhone,
+              region: pendingMeeting.region,
+              format: pendingMeeting.format,
+              startsAt: pendingMeeting.startsAt,
+              topic: pendingMeeting.topic || draft.title.trim(),
+              budgetHint: pendingMeeting.budgetHint || draft.budgetNote.trim(),
+            },
           }),
         }).catch(() => {});
       }
@@ -703,6 +805,36 @@ export function ProjectIntakeWizard({
                 <p className={styles.campaignBoxNote}>{copy.campaignOptions.reassurance}</p>
               </div>
 
+              {opsV2Copy ? (
+                <fieldset className="bw-fieldset" data-intake-campaign-modes="">
+                  <legend>{opsV2Copy.intake.campaignModesTitle}</legend>
+                  <p className="bw-muted">{opsV2Copy.intake.campaignModesHint}</p>
+                  <div className={styles.optionGridThree} role="radiogroup" aria-label={opsV2Copy.intake.campaignModesTitle}>
+                    {INTAKE_CAMPAIGN_MODES.map((modeId) => {
+                      const active = draft.campaignMode === modeId;
+                      return (
+                        <button
+                          key={modeId}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`${styles.optionCard}${active ? ` ${styles.optionCardActive}` : ''}`}
+                          data-active={active ? 'true' : undefined}
+                          data-intake-campaign-mode={modeId}
+                          onClick={() => update('campaignMode', modeId)}
+                        >
+                          <div className={styles.optionCardHead}>
+                            <h4 className={styles.optionCardTitle}>{opsV2Copy.intake.campaignModes[modeId].title}</h4>
+                            <span className={styles.optionMark} aria-hidden="true" />
+                          </div>
+                          <p className={styles.optionCardLine}>{opsV2Copy.intake.campaignModes[modeId].desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              ) : null}
+
               <fieldset className="bw-fieldset">
                 <legend>{copy.campaignOptions.participantMixLabel}</legend>
                 <div className={styles.optionGridThree} role="radiogroup" aria-label={copy.campaignOptions.participantMixLabel}>
@@ -732,7 +864,7 @@ export function ProjectIntakeWizard({
 
               <fieldset className="bw-fieldset">
                 <legend>{copy.campaignOptions.selectionModeLabel}</legend>
-                <div className={styles.trackGrid} role="radiogroup" aria-label={copy.campaignOptions.selectionModeLabel}>
+                <div className={styles.optionGridThree} role="radiogroup" aria-label={copy.campaignOptions.selectionModeLabel}>
                   {INTAKE_SELECTION_MODES.map((modeId) => {
                     const active = draft.selectionMode === modeId;
                     return (
@@ -756,6 +888,124 @@ export function ProjectIntakeWizard({
                   })}
                 </div>
               </fieldset>
+
+              {opsV2Copy && draft.selectionMode === 'open_ugc' ? (
+                <label data-intake-ugc-cap="">
+                  {opsV2Copy.intake.participantCapLabel}
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={draft.participantCap}
+                    onChange={(e) => update('participantCap', e.target.value)}
+                  />
+                  <span className="bw-muted">{opsV2Copy.intake.participantCapHint}</span>
+                </label>
+              ) : null}
+
+              {opsV2Copy ? (
+                <>
+                  <fieldset className="bw-fieldset" data-intake-payout-models="">
+                    <legend>{opsV2Copy.intake.payoutModelTitle}</legend>
+                    <div className={styles.optionGridThree} role="radiogroup" aria-label={opsV2Copy.intake.payoutModelTitle}>
+                      {INTAKE_PAYOUT_MODELS.map((pm) => {
+                        const active = draft.payoutModel === pm;
+                        return (
+                          <button
+                            key={pm}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`${styles.optionCard}${active ? ` ${styles.optionCardActive}` : ''}`}
+                            data-active={active ? 'true' : undefined}
+                            data-intake-payout={pm}
+                            onClick={() => update('payoutModel', pm)}
+                          >
+                            <div className={styles.optionCardHead}>
+                              <h4 className={styles.optionCardTitle}>{opsV2Copy.intake.payoutModels[pm].title}</h4>
+                              <span className={styles.optionMark} aria-hidden="true" />
+                            </div>
+                            <p className={styles.optionCardLine}>{opsV2Copy.intake.payoutModels[pm].desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <div className="bw-grid">
+                    <label>
+                      {opsV2Copy.intake.baseFeeLabel}
+                      <input
+                        type="number"
+                        min={0}
+                        step={1000}
+                        value={draft.baseFeeHintKrw}
+                        onChange={(e) => update('baseFeeHintKrw', e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      {opsV2Copy.intake.viewBonusCapLabel}
+                      <input
+                        type="number"
+                        min={0}
+                        step={1000}
+                        value={draft.viewBonusCapKrw}
+                        onChange={(e) => update('viewBonusCapKrw', e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      {opsV2Copy.intake.settlementWindowLabel}
+                      <select
+                        value={draft.settlementWindowDays}
+                        onChange={(e) => update('settlementWindowDays', Number.parseInt(e.target.value, 10) || 7)}
+                      >
+                        {[7, 10, 14].map((days) => (
+                          <option key={days} value={days}>
+                            {interpolate(opsV2Copy.intake.settlementWindowOption, { days })}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <fieldset className="bw-fieldset" data-intake-review-timing="">
+                    <legend>{opsV2Copy.intake.reviewTimingLabel}</legend>
+                    <div className={styles.trackGrid} role="radiogroup" aria-label={opsV2Copy.intake.reviewTimingLabel}>
+                      {INTAKE_REVIEW_TIMINGS.map((rt) => {
+                        const active = draft.reviewTiming === rt;
+                        return (
+                          <button
+                            key={rt}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`${styles.optionCard}${active ? ` ${styles.optionCardActive}` : ''}`}
+                            data-active={active ? 'true' : undefined}
+                            data-intake-review-option={rt}
+                            onClick={() => update('reviewTiming', rt)}
+                          >
+                            <div className={styles.optionCardHead}>
+                              <h4 className={styles.optionCardTitle}>{opsV2Copy.intake.reviewTimings[rt].title}</h4>
+                              <span className={styles.optionMark} aria-hidden="true" />
+                            </div>
+                            <p className={styles.optionCardLine}>{opsV2Copy.intake.reviewTimings[rt].desc}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <label data-intake-freestyle-guidelines="">
+                    {opsV2Copy.intake.freestyleGuidelinesLabel}
+                    <textarea
+                      rows={3}
+                      value={draft.freestyleGuidelinesText}
+                      placeholder={opsV2Copy.intake.freestyleGuidelinesPlaceholder}
+                      onChange={(e) => update('freestyleGuidelinesText', e.target.value)}
+                    />
+                  </label>
+                </>
+              ) : null}
 
               <fieldset className="bw-fieldset">
                 <legend>{copy.campaignOptions.formatStyleLabel}</legend>
@@ -815,6 +1065,36 @@ export function ProjectIntakeWizard({
                   })}
                 </div>
               </fieldset>
+            </div>
+          ) : null}
+
+          {opsV2Copy && draft.track === 'template_build' ? (
+            <div className={styles.campaignBox} data-intake-template-options="">
+              <div className={styles.campaignBoxHead}>
+                <strong className={styles.campaignBoxTitle}>{opsV2Copy.intake.templateBuildNoticeTitle}</strong>
+                <p className={styles.campaignBoxNote}>{opsV2Copy.intake.templateBuildNoticeBody}</p>
+              </div>
+              <div className="bw-grid">
+                <label>
+                  {opsV2Copy.intake.templateSeatEstimateLabel}
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={draft.templateExpectedCreators}
+                    onChange={(e) => update('templateExpectedCreators', e.target.value)}
+                  />
+                </label>
+                <label>
+                  {opsV2Copy.intake.templateContractScopeLabel}
+                  <input
+                    value={draft.templateUsageScope}
+                    maxLength={500}
+                    placeholder={opsV2Copy.intake.templateContractScopePlaceholder}
+                    onChange={(e) => update('templateUsageScope', e.target.value)}
+                  />
+                </label>
+              </div>
             </div>
           ) : null}
 
@@ -1142,6 +1422,18 @@ export function ProjectIntakeWizard({
             </div>
           </fieldset>
 
+          {opsV2Copy ? (
+            <label data-intake-budget-note="">
+              {opsV2Copy.intake.budgetHintLabel}
+              <input
+                value={draft.budgetNote}
+                maxLength={200}
+                placeholder={opsV2Copy.intake.budgetHintPlaceholder}
+                onChange={(e) => update('budgetNote', e.target.value)}
+              />
+            </label>
+          ) : null}
+
           <div className="bw-grid">
             <label>
               {copy.fields.contactName}
@@ -1188,6 +1480,39 @@ export function ProjectIntakeWizard({
               />
             </label>
           </div>
+
+          {opsV2Copy ? (
+            <div className={styles.campaignBox} data-intake-meeting-step="">
+              <div className={styles.campaignBoxHead}>
+                <strong className={styles.campaignBoxTitle}>{opsV2Copy.intake.meetingStepTitle}</strong>
+                <p className={styles.campaignBoxNote}>{opsV2Copy.intake.meetingStepBody}</p>
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', flexDirection: 'row' }}>
+                <input
+                  type="checkbox"
+                  checked={bookMeeting}
+                  onChange={(e) => setBookMeeting(e.target.checked)}
+                  data-intake-book-meeting-toggle
+                />
+                <span>{opsV2Copy.intake.meetingToggleLabel}</span>
+              </label>
+              {bookMeeting ? (
+                <MeetingScheduler
+                  organizationId={organizationId}
+                  copy={opsV2Copy.meetings}
+                  mode="embedded"
+                  prefillContact={{
+                    name: draft.contactName,
+                    email: draft.contactChannel === 'email' ? draft.contactValue : '',
+                    phone: draft.contactChannel === 'phone' ? draft.contactValue : '',
+                    topic: draft.title,
+                    budgetHint: draft.budgetNote,
+                  }}
+                  onSelectionChange={setPendingMeeting}
+                />
+              ) : null}
+            </div>
+          ) : null}
 
           <div className={styles.actions}>
             <button type="button" className="bw-button" onClick={() => goStep('materials')}>

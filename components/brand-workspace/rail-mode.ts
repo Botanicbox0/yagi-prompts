@@ -66,7 +66,11 @@ export function pathRailMode(path: string, options?: { campaignOps?: boolean }):
     under(clean, '/brand/projects') ||
     under(clean, '/brand/rooms') ||
     under(clean, '/brand/creators') ||
-    (options?.campaignOps === true && (under(clean, '/brand/campaigns') || under(clean, '/brand/production')))
+    (options?.campaignOps === true &&
+      (under(clean, '/brand/campaigns') ||
+        under(clean, '/brand/production') ||
+        under(clean, '/brand/meetings') ||
+        under(clean, '/brand/templates')))
   ) {
     return 'team';
   }
@@ -153,8 +157,13 @@ export function railModeSwitchTarget(
   next: RailMode,
   items: readonly RailItemId[],
   hrefOf: (id: RailItemId) => string,
-  options?: { campaignOps?: boolean },
+  options?: { campaignOps?: boolean; homeHref?: string },
 ): string | null {
+  const clean = path.split(/[?#]/)[0] ?? path;
+  if (options?.campaignOps === true && next === 'team') {
+    if (clean === '/brand/home') return null;
+    if (options.homeHref) return options.homeHref;
+  }
   const side = pathRailMode(path, options);
   if (side === null || side === next) return null;
   const first = items.find((id) => !railModeGuest(id, next)) ?? items[0];
@@ -179,8 +188,12 @@ export function railModeSwitchEffect(input: {
   hrefOf: (id: RailItemId) => string;
   pageFollowsMode: boolean;
   campaignOps?: boolean;
+  homeHref?: string;
 }): RailModeSwitchEffect {
-  const href = railModeSwitchTarget(input.path, input.next, input.items, input.hrefOf, { campaignOps: input.campaignOps });
+  const href = railModeSwitchTarget(input.path, input.next, input.items, input.hrefOf, {
+    campaignOps: input.campaignOps,
+    homeHref: input.homeHref,
+  });
   if (href) return { kind: 'navigate', href };
   return input.pageFollowsMode ? { kind: 'refresh' } : { kind: 'none' };
 }

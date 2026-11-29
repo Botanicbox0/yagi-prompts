@@ -98,6 +98,12 @@ export default async function StudioBrands(props?: { searchParams?: Promise<Sear
                   {dict.roomsChat.admin.navLink} →
                 </a>
               )}
+              <a className="admin-btn" href="/admin/meetings" data-admin-meetings-link>
+                {dict.campaignOpsV2.admin.meetingsNav} →
+              </a>
+              <a className="admin-btn" href="/admin/brand-workspace/templates" data-admin-templates-link>
+                {dict.campaignOpsV2.admin.templatesNav} →
+              </a>
             </>
           }
         />

@@ -1,5 +1,6 @@
 import type { Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import { campaignOpsV2Ready } from './ops-v2-schema';
 import {
   ApplicationLocked,
   countRecentApplicationWrites,
@@ -11,6 +12,7 @@ import {
   loadCampaignCounts,
   recordApplicationWrite,
   reportViews,
+  submitDraft,
   submitPost,
   upsertApplication,
   type ApplicationRow,
@@ -19,13 +21,19 @@ import {
 import {
   APPLICATION_WRITES_PER_DAY,
   ApplySchema,
+  DraftSchema,
   MetricsSchema,
   PostSchema,
   isApplyField,
   platformOfUrl,
   type ApplyField,
 } from './schemas';
-import { acceptsApplications, acceptsPosts, isCampaignPublic } from './state';
+import {
+  acceptsApplications,
+  acceptsPosts,
+  computeSettlementLockAt,
+  isCampaignPublic,
+} from './state';
 import { toCampaignCard, type CampaignCard } from './catalog';
 import { loadProfileSnsUrl, saveProfileSnsUrl } from '@/lib/contests/repo';
 import { loadCreatorProduction, loadCreatorProductions, type CreatorProduction } from './production';
@@ -98,11 +106,13 @@ export async function loadApplyState(deps: CampaignServiceDeps, slug: string, us
   const snsPrefill = userId === null ? null : existing?.snsUrl ?? await loadProfileSnsUrl(deps.sql, userId);
   const counts = await loadCampaignCounts(deps.sql, [campaign.id]);
   const taken = counts.get(campaign.id)?.slotsTaken ?? 0;
+  const effectiveSlots =
+    campaign.selectionMode === 'open_ugc' ? (campaign.participantCap ?? campaign.slots) : campaign.slots;
   return {
     campaign: creatorCampaign(campaign, taken),
     existing,
     open: acceptsApplications(campaign, deps.now ?? Date.now()),
-    slotsLeft: Math.max(0, campaign.slots - taken),
+    slotsLeft: Math.max(0, effectiveSlots - taken),
     snsPrefill,
     audienceBlock: access === 'influencer_required' ? 'influencer_required' : null,
   };
@@ -145,20 +155,61 @@ export async function applyToCampaign(
   const recent = await countRecentApplicationWrites(deps.sql, userId, RATE_WINDOW_HOURS);
   if (recent >= APPLICATION_WRITES_PER_DAY) return { ok: false, code: 'rate_limited' };
 
+  const v2Ready = await campaignOpsV2Ready(deps.sql);
+
   try {
-    const { id, created } = await deps.sql.transaction(async tx => {
+    const out = await deps.sql.transaction(async (tx) => {
+      const locked = v2Ready
+        ? (
+            await tx.query<{ selection_mode: string; participant_cap: number | null; slots: number }>(
+              `select selection_mode, participant_cap, slots from campaigns where id = $1 for update`,
+              [state.campaign.id],
+            )
+          ).rows[0]
+        : (
+            await tx.query<{ slots: number }>(
+              `select slots from campaigns where id = $1 for update`,
+              [state.campaign.id],
+            )
+          ).rows.map((r) => ({ selection_mode: 'brand_selects', participant_cap: null, slots: r.slots }))[0];
+      if (!locked) return { full: false as const, notFound: true as const };
+
+      if (locked.selection_mode === 'open_ugc') {
+        const held = (
+          await tx.query<{ n: number }>(
+            `select count(*)::int as n
+               from campaign_applications
+              where campaign_id = $1
+                and status in ('selected','rejected','posted','verified','paid')`,
+            [state.campaign.id],
+          )
+        ).rows[0]!.n;
+        const cap = Number(locked.participant_cap ?? locked.slots);
+        if (state.existing === null && held >= cap) {
+          return { full: true as const, notFound: false as const };
+        }
+      }
+
       const application = await upsertApplication(tx, {
         campaignId: state.campaign.id,
         creatorId: userId,
         pitch: parsed.data.pitch,
         snsUrl: parsed.data.snsUrl,
         followerCount: parsed.data.followerCount,
+        ...(locked.selection_mode === 'open_ugc'
+          ? {
+              initialStatus: 'selected',
+              selectedAt: new Date(deps.now ?? Date.now()).toISOString(),
+            }
+          : {}),
       });
       await recordApplicationWrite(tx, userId, state.campaign.id);
       if (input.rememberSns === true) await saveProfileSnsUrl(tx, userId, parsed.data.snsUrl);
-      return application;
+      return { full: false as const, notFound: false as const, ...application };
     });
-    return { ok: true, id, resubmitted: !created };
+    if (out.notFound) return { ok: false, code: 'not_found' };
+    if (out.full) return { ok: false, code: 'slots_full' };
+    return { ok: true, id: out.id, resubmitted: !out.created };
   } catch (error) {
     if (error instanceof ApplicationLocked) return { ok: false, code: 'locked' };
     throw error;
@@ -176,18 +227,19 @@ export type PostFailure =
   | { code: 'not_open' }
   | { code: 'wrong_platform' }
   | { code: 'production_required' }
+  | { code: 'draft_approval_required' }
   | { code: 'invalid'; detail: string };
 
 export type PostOutcome = { ok: true } | ({ ok: false } & PostFailure);
 
-export async function submitCampaignPost(
+export async function submitCampaignDraft(
   deps: CampaignServiceDeps,
   viewer: Viewer,
   applicationId: string,
-  input: { postUrl: string },
+  input: { draftUrl: string },
 ): Promise<PostOutcome> {
   if (viewer.userId === null) return { ok: false, code: 'sign_in_required' };
-  const parsed = PostSchema.safeParse({ postUrl: input.postUrl });
+  const parsed = DraftSchema.safeParse({ draftUrl: input.draftUrl });
   if (!parsed.success) {
     return { ok: false, code: 'invalid', detail: parsed.error.issues[0]?.message ?? 'invalid link' };
   }
@@ -197,6 +249,33 @@ export async function submitCampaignPost(
   const campaign = await loadCampaignById(deps.sql, mine.campaignId);
   if (campaign === null) return { ok: false, code: 'not_found' };
   if (!acceptsPosts(campaign, deps.now ?? Date.now())) return { ok: false, code: 'not_open' };
+  const saved = await submitDraft(deps.sql, mine.id, parsed.data.draftUrl);
+  return saved ? { ok: true } : { ok: false, code: 'not_selected' };
+}
+
+export async function submitCampaignPost(
+  deps: CampaignServiceDeps,
+  viewer: Viewer,
+  applicationId: string,
+  input: { postUrl: string; disclosureConfirmed?: boolean },
+): Promise<PostOutcome> {
+  if (viewer.userId === null) return { ok: false, code: 'sign_in_required' };
+  const parsed = PostSchema.safeParse({
+    postUrl: input.postUrl,
+    ...(input.disclosureConfirmed !== undefined ? { disclosureConfirmed: input.disclosureConfirmed } : {}),
+  });
+  if (!parsed.success) {
+    return { ok: false, code: 'invalid', detail: parsed.error.issues[0]?.message ?? 'invalid link' };
+  }
+  const mine = (await loadApplicationsByCreator(deps.sql, viewer.userId)).find((a) => a.id === applicationId) ?? null;
+  if (mine === null) return { ok: false, code: 'not_found' };
+  if (mine.status !== 'selected' && mine.status !== 'rejected') return { ok: false, code: 'not_selected' };
+  const campaign = await loadCampaignById(deps.sql, mine.campaignId);
+  if (campaign === null) return { ok: false, code: 'not_found' };
+  if (!acceptsPosts(campaign, deps.now ?? Date.now())) return { ok: false, code: 'not_open' };
+  if (campaign.reviewTiming === 'pre_publish' && mine.draftApprovedAt === null) {
+    return { ok: false, code: 'draft_approval_required' };
+  }
   const production = await loadCreatorProduction(deps.sql, viewer.userId, mine.id, new Date(deps.now ?? Date.now()));
   if (production?.requiresProduction && production.job?.status !== 'succeeded') return { ok: false, code: 'production_required' };
   if (production?.requiresProduction && !normalizeBrandPostUrl(parsed.data.postUrl)) return { ok: false, code: 'invalid', detail: 'A full HTTPS post URL is required.' };
@@ -204,7 +283,16 @@ export async function submitCampaignPost(
   // reviewer ever opens it.
   const platform = platformOfUrl(parsed.data.postUrl);
   if (platform === null || !campaign.platforms.includes(platform)) return { ok: false, code: 'wrong_platform' };
-  const moved = await submitPost(deps.sql, mine.id, { postUrl: parsed.data.postUrl, postPlatform: platform });
+  const settlementLockAt = computeSettlementLockAt(
+    new Date(deps.now ?? Date.now()),
+    campaign.settlementWindowDays,
+  ).toISOString();
+  const moved = await submitPost(deps.sql, mine.id, {
+    postUrl: parsed.data.postUrl,
+    postPlatform: platform,
+    disclosureConfirmed: parsed.data.disclosureConfirmed,
+    settlementLockAt,
+  });
   return moved ? { ok: true } : { ok: false, code: 'not_selected' };
 }
 
@@ -258,7 +346,7 @@ export async function loadMyCampaigns(deps: CampaignServiceDeps, userId: string)
       application,
       campaign: creatorCampaign(campaign),
       canPost: (application.status === 'selected' || application.status === 'rejected') && acceptsPosts(campaign, now) && (!production.get(application.id)?.requiresProduction || production.get(application.id)?.job?.status === 'succeeded'),
-      canReportViews: application.status === 'posted' || application.status === 'verified',
+      canReportViews: (application.status === 'posted' || application.status === 'verified') && campaign.measurementMode === 'creator_self',
     });
   }
   return out;

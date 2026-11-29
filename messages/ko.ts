@@ -12,6 +12,7 @@ import { roomsStoryboardKo } from './rooms-storyboard';
 import { roomsReviewKo } from './rooms-review';
 import { roomsShellKo } from './rooms-shell';
 import { campaignOpsKo } from './campaign-ops';
+import { campaignOpsV2Ko } from './campaign-ops-v2';
 import { roomsNoticesKo } from './rooms-notices';
 import { roomsShareKo } from './rooms-share';
 import { intakeBriefKo } from './intake-brief';
@@ -80,6 +81,7 @@ export const ko: Dictionary = {
   roomsReview: roomsReviewKo,
   roomsShell: roomsShellKo,
   campaignOps: campaignOpsKo,
+  campaignOpsV2: campaignOpsV2Ko,
   roomsNotices: roomsNoticesKo,
   roomsShare: roomsShareKo,
   intakeBrief: intakeBriefKo,

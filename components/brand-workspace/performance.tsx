@@ -7,6 +7,7 @@ import {interpolate} from '@/lib/i18n/format';
 import {formatBrandDate,formatBrandTimestamp} from './format';
 
 type PerformanceProject=Pick<BrandProjectDetail,'title'|'posts'|'contents'|'attachments'|'criteria'>;
+export interface CampaignPayoutSummary{totalBaseKrw:number;totalBonusKrw:number;budgetCapKrw:number|null;settlementWindowDays:number;lockedCount:number;measuredCount:number;}
 const shortDate=(iso:string,locale:string)=>new Intl.DateTimeFormat(locale==='ko'?'ko-KR':'en-US',{month:'short',day:'numeric',timeZone:'Asia/Seoul'}).format(new Date(iso));
 
 /**
@@ -25,7 +26,7 @@ function PostThumb({post,project,label,c}:{post:BrandPost;project:PerformancePro
 }
 
 /** `usageCta`: owners and editors get a "2차 활용 견적 문의" link on each post, imported links included. */
-export function CampaignPerformance({project:p,posts=p.posts,b,locale,frozen=false,compact=false,usageCta=false,showUnready=false}:{project:PerformanceProject;posts?:BrandPost[];b:BrandCopy;locale:string;frozen?:boolean;compact?:boolean;usageCta?:boolean;showUnready?:boolean}){
+export function CampaignPerformance({project:p,posts=p.posts,b,locale,frozen=false,compact=false,usageCta=false,showUnready=false,payoutSummary=null}:{project:PerformanceProject;posts?:BrandPost[];b:BrandCopy;locale:string;frozen?:boolean;compact?:boolean;usageCta?:boolean;showUnready?:boolean;payoutSummary?:CampaignPayoutSummary|null}){
  const c=b.performance;
  const stats=useMemo(()=>campaignPerformance(posts),[posts]);
  const number=(n:number|null)=>n===null?'—':n.toLocaleString(locale);
@@ -54,6 +55,21 @@ export function CampaignPerformance({project:p,posts=p.posts,b,locale,frozen=fal
  return <section className="bw-performance" data-campaign-performance>
   <div className="bw-row"><div><p className="bw-kicker">{frozen?c.snapshot:c.live}</p><h2>{c.title}</h2><p className="bw-muted">{c.subtitle}</p></div>{!compact&&<button type="button" className="bw-button bw-no-print" onClick={download} disabled={!posts.length}>{c.download}</button>}</div>
   <div className="bw-performance-stats">{metricCards.map(metric=><div key={metric.label} data-approximate={metric.approximate?'true':undefined}><span>{metric.label}</span><strong>{approx(metric.total,metric.approximate)}</strong><small>{coverage(metric.measured)}</small></div>)}</div>
+  {payoutSummary && (
+   <div className="bw-method" data-campaign-payout-summary>
+    <p>
+     <strong>{locale === 'en' ? `D+${payoutSummary.settlementWindowDays} settlement window` : `게시 후 D+${payoutSummary.settlementWindowDays}일 정산 윈도우`}</strong>
+     {' · '}
+     {locale === 'en' ? `Base ${payoutSummary.totalBaseKrw.toLocaleString('en-US')} KRW + View bonus ${payoutSummary.totalBonusKrw.toLocaleString('en-US')} KRW` : `기본금 ${payoutSummary.totalBaseKrw.toLocaleString('ko-KR')}원 + 성과 보너스 ${payoutSummary.totalBonusKrw.toLocaleString('ko-KR')}원`}
+     {payoutSummary.budgetCapKrw !== null ? (locale === 'en' ? ` (Budget cap ${payoutSummary.budgetCapKrw.toLocaleString('en-US')} KRW)` : ` (캠페인 상한 ${payoutSummary.budgetCapKrw.toLocaleString('ko-KR')}원)`) : ''}
+    </p>
+    <p className="bw-muted">
+     {locale === 'en'
+      ? `${payoutSummary.measuredCount} measured · ${payoutSummary.lockedCount} locked for settlement`
+      : `성과 확인 완료 ${payoutSummary.measuredCount}건 · 정산 확정 ${payoutSummary.lockedCount}건`}
+    </p>
+   </div>
+  )}
   {!frozen&&target!==null&&target>0&&<div className="bw-target"><div className="bw-row"><span>{c.target} · {b.metricNames[p.criteria.primaryMetric]}</span><strong>{approx(targetValue,p.criteria.primaryMetric==='views'&&stats.viewsApproximate>0)} / {number(target)}</strong></div><progress max={target} value={targetValue===null?0:Math.min(target,targetValue)} aria-label={c.target}/><small>{c.targetNote}</small></div>}
   <p className="bw-muted">{c.viewsNote} {c.unknownNote}</p>
   {stats.viewsApproximate>0&&<p className="bw-note" data-approximate-views={stats.viewsApproximate}>{interpolate(c.approxNote,{count:stats.viewsApproximate})}</p>}
