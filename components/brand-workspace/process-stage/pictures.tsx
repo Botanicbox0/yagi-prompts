@@ -18,6 +18,23 @@ function PlayGlyph() {
   );
 }
 
+function ArrowRightGlyph() {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" className={s.picGlyph}>
+      <path d="M4 10h12M11 5.5 16 10l-5 4.5" />
+    </svg>
+  );
+}
+
+const RECRUIT_PORTRAITS = [
+  '/reel/landing/entry-lead.jpg',
+  '/reel/landing/yunseol-peach.jpg',
+  '/reel/landing/entry-fur.jpg',
+  '/reel/landing/v7/rx-runway-orig.jpg',
+  '/reel/landing/entry-zip.jpg',
+  '/reel/landing/v7/rx-runway-model.jpg',
+] as const;
+
 export function ProcessPicture({
   id,
   pic,
@@ -32,24 +49,44 @@ export function ProcessPicture({
     case 'c-brief':
       return (
         <div className={s.picWrap} aria-hidden="true" data-process-pic={id}>
-          <div key={key} className={`${s.picWideCard} ${s.picSlideIn}`}>
-            <div className={s.picHeader}>
-              <span className={s.picTitle}>{pic.brief.title}</span>
-              <span className={`${s.picPillAccent} ${s.picPop}`}>{pic.brief.review}</span>
+          <div key={key} className={s.picSplitMain}>
+            <div className={`${s.picCard} ${s.picSlideIn}`}>
+              <div className={s.picHeader}>
+                <span className={s.picTitle}>{pic.brief.title}</span>
+                <span className={`${s.picPillAccent} ${s.picPop}`}>{pic.brief.review}</span>
+              </div>
+              <div className={s.picChipList}>
+                <span className={s.picPill}>{pic.brief.noShip}</span>
+                <span className={s.picPill}>{pic.brief.mixTag}</span>
+                <span className={s.picPill}>{pic.brief.pickTag}</span>
+              </div>
+              <div className={s.picFieldList}>
+                <div className={s.picFieldRow}>
+                  <span className={s.picFieldLabel}>{pic.brief.goal}</span>
+                  <span className={s.picBarGrow} />
+                </div>
+                <div className={s.picFieldRow}>
+                  <span className={s.picFieldLabel}>{pic.brief.video}</span>
+                  <span className={`${s.picBarGrow} ${s.picBarGrowMid}`} />
+                </div>
+                <div className={s.picFieldRow}>
+                  <span className={s.picFieldLabel}>{pic.brief.schedule}</span>
+                  <span className={`${s.picBarGrow} ${s.picBarGrowShort}`} />
+                </div>
+              </div>
             </div>
-            <div className={s.picFieldList}>
-              <div className={s.picFieldRow}>
-                <span className={s.picFieldLabel}>{pic.brief.goal}</span>
-                <span className={s.picBarGrow} />
+            <div className={`${s.picSideCard} ${s.picArriveRight}`}>
+              <div className={s.picSidePreview}>
+                <img
+                  src="/reel/campaigns/beauty-rose.jpg"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className={s.picStillImg}
+                />
               </div>
-              <div className={s.picFieldRow}>
-                <span className={s.picFieldLabel}>{pic.brief.video}</span>
-                <span className={`${s.picBarGrow} ${s.picBarGrowMid}`} />
-              </div>
-              <div className={s.picFieldRow}>
-                <span className={s.picFieldLabel}>{pic.brief.schedule}</span>
-                <span className={`${s.picBarGrow} ${s.picBarGrowShort}`} />
-              </div>
+              <span className={s.picLineMid} />
+              <span className={s.picLineShort} />
             </div>
           </div>
         </div>
@@ -58,34 +95,57 @@ export function ProcessPicture({
     case 'c-template':
       return (
         <div className={s.picWrap} aria-hidden="true" data-process-pic={id}>
-          <div key={key} className={s.picTemplateStage}>
-            <div className={`${s.picVerticalFrame} ${s.picSlideIn}`}>
-              <img
-                src="/reel/brands/house-runway-1080p.jpg"
-                alt=""
-                loading="lazy"
-                decoding="async"
-                className={`${s.picStillImg} ${s.picStillTop}`}
-              />
-              <div className={s.picPlayCircle}>
-                <PlayGlyph />
+          <div key={key} className={s.picPhotoToReel}>
+            <div className={`${s.picInputTile} ${s.picSlideIn}`}>
+              <div className={s.picPortraitSquare}>
+                <img
+                  src="/reel/studio-demo/reference-selfie.jpeg"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                />
               </div>
+              <span className={s.picPill}>{pic.template.photoIn}</span>
             </div>
+
+            <span className={`${s.picArrowBadge} ${s.picPop}`}>
+              <ArrowRightGlyph />
+            </span>
+
             <div className={`${s.picCard} ${s.picArriveRight}`}>
               <div className={s.picHeader}>
                 <span className={s.picTitle}>{pic.template.title}</span>
-                <span className={s.picDot} />
-              </div>
-              <div className={s.picSkeletonStack}>
-                <span className={s.picLine} />
-                <span className={s.picLineMid} />
-                <span className={s.picLineShort} />
-              </div>
-              <div className={s.picActionRow}>
                 <span className={`${s.picPillAccent} ${s.picPop}`}>
                   <CheckGlyph />
                   <span>{pic.template.approved}</span>
                 </span>
+              </div>
+              <div className={s.picDualVertical}>
+                <div className={s.picPortraitCard}>
+                  <img
+                    src="/reel/campaigns/retro-phone-01.jpg"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                  />
+                  <div className={s.picPlayCircle}>
+                    <PlayGlyph />
+                  </div>
+                </div>
+                <div className={s.picPortraitCard}>
+                  <img
+                    src="/reel/brands/y2k-flip-phone.jpg"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                  />
+                  <div className={s.picPlayCircle}>
+                    <PlayGlyph />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -98,30 +158,25 @@ export function ProcessPicture({
           <div key={key} className={`${s.picWideCard} ${s.picSlideIn}`}>
             <div className={s.picHeader}>
               <span className={s.picPill}>{pic.recruit.open}</span>
-              <span className={s.picDot} />
-            </div>
-            <div className={s.picRecruitRow}>
-              <div className={s.picRecruitCircles}>
-                <span className={s.picCircleSlot}>
-                  <span className={`${s.picCircleBrightFill} ${s.picDotStagger1}`} />
-                </span>
-                <span className={s.picCircleSlot}>
-                  <span className={`${s.picCircleBrightFill} ${s.picDotStagger2}`} />
-                </span>
-                <span className={s.picCircleSlot}>
-                  <span className={`${s.picCircleBrightFill} ${s.picDotStagger3}`} />
-                </span>
-                <span className={s.picCircleSlot}>
-                  <span className={`${s.picCircleBrightFill} ${s.picDotStagger4}`} />
-                </span>
-                <span className={s.picCircleSlot}>
-                  <span className={`${s.picCircleBrightFill} ${s.picDotStagger5}`} />
-                </span>
-                <span className={s.picCircleSlot}>
-                  <span className={`${s.picCircleBrightFill} ${s.picDotStagger6}`} />
-                </span>
-              </div>
               <span className={s.picPillAccent}>{pic.recruit.applicants}</span>
+            </div>
+            <div className={s.picPortraitRow}>
+              {RECRUIT_PORTRAITS.map((src, idx) => (
+                <div key={src} className={`${s.picAvatarItem} ${s[`picDotStagger${idx + 1}` as keyof typeof s]}`}>
+                  <span className={s.picAvatarCircle}>
+                    <img
+                      src={src}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                    />
+                  </span>
+                  <span className={s.picAvatarTag}>
+                    {idx % 2 === 0 ? pic.recruit.influencerTag : pic.recruit.everydayTag}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -132,26 +187,35 @@ export function ProcessPicture({
         <div className={s.picWrap} aria-hidden="true" data-process-pic={id}>
           <div key={key} className={`${s.picWideCard} ${s.picSlideIn}`}>
             <div className={s.picHeader}>
-              <span className={s.picPill}>{pic.pick.picked}</span>
-              <span className={s.picDot} />
-            </div>
-            <div className={s.picCircleGrid}>
-              <span className={`${s.picCircleLg} ${s.picCirclePicked} ${s.picPop}`}>
-                <CheckGlyph />
-              </span>
-              <span className={s.picCircleLg} />
-              <span className={`${s.picCircleLg} ${s.picCirclePicked} ${s.picPop}`}>
-                <CheckGlyph />
-              </span>
-              <span className={s.picCircleLg} />
-              <span className={s.picCircleLg} />
-              <span className={s.picCircleLg} />
-            </div>
-            <div className={s.picPickFooter}>
-              <span className={`${s.picPillBright} ${s.picArriveRight}`}>
+              <span className={s.picTitle}>{pic.pick.picked}</span>
+              <span className={`${s.picPillBright} ${s.picPop}`}>
                 <CheckGlyph />
                 <span>{pic.pick.confirmed}</span>
               </span>
+            </div>
+            <div className={s.picPickGrid}>
+              {RECRUIT_PORTRAITS.slice(0, 4).map((src, idx) => {
+                const picked = idx === 0 || idx === 2;
+                return (
+                  <div
+                    key={src}
+                    className={`${s.picPickCard}${picked ? ` ${s.picPickCardSelected}` : ''} ${s[`picDotStagger${idx + 1}` as keyof typeof s]}`}
+                  >
+                    <img
+                      src={src}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                    />
+                    {picked ? (
+                      <span className={`${s.picPickBadge} ${s.picPop}`}>
+                        <CheckGlyph />
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -161,25 +225,34 @@ export function ProcessPicture({
       return (
         <div className={s.picWrap} aria-hidden="true" data-process-pic={id}>
           <div key={key} className={s.picPostStage}>
-            <div className={`${s.picPhone} ${s.picSlideIn}`}>
-              <div className={s.picPhoneScreen}>
-                <img
-                  src="/reel/brands/y2k-flip-phone.jpg"
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  className={`${s.picStillImg} ${s.picStillTop}`}
-                />
-                <div className={s.picPlayCircle}>
-                  <PlayGlyph />
+            <div className={`${s.picPostReelGrid} ${s.picSlideIn}`}>
+              {[
+                '/reel/campaigns/retro-phone-01.jpg',
+                '/reel/brands/y2k-flip-phone.jpg',
+                '/reel/brands/house-runway-1080p.jpg',
+              ].map((src) => (
+                <div key={src} className={s.picPhoneMini}>
+                  <div className={s.picPhoneScreen}>
+                    <img
+                      src={src}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                    />
+                    <div className={s.picPlayCircle}>
+                      <PlayGlyph />
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ))}
             </div>
             <div className={`${s.picPostAside} ${s.picArriveRight}`}>
               <span className={`${s.picPillAccent} ${s.picPop}`}>
                 <CheckGlyph />
                 <span>{pic.post.posted}</span>
               </span>
+              <span className={s.picTitle}>{pic.post.multiPost}</span>
               <div className={s.picPhoneFoot}>
                 <span className={s.picLine} />
                 <span className={s.picLineMid} />
@@ -195,7 +268,23 @@ export function ProcessPicture({
           <div key={key} className={`${s.picWideCard} ${s.picSlideIn}`}>
             <div className={s.picHeader}>
               <span className={s.picTitle}>{pic.report.title}</span>
-              <span className={s.picDot} />
+              <div className={s.picReportThumbs}>
+                {[
+                  '/reel/campaigns/retro-phone-01.jpg',
+                  '/reel/brands/house-runway-1080p.jpg',
+                  '/reel/landing/v7/rx-beauty-orig.jpg',
+                ].map((src) => (
+                  <span key={src} className={s.picMiniAvatar}>
+                    <img
+                      src={src}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className={`${s.picPortraitImg} ${s.picPortraitBias}`}
+                    />
+                  </span>
+                ))}
+              </div>
             </div>
             <div className={s.picBars}>
               <div className={s.picBarRow}>
@@ -324,7 +413,7 @@ export function ProcessPicture({
               <div className={s.picPlayerWrap}>
                 <div className={s.picPlayerBox}>
                   <img
-                    src="/reel/brands/production-paris.jpg"
+                    src="/reel/brands/studio-rain-editorial-1080p.jpg"
                     alt=""
                     loading="lazy"
                     decoding="async"

@@ -5,6 +5,7 @@ import type { CampaignListRooms } from '@/components/brand-workspace/campaign-li
 import { brandContext } from '@/components/brand-workspace/context';
 import { brandScope, selectedAccess } from '@/components/brand-workspace/scope';
 import { roomUnreadCounts } from '@/lib/brand-rooms/overview';
+import { featureDenied } from '@/lib/brands/features';
 import { campaignOpsOpenForViewer } from '@/lib/brands/workspace/campaign-ops';
 import { loadBrandWorkspace } from '@/lib/brands/workspace/service';
 import { brandRoomsOpen, brandStudioV2Open } from '@/lib/flags';
@@ -72,6 +73,7 @@ export async function renderCampaignOpsPage(
       b={b}
       rooms={rooms}
       trackLabels={dict.roomsShell.room.tracks}
+      selfStudioClosed={featureDenied(choice.denied, 'self_studio')}
     />
   );
 }

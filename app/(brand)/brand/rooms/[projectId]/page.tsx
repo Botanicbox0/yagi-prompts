@@ -123,6 +123,25 @@ export default async function ProjectRoomPage({
     memberSeesBrandProjects({ staff: false, role: choice.role }) &&
     (await brandSendOpenFor(sql, choice.id).catch(() => false));
 
+  const opsRoomBack = opsOpen
+    ? project.track === "creator_campaign"
+      ? {
+          href: scopedHref("/brand/campaigns", choice),
+          label: dict.campaignOps.roomBridge.backCampaigns,
+        }
+      : {
+          href: scopedHref("/brand/production", choice),
+          label: dict.campaignOps.roomBridge.backProduction,
+        }
+    : null;
+  const campaignBridge =
+    opsOpen && project.track === "creator_campaign"
+      ? {
+          detailBaseHref: scopedHref(`/brand/projects/${project.id}`, choice),
+          copy: dict.campaignOps.roomBridge,
+        }
+      : null;
+
   const roomNode = (
     <div className="brr-room" data-project-room={project.id} data-room-tab-current={activeTab}>
       <RoomHeader
@@ -130,7 +149,8 @@ export default async function ProjectRoomPage({
         people={people}
         copy={shell.room}
         statusLabel={dict.brandWorkspace.status[project.status]}
-        backHref={scopedHref("/brand", choice)}
+        backHref={opsRoomBack ? opsRoomBack.href : scopedHref("/brand", choice)}
+        {...(opsRoomBack ? { backLabel: opsRoomBack.label } : {})}
         detailHref={project.track === "creator_campaign" ? scopedHref(`/brand/projects/${project.id}`, choice) : null}
         share={invites ? <ProjectShareButton invites={invites} shareCopy={dict.roomsReview.share} /> : null}
       />
@@ -153,7 +173,13 @@ export default async function ProjectRoomPage({
       <RoomTabs tabs={tabs} current={activeTab} copy={shell.room} />
       <section className="brr-panel" data-room-panel={tab}>
         {activeTab === "overview" ? (
-          <RoomOverview overview={overview} copy={shell.overview} locale={locale} href={href} />
+          <RoomOverview
+            overview={overview}
+            copy={shell.overview}
+            locale={locale}
+            href={href}
+            {...(campaignBridge ? { campaignBridge } : {})}
+          />
         ) : activeTab === "files" ? (
           <ProjectFilesTab
             organizationId={choice.id}

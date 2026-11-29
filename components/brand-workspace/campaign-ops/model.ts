@@ -75,6 +75,20 @@ export function campaignOpsStartHref(kind: CampaignOpsKind, organizationId: stri
   return scopedHref(base, { id: organizationId });
 }
 
+export function campaignOpsIntakeHref(
+  organizationId: string,
+  opts: {
+    track: 'creator_campaign' | 'studio_film' | 'template_build';
+    preset?: 'wearable_look' | 'beauty_closeup' | 'trend_challenge';
+    mix?: 'influencers' | 'everyday' | 'mixed';
+  },
+): string {
+  const params = new URLSearchParams({ track: opts.track, start: 'ops' });
+  if (opts.preset) params.set('preset', opts.preset);
+  if (opts.mix) params.set('mix', opts.mix);
+  return scopedHref(`/brand/projects/new?${params.toString()}`, { id: organizationId });
+}
+
 export function campaignOpsSteps(kind: CampaignOpsKind, copy: CampaignOpsCopy): ProcessStep[] {
   if (kind === 'campaigns') {
     const s = copy.campaigns.steps;

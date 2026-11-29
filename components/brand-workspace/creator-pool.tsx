@@ -1,3 +1,4 @@
+import type { CampaignOpsCopy } from "@/messages/campaign-ops";
 import type { BrandCopy } from "./action-form";
 import { PLATFORM_NAMES } from "./campaign-terms-summary";
 import { formatBrandTimestamp } from "./format";
@@ -17,17 +18,62 @@ function PlatformGlyph({ platform }: { platform: SocialPlatform }) {
   );
 }
 
+export interface CreatorPoolShowcase {
+  copy: CampaignOpsCopy["creatorsShowcase"];
+  startHref: string;
+  canRequest: boolean;
+}
+
+function CreatorShowcaseBlock({ showcase }: { showcase: CreatorPoolShowcase }) {
+  const { copy, startHref, canRequest } = showcase;
+  return (
+    <section className="bw-creator-showcase" data-creator-showcase="" aria-labelledby="bw-creator-showcase-title">
+      <div className="bw-creator-showcase-top">
+        <div className="bw-creator-showcase-copy">
+          <h2 id="bw-creator-showcase-title">{copy.title}</h2>
+          <p>{copy.body}</p>
+          <p className="bw-creator-showcase-safety">{copy.safetyNote}</p>
+          {canRequest ? (
+            <a href={startHref} className="bw-button bw-primary" data-creator-showcase-cta="">
+              {copy.cta}
+            </a>
+          ) : null}
+        </div>
+        <div className="bw-creator-showcase-faces" aria-hidden="true">
+          <img src="/reel/landing/entry-lead.jpg" alt="" loading="lazy" decoding="async" />
+          <img src="/reel/landing/entry-fur.jpg" alt="" loading="lazy" decoding="async" />
+          <img src="/reel/landing/entry-zip.jpg" alt="" loading="lazy" decoding="async" />
+          <img src="/reel/landing/yunseol-peach.jpg" alt="" loading="lazy" decoding="async" />
+          <img src="/reel/campaigns/retro-phone-01.jpg" alt="" loading="lazy" decoding="async" />
+          <img src="/reel/campaigns/highteen.jpg" alt="" loading="lazy" decoding="async" />
+        </div>
+      </div>
+      <div className="bw-creator-showcase-pillars">
+        <article className="bw-creator-showcase-card">
+          <h3>{copy.influencerTitle}</h3>
+          <p>{copy.influencerBody}</p>
+        </article>
+        <article className="bw-creator-showcase-card">
+          <h3>{copy.everydayTitle}</h3>
+          <p>{copy.everydayBody}</p>
+        </article>
+      </div>
+    </section>
+  );
+}
+
 /**
  * The creator pool (docs/PLATFORM-2.0.md §16.5, §17.3). Cards carry what the creator agreed to
  * show — handle, platform, a band rounded to 1,000, the last check — and one action. The handle is
  * not a link: the brand meets the creator through the campaign, not their profile.
  */
-export function CreatorPoolView({ pool, query, b, locale, organizationId }: {
+export function CreatorPoolView({ pool, query, b, locale, organizationId, showcase }: {
   pool: CreatorPool;
   query: PoolQuery;
   b: BrandCopy;
   locale: string;
   organizationId: string;
+  showcase?: CreatorPoolShowcase;
 }) {
   const t = b.creatorPool;
   const heading = (
@@ -43,6 +89,7 @@ export function CreatorPoolView({ pool, query, b, locale, organizationId }: {
       <div data-creator-pool={pool.state}>
         {heading}
         <p className="bw-note" role={pool.state === "unavailable" ? "alert" : undefined}>{t[pool.state]}</p>
+        {showcase && pool.state === "closed" ? <CreatorShowcaseBlock showcase={showcase} /> : null}
       </div>
     );
   const filtered = Boolean(query.q || query.platform || query.band);
@@ -112,7 +159,10 @@ export function CreatorPoolView({ pool, query, b, locale, organizationId }: {
           ))}
         </ul>
       ) : (
-        <p className="bw-board-empty" data-creator-empty>{filtered ? t.empty : t.emptyPool}</p>
+        <>
+          <p className="bw-board-empty" data-creator-empty>{filtered ? t.empty : t.emptyPool}</p>
+          {showcase && !filtered ? <CreatorShowcaseBlock showcase={showcase} /> : null}
+        </>
       )}
     </div>
   );

@@ -900,6 +900,127 @@ a.teamProject {
   margin: 12px 0 8px;
 }
 
+.headActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.opsDoors {
+  display: grid;
+  gap: 14px;
+  padding: 20px 0 28px;
+  border-top: 1px solid var(--ys-hairline);
+}
+
+.opsDoorGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.opsDoorCard {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-card);
+  align-content: space-between;
+}
+
+.opsDoorMedia {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.opsDoorMediaTwo {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.opsDoorThumb {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 15%;
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+  display: block;
+}
+
+.opsDoorBody {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.opsDoorTitle {
+  margin: 0;
+  color: var(--ys-ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.opsDoorDesc {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 13.5px;
+  line-height: 1.48;
+}
+
+.opsDoorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding-top: 4px;
+}
+
+.opsDoorLink {
+  color: var(--ys-ink-secondary);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.opsDoorLink:hover {
+  color: var(--ys-ink);
+}
+
+.teamProjectItem {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+
+.teamProjectItem a.teamProject {
+  padding-bottom: 6px;
+}
+
+.teamProjectDetail {
+  justify-self: start;
+  color: var(--ys-accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.teamProjectDetail:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .opsDoorGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ------------------------------------------------------------ narrower windows (the brand side is a desktop product) */
 @media (max-width: 1099px) {
   .lineGroup {

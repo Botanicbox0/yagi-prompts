@@ -10,6 +10,7 @@
  */
 import { Explainer } from '@/components/brand-studio/explainer';
 import { interpolate } from '@/lib/i18n/format';
+import type { CampaignOpsCopy } from '@/messages/campaign-ops';
 import type { RoomsShellCopy } from '@/messages/rooms-shell';
 import type { RoomActivity, RoomOverview as Overview, RoomTab, RoomTodo } from '@/lib/brand-rooms/overview';
 
@@ -47,16 +48,23 @@ function activityLine(item: RoomActivity, copy: RoomsShellCopy['overview']['acti
   return item.authorName ? interpolate(copy.messageNamed, { name: item.authorName }) : copy.messageMember;
 }
 
+export interface RoomCampaignBridge {
+  detailBaseHref: string;
+  copy: CampaignOpsCopy['roomBridge'];
+}
+
 export function RoomOverview({
   overview,
   copy,
   locale,
   href,
+  campaignBridge,
 }: {
   overview: Overview;
   copy: RoomsShellCopy['overview'];
   locale: 'ko' | 'en';
   href: Href;
+  campaignBridge?: RoomCampaignBridge;
 }) {
   const day = formatter(locale, false);
   const moment = formatter(locale, true);
@@ -87,6 +95,29 @@ export function RoomOverview({
           reopenLabel={copy.explainer.reopen}
           className="brr-explainer"
         />
+      ) : null}
+
+      {campaignBridge ? (
+        <section className="brr-card brr-campaign-bridge" data-room-campaign-bridge="" aria-labelledby="brr-bridge-title">
+          <div className="brr-bridge-copy">
+            <h2 id="brr-bridge-title">{campaignBridge.copy.title}</h2>
+            <p className="brr-bridge-line">{campaignBridge.copy.body}</p>
+          </div>
+          <div className="brr-bridge-links">
+            <a href={`${campaignBridge.detailBaseHref}#shortlist`} className="brr-bridge-link" data-bridge-link="shortlist">
+              {campaignBridge.copy.shortlist} →
+            </a>
+            <a href={`${campaignBridge.detailBaseHref}#applicants`} className="brr-bridge-link" data-bridge-link="applicants">
+              {campaignBridge.copy.applicants} →
+            </a>
+            <a href={`${campaignBridge.detailBaseHref}#review`} className="brr-bridge-link" data-bridge-link="review">
+              {campaignBridge.copy.review} →
+            </a>
+            <a href={`${campaignBridge.detailBaseHref}#reports`} className="brr-bridge-link" data-bridge-link="reports">
+              {campaignBridge.copy.reports} →
+            </a>
+          </div>
+        </section>
       ) : null}
 
       <section className="brr-card brr-stages" data-room-stages aria-labelledby="brr-stages-title">

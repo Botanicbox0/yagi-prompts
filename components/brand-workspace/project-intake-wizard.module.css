@@ -193,3 +193,42 @@
   gap: 12px;
   padding-top: 6px;
 }
+
+.campaignBox {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+}
+
+.campaignBoxHead {
+  display: grid;
+  gap: 4px;
+}
+
+.campaignBoxTitle {
+  color: var(--ys-ink);
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.campaignBoxNote {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.optionGridThree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 780px) {
+  .optionGridThree {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -372,6 +372,52 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   outline: 2px solid var(--ys-accent);
   outline-offset: 2px;
 }
+.brr-campaign-bridge {
+  display: grid;
+  gap: 14px;
+}
+.brr-bridge-copy {
+  display: grid;
+  gap: 6px;
+}
+.brr-bridge-copy h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ys-ink);
+}
+.brr-bridge-line {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ys-ink-secondary);
+}
+.brr-bridge-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.brr-bridge-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color var(--ys-dur, 180ms) var(--ys-ease, ease);
+}
+.brr-bridge-link:hover {
+  background: var(--ys-hover, var(--ys-raised));
+}
+.brr-bridge-link:focus-visible {
+  outline: 2px solid var(--ys-accent);
+  outline-offset: 2px;
+}
 .brr-overview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
