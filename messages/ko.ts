@@ -5971,6 +5971,7 @@ export const ko: Dictionary = {
     feedbackMarkClosed: '처리 완료',
     feedbackRender: '결과물',
     feedbackInputLabel: '원본 사진',
+    feedbackTemplateLabel: '템플릿 원본',
     feedbackResultLabel: '생성 결과물',
     feedbackOpenDetail: '원본·결과물 상세',
     feedbackDownloadResult: '결과물 다운로드',

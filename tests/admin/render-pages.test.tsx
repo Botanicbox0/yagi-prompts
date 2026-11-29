@@ -64,6 +64,7 @@ describe('render board and payment check screens', () => {
     expect(markup).toContain('href="/admin/renders?status=failed"');
     expect(markup).toContain(`href="/admin/renders/${paid}"`);
     expect(markup).toContain(ko.renders.kinds.payment);
+    expect(markup).toContain(FIXTURE_USERS.free.displayName);
     expect(markup).not.toContain('private/');
     expect(markup).not.toContain(FIXTURE_USERS.free.email);
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
@@ -85,13 +86,18 @@ describe('render board and payment check screens', () => {
     });
     const markup = await html(RenderDetailPage({ params: Promise.resolve({ id: paid }) }));
     expect(markup).toContain(`data-admin-render-detail="${paid}"`);
+    expect(markup).toContain('data-admin-render-user-name');
+    expect(markup).toContain(FIXTURE_USERS.free.displayName);
     expect(markup).toContain('data-admin-render-media');
+    expect(markup).toContain('data-columns="3"');
     expect(markup).toContain('data-admin-render-input');
+    expect(markup).toContain('data-admin-render-template');
     expect(markup).toContain('data-admin-render-output');
     expect(markup).toContain(`/api/admin/renders/${paid}/media?kind=input`);
     expect(markup).toContain('data-admin-render-feedback-message');
     expect(markup).toContain('원본이랑 얼굴이 달라 보여요');
     expect(markup).not.toContain('private/');
+    expect(markup).not.toContain('content/prompt/');
     expect(markup).not.toContain(FIXTURE_USERS.free.email);
     expect(markup).toContain('data-admin-read-only');
     expect(markup).toContain(ko.payments.reasons.refund_manual.label);

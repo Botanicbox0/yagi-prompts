@@ -66,7 +66,7 @@ describe('render board read model', () => {
   it('names the payment behind a render and leaves the rest as other', async () => {
     const board = await loadRenderBoard(h.sql, renderBoardFilter({}), NOW);
     const paid = board.rows.find((row) => row.id === ids.paid)!;
-    expect(paid).toMatchObject({ kind: 'payment', paymentStatus: 'refund_pending', paymentFailure: 'refund_manual', costUsd: 1.25 });
+    expect(paid).toMatchObject({ kind: 'payment', paymentStatus: 'refund_pending', paymentFailure: 'refund_manual', costUsd: 1.25, userDisplayName: FIXTURE_USERS.free.displayName });
     expect(board.rows.find((row) => row.id === ids.failed)).toMatchObject({ kind: 'other', paymentStatus: null, errorCode: 'provider_timeout' });
   });
 
@@ -89,6 +89,8 @@ describe('render board read model', () => {
     expect(byId.rows.map((row) => row.id)).toEqual([ids.done]);
     const bySlug = await loadRenderBoard(h.sql, renderBoardFilter({ q: 'NEON-ALLEY' }), NOW);
     expect(bySlug.total).toBe(5);
+    const byName = await loadRenderBoard(h.sql, renderBoardFilter({ q: FIXTURE_USERS.free.displayName }), NOW);
+    expect(byName.total).toBe(5);
     const wildcard = await loadRenderBoard(h.sql, renderBoardFilter({ q: '%' }), NOW);
     expect(wildcard.total).toBe(0);
     const page2 = await loadRenderBoard(h.sql, renderBoardFilter({ page: '2' }), NOW);

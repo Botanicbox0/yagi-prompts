@@ -12,7 +12,7 @@ import { upsertRenderFeedback } from '@/lib/renders/feedback';
 import { FIXTURE_USERS } from '@/scripts/fixtures';
 import { viewerOf } from '@/tests/helpers/admin';
 import { promptHarness, type PromptHarness } from '@/tests/helpers/prompts';
-import { adminRenderMediaHref, loadAdminRenderMediaSummary } from '@/lib/admin/render-media';
+import { adminRenderMediaHref, loadAdminRenderMediaSummary, resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 
 const gateway = vi.hoisted(() => ({
   sql: null as SqlRunner | null,
@@ -296,12 +296,17 @@ describe('admin render media gateway and summary', () => {
       outputCount: 2,
       feedbackMessage: '얼굴이 조금 달라 보입니다',
     });
+    expect(summary!.templateVideoUrl).toBe(`/api/admin/media/${encodeURIComponent(`prompt:${templateId}:video`)}`);
+    expect(summary!.templatePosterUrl).toBe(`/api/admin/media/${encodeURIComponent(`prompt:${templateId}:poster`)}`);
     expect(summary!.slots).toEqual([{ slot: 'pet', available: true, deletedAt: null }]);
     const serialized = JSON.stringify(summary);
     expect(serialized).not.toContain(inputKey);
     expect(serialized).not.toContain(resultKey);
     expect(serialized).not.toContain(posterKey);
     expect(serialized).not.toContain('secret-share-tok');
+    expect(serialized).not.toContain('content/prompt/');
+
+    expect(resolveAdminTemplatePreview(null, null)).toEqual({ videoUrl: null, posterUrl: null });
 
     // Cloud signed-URL branch returns 302 Location
     gateway.store = {

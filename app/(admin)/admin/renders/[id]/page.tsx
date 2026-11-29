@@ -74,6 +74,7 @@ export default async function RenderDetailPage({
   const canResend = canResendRenderNotice({ status: job.status });
   const feedbackReasons = dict.renders.feedback.reasons as Record<string, string>;
   const mp = r.mediaPanel;
+  const hasTemplatePreview = Boolean(media?.templateVideoUrl || media?.templatePosterUrl);
   const mono = (value: string) => <code className="admin-id">{value}</code>;
 
   return (
@@ -82,7 +83,7 @@ export default async function RenderDetailPage({
         back={{ href: "/admin/renders", label: r.title }}
         title={title}
         status={<StatusPill tone={renderTone(job.status)}>{a.renderStatuses[job.status]}</StatusPill>}
-        lede={interpolate(r.detailLede, { id: shortId(job.id), kind: r.kinds[job.kind] })}
+        lede={`${interpolate(r.detailLede, { id: shortId(job.id), kind: r.kinds[job.kind] })}${media?.userDisplayName ? ` · ${media.userDisplayName}` : ""}`}
         actions={
           <div className="admin-action-row" data-admin-render-actions>
             <a href={`/admin/prompts/${job.templateId}`} className="admin-btn">
@@ -111,7 +112,7 @@ export default async function RenderDetailPage({
 
       <section className="admin-section" data-admin-render-media aria-labelledby="render-media-heading">
         <h2 id="render-media-heading">{mp.heading}</h2>
-        <div className="admin-render-media-grid">
+        <div className="admin-render-media-grid" data-columns={hasTemplatePreview ? "3" : "2"}>
           <div className="admin-render-media-card" data-admin-render-input>
             <div className="admin-render-media-head">
               <h3>{mp.inputTitle}</h3>
@@ -214,6 +215,39 @@ export default async function RenderDetailPage({
               </div>
             ) : null}
           </div>
+
+          {hasTemplatePreview ? (
+            <div className="admin-render-media-card" data-admin-render-template>
+              <div className="admin-render-media-head">
+                <h3>{mp.templateTitle}</h3>
+                <span className="admin-cell-sub">{job.templateSlug}</span>
+              </div>
+              <div className="admin-render-preview-frame">
+                {media?.templateVideoUrl ? (
+                  <video
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    poster={media.templatePosterUrl ?? undefined}
+                    src={media.templateVideoUrl}
+                    className="admin-render-preview-video"
+                  />
+                ) : media?.templatePosterUrl ? (
+                  <img
+                    src={media.templatePosterUrl}
+                    alt={mp.templateTitle}
+                    className="admin-render-preview-img"
+                  />
+                ) : null}
+              </div>
+              <div className="admin-action-row">
+                <a href={`/admin/prompts/${job.templateId}`} className="admin-btn">
+                  {r.openTemplate}
+                </a>
+              </div>
+            </div>
+          ) : null}
 
           <div className="admin-render-media-card" data-admin-render-output>
             <div className="admin-render-media-head">
@@ -396,7 +430,14 @@ export default async function RenderDetailPage({
                     className="admin-row-link"
                     title={job.userId}
                   >
-                    <span>{shortId(job.userId)}</span>
+                    {media?.userDisplayName ? (
+                      <>
+                        <span data-admin-render-user-name>{media.userDisplayName}</span>
+                        <span className="admin-cell-sub">{shortId(job.userId)}</span>
+                      </>
+                    ) : (
+                      <span>{shortId(job.userId)}</span>
+                    )}
                   </a>
                 ) : (
                   <span title={job.userId ?? undefined}>{shortId(job.userId)}</span>

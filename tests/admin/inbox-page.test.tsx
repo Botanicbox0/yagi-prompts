@@ -28,12 +28,15 @@ const feedback: RenderFeedbackRow = {
   renderStatus: 'succeeded',
   medium: 'video',
   email: 'fixture@example.test',
+  userName: '홍길동',
   hasInput: true,
   hasResult: true,
   hasPoster: true,
   paymentAmountKrw: 4900,
   paymentStatus: 'paid',
   paymentEnvironment: 'live',
+  templateVideoUrl: '/api/admin/media/prompt%3Afixture-tpl%3Avideo',
+  templatePosterUrl: '/api/admin/media/prompt%3Afixture-tpl%3Aposter',
 };
 async function render(params: Record<string, string> = {}) {
   fixture.brands = [base, { ...base, id: 'brand-contacted', company: 'Other fixture', status: 'contacted' }, { ...base, id: 'brand-closed', company: 'Archive fixture', status: 'closed' }];
@@ -74,12 +77,18 @@ describe('admin inquiry queue SSR', () => {
     expect(html).not.toContain('name="_op" value="brandInquiry.status"');
   });
 
-  it('renders inline input/result media previews, payment badge, and detail/download links on feedback rows', async () => {
+  it('renders inline input/template/result media previews side-by-side, payment badge, and detail/download links on feedback rows', async () => {
     const html = await render({ kind: 'feedback', status: 'new' });
+    expect(html).toContain('data-feedback-user-name');
+    expect(html).toContain('홍길동');
     expect(html).toContain('data-feedback-payment');
     expect(html).toContain('4,900원');
     expect(html).toContain('data-feedback-media-strip');
+    expect(html).toContain('data-feedback-media="input"');
+    expect(html).toContain('data-feedback-media="template"');
+    expect(html).toContain('data-feedback-media="result"');
     expect(html).toContain('/api/admin/renders/fixture-render/media?kind=input');
+    expect(html).toContain('/api/admin/media/prompt%3Afixture-tpl%3Avideo');
     expect(html).toContain('/api/admin/renders/fixture-render/media?kind=result');
     expect(html).toContain('/api/admin/renders/fixture-render/media?kind=result&amp;download=1');
     expect(html).toContain('href="/admin/renders/fixture-render"');
