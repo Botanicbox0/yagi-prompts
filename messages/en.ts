@@ -12,6 +12,7 @@ import { roomsStoryboardEn } from './rooms-storyboard';
 import { roomsReviewEn } from './rooms-review';
 import { roomsShellEn } from './rooms-shell';
 import { campaignOpsEn } from './campaign-ops';
+import { campaignOpsV2En, type CampaignOpsV2Copy } from './campaign-ops-v2';
 import { roomsNoticesEn } from './rooms-notices';
 import { roomsShareEn } from './rooms-share';
 import { intakeBriefEn } from './intake-brief';
@@ -71,6 +72,7 @@ export const en = {
   roomsReview: roomsReviewEn,
   roomsShell: roomsShellEn,
   campaignOps: campaignOpsEn,
+  campaignOpsV2: campaignOpsV2En as CampaignOpsV2Copy,
   roomsNotices: roomsNoticesEn,
   roomsShare: roomsShareEn,
   intakeBrief: intakeBriefEn,

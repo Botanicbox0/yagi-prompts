@@ -1,0 +1,551 @@
+/* Krea-inspired Campaign Operations Hub (workspace tokens only; zero color literals). */
+
+.opsHome {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+  max-width: 1440px;
+  margin-inline: auto;
+  color: var(--ys-ink);
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.hero {
+  display: grid;
+  gap: 18px;
+  padding: 24px 26px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-card);
+}
+
+.heroTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+.heroCopy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 72ch;
+}
+
+.heroEyebrow {
+  margin: 0;
+  color: var(--ys-accent-text);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.heroTitle {
+  margin: 0;
+  color: var(--ys-ink);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.heroSub {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ghostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--ys-dur) var(--ys-ease), background-color var(--ys-dur) var(--ys-ease);
+}
+
+.ghostBtn:hover {
+  border-color: var(--ys-ink);
+  background: var(--ys-hover);
+}
+
+.workflowStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--ys-hairline);
+  list-style: none;
+}
+
+.workflowStep {
+  padding: 10px 12px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.quickBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quickPill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-surface);
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--ys-dur) var(--ys-ease), color var(--ys-dur) var(--ys-ease);
+}
+
+.quickPill:hover {
+  border-color: var(--ys-line-strong);
+  color: var(--ys-ink);
+}
+
+/* ---------------------------------------------------------- 3 Primary Action Doors */
+.doorsSection {
+  display: grid;
+  gap: 14px;
+}
+
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--ys-ink);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.sectionSubtitle {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+}
+
+.sectionLink {
+  color: var(--ys-accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sectionLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.doorsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.doorCard {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-card);
+  min-width: 0;
+  transition: border-color var(--ys-dur) var(--ys-ease);
+}
+
+.doorCard:hover {
+  border-color: var(--ys-line-strong);
+}
+
+.doorMediaThree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.doorMediaTwo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.doorThumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 15%;
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+}
+
+.doorBody {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+}
+
+.doorBadge {
+  justify-self: start;
+  padding: 2px 9px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-panel);
+  color: var(--ys-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.doorTitle {
+  margin: 0;
+  color: var(--ys-ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.doorDesc {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.subModesLabel {
+  margin: 6px 0 2px;
+  color: var(--ys-ink-secondary);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.subModesList {
+  display: grid;
+  gap: 6px;
+}
+
+.subModeTile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-media);
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  text-decoration: none;
+  transition: border-color var(--ys-dur) var(--ys-ease), background-color var(--ys-dur) var(--ys-ease);
+}
+
+.subModeTile:hover {
+  border-color: var(--ys-line-strong);
+  background: var(--ys-hover);
+}
+
+.subModeCopy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.subModeTitle {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.subModeDesc {
+  color: var(--ys-ink-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.subModeArrow {
+  flex: none;
+  color: var(--ys-accent-text);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.highlightList {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.highlightItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.doorFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ys-hairline);
+}
+
+.doorSecondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.doorSecondaryBtn:hover {
+  border-color: var(--ys-ink);
+  background: var(--ys-hover);
+}
+
+/* ---------------------------------------------------------- Meetings & Waiting strip */
+.splitPanels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.panelCard {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding: 18px 20px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-surface);
+}
+
+.listRows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--ys-hairline);
+}
+
+.listRow:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.rowMain {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowTitle {
+  color: var(--ys-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rowTitle:hover {
+  text-decoration: underline;
+}
+
+.rowMeta {
+  color: var(--ys-ink-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------- Performance & Showcase Wall */
+.performanceSection {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-surface);
+}
+
+.kpiRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpiCard {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+}
+
+.kpiLabel {
+  color: var(--ys-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kpiValue {
+  color: var(--ys-ink);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.postGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.postCard {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+  min-width: 0;
+}
+
+.postThumbWrap {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--ys-r-media);
+  background: var(--ys-card-media);
+}
+
+.postThumbWrap img,
+.postThumbWrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.postStats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+  font-size: 12px;
+  color: var(--ys-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.postStats strong {
+  color: var(--ys-ink);
+}
+
+.showcaseGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.showcaseCard {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+}
+
+@media (max-width: 1120px) {
+  .doorsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .postGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .splitPanels,
+  .showcaseGrid,
+  .workflowStrip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .hero {
+    padding: 18px;
+  }
+  .kpiRow,
+  .postGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

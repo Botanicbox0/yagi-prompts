@@ -86,6 +86,8 @@ export default async function CampaignApplyPage({
 
   const canEdit = open && slotsLeft > 0 && (existing === null || existing.status === 'applied');
   const payout = campaign.payout ? payoutSentence(campaign.payout, locale, labels.payout) : null;
+  const v2c = dict.campaignOpsV2.consumer;
+  const ugcCap = campaign.participantCap ?? campaign.slots;
 
   return (
     <div data-section data-theme="light" className="section min-h-screen">
@@ -128,7 +130,36 @@ export default async function CampaignApplyPage({
             </>
           )}
           <dt className="opacity-50">{c.slotsLabel}</dt>
-          <dd>{interpolate(labels.slotsLine, { left: String(slotsLeft), slots: String(campaign.slots) })}</dd>
+          <dd>
+            {campaign.selectionMode === 'open_ugc' ? (
+              <span className="text-accent font-semibold" data-open-ugc-cap>
+                {slotsLeft > 0
+                  ? interpolate(v2c.openUgcBadge, { remaining: String(slotsLeft), cap: String(ugcCap) })
+                  : interpolate(v2c.openUgcFullBadge, { cap: String(ugcCap) })}
+              </span>
+            ) : (
+              interpolate(labels.slotsLine, { left: String(slotsLeft), slots: String(campaign.slots) })
+            )}
+          </dd>
+          <dt className="opacity-50">{dict.campaignOpsV2.intake.campaignModesTitle}</dt>
+          <dd data-campaign-mode-badge={campaign.campaignMode}>
+            {v2c.modeLabels[campaign.campaignMode]}
+            {campaign.measurementMode !== 'creator_self'
+              ? ` · ${interpolate(v2c.measurementTitle, { days: String(campaign.settlementWindowDays) })}`
+              : ''}
+          </dd>
+          {campaign.guidelines.length > 0 && (
+            <>
+              <dt className="opacity-50">{dict.campaignOpsV2.intake.freestyleGuidelinesLabel}</dt>
+              <dd>
+                <ul className="list-disc space-y-1 pl-4">
+                  {campaign.guidelines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
         </dl>
 
         {viewer.userId === null ? (

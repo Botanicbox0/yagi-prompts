@@ -9,6 +9,9 @@ import { WorkspaceHome } from '@/components/brand-workspace/home/home-view';
 import { type SpineHomeProps } from '@/components/brand-workspace/home/project-cards';
 import { parseProjectsFilter } from '@/components/brand-workspace/home/project-cards/model';
 import { WorkspaceTeamHome, type TeamHomeProject } from '@/components/brand-workspace/home/team-home';
+import type { HomePerformancePostSummary, HomeUpcomingMeeting } from '@/components/brand-workspace/home/campaign-ops-home';
+import { campaignOpsProjectKind } from '@/components/brand-workspace/campaign-ops/model';
+import { campaignOpsV2Ready } from '@/lib/campaigns/ops-v2-schema';
 import { roomsOpenFor } from '@/components/brand-rooms/room/visibility';
 import type { RoomAlertItem } from '@/components/brand-rooms/seams';
 import { loadRoomSummary } from '@/lib/brand-rooms/messages';
@@ -137,6 +140,83 @@ export default async function BrandWorkspaceHome({
         };
       }),
     );
+    const opsOpen = campaignOpsOpenForViewer(choice);
+    const campaignIds = opsOpen
+      ? shown.filter((p) => campaignOpsProjectKind(p) === 'campaigns').map((p) => p.id)
+      : [];
+    let opsPosts: HomePerformancePostSummary[] = [];
+    let opsMeetings: HomeUpcomingMeeting[] = [];
+    if (opsOpen) {
+      const visibleIds = visible.map((p) => p.id);
+      const titlesById = new Map(visible.map((p) => [p.id, p.title]));
+      if (visibleIds.length > 0) {
+        const postRows = await sql
+          .query<{
+            id: string;
+            project_id: string;
+            url: string;
+            platform: string;
+            creator_handle: string | null;
+            thumbnail_attachment_id: string | null;
+            views: number | string | null;
+            likes: number | string | null;
+            comments: number | string | null;
+            measured_at: Date | string | null;
+          }>(
+            `select id, project_id, url, platform, creator_handle, thumbnail_attachment_id,
+                    views, likes, comments, measured_at
+               from brand_posts
+              where organization_id = $1
+                and project_id = any($2::uuid[])
+              order by coalesce(measured_at, created_at) desc, created_at desc
+              limit 8`,
+            [choice.id, visibleIds],
+          )
+          .catch(() => ({ rows: [] }));
+        opsPosts = postRows.rows.map((r) => ({
+          id: r.id,
+          projectId: r.project_id,
+          projectTitle: titlesById.get(r.project_id) ?? '',
+          url: r.url,
+          platform: (['instagram', 'tiktok', 'x', 'youtube'].includes(r.platform) ? r.platform : 'instagram') as HomePerformancePostSummary['platform'],
+          handle: r.creator_handle,
+          thumbnailUrl: r.thumbnail_attachment_id ? `/api/brand-workspace/attachments/${r.thumbnail_attachment_id}` : null,
+          views: r.views == null ? null : Number(r.views),
+          likes: r.likes == null ? null : Number(r.likes),
+          comments: r.comments == null ? null : Number(r.comments),
+          measuredAt: r.measured_at ? new Date(String(r.measured_at)).toISOString() : null,
+        }));
+      }
+      if (await campaignOpsV2Ready(sql)) {
+        const meetingRows = await sql
+          .query<{
+            id: string;
+            starts_at: Date | string;
+            format: 'in_person' | 'online';
+            status: string;
+            meet_url: string | null;
+            topic: string;
+          }>(
+            `select id, starts_at, format, status, meet_url, topic
+               from brand_meeting_bookings
+              where organization_id = $1
+                and status in ('requested', 'confirmed', 'rescheduled')
+                and starts_at >= now() - interval '2 hours'
+              order by starts_at asc
+              limit 4`,
+            [choice.id],
+          )
+          .catch(() => ({ rows: [] }));
+        opsMeetings = meetingRows.rows.map((m) => ({
+          id: m.id,
+          startsAt: new Date(String(m.starts_at)).toISOString(),
+          format: m.format,
+          status: m.status,
+          meetUrl: m.meet_url,
+          topic: m.topic ?? '',
+        }));
+      }
+    }
     return (
       <WorkspaceTeamHome
         organizationId={choice.id}
@@ -148,6 +228,21 @@ export default async function BrandWorkspaceHome({
         viewerNote={viewerNote}
         notice={notice}
         {...(news ? { news } : {})}
+        {...(opsOpen
+          ? {
+              campaignOps: {
+                copy: dict.campaignOps.home,
+                campaignIds,
+                v2: dict.campaignOpsV2.home,
+                locale: teamLocale,
+                posts: opsPosts,
+                upcomingMeetings: opsMeetings,
+                selfStudioClosed: featureDenied(choice.denied, 'self_studio'),
+                meetingFormats: dict.campaignOpsV2.meetings.formats,
+                meetingStatuses: dict.campaignOpsV2.meetings.statuses,
+              },
+            }
+          : {})}
         copy={{
           home: dict.brandHome,
           nav: dict.roomsShell.nav,

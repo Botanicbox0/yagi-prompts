@@ -19,6 +19,7 @@ import {
   type CampaignRow,
 } from "@/lib/campaigns/repo";
 import { CAMPAIGN_STATUSES, recruitBlockers } from "@/lib/campaigns/schemas";
+import { campaignOpsV2Ready } from "@/lib/campaigns/ops-v2-schema";
 import {
   canCampaignTransition,
   computePayout,
@@ -333,6 +334,31 @@ function PostRow({
           </div>
         )}
       </div>
+
+      {(app.settlementLockAt || app.computedBonusCents !== null) && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3 font-mono text-xs">
+          <span>
+            {app.settlementLockAt
+              ? `D+${campaign.settlementWindowDays} 정산 기준일: ${formatDate(app.settlementLockAt, locale) ?? ""}`
+              : ""}
+            {app.computedBonusCents !== null
+              ? ` · 계산된 보너스: ${formatWon(app.computedBonusCents, locale)}`
+              : ""}
+          </span>
+          {(app.status === "posted" || app.status === "verified") && (
+            <OpForm op="campaign.snapshot.lock" back={back} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="id" value={app.id} />
+              <label className="flex items-center gap-1 opacity-75">
+                <input type="checkbox" name="overrideEarly" value="1" />
+                조기 잠금
+              </label>
+              <button type="submit" className={BUTTON}>
+                {dict.campaignOpsV2.admin.lockSettlementCta}
+              </button>
+            </OpForm>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -360,10 +386,32 @@ export default async function AdminCampaignPage({
   const row = await loadCampaignById(sql, id);
   if (row === null) notFound();
 
-  const [applications, prompts] = await Promise.all([
+  const [applications, prompts, opsV2Ready] = await Promise.all([
     loadApplicationsForCampaign(sql, row.id),
     loadPublishedPrompts(sql),
+    campaignOpsV2Ready(sql),
   ]);
+  const snapshots = opsV2Ready
+    ? (
+        await sql.query<{
+          id: string;
+          post_url: string;
+          views: number;
+          likes: number | null;
+          comments: number | null;
+          computed_payout_cents: number | null;
+          locked_for_settlement: boolean;
+          measured_at: string;
+        }>(
+          `select id, post_url, views, likes, comments, computed_payout_cents, locked_for_settlement, measured_at
+             from campaign_post_snapshots
+            where campaign_id = $1
+            order by measured_at desc
+            limit 30`,
+          [row.id],
+        )
+      ).rows
+    : [];
   const linked = await linkedParticipationIds(
     sql,
     applications.map((app) => app.id),
@@ -587,7 +635,33 @@ export default async function AdminCampaignPage({
                 data-status={app.status}
                 className="flex flex-wrap items-start justify-between gap-4 border border-hairline p-4"
               >
-                <Creator app={app} dict={dict} />
+                <div>
+                  <Creator app={app} dict={dict} />
+                  {app.draftUrl && (
+                    <div className="mt-2 font-mono text-xs">
+                      <a
+                        href={app.draftUrl}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="text-accent underline break-all"
+                      >
+                        시안 링크: {app.draftUrl} ↗
+                      </a>
+                      {app.draftApprovedAt ? (
+                        <span className="ml-2 text-accent">
+                          · 승인됨 ({formatDate(app.draftApprovedAt, locale) ?? ""})
+                        </span>
+                      ) : opsV2Ready ? (
+                        <OpForm op="campaign.draft.approve" back={back} className="mt-2 inline-block">
+                          <input type="hidden" name="id" value={app.id} />
+                          <button type="submit" className={BUTTON_PRIMARY}>
+                            {dict.campaignOpsV2.admin.approveDraftCta}
+                          </button>
+                        </OpForm>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
                 <span className="font-label text-[0.62rem] tracking-[0.1em] uppercase opacity-55">
                   {c.appStatus[app.status]}
                   {app.rejectReason ? ` · ${app.rejectReason}` : ""}
@@ -595,6 +669,44 @@ export default async function AdminCampaignPage({
               </li>
             ))}
           </ul>
+        </Panel>
+      )}
+
+      {opsV2Ready && (
+        <Panel title={dict.campaignOpsV2.admin.crawlPanelTitle}>
+          <p className="mb-3 font-mono text-xs opacity-70">{dict.campaignOpsV2.admin.crawlPanelHint}</p>
+          <OpForm op="campaign.snapshot.record" back={back} className="flex flex-col gap-3">
+            <input type="hidden" name="campaignId" value={row.id} />
+            <Field label="CSV / TSV 일괄 입력 (postUrl, views, likes, comments, shares, saves)">
+              <textarea
+                name="batch"
+                rows={4}
+                required
+                placeholder="https://www.instagram.com/reel/abc123/, 12400, 430, 28, 12, 55"
+                className={INPUT}
+              />
+            </Field>
+            <div>
+              <button type="submit" className={BUTTON_PRIMARY}>
+                {dict.campaignOpsV2.admin.crawlBatchCta}
+              </button>
+            </div>
+          </OpForm>
+          {snapshots.length > 0 && (
+            <ul className="mt-4 divide-y divide-hairline border-t border-hairline pt-2">
+              {snapshots.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2 font-mono text-xs">
+                  <span className="break-all opacity-80">{s.post_url}</span>
+                  <span>
+                    조회 {s.views.toLocaleString("ko-KR")}
+                    {s.likes !== null ? ` · 좋아요 ${s.likes.toLocaleString("ko-KR")}` : ""}
+                    {s.computed_payout_cents !== null ? ` · ${formatWon(s.computed_payout_cents, locale)}` : ""}
+                    {s.locked_for_settlement ? " · LOCKED" : ""} · {formatDate(s.measured_at, locale) ?? ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Panel>
       )}
 

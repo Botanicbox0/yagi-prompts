@@ -900,6 +900,173 @@ a.teamProject {
   margin: 12px 0 8px;
 }
 
+.headActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.headActionBtn {
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+}
+
+.headActionBtn:hover {
+  border-color: var(--ys-ink-secondary);
+  background: var(--ys-raised);
+}
+
+.opsDoors {
+  display: grid;
+  gap: 14px;
+  padding: 20px 0 28px;
+  border-top: 1px solid var(--ys-hairline);
+}
+
+.opsDoorGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.opsDoorCard {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-card);
+  align-content: space-between;
+}
+
+.opsDoorMedia {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.opsDoorMediaTwo {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.opsDoorThumb {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 15%;
+  border-radius: var(--ys-r-media);
+  background: var(--ys-panel);
+  display: block;
+}
+
+.opsDoorBody {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.opsDoorTitle {
+  margin: 0;
+  color: var(--ys-ink);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+
+.opsDoorDesc {
+  margin: 0;
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.opsDoorActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding-top: 4px;
+}
+
+.opsDoorSecondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  color: var(--ys-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--ys-dur) var(--ys-ease), background-color var(--ys-dur) var(--ys-ease);
+}
+
+.opsDoorSecondary:hover {
+  border-color: var(--ys-ink);
+  background: var(--ys-hover);
+}
+
+.opsDoorLink {
+  color: var(--ys-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.opsDoorLink:hover {
+  color: var(--ys-ink);
+}
+
+.opsDoorLink:focus-visible,
+.opsDoorSecondary:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
+}
+
+.teamProjectItem {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+
+.teamProjectItem a.teamProject {
+  padding-bottom: 6px;
+}
+
+.teamProjectDetail {
+  justify-self: start;
+  color: var(--ys-accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.teamProjectDetail:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .opsDoorGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
 /* ------------------------------------------------------------ narrower windows (the brand side is a desktop product) */
 @media (max-width: 1099px) {
   .lineGroup {

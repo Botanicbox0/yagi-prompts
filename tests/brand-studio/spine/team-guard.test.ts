@@ -46,6 +46,9 @@ const FILES: Record<string, Use[]> = {
     ["hasTables(sql, ['brand_projects'])", 'e', 'table-existence probe, reads no row'],
     ['from brand_projects p', 'c', 'admin organization list: project count per organization'],
   ],
+  'lib/admin/campaign-crawl-operations.ts': [
+    ['from brand_projects bp', 'c', 'active linked team projects synced with campaign snapshots'],
+  ],
   'lib/brand-rooms/access.ts': [
     ['join brand_projects p on p.id = g.project_id', 'a', 'room seat of a guest: p.client_visible'],
     ['select id, title from brand_projects where id = $1', 'a', 'requireRoomProject: client_visible (posting to a self id is refused)'],
@@ -87,6 +90,7 @@ const FILES: Record<string, Use[]> = {
   'lib/brands/billing/access.ts': [['join brand_projects p on p.id = g.project_id', 'a', 'billing seat of a guest: p.client_visible']],
   'lib/brands/creator-pool.ts': [['join brand_projects p on p.id=l.project_id', 'a', 'invitable campaigns: client_visible, through campaign links']],
   'lib/brands/identity/project-direction.ts': [['select organization_id from brand_projects where id = $1', 'e', 'only checks the organization of an id; returns nothing and tells nobody']],
+  'lib/brands/meetings/service.ts': [['from brand_projects p where p.id = $1 and p.organization_id = $2', 'c', 'meeting booking optional project link: team projects only']],
   'lib/brands/project-origin.ts': [["(table_name = 'brand_projects' and column_name = 'origin')", 'e', 'the column probe (information_schema); reads no project row']],
   'lib/brands/production/service.ts': [
     ['from brand_projects tp where tp.id=$1', 'b', 'admin production contract: admin form id'],

@@ -26,6 +26,10 @@ import { loadFeaturePolicy } from "@/lib/brands/entitlements";
 import { featureDenied, isSandboxedClientOrganization } from "@/lib/brands/features";
 import { brandRoomsOpen } from "@/lib/flags";
 import { campaignOpsOpenForViewer } from "@/lib/brands/workspace/campaign-ops";
+import { campaignOpsV2Ready } from "@/lib/campaigns/ops-v2-schema";
+import { loadApprovedEntries, loadContestById } from "@/lib/contests/repo";
+import type { CampaignPayoutSummary } from "@/components/brand-workspace/performance";
+import type { LinkedContestSummary } from "@/components/brand-workspace/project-detail";
 import { RoomEntry } from "@/components/brand-rooms/room/room-entry";
 import { roomHref, roomsOpenFor } from "@/components/brand-rooms/room/visibility";
 import { roomTrack, roomUnreadCounts } from "@/lib/brand-rooms/overview";
@@ -80,10 +84,87 @@ export default async function BrandProject({
   const formatTitle = requested ? (locale === "ko" && requested.titleKo ? requested.titleKo : requested.title) : null;
   const prototypeLayer = await buildProjectPrototypeLayer({ project, locale, generativeMediaAllowed });
   const opsOpen = campaignOpsOpenForViewer({ id: project.organizationId, name: project.organizationName, denied: policy.denied, role: project.role });
+  const track = roomTrack(project);
+  let payoutSummary: CampaignPayoutSummary | null = null;
+  let linkedContest: LinkedContestSummary | null = null;
+  if (opsOpen && (await campaignOpsV2Ready(sql))) {
+    const campaignRows = (
+      await sql.query<{
+        id: string;
+        payout: { model?: string; flatCents?: number } | null;
+        settlement_window_days: number;
+        budget_cap_cents: number | null;
+        contest_id: string | null;
+      }>(
+        `select c.id, c.payout, c.settlement_window_days, c.budget_cap_cents, c.contest_id
+           from campaigns c
+          where c.id in (
+            select campaign_id from campaign_collaboration_links where project_id = $1
+            union
+            select p.campaign_id from campaign_productions p
+            join brand_production_contracts b on b.id = p.contract_id
+            where b.project_id = $1
+          )`,
+        [project.id],
+      )
+    ).rows;
+    if (campaignRows.length > 0) {
+      const ids = campaignRows.map((r) => r.id);
+      const appAgg = (
+        await sql.query<{
+          bonus_sum: string | number;
+          measured_count: string | number;
+          locked_count: string | number;
+          eligible_count: string | number;
+        }>(
+          `select coalesce(sum(computed_bonus_cents), 0) as bonus_sum,
+                  count(*) filter (where metrics_measured_at is not null)::int as measured_count,
+                  count(*) filter (where exists (select 1 from campaign_post_snapshots s where s.application_id = a.id and s.locked_for_settlement = true))::int as locked_count,
+                  count(*) filter (where status in ('selected','posted','verified','paid'))::int as eligible_count
+             from campaign_applications a
+            where a.campaign_id = any($1::uuid[])`,
+          [ids],
+        )
+      ).rows[0];
+      const firstCampaign = campaignRows[0]!;
+      const flatUnit = Number(firstCampaign.payout?.flatCents ?? 0);
+      const eligible = Number(appAgg?.eligible_count ?? 0);
+      payoutSummary = {
+        totalBaseKrw: flatUnit * eligible,
+        totalBonusKrw: Number(appAgg?.bonus_sum ?? 0),
+        budgetCapKrw: firstCampaign.budget_cap_cents == null ? null : Number(firstCampaign.budget_cap_cents),
+        settlementWindowDays: Number(firstCampaign.settlement_window_days ?? 14),
+        lockedCount: Number(appAgg?.locked_count ?? 0),
+        measuredCount: Number(appAgg?.measured_count ?? 0),
+      };
+      const contestId = campaignRows.find((r) => r.contest_id)?.contest_id;
+      if (contestId) {
+        const contest = await loadContestById(sql, contestId).catch(() => null);
+        if (contest) {
+          const entries = await loadApprovedEntries(sql, contest.id).catch(() => []);
+          linkedContest = {
+            id: contest.id,
+            slug: contest.slug,
+            title: contest.title,
+            prizeTotal: contest.prizeTotal,
+            approvedCount: entries.length,
+            winners: entries
+              .filter((e) => e.placement !== null)
+              .slice(0, 6)
+              .map((e) => ({ id: e.id, title: e.title, placement: e.placement, snsUrl: e.snsUrl })),
+          };
+        }
+      }
+    }
+  }
+  const backHref =
+    opsOpen && !search.returnTo
+      ? scopedHref(track === "creator_campaign" ? "/brand/campaigns" : "/brand/production", { id: project.organizationId })
+      : campaignListReturnPath(search.returnTo, project.organizationId);
   // `studio` here is the TWINGS team's read-only view (never the customer's seat): no approve, upload or comment.
   return (
     <ProjectDetail
-      backHref={campaignListReturnPath(search.returnTo, project.organizationId)}
+      backHref={backHref}
       project={project}
       b={b}
       locale={locale}
@@ -91,7 +172,9 @@ export default async function BrandProject({
       prototypeLayer={prototypeLayer}
       usage={usage}
       formatTitle={formatTitle}
-      {...(opsOpen ? { opsTrack: roomTrack(project) } : {})}
+      {...(opsOpen ? { opsTrack: track } : {})}
+      {...(opsOpen && payoutSummary ? { payoutSummary } : {})}
+      {...(opsOpen && linkedContest ? { linkedContest } : {})}
       {...(roomEntry ? { roomEntry } : {})}
       staffManageHref={project.role === "studio" && viewer.isAdmin ? adminProjectHref(project.id, brandHost) : null}
       staffTools={studioTools ? (

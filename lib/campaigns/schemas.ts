@@ -58,6 +58,30 @@ export function platformOfUrl(raw: string): CampaignPlatform | null {
 export const DELIVERABLES = ['reel', 'feed', 'story', 'short', 'video'] as const;
 export type Deliverable = (typeof DELIVERABLES)[number];
 
+export const CAMPAIGN_MODES = ['locked_format', 'freestyle', 'contest'] as const;
+export type CampaignMode = (typeof CAMPAIGN_MODES)[number];
+
+export const CAMPAIGN_SELECTION_MODES = ['brand_selects', 'studio_selects', 'open_ugc'] as const;
+export type CampaignSelectionMode = (typeof CAMPAIGN_SELECTION_MODES)[number];
+
+export const REVIEW_TIMINGS = ['post_publish', 'pre_publish'] as const;
+export type ReviewTiming = (typeof REVIEW_TIMINGS)[number];
+
+export const MEASUREMENT_MODES = ['creator_self', 'studio_crawl', 'platform_api'] as const;
+export type MeasurementMode = (typeof MEASUREMENT_MODES)[number];
+
+export const SETTLEMENT_WINDOW_MIN = 7;
+export const SETTLEMENT_WINDOW_MAX = 14;
+export const PARTICIPANT_CAP_MAX = 5000;
+
+export const GuidelinesSchema = z.array(z.string().trim().min(1).max(200)).max(20).default([]);
+export type CampaignGuidelines = z.infer<typeof GuidelinesSchema>;
+
+export function parseGuidelines(raw: unknown): string[] {
+  const result = GuidelinesSchema.safeParse(raw ?? []);
+  return result.success ? result.data : [];
+}
+
 // ---------------------------------------------------------------------------
 // payout rule (docs/CAMPAIGNS.md §4)
 // ---------------------------------------------------------------------------
@@ -173,8 +197,14 @@ export function isApplyField(value: unknown): value is ApplyField {
 
 export const PostSchema = z.object({
   postUrl: HttpUrl,
+  disclosureConfirmed: z.boolean().optional(),
 });
 export type PostInput = z.infer<typeof PostSchema>;
+
+export const DraftSchema = z.object({
+  draftUrl: HttpUrl,
+});
+export type DraftInput = z.infer<typeof DraftSchema>;
 
 /** The seven-day snapshot a creator reports (v1: self-reported, confirmed by the admin). */
 export const MetricsSchema = z.object({
@@ -194,29 +224,48 @@ const LocalizedText = z.object({
 });
 export type CampaignLocalized = z.infer<typeof LocalizedText>;
 
-export const CampaignFormSchema = z.object({
-  slug: z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug must be lowercase words joined by hyphens')
-    .min(3)
-    .max(80),
-  title: LocalizedText,
-  summary: LocalizedText,
-  brief: LocalizedText.nullable(),
-  hostName: z.string().trim().min(1).max(80),
-  hostKind: z.enum(HOST_KINDS),
-  hostUrl: HttpUrl.nullable(),
-  styleSlug: z.string().trim().max(80).nullable(),
-  platforms: z.array(z.enum(CAMPAIGN_PLATFORMS)).min(1),
-  deliverable: z.enum(DELIVERABLES),
-  slots: z.number().int().min(1).max(SLOTS_MAX),
-  applicationsCloseAt: z.string().datetime().nullable(),
-  postDeadlineAt: z.string().datetime().nullable(),
-  payout: PayoutRuleSchema,
-  requirements: RequirementsSchema,
-  budgetCents: Won.nullable(),
-});
+export const CampaignFormSchema = z
+  .object({
+    slug: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug must be lowercase words joined by hyphens')
+      .min(3)
+      .max(80),
+    title: LocalizedText,
+    summary: LocalizedText,
+    brief: LocalizedText.nullable(),
+    hostName: z.string().trim().min(1).max(80),
+    hostKind: z.enum(HOST_KINDS),
+    hostUrl: HttpUrl.nullable(),
+    styleSlug: z.string().trim().max(80).nullable(),
+    platforms: z.array(z.enum(CAMPAIGN_PLATFORMS)).min(1),
+    deliverable: z.enum(DELIVERABLES),
+    slots: z.number().int().min(1).max(SLOTS_MAX),
+    applicationsCloseAt: z.string().datetime().nullable(),
+    postDeadlineAt: z.string().datetime().nullable(),
+    payout: PayoutRuleSchema,
+    requirements: RequirementsSchema,
+    budgetCents: Won.nullable(),
+    campaignMode: z.enum(CAMPAIGN_MODES).default('locked_format'),
+    selectionMode: z.enum(CAMPAIGN_SELECTION_MODES).default('brand_selects'),
+    participantCap: z.number().int().min(1).max(PARTICIPANT_CAP_MAX).nullable().default(null),
+    reviewTiming: z.enum(REVIEW_TIMINGS).default('post_publish'),
+    settlementWindowDays: z.number().int().min(SETTLEMENT_WINDOW_MIN).max(SETTLEMENT_WINDOW_MAX).default(7),
+    measurementMode: z.enum(MEASUREMENT_MODES).default('creator_self'),
+    guidelines: GuidelinesSchema.default([]),
+    contestId: z.string().uuid().nullable().default(null),
+    budgetCapCents: Won.nullable().default(null),
+  })
+  .superRefine((c, ctx) => {
+    if (c.selectionMode === 'open_ugc' && (c.participantCap === null || c.participantCap < 1)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['participantCap'],
+        message: 'open UGC campaigns require a positive participant cap',
+      });
+    }
+  });
 export type CampaignFormInput = z.infer<typeof CampaignFormSchema>;
 
 /**

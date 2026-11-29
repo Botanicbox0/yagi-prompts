@@ -33,6 +33,9 @@ import { BILLING_PAYMENT_OPERATIONS } from './billing-payment-operations';
 import { SUPPORT_OPERATIONS } from './support-operations';
 import { ADULT_CONFIRMATION_OPERATIONS } from './adult-confirmation-operations';
 import { BRAND_NEWS_OPERATIONS } from './brand-news-operations';
+import { BRAND_MEETING_OPERATIONS } from './brand-meeting-operations';
+import { BRAND_TEMPLATE_PASS_OPERATIONS } from './brand-template-pass-operations';
+import { CAMPAIGN_CRAWL_OPERATIONS } from './campaign-crawl-operations';
 
 export type { BlockDraftInput };
 
@@ -112,6 +115,10 @@ export const ADMIN_OPERATIONS = {
   ...ADULT_CONFIRMATION_OPERATIONS,
   // docs/BRAND-PROJECT-SPINE.md §6 (slice 3b + N2) — the home's news slots: save a draft, publish (ends the slot's live one), end, delete draft. Behind BRAND_NEWS.
   ...BRAND_NEWS_OPERATIONS,
+  // docs/CAMPAIGN-OPS-V2.md — brand meeting board, manual crawl batch snapshots + settlement lock, and template passes.
+  ...BRAND_MEETING_OPERATIONS,
+  ...CAMPAIGN_CRAWL_OPERATIONS,
+  ...BRAND_TEMPLATE_PASS_OPERATIONS,
 };
 
 export type AdminOperationName = keyof typeof ADMIN_OPERATIONS;

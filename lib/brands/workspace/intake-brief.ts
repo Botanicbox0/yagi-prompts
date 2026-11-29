@@ -52,6 +52,53 @@ export type IntakeChannel = (typeof INTAKE_CHANNELS)[number];
 export const INTAKE_CONTACT_CHANNELS = ['email', 'phone', 'messenger'] as const;
 export type IntakeContactChannel = (typeof INTAKE_CONTACT_CHANNELS)[number];
 
+export const INTAKE_PARTICIPANT_MIXES = ['influencers', 'everyday_users', 'mixed'] as const;
+export type IntakeParticipantMix = (typeof INTAKE_PARTICIPANT_MIXES)[number];
+
+export const INTAKE_SELECTION_MODES = ['brand_picks', 'studio_picks', 'open_ugc'] as const;
+export type IntakeSelectionMode = (typeof INTAKE_SELECTION_MODES)[number];
+
+export const INTAKE_CAMPAIGN_MODES = ['locked_format', 'freestyle', 'contest'] as const;
+export type IntakeCampaignMode = (typeof INTAKE_CAMPAIGN_MODES)[number];
+
+export const INTAKE_PAYOUT_MODELS = ['flat', 'hybrid', 'per_view'] as const;
+export type IntakePayoutModel = (typeof INTAKE_PAYOUT_MODELS)[number];
+
+export const INTAKE_REVIEW_TIMINGS = ['post_publish', 'pre_publish'] as const;
+export type IntakeReviewTiming = (typeof INTAKE_REVIEW_TIMINGS)[number];
+
+export function parseIntakeCampaignMode(raw: string | string[] | undefined): IntakeCampaignMode | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return null;
+  return (INTAKE_CAMPAIGN_MODES as readonly string[]).includes(val) ? (val as IntakeCampaignMode) : null;
+}
+
+export const INTAKE_FORMAT_STYLES = [
+  'wearable_look',
+  'product_closeup',
+  'trend_challenge',
+  'story_interview',
+  'custom',
+] as const;
+export type IntakeFormatStyle = (typeof INTAKE_FORMAT_STYLES)[number];
+
+export const INTAKE_PARTICIPANT_SCALES = ['small', 'medium', 'large', 'undecided'] as const;
+export type IntakeParticipantScale = (typeof INTAKE_PARTICIPANT_SCALES)[number];
+
+export function parseIntakeFormatPreset(raw: string | string[] | undefined): IntakeFormatStyle | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return null;
+  if (val === 'beauty_closeup') return 'product_closeup';
+  return (INTAKE_FORMAT_STYLES as readonly string[]).includes(val) ? (val as IntakeFormatStyle) : null;
+}
+
+export function parseIntakeParticipantMix(raw: string | string[] | undefined): IntakeParticipantMix | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return null;
+  if (val === 'everyday') return 'everyday_users';
+  return (INTAKE_PARTICIPANT_MIXES as readonly string[]).includes(val) ? (val as IntakeParticipantMix) : null;
+}
+
 const cleanText = (min: number, max: number) =>
   z
     .string()
@@ -101,6 +148,7 @@ export const IntakeBriefSchema = z
       })
       .default({ startsOn: null, dueOn: null }),
     budgetBand: z.enum(INTAKE_BUDGET_BANDS).default('undecided'),
+    budgetNote: cleanText(0, 200).optional(),
     contact: z
       .object({
         name: cleanText(1, 80),
@@ -108,6 +156,28 @@ export const IntakeBriefSchema = z
         value: cleanText(1, 160),
         approver: cleanText(0, 120).default(''),
       }),
+    campaign: z
+      .object({
+        campaignMode: z.enum(INTAKE_CAMPAIGN_MODES).default('locked_format'),
+        participantMix: z.enum(INTAKE_PARTICIPANT_MIXES).default('mixed'),
+        selectionMode: z.enum(INTAKE_SELECTION_MODES).default('brand_picks'),
+        participantCap: z.number().int().min(1).max(5000).nullable().optional(),
+        formatStyle: z.enum(INTAKE_FORMAT_STYLES).default('wearable_look'),
+        participantScale: z.enum(INTAKE_PARTICIPANT_SCALES).default('undecided'),
+        payoutModel: z.enum(INTAKE_PAYOUT_MODELS).default('flat'),
+        baseFeeHintKrw: z.number().int().min(0).max(100_000_000).nullable().optional(),
+        viewBonusCapKrw: z.number().int().min(0).max(100_000_000).nullable().optional(),
+        settlementWindowDays: z.number().int().min(7).max(14).default(7),
+        reviewTiming: z.enum(INTAKE_REVIEW_TIMINGS).default('post_publish'),
+        freestyleGuidelines: z.array(cleanText(1, 160)).max(12).optional(),
+      })
+      .optional(),
+    templatePass: z
+      .object({
+        expectedCreators: z.number().int().min(1).max(5000).nullable().optional(),
+        usageScope: cleanText(0, 500).default(''),
+      })
+      .optional(),
   })
   .refine((v) => !v.schedule.startsOn || !v.schedule.dueOn || v.schedule.dueOn >= v.schedule.startsOn, {
     path: ['schedule', 'dueOn'],

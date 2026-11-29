@@ -12,6 +12,7 @@ import { audienceOf, campaignAccess as audienceAccessFor } from "@/lib/influence
 import { influencersOpen } from "@/lib/influencers/rules";
 import { designatedInvitesReady, inviteCap, POOL_MEMBER_SQL } from "@/lib/brands/creator-pool";
 import { TEAM_PROJECTS } from "@/lib/brands/project-origin";
+import { campaignOpsV2Ready } from "@/lib/campaigns/ops-v2-schema";
 
 type Row = Record<string, unknown>;
 export type CollaborationCode =
@@ -639,6 +640,15 @@ export interface Participation {
   canWrite: boolean;
   threadOpen: boolean;
   postUrl: string | null;
+  draftUrl?: string | null;
+  draftApprovedAt?: string | null;
+  viewsSnapshot?: number | null;
+  metricsMeasuredAt?: string | null;
+  computedBonusCents?: number | null;
+  settlementLockAt?: string | null;
+  settlementWindowDays?: number;
+  measurementMode?: string;
+  reviewTiming?: string;
   messages: Array<{
     id: string;
     body: string;
@@ -679,6 +689,17 @@ export async function loadParticipation(
           )
         ).rows
       : [];
+    const v2 = (await campaignOpsV2Ready(sql))
+      ? (
+          await sql.query<Row>(
+            `select a.draft_url,a.draft_approved_at,a.views_snapshot,a.metrics_measured_at,a.computed_bonus_cents,a.settlement_lock_at,c.settlement_window_days,c.measurement_mode,c.review_timing
+               from campaign_applications a
+               join campaigns c on c.id=a.campaign_id
+              where a.id=$1`,
+            [id],
+          )
+        ).rows[0] ?? null
+      : null;
     return {
       id,
       creatorProfileUrl: participantProfileUrl(a.sns_url),
@@ -691,6 +712,19 @@ export async function loadParticipation(
       canWrite: x.canWrite,
       threadOpen: x.threadOpen,
       postUrl: a.post_url ? String(a.post_url) : null,
+      ...(v2
+        ? {
+            draftUrl: v2.draft_url ? String(v2.draft_url) : null,
+            draftApprovedAt: v2.draft_approved_at ? stamp(v2.draft_approved_at) : null,
+            viewsSnapshot: v2.views_snapshot == null ? null : Number(v2.views_snapshot),
+            metricsMeasuredAt: v2.metrics_measured_at ? stamp(v2.metrics_measured_at) : null,
+            computedBonusCents: v2.computed_bonus_cents == null ? null : Number(v2.computed_bonus_cents),
+            settlementLockAt: v2.settlement_lock_at ? stamp(v2.settlement_lock_at) : null,
+            settlementWindowDays: Number(v2.settlement_window_days ?? 14),
+            measurementMode: String(v2.measurement_mode ?? "studio_crawl"),
+            reviewTiming: String(v2.review_timing ?? "post_publish"),
+          }
+        : {}),
       messages: messages.map((m) => ({
         id: String(m.id),
         body: String(m.body),

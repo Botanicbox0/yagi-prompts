@@ -610,7 +610,15 @@ function RailNavigationInner({ opsTrack, ...props }: RailNavigationProps & { ops
     }
     // The side's first page is its rail's first row: rows above the divider come before the ones under it,
     // whatever an older saved order put first.
-    const effect = railModeSwitchEffect({ path, next, items: railShownOrder(railModeItems(groups, next), next), hrefOf: (id) => scope(RAIL_HREF[id]), pageFollowsMode, campaignOps: ops });
+    const effect = railModeSwitchEffect({
+      path,
+      next,
+      items: railShownOrder(railModeItems(groups, next), next),
+      hrefOf: (id) => scope(RAIL_HREF[id]),
+      pageFollowsMode,
+      campaignOps: ops,
+      homeHref: ops && props.home ? scope(BRAND_HOME_PATH) : undefined,
+    });
     // Same page, new content: the server tree is fetched again with the cookie just written. The rail and
     // the switch stay mounted, so focus stays where it is.
     if (effect.kind === 'refresh') router.refresh();

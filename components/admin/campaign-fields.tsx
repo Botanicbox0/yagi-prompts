@@ -2,10 +2,17 @@ import type { Dictionary } from '@/lib/i18n/dictionaries';
 import type { CampaignRow } from '@/lib/campaigns/repo';
 import type { CampaignPrefill } from '@/lib/brands/workspace/campaign-terms';
 import {
+  CAMPAIGN_MODES,
   CAMPAIGN_PLATFORMS,
+  CAMPAIGN_SELECTION_MODES,
   DELIVERABLES,
   DEFAULT_HOLD_DAYS,
+  MEASUREMENT_MODES,
+  PARTICIPANT_CAP_MAX,
   PAYOUT_MODELS,
+  REVIEW_TIMINGS,
+  SETTLEMENT_WINDOW_MAX,
+  SETTLEMENT_WINDOW_MIN,
   SLOTS_MAX,
 } from '@/lib/campaigns/schemas';
 import { HOST_KINDS } from '@/lib/contests/schemas';
@@ -155,6 +162,98 @@ export function CampaignFields({
           <input type="checkbox" name="disclosure" defaultChecked={src ? src.requirements.disclosure : true} />
           {a.fieldDisclosure}
         </label>
+      </div>
+
+      {/* Campaign Ops v2 structure, Open UGC cap, pre-publish gate & D+7~14 studio measurement */}
+      <div className="grid gap-3 border-t border-hairline pt-4 sm:grid-cols-3">
+        <Field label="캠페인 방식 (v2)">
+          <select name="campaignMode" defaultValue={row?.campaignMode ?? 'locked_format'} className={INPUT}>
+            {CAMPAIGN_MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="참여자 선정 방식">
+          <select name="selectionMode" defaultValue={row?.selectionMode ?? 'brand_selects'} className={INPUT}>
+            {CAMPAIGN_SELECTION_MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Open UGC 참여 상한" hint={`1–${PARTICIPANT_CAP_MAX} (open_ugc일 때 필수)`}>
+          <input
+            type="number"
+            name="participantCap"
+            min={1}
+            max={PARTICIPANT_CAP_MAX}
+            step={1}
+            defaultValue={row?.participantCap ?? ''}
+            className={INPUT}
+          />
+        </Field>
+        <Field label="검수 시점">
+          <select name="reviewTiming" defaultValue={row?.reviewTiming ?? 'post_publish'} className={INPUT}>
+            {REVIEW_TIMINGS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="성과 측정 주체">
+          <select name="measurementMode" defaultValue={row?.measurementMode ?? 'studio_crawl'} className={INPUT}>
+            {MEASUREMENT_MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="정산 확인 윈도우 (D+일)">
+          <input
+            type="number"
+            name="settlementWindowDays"
+            min={SETTLEMENT_WINDOW_MIN}
+            max={SETTLEMENT_WINDOW_MAX}
+            step={1}
+            defaultValue={row?.settlementWindowDays ?? 14}
+            className={INPUT}
+          />
+        </Field>
+        <Field label="캠페인 총 보너스 상한 (원)">
+          <input
+            type="number"
+            name="budgetCapCents"
+            min={0}
+            step={1}
+            defaultValue={row?.budgetCapCents ?? ''}
+            className={INPUT}
+          />
+        </Field>
+        <Field label="연결 공모전 UUID (선택)">
+          <input
+            type="text"
+            name="contestId"
+            defaultValue={row?.contestId ?? ''}
+            placeholder="UUID (contest 모드일 때 선택)"
+            className={INPUT}
+          />
+        </Field>
+        <div className="sm:col-span-3">
+          <Field label="Freestyle 가이드라인 (줄바꿈으로 구분)">
+            <textarea
+              name="guidelines"
+              rows={3}
+              defaultValue={row?.guidelines?.join('\n') ?? ''}
+              placeholder="제품 질감 3초 내 노출&#10;#광고 필수 표기"
+              className={INPUT}
+            />
+          </Field>
+        </div>
       </div>
     </>
   );

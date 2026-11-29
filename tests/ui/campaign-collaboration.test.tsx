@@ -72,6 +72,13 @@ describe("participant workspace rendering", () => {
       applicationsCloseAt: "2026-10-19T15:00:00Z",
       postDeadlineAt: "2026-10-29T15:00:00Z",
       requirements: { disclosure: true, hashtags: ["광고"], mentions: [] },
+      campaignMode: "locked_format",
+      selectionMode: "studio_selects",
+      participantCap: null,
+      reviewTiming: "post_publish",
+      settlementWindowDays: 14,
+      measurementMode: "creator_self",
+      guidelines: [],
     };
     const html = renderToStaticMarkup(
       <InvitationTerms

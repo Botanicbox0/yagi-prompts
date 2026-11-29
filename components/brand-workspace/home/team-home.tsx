@@ -17,10 +17,29 @@ import { scopedHref } from '@/lib/brands/workspace/selection';
 import { interpolate } from '@/lib/i18n/format';
 import type { HomeAnnouncement } from '@/lib/brand-news/contracts';
 import type { BrandHomeCopy } from '@/messages/brand-home';
+import type { CampaignOpsCopy } from '@/messages/campaign-ops';
+import { campaignOpsV2Ko, type CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
 import type { RoomsChatCopy } from '@/messages/rooms-chat';
 import type { RoomsShellCopy } from '@/messages/rooms-shell';
+import {
+  CampaignOpsHome,
+  type HomePerformancePostSummary,
+  type HomeUpcomingMeeting,
+} from './campaign-ops-home';
 import { HomeNewsLine, type BrandNewsCopy } from './news-line';
 import s from './home.module.css';
+
+export interface TeamHomeCampaignOps {
+  copy: CampaignOpsCopy['home'];
+  campaignIds: readonly string[];
+  v2?: CampaignOpsV2Copy['home'];
+  locale?: 'ko' | 'en';
+  posts?: readonly HomePerformancePostSummary[];
+  upcomingMeetings?: readonly HomeUpcomingMeeting[];
+  selfStudioClosed?: boolean;
+  meetingFormats?: CampaignOpsV2Copy['meetings']['formats'];
+  meetingStatuses?: CampaignOpsV2Copy['meetings']['statuses'];
+}
 
 export interface TeamHomeProject {
   id: string;
@@ -45,6 +64,7 @@ export interface WorkspaceTeamHomeProps {
   viewerNote?: boolean;
   notice?: ReactNode;
   news?: HomeAnnouncement | null;
+  campaignOps?: TeamHomeCampaignOps;
   copy: {
     home: BrandHomeCopy;
     nav: RoomsShellCopy['nav'];
@@ -93,7 +113,32 @@ function StageLine({ steps, copy }: { steps: readonly Pick<RoomStep, 'stage' | '
 }
 
 export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
-  const { copy, organizationId } = props;
+  const { copy, organizationId, campaignOps } = props;
+  if (campaignOps) {
+    return (
+      <CampaignOpsHome
+        organizationId={organizationId}
+        organizationName={props.organizationName}
+        locale={campaignOps.locale ?? 'ko'}
+        projects={props.projects}
+        totalProjects={props.totalProjects}
+        campaignIds={campaignOps.campaignIds}
+        reviews={props.reviews}
+        posts={campaignOps.posts ?? []}
+        upcomingMeetings={campaignOps.upcomingMeetings ?? []}
+        canRequest={props.canRequest}
+        selfStudioClosed={campaignOps.selfStudioClosed}
+        viewerNote={props.viewerNote}
+        notice={props.notice}
+        news={props.news}
+        v2={campaignOps.v2 ?? campaignOpsV2Ko.home}
+        meetingFormats={campaignOps.meetingFormats ?? campaignOpsV2Ko.meetings.formats}
+        meetingStatuses={campaignOps.meetingStatuses ?? campaignOpsV2Ko.meetings.statuses}
+        campaignDetailLabel={campaignOps.copy.campaignDetailLink}
+        copy={copy}
+      />
+    );
+  }
   const scope = (path: string) => scopedHref(path, { id: organizationId });
   const heading = interpolate(copy.home.heading, { name: props.organizationName });
   const request = props.canRequest ? (

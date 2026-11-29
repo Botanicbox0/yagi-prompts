@@ -57,7 +57,7 @@ export function isAdminPath(pathname: string): boolean {
 
 const BASE_BRAND_PATH =
   /^\/brand\/(?:projects|members|invite|settings|billing|library|studio|usage|creators|identity|rooms|inbox|home|start)(?:\/|$)/;
-const OPS_BRAND_PATH = /^\/brand\/(?:campaigns|production)(?:\/|$)/;
+const OPS_BRAND_PATH = /^\/brand\/(?:campaigns|production|meetings|templates)(?:\/|$)/;
 
 /** Public logo files share /brand, but are not authenticated workspace routes. */
 export function isBrandPath(
@@ -176,7 +176,9 @@ const STUDIO_DEMO_FILES = new Set([
   ].map((f) => `/reel/brands/${f}`),
   '/reel/campaigns/beauty-rose.mp4',
   '/reel/campaigns/beauty-rose.jpg',
+  '/reel/campaigns/highteen.mp4',
   '/reel/campaigns/highteen.jpg',
+  '/reel/campaigns/retro-phone-01.mp4',
   '/reel/campaigns/retro-phone-01.jpg',
   '/reel/campaigns/retro-phone-02.jpg',
   ...[
@@ -195,12 +197,16 @@ const STUDIO_DEMO_FILES = new Set([
     'cut-mark.webp',
     'cut-pump.webp',
     'cut-scent.webp',
+    'entry-fur.jpg',
+    'entry-lead.jpg',
+    'entry-zip.jpg',
     'look-carpet.webp',
     'look-drape.webp',
     'look-feather.webp',
     'look-knit.webp',
     'look-sculpt.webp',
     'look-street.webp',
+    'yunseol-peach.jpg',
     'v7/film-tea.jpg',
     'v7/film-tutu.jpg',
     'v7/film-tutu.mp4',
@@ -213,8 +219,11 @@ const STUDIO_DEMO_FILES = new Set([
     'v7/rx-beauty-world.jpg',
     'v7/rx-beauty-world.mp4',
     'v7/rx-runway-duo.jpg',
+    'v7/rx-runway-duo.mp4',
     'v7/rx-runway-model.jpg',
+    'v7/rx-runway-model.mp4',
     'v7/rx-runway-orig.jpg',
+    'v7/rx-runway-orig.mp4',
     'v7/rx-runway-outfit.jpg',
     'v7/rx-runway-set.jpg',
   ].map((f) => `/reel/landing/${f}`),
@@ -228,6 +237,9 @@ export function brandRouteAllowed(pathname: string, method: string): boolean {
   if (isBrandPath(pathname)) return read;
   if (STUDIO_DEMO_FILES.has(pathname)) return read;
   if (pathname === '/api/brand-production') return method === 'POST';
+  if (pathname === '/api/brand-meetings') return read || method === 'POST';
+  if (pathname === '/api/brand-meetings/slots') return read;
+  if (pathname === '/api/brand-templates') return read || method === 'POST';
   if (pathname === '/api/campaign-collaboration') return method === 'POST';
   // The creator pool's one action, "invite to a campaign" (docs/PLATFORM-2.0.md §17.3).
   if (pathname === '/api/brand-creators') return method === 'POST';
