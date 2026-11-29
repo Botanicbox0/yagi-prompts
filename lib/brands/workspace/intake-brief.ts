@@ -52,6 +52,38 @@ export type IntakeChannel = (typeof INTAKE_CHANNELS)[number];
 export const INTAKE_CONTACT_CHANNELS = ['email', 'phone', 'messenger'] as const;
 export type IntakeContactChannel = (typeof INTAKE_CONTACT_CHANNELS)[number];
 
+export const INTAKE_PARTICIPANT_MIXES = ['influencers', 'everyday_users', 'mixed'] as const;
+export type IntakeParticipantMix = (typeof INTAKE_PARTICIPANT_MIXES)[number];
+
+export const INTAKE_SELECTION_MODES = ['brand_picks', 'studio_picks'] as const;
+export type IntakeSelectionMode = (typeof INTAKE_SELECTION_MODES)[number];
+
+export const INTAKE_FORMAT_STYLES = [
+  'wearable_look',
+  'product_closeup',
+  'trend_challenge',
+  'story_interview',
+  'custom',
+] as const;
+export type IntakeFormatStyle = (typeof INTAKE_FORMAT_STYLES)[number];
+
+export const INTAKE_PARTICIPANT_SCALES = ['small', 'medium', 'large', 'undecided'] as const;
+export type IntakeParticipantScale = (typeof INTAKE_PARTICIPANT_SCALES)[number];
+
+export function parseIntakeFormatPreset(raw: string | string[] | undefined): IntakeFormatStyle | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return null;
+  if (val === 'beauty_closeup') return 'product_closeup';
+  return (INTAKE_FORMAT_STYLES as readonly string[]).includes(val) ? (val as IntakeFormatStyle) : null;
+}
+
+export function parseIntakeParticipantMix(raw: string | string[] | undefined): IntakeParticipantMix | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return null;
+  if (val === 'everyday') return 'everyday_users';
+  return (INTAKE_PARTICIPANT_MIXES as readonly string[]).includes(val) ? (val as IntakeParticipantMix) : null;
+}
+
 const cleanText = (min: number, max: number) =>
   z
     .string()
@@ -108,6 +140,14 @@ export const IntakeBriefSchema = z
         value: cleanText(1, 160),
         approver: cleanText(0, 120).default(''),
       }),
+    campaign: z
+      .object({
+        participantMix: z.enum(INTAKE_PARTICIPANT_MIXES).default('mixed'),
+        selectionMode: z.enum(INTAKE_SELECTION_MODES).default('brand_picks'),
+        formatStyle: z.enum(INTAKE_FORMAT_STYLES).default('wearable_look'),
+        participantScale: z.enum(INTAKE_PARTICIPANT_SCALES).default('undecided'),
+      })
+      .optional(),
   })
   .refine((v) => !v.schedule.startsOn || !v.schedule.dueOn || v.schedule.dueOn >= v.schedule.startsOn, {
     path: ['schedule', 'dueOn'],

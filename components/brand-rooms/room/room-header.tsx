@@ -19,6 +19,7 @@ export function RoomHeader({
   copy,
   statusLabel,
   backHref,
+  backLabel,
   detailHref,
   share = null,
 }: {
@@ -27,6 +28,7 @@ export function RoomHeader({
   copy: RoomsShellCopy['room'];
   statusLabel: string;
   backHref: string;
+  backLabel?: string;
   /** The campaign page with its creators and results; only a creator campaign has one worth opening. */
   detailHref: string | null;
   /** "공유" for the whole project (docs/BRAND-ROOMS-FEEDBACK.md §12): owners and editors, invitations on. */
@@ -41,7 +43,7 @@ export function RoomHeader({
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <path d="M11.5 5.5 7 10l4.5 4.5" />
           </svg>
-          {copy.back}
+          {backLabel ?? copy.back}
         </a>
         {detailHref ? (
           <a className="brr-detail" href={detailHref} data-room-detail>

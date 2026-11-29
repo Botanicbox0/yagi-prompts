@@ -49,6 +49,26 @@ export function IntakeBriefSummary({
           <strong>{copy.tracks[brief.track].title}</strong>
         </dd>
       </div>
+      {brief.campaign ? (
+        <>
+          <div>
+            <dt>{s.participantMix}</dt>
+            <dd>{copy.campaignOptions.participantMix[brief.campaign.participantMix].title}</dd>
+          </div>
+          <div>
+            <dt>{s.selectionMode}</dt>
+            <dd>{copy.campaignOptions.selectionMode[brief.campaign.selectionMode].title}</dd>
+          </div>
+          <div>
+            <dt>{s.formatStyle}</dt>
+            <dd>{copy.campaignOptions.formatStyle[brief.campaign.formatStyle]}</dd>
+          </div>
+          <div>
+            <dt>{s.participantScale}</dt>
+            <dd>{copy.campaignOptions.participantScale[brief.campaign.participantScale]}</dd>
+          </div>
+        </>
+      ) : null}
       <div>
         <dt>{s.goal}</dt>
         <dd className="bw-prose">{brief.summary}</dd>

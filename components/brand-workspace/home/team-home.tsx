@@ -17,10 +17,16 @@ import { scopedHref } from '@/lib/brands/workspace/selection';
 import { interpolate } from '@/lib/i18n/format';
 import type { HomeAnnouncement } from '@/lib/brand-news/contracts';
 import type { BrandHomeCopy } from '@/messages/brand-home';
+import type { CampaignOpsCopy } from '@/messages/campaign-ops';
 import type { RoomsChatCopy } from '@/messages/rooms-chat';
 import type { RoomsShellCopy } from '@/messages/rooms-shell';
 import { HomeNewsLine, type BrandNewsCopy } from './news-line';
 import s from './home.module.css';
+
+export interface TeamHomeCampaignOps {
+  copy: CampaignOpsCopy['home'];
+  campaignIds: readonly string[];
+}
 
 export interface TeamHomeProject {
   id: string;
@@ -45,6 +51,7 @@ export interface WorkspaceTeamHomeProps {
   viewerNote?: boolean;
   notice?: ReactNode;
   news?: HomeAnnouncement | null;
+  campaignOps?: TeamHomeCampaignOps;
   copy: {
     home: BrandHomeCopy;
     nav: RoomsShellCopy['nav'];
@@ -93,14 +100,38 @@ function StageLine({ steps, copy }: { steps: readonly Pick<RoomStep, 'stage' | '
 }
 
 export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
-  const { copy, organizationId } = props;
+  const { copy, organizationId, campaignOps } = props;
   const scope = (path: string) => scopedHref(path, { id: organizationId });
   const heading = interpolate(copy.home.heading, { name: props.organizationName });
   const request = props.canRequest ? (
-    <a href={scope('/brand/projects/new')} className="bs-btn" data-variant="solid" data-size="md" data-home-action="commission">
-      <Icon d={RAIL_ICON.commission} className={s.teamActionIcon} />
-      <span>{copy.nav.commission}</span>
-    </a>
+    campaignOps ? (
+      <div className={s.headActions}>
+        <a
+          href={scope('/brand/projects/new?track=creator_campaign&start=ops')}
+          className={`bs-btn ${s.headActionBtn}`}
+          data-variant="ghost"
+          data-size="sm"
+          data-home-action="commission"
+        >
+          <Icon d={RAIL_ICON.commission} className={s.teamActionIcon} />
+          <span>{campaignOps.copy.campaignsCta}</span>
+        </a>
+        <a
+          href={scope('/brand/projects/new?track=studio_film&start=ops')}
+          className={`bs-btn ${s.headActionBtn}`}
+          data-variant="ghost"
+          data-size="sm"
+          data-home-action="production"
+        >
+          <span>{campaignOps.copy.productionSecondaryAction}</span>
+        </a>
+      </div>
+    ) : (
+      <a href={scope('/brand/projects/new')} className="bs-btn" data-variant="solid" data-size="md" data-home-action="commission">
+        <Icon d={RAIL_ICON.commission} className={s.teamActionIcon} />
+        <span>{copy.nav.commission}</span>
+      </a>
+    )
   ) : null;
   const alertLine = (alert: RoomAlertItem) =>
     alert.kind === 'storyboard'
@@ -171,15 +202,108 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
         </section>
       ) : null}
 
-      {fresh ? (
-        <section className={s.teamEmpty} data-home-team-empty aria-labelledby="workspace-home-empty">
-          <h2 id="workspace-home-empty" className={s.teamEmptyTitle}>
-            {copy.space.empty.title}
+      {campaignOps ? (
+        <section className={s.opsDoors} aria-labelledby="workspace-home-doors" data-home-campaign-doors="">
+          <h2 id="workspace-home-doors" className={s.blockTitle}>
+            <span>{campaignOps.copy.doorsTitle}</span>
           </h2>
-          <p className={s.teamEmptyLine}>{copy.space.empty.body}</p>
-          <StageLine steps={ROOM_STAGE_ORDER.map((stage) => ({ stage, state: 'ahead' as const }))} copy={copy.overview} />
-          {request}
+          <div className={s.opsDoorGrid}>
+            <article className={s.opsDoorCard} data-home-door="campaigns">
+              <div className={s.opsDoorMedia}>
+                <img
+                  src="/reel/landing/v7/rx-runway-duo.jpg"
+                  alt={campaignOps.copy.campaignsTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+                <img
+                  src="/reel/landing/v7/rx-beauty-orig.jpg"
+                  alt={campaignOps.copy.campaignsTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+                <img
+                  src="/reel/campaigns/retro-phone-01.jpg"
+                  alt={campaignOps.copy.campaignsTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+              </div>
+              <div className={s.opsDoorBody}>
+                <h3 className={s.opsDoorTitle}>{campaignOps.copy.campaignsTitle}</h3>
+                <p className={s.opsDoorDesc}>{campaignOps.copy.campaignsBody}</p>
+                <div className={s.opsDoorActions}>
+                  {props.canRequest ? (
+                    <a
+                      href={scope('/brand/projects/new?track=creator_campaign&start=ops')}
+                      className="bs-btn"
+                      data-variant="solid"
+                      data-size="sm"
+                    >
+                      {campaignOps.copy.campaignsCta}
+                    </a>
+                  ) : null}
+                  <a href={scope('/brand/campaigns')} className={s.opsDoorSecondary}>
+                    <span>{campaignOps.copy.campaignsMore}</span>
+                    <span aria-hidden="true">→</span>
+                  </a>
+                </div>
+              </div>
+            </article>
+
+            <article className={s.opsDoorCard} data-home-door="production">
+              <div className={`${s.opsDoorMedia} ${s.opsDoorMediaTwo}`}>
+                <img
+                  src="/reel/brands/house-french-blue-hero-1080p.jpg"
+                  alt={campaignOps.copy.productionTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+                <img
+                  src="/reel/brands/studio-editorial-blue-1080p.jpg"
+                  alt={campaignOps.copy.productionTitle}
+                  loading="lazy"
+                  decoding="async"
+                  className={s.opsDoorThumb}
+                />
+              </div>
+              <div className={s.opsDoorBody}>
+                <h3 className={s.opsDoorTitle}>{campaignOps.copy.productionTitle}</h3>
+                <p className={s.opsDoorDesc}>{campaignOps.copy.productionBody}</p>
+                <div className={s.opsDoorActions}>
+                  {props.canRequest ? (
+                    <a
+                      href={scope('/brand/projects/new?track=studio_film&start=ops')}
+                      className={s.opsDoorSecondary}
+                    >
+                      <span>{campaignOps.copy.productionCta}</span>
+                    </a>
+                  ) : null}
+                  <a href={scope('/brand/production')} className={s.opsDoorLink}>
+                    {campaignOps.copy.productionMore} →
+                  </a>
+                </div>
+              </div>
+            </article>
+          </div>
         </section>
+      ) : null}
+
+      {fresh ? (
+        campaignOps ? null : (
+          <section className={s.teamEmpty} data-home-team-empty aria-labelledby="workspace-home-empty">
+            <h2 id="workspace-home-empty" className={s.teamEmptyTitle}>
+              {copy.space.empty.title}
+            </h2>
+            <p className={s.teamEmptyLine}>{copy.space.empty.body}</p>
+            <StageLine steps={ROOM_STAGE_ORDER.map((stage) => ({ stage, state: 'ahead' as const }))} copy={copy.overview} />
+            {request}
+          </section>
+        )
       ) : (
         <section className={s.block} aria-labelledby="workspace-home-projects" data-home-team-projects={props.projects.length}>
           <h2 id="workspace-home-projects" className={s.blockTitle}>
@@ -190,20 +314,32 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
             </a>
           </h2>
           <ul className={s.teamProjects}>
-            {props.projects.map((project) => (
-              <li key={project.id}>
-                <a href={roomHref(project.id, organizationId)} className={s.teamProject} data-home-project={project.id} data-home-project-stage={project.stage}>
-                  <span className={s.teamProjectHead}>
-                    <span className={s.teamProjectTitle}>{project.title}</span>
-                    <span className={s.teamProjectStage}>
-                      {copy.overview.stageNow} · {copy.overview.stages[project.stage]}
+            {props.projects.map((project) => {
+              const isCampaign = Boolean(campaignOps && campaignOps.campaignIds.includes(project.id));
+              return (
+                <li key={project.id} className={isCampaign ? s.teamProjectItem : undefined}>
+                  <a href={roomHref(project.id, organizationId)} className={s.teamProject} data-home-project={project.id} data-home-project-stage={project.stage}>
+                    <span className={s.teamProjectHead}>
+                      <span className={s.teamProjectTitle}>{project.title}</span>
+                      <span className={s.teamProjectStage}>
+                        {copy.overview.stageNow} · {copy.overview.stages[project.stage]}
+                      </span>
+                      <Chevron className={s.rowArrow} />
                     </span>
-                    <Chevron className={s.rowArrow} />
-                  </span>
-                  <StageLine steps={project.steps} copy={copy.overview} />
-                </a>
-              </li>
-            ))}
+                    <StageLine steps={project.steps} copy={copy.overview} />
+                  </a>
+                  {isCampaign && campaignOps ? (
+                    <a
+                      href={scope(`/brand/projects/${project.id}`)}
+                      className={s.teamProjectDetail}
+                      data-home-campaign-detail={project.id}
+                    >
+                      {campaignOps.copy.campaignDetailLink} →
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

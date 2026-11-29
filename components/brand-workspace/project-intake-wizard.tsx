@@ -7,6 +7,10 @@ import {
   INTAKE_BUDGET_BANDS,
   INTAKE_CHANNELS,
   INTAKE_CONTACT_CHANNELS,
+  INTAKE_FORMAT_STYLES,
+  INTAKE_PARTICIPANT_MIXES,
+  INTAKE_PARTICIPANT_SCALES,
+  INTAKE_SELECTION_MODES,
   INTAKE_TRACK_IDS,
   budgetKrwFromIntakeBand,
   extractIntakeSuggestions,
@@ -20,6 +24,10 @@ import {
   type IntakeBrief,
   type IntakeChannel,
   type IntakeContactChannel,
+  type IntakeFormatStyle,
+  type IntakeParticipantMix,
+  type IntakeParticipantScale,
+  type IntakeSelectionMode,
   type IntakeTrackId,
 } from '@/lib/brands/workspace/intake-brief';
 import type { IntakeBriefCopy } from '@/messages/intake-brief';
@@ -56,6 +64,10 @@ interface StudioAssetPick {
 interface DraftState {
   step: StepKey;
   track: IntakeTrackId;
+  participantMix: IntakeParticipantMix;
+  selectionMode: IntakeSelectionMode;
+  formatStyle: IntakeFormatStyle;
+  participantScale: IntakeParticipantScale;
   title: string;
   summary: string;
   briefText: string;
@@ -75,10 +87,25 @@ interface DraftState {
   approver: string;
 }
 
-function initialDraft(defaultTrack: IntakeTrackId): DraftState {
+const FORMAT_STYLE_MEDIA: Record<Exclude<IntakeFormatStyle, 'custom'>, string> = {
+  wearable_look: '/reel/brands/house-runway-1080p.jpg',
+  product_closeup: '/reel/landing/v7/rx-beauty-orig.jpg',
+  trend_challenge: '/reel/campaigns/retro-phone-01.jpg',
+  story_interview: '/reel/brands/studio-editorial-blue-1080p.jpg',
+};
+
+function initialDraft(
+  defaultTrack: IntakeTrackId,
+  initialMix?: IntakeParticipantMix,
+  initialPreset?: IntakeFormatStyle,
+): DraftState {
   return {
     step: 'what',
     track: defaultTrack,
+    participantMix: initialMix ?? 'mixed',
+    selectionMode: 'brand_picks',
+    formatStyle: initialPreset ?? 'wearable_look',
+    participantScale: 'undecided',
     title: '',
     summary: '',
     briefText: '',
@@ -88,7 +115,7 @@ function initialDraft(defaultTrack: IntakeTrackId): DraftState {
     duration: '',
     aspectRatios: ['9:16'],
     quantity: '',
-    channels: [],
+    channels: initialPreset ? ['instagram_reels'] : [],
     startsOn: '',
     dueOn: '',
     budgetBand: 'undecided',
@@ -159,6 +186,8 @@ export function ProjectIntakeWizard({
   initialTrack,
   selfStudioClosed = false,
   opsStart = false,
+  initialPreset,
+  initialMix,
   initialAssets,
 }: {
   copy: IntakeBriefCopy;
@@ -168,6 +197,8 @@ export function ProjectIntakeWizard({
   selfStudioClosed?: boolean;
   /** True only on `&start=ops` when Campaign Ops C1 is open for the selected org. */
   opsStart?: boolean;
+  initialPreset?: IntakeFormatStyle;
+  initialMix?: IntakeParticipantMix;
   initialAssets?: StudioAssetPick[];
 }) {
   const router = useRouter();
@@ -178,7 +209,7 @@ export function ProjectIntakeWizard({
   );
   const opsRequestedTrack = opsStart ? parseAllowedIntakeTrack(initialTrack, !selfStudioClosed) : null;
   const defaultTrack = resolveInitialTrack(initialTrack, !selfStudioClosed);
-  const [draft, setDraft] = useState<DraftState>(() => initialDraft(defaultTrack));
+  const [draft, setDraft] = useState<DraftState>(() => initialDraft(defaultTrack, initialMix, initialPreset));
   const [files, setFiles] = useState<File[]>([]);
   const [extractedFileTexts, setExtractedFileTexts] = useState<Record<string, string>>({});
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
@@ -226,6 +257,8 @@ export function ProjectIntakeWizard({
             ...prev,
             ...parsed,
             track: savedTrack,
+            ...(initialMix ? { participantMix: initialMix } : {}),
+            ...(initialPreset ? { formatStyle: initialPreset } : {}),
           }));
           setHasSavedDraft(true);
           return;
@@ -237,13 +270,15 @@ export function ProjectIntakeWizard({
         const opsParsed = opsRaw ? (JSON.parse(opsRaw) as Partial<DraftState>) : null;
         if (opsParsed && typeof opsParsed === 'object') {
           setDraft({
-            ...initialDraft(opsRequestedTrack),
+            ...initialDraft(opsRequestedTrack, initialMix, initialPreset),
             ...opsParsed,
             track: opsRequestedTrack,
+            ...(initialMix ? { participantMix: initialMix } : {}),
+            ...(initialPreset ? { formatStyle: initialPreset } : {}),
           });
           setHasSavedDraft(true);
         } else {
-          setDraft(initialDraft(opsRequestedTrack));
+          setDraft(initialDraft(opsRequestedTrack, initialMix, initialPreset));
           setHasSavedDraft(false);
         }
         return;
@@ -264,7 +299,7 @@ export function ProjectIntakeWizard({
     } catch {
       // Ignore corrupt storage entries.
     }
-  }, [organizationId, storageKey, availableTracks, opsStart, opsRequestedTrack]);
+  }, [organizationId, storageKey, availableTracks, opsStart, opsRequestedTrack, initialMix, initialPreset]);
 
   // Persist draft edits automatically.
   useEffect(() => {
@@ -319,7 +354,7 @@ export function ProjectIntakeWizard({
         if (targetKey === storageKey) clearOpsDrafts();
       } catch {}
     }
-    setDraft(initialDraft(opsStart && opsRequestedTrack ? opsRequestedTrack : defaultTrack));
+    setDraft(initialDraft(opsStart && opsRequestedTrack ? opsRequestedTrack : defaultTrack, initialMix, initialPreset));
     setFiles([]);
     setExtractedFileTexts({});
     setHasSavedDraft(false);
@@ -478,11 +513,26 @@ export function ProjectIntakeWizard({
         value: draft.contactValue.trim().slice(0, 160),
         approver: draft.approver.trim().slice(0, 120),
       },
+      ...(draft.track === 'creator_campaign'
+        ? {
+            campaign: {
+              participantMix: draft.participantMix,
+              selectionMode: draft.selectionMode,
+              formatStyle: draft.formatStyle,
+              participantScale: draft.participantScale,
+            },
+          }
+        : {}),
     };
 
     if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
     setSubmitting(true);
     setError(null);
+
+    const audienceSummary =
+      draft.track === 'creator_campaign'
+        ? `${copy.campaignOptions.participantMix[draft.participantMix].title} · ${copy.campaignOptions.participantScale[draft.participantScale]}`
+        : '';
 
     try {
       const response = await fetch('/api/brand-workspace', {
@@ -495,7 +545,7 @@ export function ProjectIntakeWizard({
             requestId: requestIdRef.current,
             title: draft.title.trim().slice(0, 120),
             objective: objectiveFromIntakeBrief(intakeBrief),
-            audience: '',
+            audience: audienceSummary,
             budgetKrw: budgetKrwFromIntakeBand(intakeBrief.budgetBand),
             budgetTaxBasis: 'unspecified',
             startsOn: intakeBrief.schedule.startsOn,
@@ -645,6 +695,128 @@ export function ProjectIntakeWizard({
               })}
             </div>
           </fieldset>
+
+          {draft.track === 'creator_campaign' ? (
+            <div className={styles.campaignBox} data-intake-campaign-options="">
+              <div className={styles.campaignBoxHead}>
+                <strong className={styles.campaignBoxTitle}>{copy.campaignOptions.sectionTitle}</strong>
+                <p className={styles.campaignBoxNote}>{copy.campaignOptions.reassurance}</p>
+              </div>
+
+              <fieldset className="bw-fieldset">
+                <legend>{copy.campaignOptions.participantMixLabel}</legend>
+                <div className={styles.optionGridThree} role="radiogroup" aria-label={copy.campaignOptions.participantMixLabel}>
+                  {INTAKE_PARTICIPANT_MIXES.map((mixId) => {
+                    const active = draft.participantMix === mixId;
+                    return (
+                      <button
+                        key={mixId}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`${styles.optionCard}${active ? ` ${styles.optionCardActive}` : ''}`}
+                        data-active={active ? 'true' : undefined}
+                        data-intake-mix={mixId}
+                        onClick={() => update('participantMix', mixId)}
+                      >
+                        <div className={styles.optionCardHead}>
+                          <h4 className={styles.optionCardTitle}>{copy.campaignOptions.participantMix[mixId].title}</h4>
+                          <span className={styles.optionMark} aria-hidden="true" />
+                        </div>
+                        <p className={styles.optionCardLine}>{copy.campaignOptions.participantMix[mixId].line}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <fieldset className="bw-fieldset">
+                <legend>{copy.campaignOptions.selectionModeLabel}</legend>
+                <div className={styles.trackGrid} role="radiogroup" aria-label={copy.campaignOptions.selectionModeLabel}>
+                  {INTAKE_SELECTION_MODES.map((modeId) => {
+                    const active = draft.selectionMode === modeId;
+                    return (
+                      <button
+                        key={modeId}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`${styles.optionCard}${active ? ` ${styles.optionCardActive}` : ''}`}
+                        data-active={active ? 'true' : undefined}
+                        data-intake-selection={modeId}
+                        onClick={() => update('selectionMode', modeId)}
+                      >
+                        <div className={styles.optionCardHead}>
+                          <h4 className={styles.optionCardTitle}>{copy.campaignOptions.selectionMode[modeId].title}</h4>
+                          <span className={styles.optionMark} aria-hidden="true" />
+                        </div>
+                        <p className={styles.optionCardLine}>{copy.campaignOptions.selectionMode[modeId].line}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <fieldset className="bw-fieldset">
+                <legend>{copy.campaignOptions.formatStyleLabel}</legend>
+                <div className={styles.formatVisualGrid} role="radiogroup" aria-label={copy.campaignOptions.formatStyleLabel}>
+                  {INTAKE_FORMAT_STYLES.map((styleId) => {
+                    const active = draft.formatStyle === styleId;
+                    const thumb = styleId === 'custom' ? null : FORMAT_STYLE_MEDIA[styleId];
+                    return (
+                      <button
+                        key={styleId}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`${styles.formatVisualCard}${active ? ` ${styles.formatVisualCardActive}` : ''}`}
+                        data-active={active ? 'true' : undefined}
+                        data-intake-format-style={styleId}
+                        onClick={() => update('formatStyle', styleId)}
+                      >
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className={styles.formatVisualThumb}
+                          />
+                        ) : (
+                          <span className={styles.formatVisualCustom} aria-hidden="true">+</span>
+                        )}
+                        <span className={styles.formatVisualLabel}>
+                          <span>{copy.campaignOptions.formatStyle[styleId]}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <fieldset className="bw-fieldset">
+                <legend>{copy.campaignOptions.participantScaleLabel}</legend>
+                <div className={styles.chipGroup} role="radiogroup" aria-label={copy.campaignOptions.participantScaleLabel}>
+                  {INTAKE_PARTICIPANT_SCALES.map((scaleId) => {
+                    const active = draft.participantScale === scaleId;
+                    return (
+                      <button
+                        key={scaleId}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`${styles.chip}${active ? ` ${styles.chipSelected}` : ''}`}
+                        data-intake-scale={scaleId}
+                        onClick={() => update('participantScale', scaleId)}
+                      >
+                        {copy.campaignOptions.participantScale[scaleId]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
+          ) : null}
 
           <label>
             {copy.fields.projectTitle}
@@ -838,6 +1010,17 @@ export function ProjectIntakeWizard({
 
       {draft.step === 'terms' ? (
         <section className="bw-panel bw-form" data-intake-panel="terms">
+          {draft.track === 'creator_campaign' ? (
+            <div className={styles.campaignStepSummary} data-intake-terms-summary="">
+              <strong>{copy.campaignOptions.sectionTitle}</strong>
+              <span>
+                {copy.campaignOptions.participantMix[draft.participantMix].title} ·{' '}
+                {copy.campaignOptions.selectionMode[draft.selectionMode].title} ·{' '}
+                {copy.campaignOptions.formatStyle[draft.formatStyle]} ·{' '}
+                {copy.campaignOptions.participantScale[draft.participantScale]}
+              </span>
+            </div>
+          ) : null}
           <div className="bw-grid">
             <label>
               {copy.fields.deliverableKind}

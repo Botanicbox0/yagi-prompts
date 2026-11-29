@@ -23,7 +23,7 @@ export const intakeBriefEn = {
     },
     creator_campaign: {
       title: 'Video campaign',
-      line: 'Master format + creator casting, posting and live report',
+      line: 'Master format + creator & user casting, posting and report',
     },
     studio_film: {
       title: 'Video production',
@@ -32,6 +32,51 @@ export const intakeBriefEn = {
     other: {
       title: 'Other request',
       line: 'Multi-format package, seasonal retainers or custom scope',
+    },
+  },
+  campaignOptions: {
+    sectionTitle: 'Campaign setup',
+    reassurance: 'No physical sample shipping or offline shoots needed—participants star in your locked brand format from a single portrait.',
+    participantMixLabel: 'Who stars in this campaign?',
+    participantMix: {
+      influencers: {
+        title: 'Influencer seeding',
+        line: 'Creators with established followers publish in your locked format',
+      },
+      everyday_users: {
+        title: 'Everyday participants',
+        line: 'Regular users join with one photo and post organically',
+      },
+      mixed: {
+        title: 'Recommended mix',
+        line: 'Hero influencers plus broader user participation together',
+      },
+    },
+    selectionModeLabel: 'Who picks participants?',
+    selectionMode: {
+      brand_picks: {
+        title: 'Brand selects applicants',
+        line: 'Review shortlisted candidates and approve them directly',
+      },
+      studio_picks: {
+        title: 'YAGI team selects',
+        line: 'We screen profiles and confirm final casting for you',
+      },
+    },
+    formatStyleLabel: 'Format direction',
+    formatStyle: {
+      wearable_look: 'Editorial & lookbook',
+      product_closeup: 'Beauty & product',
+      trend_challenge: 'Trend challenge reel',
+      story_interview: 'Story & editorial',
+      custom: 'Custom proposal',
+    },
+    participantScaleLabel: 'Target creator / user count',
+    participantScale: {
+      small: '5–10 creators',
+      medium: '15–30 participants',
+      large: '30+ scale rollout',
+      undecided: 'Decide after consultation',
     },
   },
   fields: {
@@ -121,6 +166,10 @@ export const intakeBriefEn = {
     heading: 'Project intake brief',
     track: 'Project type',
     goal: 'One-line goal',
+    participantMix: 'Participants',
+    selectionMode: 'Participant selection',
+    formatStyle: 'Format direction',
+    participantScale: 'Expected scale',
     briefNotes: 'Brief notes',
     deliverables: 'Deliverables',
     schedule: 'Preferred schedule',
@@ -154,7 +203,7 @@ export const intakeBriefKo: typeof intakeBriefEn = {
     },
     creator_campaign: {
       title: '영상 캠페인',
-      line: '마스터 포맷 제작부터 크리에이터 섭외·게시·성과 리포트까지 맡깁니다',
+      line: '전용 포맷 제작부터 인플루언서·일반 참여자 섭외·게시·성과 리포트까지 맡깁니다',
     },
     studio_film: {
       title: '영상 제작',
@@ -163,6 +212,51 @@ export const intakeBriefKo: typeof intakeBriefEn = {
     other: {
       title: '기타',
       line: '복합 패키지, 시즌 정기 제작, 아직 유형을 정하지 못한 의뢰',
+    },
+  },
+  campaignOptions: {
+    sectionTitle: '캠페인 참여자 · 포맷 설정',
+    reassurance: '제품 실물 배송이나 촬영 스케줄 조율 없이, 전달해 주신 브랜드 자료를 바탕으로 참여자가 사진 한 장만으로 영상을 만들어 올립니다.',
+    participantMixLabel: '누가 영상의 주인공이 되나요?',
+    participantMix: {
+      influencers: {
+        title: '인플루언서 중심 시딩',
+        line: '팔로워를 보유한 크리에이터 채널에 브랜드 포맷 영상을 게시합니다',
+      },
+      everyday_users: {
+        title: '일반 참여자 확산',
+        line: '누구나 얼굴 사진 한 장으로 참여해 SNS에 자발적으로 올립니다',
+      },
+      mixed: {
+        title: '인플루언서 + 일반 참여자 혼합',
+        line: '시드 인플루언서와 일반 참여자 확산을 함께 설계합니다',
+      },
+    },
+    selectionModeLabel: '참여자 선정 방식',
+    selectionMode: {
+      brand_picks: {
+        title: '브랜드 직접 선정',
+        line: '지원자 후보와 채널 지표를 보고 브랜드가 직접 고릅니다',
+      },
+      studio_picks: {
+        title: '야기 팀 추천·일괄 선정',
+        line: '캠페인 목표에 맞는 참여자를 야기 팀이 검수 후 확정합니다',
+      },
+    },
+    formatStyleLabel: '원하는 포맷 방향',
+    formatStyle: {
+      wearable_look: '패션 · 룩북',
+      product_closeup: '뷰티 · 제품 컷',
+      trend_challenge: '트렌드 · 챌린지',
+      story_interview: '스토리 · 에디토리얼',
+      custom: '직접 제안',
+    },
+    participantScaleLabel: '희망 참여 인원 규모',
+    participantScale: {
+      small: '5~10명 파일럿',
+      medium: '15~30명 표준 확산',
+      large: '30명+ 대규모 동시 발행',
+      undecided: '상담 후 결정',
     },
   },
   fields: {
@@ -252,6 +346,10 @@ export const intakeBriefKo: typeof intakeBriefEn = {
     heading: '접수된 프로젝트 기획 요약',
     track: '의뢰 유형',
     goal: '한 줄 목표',
+    participantMix: '참여자 구성',
+    selectionMode: '선정 방식',
+    formatStyle: '포맷 방향',
+    participantScale: '희망 규모',
     briefNotes: '전달한 기획 내용',
     deliverables: '희망 결과물',
     schedule: '희망 일정',

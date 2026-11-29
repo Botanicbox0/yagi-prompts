@@ -6,7 +6,11 @@ import { BrandUnavailable } from "@/components/brand-workspace/brand-unavailable
 import { scopedHref } from "@/lib/brands/workspace/selection";
 import { CampaignWizard, type WizardFormat } from "@/components/brand-workspace/campaign-wizard";
 import { ProjectIntakeWizard } from "@/components/brand-workspace/project-intake-wizard";
-import { parseAllowedIntakeTrack } from "@/lib/brands/workspace/intake-brief";
+import {
+  parseAllowedIntakeTrack,
+  parseIntakeFormatPreset,
+  parseIntakeParticipantMix,
+} from "@/lib/brands/workspace/intake-brief";
 import { campaignOpsOpenForViewer } from "@/lib/brands/workspace/campaign-ops";
 import { CampaignOpsTrackMarker } from "@/components/brand-workspace/campaign-ops/track-context";
 import { roomsOpenFor } from "@/components/brand-rooms/room/visibility";
@@ -18,9 +22,15 @@ import { intakeBriefEn, intakeBriefKo } from "@/messages/intake-brief";
 export default async function NewBrandProject({
   searchParams,
 }: {
-  searchParams: Promise<{ organizationId?: string | string[]; track?: string | string[]; start?: string | string[] }>;
+  searchParams: Promise<{
+    organizationId?: string | string[];
+    track?: string | string[];
+    start?: string | string[];
+    preset?: string | string[];
+    mix?: string | string[];
+  }>;
 }) {
-  const [{ organizationId, track, start }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([searchParams, brandContext()]);
+  const [{ organizationId, track, start, preset, mix }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([searchParams, brandContext()]);
   if (!sql) return <p role="alert">{b.unavailable}</p>;
   const { selection, choice, choices } = await brandScope({ sql, verifiedEmail }, viewer, organizationId);
   if (selection.state === "unavailable") return <BrandUnavailable b={b} />;
@@ -43,9 +53,26 @@ export default async function NewBrandProject({
   const opsStart = opsOpen && start === "ops";
   const selfStudioClosed = Boolean(choice && featureDenied(choice.denied, "self_studio"));
   const validatedTrack = opsOpen ? parseAllowedIntakeTrack(track, !selfStudioClosed) : null;
+  const parsedPreset = opsOpen ? parseIntakeFormatPreset(preset) : null;
+  const parsedMix = opsOpen ? parseIntakeParticipantMix(mix) : null;
   const intakeCopy = dict?.intakeBrief ?? (locale === "en" ? intakeBriefEn : intakeBriefKo);
+  const opsHeaderCopy =
+    opsStart && validatedTrack
+      ? dict.campaignOps.intakeHeader[validatedTrack === "creator_campaign" ? "campaigns" : "production"]
+      : null;
+  const effectiveBack =
+    opsStart && validatedTrack
+      ? scopedHref(validatedTrack === "creator_campaign" ? "/brand/campaigns" : "/brand/production", choice)
+      : back;
   // In the project space (rooms open) the way back is to 프로젝트, not the campaign list.
-  const backLabel = useIntakeBrief ? (dict?.roomsShell?.room.back ?? b.back) : b.back;
+  const backLabel =
+    opsStart && validatedTrack
+      ? validatedTrack === "creator_campaign"
+        ? dict.campaignOps.roomBridge.backCampaigns
+        : dict.campaignOps.roomBridge.backProduction
+      : useIntakeBrief
+        ? (dict?.roomsShell?.room.back ?? b.back)
+        : b.back;
   const formats: WizardFormat[] = organizations.length === 0 || generativeClosed || useIntakeBrief ? [] : (await loadPromptCatalog(sql).catch(() => ({ video: [] as Awaited<ReturnType<typeof loadPromptCatalog>>["video"] }))).video.map((card) => ({
     slug: card.slug, title: locale === "ko" && card.titleKo ? card.titleKo : card.title, source: card.source,
     authorHandle: card.source === "community" ? card.authorHandle : null, poster: card.poster, video: card.video,
@@ -54,9 +81,21 @@ export default async function NewBrandProject({
     <div data-brand-new-project>
       <div className="bw-heading">
         <div>
-          <a href={back}>← {backLabel}</a>
-          <h1>{studioPrep ? b.studioPrep.title : organizations.length ? (useIntakeBrief ? intakeCopy.title : b.wizard.title) : b.newProject}</h1>
-          <p>{studioPrep ? b.studioPrep.intro : organizations.length ? (useIntakeBrief ? intakeCopy.intro : b.wizard.intro) : b.emptyBody}</p>
+          <a href={effectiveBack}>← {backLabel}</a>
+          <h1>
+            {studioPrep
+              ? b.studioPrep.title
+              : organizations.length
+                ? (opsHeaderCopy?.title ?? (useIntakeBrief ? intakeCopy.title : b.wizard.title))
+                : b.newProject}
+          </h1>
+          <p>
+            {studioPrep
+              ? b.studioPrep.intro
+              : organizations.length
+                ? (opsHeaderCopy?.intro ?? (useIntakeBrief ? intakeCopy.intro : b.wizard.intro))
+                : b.emptyBody}
+          </p>
         </div>
       </div>
       {studioPrep ? (
@@ -93,6 +132,8 @@ export default async function NewBrandProject({
           initialTrack={opsOpen ? (validatedTrack ?? undefined) : (typeof track === "string" ? track : undefined)}
           selfStudioClosed={selfStudioClosed}
           {...(opsStart ? { opsStart: true } : {})}
+          {...(opsOpen && parsedPreset ? { initialPreset: parsedPreset } : {})}
+          {...(opsOpen && parsedMix ? { initialMix: parsedMix } : {})}
         />
       ) : (
         <CampaignWizard

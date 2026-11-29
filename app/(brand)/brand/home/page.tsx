@@ -9,6 +9,7 @@ import { WorkspaceHome } from '@/components/brand-workspace/home/home-view';
 import { type SpineHomeProps } from '@/components/brand-workspace/home/project-cards';
 import { parseProjectsFilter } from '@/components/brand-workspace/home/project-cards/model';
 import { WorkspaceTeamHome, type TeamHomeProject } from '@/components/brand-workspace/home/team-home';
+import { campaignOpsProjectKind } from '@/components/brand-workspace/campaign-ops/model';
 import { roomsOpenFor } from '@/components/brand-rooms/room/visibility';
 import type { RoomAlertItem } from '@/components/brand-rooms/seams';
 import { loadRoomSummary } from '@/lib/brand-rooms/messages';
@@ -137,6 +138,10 @@ export default async function BrandWorkspaceHome({
         };
       }),
     );
+    const opsOpen = campaignOpsOpenForViewer(choice);
+    const campaignIds = opsOpen
+      ? shown.filter((p) => campaignOpsProjectKind(p) === 'campaigns').map((p) => p.id)
+      : [];
     return (
       <WorkspaceTeamHome
         organizationId={choice.id}
@@ -148,6 +153,7 @@ export default async function BrandWorkspaceHome({
         viewerNote={viewerNote}
         notice={notice}
         {...(news ? { news } : {})}
+        {...(opsOpen ? { campaignOps: { copy: dict.campaignOps.home, campaignIds } } : {})}
         copy={{
           home: dict.brandHome,
           nav: dict.roomsShell.nav,

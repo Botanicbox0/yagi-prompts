@@ -24,6 +24,7 @@ export interface CampaignOpsListProps {
   listTitle: string;
   listEmpty: string;
   allLabel: string;
+  detailLabel?: string;
   b: BrandCopy;
   locale: string;
   rooms: CampaignListRooms;
@@ -38,6 +39,7 @@ export function CampaignOpsList({
   listTitle,
   listEmpty,
   allLabel,
+  detailLabel,
   b,
   locale,
   rooms,
@@ -100,6 +102,14 @@ export function CampaignOpsList({
               locale={locale}
               rooms={rooms}
               trackLabel={kind === 'production' ? trackLabels[campaignOpsProjectTrack(project)] : undefined}
+              detailLink={
+                kind === 'campaigns' && project.clientVisible !== false && detailLabel
+                  ? {
+                      href: scopedHref(`/brand/projects/${project.id}`, { id: organizationId }),
+                      label: detailLabel,
+                    }
+                  : undefined
+              }
             />
           ))}
         </ul>

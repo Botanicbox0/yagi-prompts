@@ -300,9 +300,178 @@
 .picFieldRow,
 .picBarRow {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
+}
+
+.picChipList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.picPhotoToReel {
+  display: grid;
+  grid-template-columns: 118px 28px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.picInputTile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-card);
+  background: var(--ys-panel);
+  box-shadow: var(--ys-card);
+}
+
+.picPortraitSquare {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--ys-r-media);
+  overflow: hidden;
+  border: 1px solid var(--ys-hairline);
+}
+
+.picPortraitImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.picPortraitBias {
+  object-position: 50% 15%;
+}
+
+.picArrowBadge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+}
+
+.picDualVertical {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.picPortraitCard {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--ys-r-media);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-surface);
+  overflow: hidden;
+}
+
+.picPortraitRow {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.picAvatarItem {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.picAvatarCircle {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  overflow: hidden;
+  background: var(--ys-surface);
+}
+
+.picAvatarTag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ys-ink-secondary);
+  white-space: nowrap;
+}
+
+.picPickGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.picPickCard {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--ys-r-media);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-surface);
+  overflow: hidden;
+}
+
+.picPickCardSelected {
+  border: 2px solid var(--ys-accent);
+}
+
+.picPickBadge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-accent);
+  color: var(--ys-on-accent);
+}
+
+.picPostReelGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: min(360px, 100%);
+}
+
+.picPhoneMini {
+  display: grid;
+  padding: 5px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-control);
+  background: var(--ys-panel);
+}
+
+.picReportThumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.picMiniAvatar {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  overflow: hidden;
 }
 
 .picFieldLabel {

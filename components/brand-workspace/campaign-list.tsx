@@ -44,6 +44,7 @@ export function BrandProjectCard({
   locale,
   rooms = null,
   trackLabel,
+  detailLink,
 }: {
   project: BrandProjectSummary;
   href: string;
@@ -51,6 +52,7 @@ export function BrandProjectCard({
   locale: string;
   rooms?: CampaignListRooms | null;
   trackLabel?: string;
+  detailLink?: { href: string; label: string };
 }) {
   const d = b.dashboard;
   const needsAction = p.status === 'active' && (p.overview?.pending ?? 0) > 0;
@@ -79,6 +81,12 @@ export function BrandProjectCard({
         </div>
       </a>
       {rooms && p.clientVisible !== false ? <RoomEntry href={roomHref(p.id, rooms.organizationId)} unread={rooms.unread[p.id] ?? 0} copy={rooms.copy} variant="card"/> : null}
+      {detailLink ? (
+        <a className="bw-campaign-detail-link" href={detailLink.href} data-campaign-detail-link="">
+          <span>{detailLink.label}</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      ) : null}
     </li>
   );
 }
