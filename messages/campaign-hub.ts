@@ -57,12 +57,14 @@ export const campaignHubEn = {
     },
     influencer: {
       badge: 'Influencer · Invited',
+      soonBadge: 'Opening soon',
       limit: '3,000+ followers or direct invite',
       title: 'Influencer seeding & private briefs',
       body: 'Link one verified Instagram, TikTok, or YouTube account with 3,000+ followers—or open a brand’s invite link—to view private campaigns.',
       point1: 'Verified follower count unlocks influencer briefs',
       point2: 'Private briefs stay hidden from the public feed',
       cta: 'Link my SNS account',
+      comingSoonCta: 'SNS verification opening soon',
       secondaryCta: 'Open my eligible list',
     },
   },
@@ -81,7 +83,7 @@ export type CampaignHubCopy = typeof campaignHubEn;
 
 export const campaignHubKo: CampaignHubCopy = {
   heroEyebrow: '크리에이터 캠페인',
-  heroTitle: '브랜드 영상의 주인공이 되고\n올린 만큼 정산받으세요.',
+  heroTitle: '브랜드 영상의 주인공이 되고\n게시하고 정산받으세요.',
   heroBody:
     '촬영장에 가거나 제품을 배송받을 필요가 없습니다. 정면 사진 1장으로 브랜드 포맷 영상을 만들고 릴스·틱톡에 올린 뒤 검수를 거쳐 원고료를 받습니다.',
   heroPrimaryCta: '참여 가능한 캠페인 보기',
@@ -89,7 +91,7 @@ export const campaignHubKo: CampaignHubCopy = {
   heroChips: {
     selfie: '정면 사진 1장 참여',
     channel: '릴스 · 틱톡 · 쇼츠',
-    proof: '실적: 영상 9편 · 200만 뷰+ · 파생 300건+',
+    proof: '실적: 영상 9편 · 200만 뷰+ · 파생 오가닉 콘텐츠 300건+',
   },
   heroReels: {
     lookbook: { badge: '룩북', title: '도심 런웨이 릴스' },
@@ -133,12 +135,14 @@ export const campaignHubKo: CampaignHubCopy = {
     },
     influencer: {
       badge: '인플루언서 · 초대 전용',
+      soonBadge: '곧 오픈',
       limit: '팔로워 3,000명+ 인증 또는 초대',
       title: '인플루언서 시딩 · 초대 캠페인',
       body: '팔로워 3,000명 이상의 인스타그램·틱톡·유튜브 계정을 인증하거나 브랜드 초대 링크를 받으면 비공개 캠페인에 참여할 수 있습니다.',
       point1: 'SNS 계정 확인이 끝나면 전용 모집 목록이 열립니다',
       point2: '일반 공개 목록에는 노출되지 않는 전용 브리프를 확인합니다',
       cta: 'SNS 계정 연결하기',
+      comingSoonCta: 'SNS 연결 오픈 준비 중',
       secondaryCta: '전용 캠페인 확인하기',
     },
   },

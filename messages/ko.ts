@@ -4785,7 +4785,7 @@ export const ko: Dictionary = {
     railRecruitingLede: '지원 마감 전입니다.',
     railRunning: '진행 중',
     railRunningLede: '선정이 끝나 게시가 진행되는 캠페인입니다.',
-    emptyTitle: '지금 모집 중인 공개 캠페인이 없어요.',
+    emptyTitle: '지금 모집 중인 공개 캠페인이 없습니다.',
     emptyBody: '새 브랜드 캠페인이 열릴 때 메일로 바로 받아 보려면 계정에서 캠페인 알림을 켜 두세요.',
     emptyCta: '캠페인 알림 켜기',
     statusDraft: '초안',

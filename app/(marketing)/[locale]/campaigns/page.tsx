@@ -10,7 +10,7 @@ import { CampaignRail, CampaignSteps, CampaignsEmptyState } from '@/components/c
 import { CampaignHeroShowcase, CreatorCampaignHub } from '@/components/campaigns/creator-campaign-hub';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { brandsHref } from '@/lib/campaigns/links';
-import { OPEN_CAMPAIGNS_PATH } from '@/lib/influencers/rules';
+import { OPEN_CAMPAIGNS_PATH, influencersOpen } from '@/lib/influencers/rules';
 import { FaqSection } from '@/lib/seo/faq-section';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 
@@ -41,6 +41,8 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
   const labels = campaignLabels(dict);
   const styles = new Map([...prompts.yagi, ...prompts.community].map((card) => [card.slug, card]));
   const now = Date.now();
+  const heroPrimaryHref = catalog.totals.live > 0 ? '#creators' : OPEN_CAMPAIGNS_PATH;
+  const influencersReady = influencersOpen();
 
   return (
     <PersonalIdentity>
@@ -63,7 +65,7 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
                 </p>
 
                 <div className="mt-7 flex flex-wrap items-center gap-3">
-                  <a href={OPEN_CAMPAIGNS_PATH} className="audience-button text-sm">
+                  <a href={heroPrimaryHref} className="audience-button text-sm">
                     {hub.heroPrimaryCta}
                   </a>
                   <a
@@ -130,8 +132,7 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
             <CreatorCampaignHub
               locale={locale}
               copy={hub}
-              myCampaignsHref="/campaigns/mine"
-              directVideoHref={`/${locale}/direct`}
+              influencersReady={influencersReady}
             />
 
             {/* 4. Single unified 4-step process */}

@@ -79,7 +79,7 @@ export function CampaignCardView({
           {dDay && (
             <span
               data-dday
-              className="rounded-full bg-[#09090B]/75 px-2.5 py-1 text-xs font-medium leading-none text-white backdrop-blur-sm"
+              className="rounded-full bg-[#09090B]/75 px-2.5 py-1 text-xs font-medium leading-none tabular-nums text-white backdrop-blur-sm"
             >
               {dDay}
             </span>
@@ -110,7 +110,7 @@ export function CampaignCardView({
           </a>
         </h3>
         <p className="line-clamp-2 text-sm leading-relaxed text-[#52525B]">{summary}</p>
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[#09090B]/[0.06] pt-3 text-xs text-[#52525B]">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-[#09090B]/[0.06] pt-3 text-xs tabular-nums text-[#52525B]">
           <span data-card-slots className="font-medium text-[#09090B]">
             {interpolate(labels.slotsLine, {
               left: String(slotsLeft),

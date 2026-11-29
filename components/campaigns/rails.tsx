@@ -96,13 +96,14 @@ export function CampaignSteps({ heading, steps }: { heading: string; steps: stri
         {steps.map((raw, index) => {
           const splitAt = raw.indexOf(' — ');
           const stepTitle = splitAt > 0 ? raw.slice(0, splitAt) : null;
-          const stepBody = splitAt > 0 ? raw.slice(splitAt + 3) : raw;
+          const rawBody = splitAt > 0 ? raw.slice(splitAt + 3) : raw;
+          const stepBody = stepTitle && rawBody.length > 0 ? rawBody.charAt(0).toUpperCase() + rawBody.slice(1) : rawBody;
           return (
             <li
               key={raw}
               className="flex flex-col rounded-[16px] border border-[#09090B]/[0.08] bg-white p-5"
             >
-              <span className="text-xs font-semibold text-[#71717A]">0{index + 1}</span>
+              <span className="text-xs font-semibold tabular-nums text-[#71717A]">0{index + 1}</span>
               {stepTitle ? (
                 <p className="mt-2.5 text-base font-semibold tracking-[-0.02em] text-[#09090B]">
                   {stepTitle}

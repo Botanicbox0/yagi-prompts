@@ -77,8 +77,8 @@ describe('campaigns listing & detail overhaul', () => {
     const assets = [
       'public/reel/brands/house-runway-1080p.mp4',
       'public/reel/brands/house-runway-1080p.jpg',
-      'public/reel/brands/studio-editorial-blue-1080p.mp4',
-      'public/reel/brands/studio-editorial-blue-1080p.jpg',
+      'public/reel/landing/v7/feed-blue.mp4',
+      'public/reel/landing/v7/feed-blue.jpg',
       'public/reel/campaigns/retro-phone-01.mp4',
       'public/reel/campaigns/retro-phone-01.jpg',
       'public/reel/landing/v7/film-runway.mp4',
@@ -120,7 +120,9 @@ describe('campaigns listing & detail overhaul', () => {
       expect(html).toContain('data-my-campaigns');
       expect(html).toContain('href="/campaigns/open"');
       expect(html).toContain('href="/identity/selfie"');
-      expect(html).toContain('href="/identity/social"');
+      expect(html).toContain('data-influencer-soon');
+      expect(html).toContain('data-social-coming-soon');
+      expect(html).not.toContain('href="/identity/social"');
 
       // Zero legacy blue, zero YAGI red, zero fake text simulator
       expect(html).not.toMatch(/#3875c5|#3063a7|#f3f7fa|#e8eff7|#ed1e1e/i);
@@ -145,6 +147,7 @@ describe('campaigns listing & detail overhaul', () => {
     const element = await CampaignsListingPage({ params: Promise.resolve({ locale: 'ko' }) });
     const html = renderToStaticMarkup(element);
 
+    expect(html).toContain('href="#creators"');
     expect(html).toContain('data-campaign-rail="recruiting"');
     expect(html).toContain('data-campaign-rail="running"');
     expect(html).toContain('data-campaign-card="recruiting-one"');
@@ -217,7 +220,9 @@ describe('campaigns listing & detail overhaul', () => {
     const heroHtml = renderToStaticMarkup(<CampaignHeroShowcase copy={dict.campaigns.hub} />);
     expect(heroHtml).toContain('data-campaign-hero-media');
 
-    const hubHtml = renderToStaticMarkup(<CreatorCampaignHub locale="ko" myCampaignsHref="/campaigns/mine" />);
+    const hubHtml = renderToStaticMarkup(<CreatorCampaignHub locale="ko" influencersReady />);
     expect(hubHtml).toContain('data-creator-campaign-hub');
+    expect(hubHtml).toContain('data-social-connect-cta');
+    expect(hubHtml).toContain('href="/identity/social"');
   });
 });

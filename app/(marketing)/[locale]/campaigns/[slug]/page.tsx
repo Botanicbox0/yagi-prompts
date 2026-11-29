@@ -71,8 +71,13 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
   const brief = campaign.brief ? localize(campaign.brief, locale) : '';
   const closeDate = formatCampaignDateTime(campaign.applicationsCloseAt, locale);
   const postDate = formatCampaignDateTime(campaign.postDeadlineAt, locale);
-  const isPortraitFormat = style?.poster?.w && style?.poster?.h ? style.poster.w <= style.poster.h : true;
-  const formatRatio = style?.poster?.w && style?.poster?.h ? `${style.poster.w} / ${style.poster.h}` : '9 / 16';
+  const dims = style?.poster?.w && style?.poster?.h
+    ? { w: style.poster.w, h: style.poster.h }
+    : style?.video?.w && style?.video?.h
+      ? { w: style.video.w, h: style.video.h }
+      : null;
+  const isPortraitFormat = dims ? dims.w <= dims.h : true;
+  const formatRatio = dims ? `${dims.w} / ${dims.h}` : '9 / 16';
 
   return (
     <PersonalIdentity>
@@ -126,16 +131,16 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
           <div data-campaign-facts className="mt-8 grid gap-4 sm:grid-cols-3">
             <div className="rounded-[16px] bg-[#F4F4F5] p-5">
               <p className="text-xs font-medium text-[#71717A]">{c.slotsLabel}</p>
-              <p className="mt-2 text-xl font-semibold tracking-[-0.02em] text-[#09090B]">
+              <p className="mt-2 text-xl font-semibold tracking-[-0.02em] tabular-nums text-[#09090B]">
                 {interpolate(labels.slotsLine, { left: String(slotsLeft), slots: String(campaign.slots) })}
               </p>
             </div>
             <div className="rounded-[16px] bg-[#F4F4F5] p-5">
               <p className="text-xs font-medium text-[#71717A]">{c.timelineHeading}</p>
-              <p className="mt-2 text-sm font-medium text-[#09090B]">
+              <p className="mt-2 text-sm font-medium tabular-nums text-[#09090B]">
                 {closeDate ? interpolate(labels.applyBy, { date: closeDate }) : '—'}
               </p>
-              <p className="mt-1 text-sm text-[#52525B]">
+              <p className="mt-1 text-sm tabular-nums text-[#52525B]">
                 {postDate ? interpolate(labels.postBy, { date: postDate }) : '—'}
               </p>
             </div>

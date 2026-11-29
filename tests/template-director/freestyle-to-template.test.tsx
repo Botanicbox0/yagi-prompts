@@ -167,14 +167,7 @@ describe('Make Your Own Video & Maker 80% Revenue Engine + Selective Frame Picke
   });
 
   it('renders CreatorCampaignHub with 9:16 format examples and 2 truthful audience tracks (open vs influencer)', () => {
-    const html = renderToStaticMarkup(
-      <CreatorCampaignHub
-        locale="ko"
-        featuredFormats={[]}
-        myCampaignsHref="/campaigns/mine"
-        directVideoHref="/ko/direct"
-      />
-    );
+    const html = renderToStaticMarkup(<CreatorCampaignHub locale="ko" />);
 
     expect(html).toContain('data-creator-campaign-hub');
     expect(html).toContain('data-campaign-format-preview');
