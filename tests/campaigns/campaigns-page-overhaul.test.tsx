@@ -55,6 +55,13 @@ function makeCampaign(overrides: Partial<CampaignCard> = {}): CampaignCard {
     postDeadlineAt: '2026-12-30T09:00:00.000Z',
     requirements: { disclosure: true, hashtags: ['twings', 'lookbook'], mentions: ['twings_kr'] },
     publishedAt: '2026-11-28T00:00:00.000Z',
+    campaignMode: 'locked_format',
+    selectionMode: 'brand_selects',
+    participantCap: null,
+    reviewTiming: 'post_publish',
+    settlementWindowDays: 7,
+    measurementMode: 'studio_crawl',
+    guidelines: [],
     ...overrides,
   };
 }
