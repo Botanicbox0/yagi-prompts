@@ -6000,6 +6000,10 @@ export const en = {
     feedbackMarkReplied: 'Replied',
     feedbackMarkClosed: 'Resolve',
     feedbackRender: 'Result',
+    feedbackInputLabel: 'Input photo',
+    feedbackResultLabel: 'Generated output',
+    feedbackOpenDetail: 'Inspect detail',
+    feedbackDownloadResult: 'Download output',
     dashFeedbackNew: 'Feedback waiting {count}',
     inquiriesEmpty: 'No enquiries yet.',
     inquiryStatuses: {

@@ -2149,6 +2149,12 @@ async function sweepRenders(): Promise<void> {
   expectEqual('reward evidence conceals existence from anonymous', evidence.status, 404);
   expectPresent('reward evidence response is private', evidence.cacheControl ?? '', 'no-store');
 
+  for (const kind of ['input', 'result'] as const) {
+    const adminRenderMedia = await request(`/api/admin/renders/${ID}/media?kind=${kind}`);
+    expectEqual(`admin render ${kind} media conceals existence from anonymous`, adminRenderMedia.status, 404);
+    expectPresent(`admin render ${kind} media response is private`, adminRenderMedia.cacheControl ?? '', 'no-store');
+  }
+
   const tick = await request('/api/renders/tick');
   expectEqual('the tick runs (no secret locally)', tick.status, 200);
   expectPresent('…and reports a pass', tick.body, '"summary"');

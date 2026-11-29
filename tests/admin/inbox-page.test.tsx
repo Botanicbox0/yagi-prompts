@@ -14,7 +14,27 @@ vi.mock('@/lib/routing/request-surface', () => ({ requestSurface: async () => ({
 import Inquiries from '@/app/(admin)/admin/inquiries/page';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 const base: BrandInquiry = { id: 'brand-new', createdAt: '2026-10-01T00:00:00Z', locale: 'ko', inquiryType: 'campaign', useCase: 'undecided', company: 'Fixture studio', contactName: 'Fixture contact', email: 'fixture@example.test', phone: null, budgetBand: 'undecided', templateSlug: null, timing: null, message: 'sample request', consentAt: '2026-10-01T00:00:00Z', userId: null, status: 'new', contactedAt: null, receiptSentAt: null };
-const feedback: RenderFeedbackRow = { id: 'feedback-new', createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z', renderId: 'fixture-render', userId: 'fixture-user', reason: 'playback', message: 'sample feedback', status: 'new', repliedAt: null, templateSlug: 'fixture-template', renderStatus: 'succeeded', medium: 'video', email: 'fixture@example.test' };
+const feedback: RenderFeedbackRow = {
+  id: 'feedback-new',
+  createdAt: '2026-10-01T00:00:00Z',
+  updatedAt: '2026-10-01T00:00:00Z',
+  renderId: 'fixture-render',
+  userId: 'fixture-user',
+  reason: 'playback',
+  message: 'sample feedback',
+  status: 'new',
+  repliedAt: null,
+  templateSlug: 'fixture-template',
+  renderStatus: 'succeeded',
+  medium: 'video',
+  email: 'fixture@example.test',
+  hasInput: true,
+  hasResult: true,
+  hasPoster: true,
+  paymentAmountKrw: 4900,
+  paymentStatus: 'paid',
+  paymentEnvironment: 'live',
+};
 async function render(params: Record<string, string> = {}) {
   fixture.brands = [base, { ...base, id: 'brand-contacted', company: 'Other fixture', status: 'contacted' }, { ...base, id: 'brand-closed', company: 'Archive fixture', status: 'closed' }];
   fixture.feedback = [feedback, { ...feedback, id: 'feedback-replied', status: 'replied' }];
@@ -52,5 +72,16 @@ describe('admin inquiry queue SSR', () => {
     expect(html).toContain(getDictionary('ko').admin.inbox.noResults);
     expect(html).toContain(getDictionary('ko').admin.inbox.windowNote);
     expect(html).not.toContain('name="_op" value="brandInquiry.status"');
+  });
+
+  it('renders inline input/result media previews, payment badge, and detail/download links on feedback rows', async () => {
+    const html = await render({ kind: 'feedback', status: 'new' });
+    expect(html).toContain('data-feedback-payment');
+    expect(html).toContain('4,900원');
+    expect(html).toContain('data-feedback-media-strip');
+    expect(html).toContain('/api/admin/renders/fixture-render/media?kind=input');
+    expect(html).toContain('/api/admin/renders/fixture-render/media?kind=result');
+    expect(html).toContain('/api/admin/renders/fixture-render/media?kind=result&amp;download=1');
+    expect(html).toContain('href="/admin/renders/fixture-render"');
   });
 });

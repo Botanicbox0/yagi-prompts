@@ -22,7 +22,8 @@ import { loadTeamNoticeInbox, type TeamNoticeInboxItem } from '@/lib/brands/team
 import { ADMIN_INQUIRIES_PATH } from '@/lib/campaigns/links';
 import { AdminShell, BUTTON, BUTTON_PRIMARY, INPUT, OpForm, OutcomeBanner, Panel } from '@/components/admin/chrome';
 import { AdminPageHeader, StatusPill } from '@/components/admin/patterns';
-import { formatCount } from '@/lib/admin/format';
+import { formatCount, formatKrw } from '@/lib/admin/format';
+import { adminRenderMediaHref } from '@/lib/admin/render-media';
 import { IntakeBriefSummary } from '@/components/brand-workspace/intake-brief-summary';
 import { IntakeBriefSchema, type IntakeBrief } from '@/lib/brands/workspace/intake-brief';
 
@@ -294,51 +295,111 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     </li>
   );
 
-  const FeedbackRow = ({ f }: { f: RenderFeedbackRow }) => (
-    <li id={`feedback-${f.id}`} data-render-feedback={f.status} className="flex flex-wrap items-start justify-between gap-4 py-4">
-      <div className="min-w-0 max-w-detail">
-        <p className="font-mono text-code">
-          <strong>{reasonLabel[f.reason]}</strong> · {f.templateSlug} · {a.templateMedia[f.medium as keyof typeof a.templateMedia] ?? a.unknownValue} · {a.renderStatuses[f.renderStatus as keyof typeof a.renderStatuses] ?? a.unknownValue}
-        </p>
-        <p className="mt-1 font-mono text-[0.72rem] opacity-55">
-          {f.email ? (
-            <a href={`mailto:${f.email}`} className="text-accent">
-              {f.email}
+  const FeedbackRow = ({ f }: { f: RenderFeedbackRow }) => {
+    const paymentStatuses = dict.adminConsole.payments.statuses as Record<string, string>;
+    const paymentEnvs = dict.adminConsole.payments.environments as Record<string, string>;
+    const hasPayment = f.paymentAmountKrw !== null && f.paymentAmountKrw !== undefined;
+    return (
+      <li id={`feedback-${f.id}`} data-render-feedback={f.status} className="flex flex-wrap items-start justify-between gap-4 py-4">
+        <div className="min-w-0 max-w-detail">
+          <p className="font-mono text-code">
+            <strong>{reasonLabel[f.reason]}</strong> · {f.templateSlug} · {a.templateMedia[f.medium as keyof typeof a.templateMedia] ?? a.unknownValue} · {a.renderStatuses[f.renderStatus as keyof typeof a.renderStatuses] ?? a.unknownValue}
+            {hasPayment && (
+              <span className="ml-2 inline-flex flex-wrap items-center gap-1.5 font-mono text-[0.72rem]" data-feedback-payment>
+                {' · '}
+                {formatKrw(f.paymentAmountKrw!, locale)}
+                {f.paymentStatus ? ` · ${paymentStatuses[f.paymentStatus] ?? f.paymentStatus}` : ''}
+                {f.paymentEnvironment ? ` · ${paymentEnvs[f.paymentEnvironment] ?? f.paymentEnvironment}` : ''}
+              </span>
+            )}
+          </p>
+          <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+            {f.email ? (
+              <a href={`mailto:${f.email}`} className="text-accent">
+                {f.email}
+              </a>
+            ) : (
+              <a href={`/admin/users?q=${shortId(f.userId)}`} className="text-accent underline" title={f.userId}>
+                {interpolate(a.feedbackUser, { id: shortId(f.userId) })}
+              </a>
+            )}
+            {' · '}
+            <a href={`/admin/renders/${f.renderId}`} className="text-accent underline" title={f.renderId}>
+              {a.feedbackRender} {shortId(f.renderId)}
             </a>
-          ) : (
-            <a href={`/admin/users?q=${shortId(f.userId)}`} className="text-accent underline" title={f.userId}>
-              {interpolate(a.feedbackUser, { id: shortId(f.userId) })}
+            {' · '}
+            {formatDate(f.updatedAt, locale)}
+          </p>
+          {f.message && <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{f.message}</p>}
+          {(f.hasInput || f.hasResult) && (
+            <div className="admin-feedback-media-strip" data-feedback-media-strip>
+              {f.hasInput && (
+                <div className="admin-feedback-media-card">
+                  <span className="admin-feedback-media-label">{a.feedbackInputLabel}</span>
+                  <a href={adminRenderMediaHref(f.renderId, { kind: 'input' })} target="_blank" rel="noreferrer">
+                    <img
+                      src={adminRenderMediaHref(f.renderId, { kind: 'input' })}
+                      alt={a.feedbackInputLabel}
+                      loading="lazy"
+                    />
+                  </a>
+                </div>
+              )}
+              {f.hasResult && (
+                <div className="admin-feedback-media-card">
+                  <span className="admin-feedback-media-label">{a.feedbackResultLabel}</span>
+                  {f.medium === 'video' ? (
+                    <video
+                      controls
+                      muted
+                      playsInline
+                      preload="metadata"
+                      poster={f.hasPoster ? adminRenderMediaHref(f.renderId, { kind: 'result', poster: true }) : undefined}
+                      src={adminRenderMediaHref(f.renderId, { kind: 'result' })}
+                    />
+                  ) : (
+                    <a href={adminRenderMediaHref(f.renderId, { kind: 'result' })} target="_blank" rel="noreferrer">
+                      <img
+                        src={adminRenderMediaHref(f.renderId, { kind: 'result' })}
+                        alt={a.feedbackResultLabel}
+                        loading="lazy"
+                      />
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={`/admin/renders/${f.renderId}`} className={BUTTON}>
+            {a.feedbackOpenDetail}
+          </a>
+          {f.hasResult && (
+            <a href={adminRenderMediaHref(f.renderId, { kind: 'result', download: true })} className={BUTTON}>
+              {a.feedbackDownloadResult}
             </a>
           )}
-          {' · '}
-          <a href={`/admin/renders/${f.renderId}`} className="text-accent underline" title={f.renderId}>
-            {a.feedbackRender} {shortId(f.renderId)}
-          </a>
-          {' · '}
-          {formatDate(f.updatedAt, locale)}
-        </p>
-        {f.message && <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{f.message}</p>}
-      </div>
-      <div className="flex items-center gap-2">
-        {f.status === 'new' && (
+          {f.status === 'new' && (
+            <OpForm op="renderFeedback.status" back={back}>
+              <input type="hidden" name="id" value={f.id} />
+              <input type="hidden" name="status" value="replied" />
+              <button type="submit" className={BUTTON_PRIMARY}>
+                {a.feedbackMarkReplied}
+              </button>
+            </OpForm>
+          )}
           <OpForm op="renderFeedback.status" back={back}>
             <input type="hidden" name="id" value={f.id} />
-            <input type="hidden" name="status" value="replied" />
-            <button type="submit" className={BUTTON_PRIMARY}>
-              {a.feedbackMarkReplied}
+            <input type="hidden" name="status" value="closed" />
+            <button type="submit" className={BUTTON}>
+              {a.feedbackMarkClosed}
             </button>
           </OpForm>
-        )}
-        <OpForm op="renderFeedback.status" back={back}>
-          <input type="hidden" name="id" value={f.id} />
-          <input type="hidden" name="status" value="closed" />
-          <button type="submit" className={BUTTON}>
-            {a.feedbackMarkClosed}
-          </button>
-        </OpForm>
-      </div>
-    </li>
-  );
+        </div>
+      </li>
+    );
+  };
 
   return (
     <AdminShell dict={a} locale={locale} active="inquiries">
