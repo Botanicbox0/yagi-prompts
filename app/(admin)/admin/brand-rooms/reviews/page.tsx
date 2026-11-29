@@ -38,7 +38,7 @@ export default async function RoomDeliveries({ searchParams }: { searchParams: P
   const stacks = deps && project ? await staffProjectStacks(deps, viewer, { organizationId: project.organizationId, projectId: project.projectId }) : null;
   const rows = stacks && stacks.ok ? stacks.stacks : [];
   return (
-    <AdminShell dict={dict.admin} locale={locale} active="brandWorkspace">
+    <AdminShell dict={dict.admin} locale={locale} active="brandRooms">
       <OutcomeBanner
         dict={dict.admin}
         ok={typeof search.ok === "string" ? search.ok : undefined}

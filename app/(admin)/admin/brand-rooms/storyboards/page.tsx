@@ -37,7 +37,7 @@ export default async function AdminStoryboards({ searchParams }: { searchParams:
   const projects = data ? data.projects.filter((p) => !organizationId || p.organizationId === organizationId) : [];
   const back = organizationId ? `${STORYBOARD_ADMIN_PATH}?organizationId=${organizationId}` : STORYBOARD_ADMIN_PATH;
   return (
-    <AdminShell dict={dict.admin} locale={locale} active="brandWorkspace">
+    <AdminShell dict={dict.admin} locale={locale} active="brandRooms">
       <OutcomeBanner
         dict={dict.admin}
         ok={typeof search.ok === "string" ? search.ok : undefined}

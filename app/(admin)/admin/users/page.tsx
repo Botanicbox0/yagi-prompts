@@ -21,7 +21,7 @@ import {
   userHref,
   type UserRole,
 } from "@/lib/admin/users";
-import { formatAdminTime, formatCount, shortId } from "@/lib/admin/format";
+import { formatAdminTime, formatCount, formatKrw, shortId } from "@/lib/admin/format";
 
 /**
  * `/admin/users` — minimal-PII user directory (docs/ADMIN.md §7.3, PLATFORM-2.0 §10).
@@ -35,6 +35,8 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 function roleTone(role: UserRole): AdminTone {
   switch (role) {
+    case "paid":
+      return "done";
     case "admin":
       return "action";
     case "creative":
@@ -191,10 +193,18 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                     "—"
                   ),
                 selfies: formatCount(user.selfieCount, locale),
-                orders: formatCount(user.paidOrderCount, locale),
+                orders:
+                  user.paidOrderCount > 0 ? (
+                    <a href={`/admin/payments?q=${shortId(user.id)}`} className="admin-row-link">
+                      <span>{formatCount(user.paidOrderCount, locale)}</span>
+                      <span className="admin-cell-sub">{formatKrw(user.paidTotalKrw, locale)}</span>
+                    </a>
+                  ) : (
+                    formatCount(user.paidOrderCount, locale)
+                  ),
                 renders:
                   user.renderCount > 0 ? (
-                    <a href="/admin/renders" className="admin-row-link">
+                    <a href={`/admin/renders?q=${shortId(user.id)}`} className="admin-row-link">
                       <span>{formatCount(user.renderCount, locale)}</span>
                     </a>
                   ) : (

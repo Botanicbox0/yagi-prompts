@@ -91,8 +91,10 @@ describe("admin user directory read model", () => {
     expect(freeUser!.maskedEmail).toContain("***@");
     expect(freeUser!.selfieCount).toBe(1);
     expect(freeUser!.paidOrderCount).toBe(1);
+    expect(freeUser!.paidTotalKrw).toBe(3900);
     expect(freeUser!.renderCount).toBeGreaterThanOrEqual(1);
     expect(freeUser!.roles).toContain("social");
+    expect(freeUser!.roles).toContain("paid");
     expect(freeUser!.socials).toEqual([
       {
         platform: "instagram",

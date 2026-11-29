@@ -51,11 +51,8 @@ function renderLaneState(
 ) {
   if (row.stale) {
     return (
-      <span
-        data-lane-stale="true"
-        className="inline-flex items-center rounded-full border border-red-300 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700"
-      >
-        {bs.laneStates.stale}
+      <span data-lane-stale="true">
+        <StatusPill tone="fail">{bs.laneStates.stale}</StatusPill>
       </span>
     );
   }

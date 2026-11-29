@@ -21,6 +21,7 @@ import {
   countManualPayments,
   countRecentRenderFailures,
   defaultPaymentEnvironment,
+  type PaymentEnvironmentBucket,
 } from "./render-board";
 import type { AdminQueueCounts } from "./queues";
 
@@ -30,8 +31,24 @@ import type { AdminQueueCounts } from "./queues";
  */
 export type AdminRiskStatus = Awaited<ReturnType<typeof loadRiskQueueSummary>>;
 
+export interface AdminHomePulse {
+  environment: PaymentEnvironmentBucket;
+  recent7dPaidKrw: number | null;
+  recent7dPaidCount: number | null;
+  totalPaidKrw: number | null;
+  totalPaidCount: number | null;
+  recent7dRenders: number | null;
+  recent7dSucceeded: number | null;
+  recent7dFailed: number | null;
+  totalUsers: number | null;
+  recent7dUsers: number | null;
+  paidUsers: number | null;
+}
+
 export interface AdminQueueLoad {
   counts: AdminQueueCounts;
+  /** Live 7d / cumulative business pulse for `/admin` home. Nullable fields never invent zero. */
+  pulse: AdminHomePulse;
   /** The risk worker's health, which the home reports under "System". `null` = not a risk admin. */
   risk: AdminRiskStatus;
 }
@@ -68,7 +85,12 @@ export async function loadAdminQueues(
   const paymentEnv = defaultPaymentEnvironment(env);
 
   const oneDayAgoIso = new Date(now.getTime() - 86_400_000).toISOString();
+  const sevenDaysAgoIso = new Date(now.getTime() - 7 * 86_400_000).toISOString();
   const overdueCutoffIso = new Date(now.getTime() - BRAND_INVOICE_OVERDUE_DAYS * 86_400_000).toISOString();
+  const paymentEnvCond =
+    paymentEnv === "live"
+      ? "environment = 'live'"
+      : "environment in ('test', 'fake')";
 
   const [
     paymentsManual,
@@ -90,6 +112,9 @@ export async function loadAdminQueues(
     creatorApplications,
     formats,
     templates,
+    paymentPulse,
+    renderPulse,
+    userPulse,
   ] = await Promise.all([
     counted(() => countManualPayments(sql, paymentEnv)),
     counted(() => countRecentRenderFailures(sql, now)),
@@ -200,10 +225,86 @@ export async function loadAdminQueues(
       ready ? counted(() => countRows(sql, "select count(*)::int as n from platform_formats where status = 'submitted'")) : null,
     ),
     counted(() => countRows(sql, "select count(*)::int as n from prompt_items where status = 'pending'")),
+    (async () => {
+      try {
+        const { rows } = await sql.query<Record<string, number | string | null>>(
+          `select
+             count(*) filter (where status = 'paid' and coalesce(approved_at, created_at) >= $1::timestamptz)::int as recent_cnt,
+             coalesce(sum(amount_krw) filter (where status = 'paid' and coalesce(approved_at, created_at) >= $1::timestamptz), 0)::bigint as recent_krw,
+             count(*) filter (where status = 'paid')::int as total_cnt,
+             coalesce(sum(amount_krw) filter (where status = 'paid'), 0)::bigint as total_krw,
+             count(distinct user_id) filter (where status = 'paid')::int as paid_users
+           from billing_payments
+           where payment_type = 'NORMAL' and ${paymentEnvCond}`,
+          [sevenDaysAgoIso],
+        );
+        const r = rows[0] ?? {};
+        return {
+          recent7dPaidCount: Number(r.recent_cnt ?? 0),
+          recent7dPaidKrw: Number(r.recent_krw ?? 0),
+          totalPaidCount: Number(r.total_cnt ?? 0),
+          totalPaidKrw: Number(r.total_krw ?? 0),
+          paidUsers: Number(r.paid_users ?? 0),
+        };
+      } catch {
+        return null;
+      }
+    })(),
+    (async () => {
+      try {
+        const { rows } = await sql.query<Record<string, number | string | null>>(
+          `select
+             count(*) filter (where created_at >= $1::timestamptz)::int as recent_total,
+             count(*) filter (where status = 'succeeded' and created_at >= $1::timestamptz)::int as recent_ok,
+             count(*) filter (where status = 'failed' and created_at >= $1::timestamptz)::int as recent_failed
+           from render_jobs`,
+          [sevenDaysAgoIso],
+        );
+        const r = rows[0] ?? {};
+        return {
+          recent7dRenders: Number(r.recent_total ?? 0),
+          recent7dSucceeded: Number(r.recent_ok ?? 0),
+          recent7dFailed: Number(r.recent_failed ?? 0),
+        };
+      } catch {
+        return null;
+      }
+    })(),
+    (async () => {
+      try {
+        const { rows } = await sql.query<Record<string, number | string | null>>(
+          `select
+             count(*)::int as total_users,
+             count(*) filter (where created_at >= $1::timestamptz)::int as recent_users
+           from profiles`,
+          [sevenDaysAgoIso],
+        );
+        const r = rows[0] ?? {};
+        return {
+          totalUsers: Number(r.total_users ?? 0),
+          recent7dUsers: Number(r.recent_users ?? 0),
+        };
+      } catch {
+        return null;
+      }
+    })(),
   ]);
 
   return {
     risk,
+    pulse: {
+      environment: paymentEnv,
+      recent7dPaidKrw: paymentPulse?.recent7dPaidKrw ?? null,
+      recent7dPaidCount: paymentPulse?.recent7dPaidCount ?? null,
+      totalPaidKrw: paymentPulse?.totalPaidKrw ?? null,
+      totalPaidCount: paymentPulse?.totalPaidCount ?? null,
+      recent7dRenders: renderPulse?.recent7dRenders ?? null,
+      recent7dSucceeded: renderPulse?.recent7dSucceeded ?? null,
+      recent7dFailed: renderPulse?.recent7dFailed ?? null,
+      totalUsers: userPulse?.totalUsers ?? null,
+      recent7dUsers: userPulse?.recent7dUsers ?? null,
+      paidUsers: paymentPulse?.paidUsers ?? null,
+    },
     counts: {
       paymentsManual,
       renderFailures,

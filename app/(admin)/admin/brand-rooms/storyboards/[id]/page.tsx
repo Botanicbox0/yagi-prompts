@@ -41,7 +41,7 @@ export default async function AdminStoryboard({
   const back = storyboardAdminHref(board.id);
   const draft = board.status === "draft";
   return (
-    <AdminShell dict={dict.admin} locale={locale} active="brandWorkspace">
+    <AdminShell dict={dict.admin} locale={locale} active="brandRooms">
       <OutcomeBanner
         dict={dict.admin}
         ok={typeof search.ok === "string" ? search.ok : undefined}

@@ -89,6 +89,8 @@ describe('render board read model', () => {
     expect(byId.rows.map((row) => row.id)).toEqual([ids.done]);
     const bySlug = await loadRenderBoard(h.sql, renderBoardFilter({ q: 'NEON-ALLEY' }), NOW);
     expect(bySlug.total).toBe(5);
+    const byUserIdPrefix = await loadRenderBoard(h.sql, renderBoardFilter({ q: OWNER.slice(0, 8) }), NOW);
+    expect(byUserIdPrefix.total).toBe(5);
     const byName = await loadRenderBoard(h.sql, renderBoardFilter({ q: FIXTURE_USERS.free.displayName }), NOW);
     expect(byName.total).toBe(5);
     const wildcard = await loadRenderBoard(h.sql, renderBoardFilter({ q: '%' }), NOW);

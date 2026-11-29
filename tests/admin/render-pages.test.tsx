@@ -64,6 +64,8 @@ describe('render board and payment check screens', () => {
     expect(markup).toContain('href="/admin/renders?status=failed"');
     expect(markup).toContain(`href="/admin/renders/${paid}"`);
     expect(markup).toContain(ko.renders.kinds.payment);
+    expect(markup).toContain(`href="/admin/payments?q=${paymentId.slice(0, 8)}"`);
+    expect(markup).toContain('3,900원');
     expect(markup).toContain(FIXTURE_USERS.free.displayName);
     expect(markup).not.toContain('private/');
     expect(markup).not.toContain(FIXTURE_USERS.free.email);
@@ -96,6 +98,8 @@ describe('render board and payment check screens', () => {
     expect(markup).toContain(`/api/admin/renders/${paid}/media?kind=input`);
     expect(markup).toContain('data-admin-render-feedback-message');
     expect(markup).toContain('원본이랑 얼굴이 달라 보여요');
+    expect(markup).toContain('data-admin-render-feedback-actions');
+    expect(markup).toContain('name="_op" value="renderFeedback.status"');
     expect(markup).not.toContain('private/');
     expect(markup).not.toContain('content/prompt/');
     expect(markup).not.toContain(FIXTURE_USERS.free.email);
