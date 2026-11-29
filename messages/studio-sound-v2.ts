@@ -1,13 +1,12 @@
 /**
- * Sound Studio composer v2 copy (CONTRACT-v2 §A, B4 draft wording).
+ * Sound Studio composer v2 copy (CONTRACT-v2 §A, B6 Gemma 4 2-pass polished).
  *
  * Wired into the dictionaries as `studioSoundV2` and passed to the client ONLY when
  * `brandSoundComposerV2For(organizationId)` is open. Closed organizations never receive it, and
  * `messages/studio-sound.ts` remains untouched.
  *
- * Every string here is a draft for the later B6 wording pass. Customer-facing strings name only the
- * three models (`Suno v6`, `Suno v6 Wild`, `MiniMax Music 3.0`) and `Prompt Architect` — never any
- * vendor, engine, or internal identifier.
+ * Customer-facing strings name only the three models (`Suno v6`, `Suno v6 Wild`,
+ * `MiniMax Music 3.0`) and `Prompt Architect` — never any vendor, engine, or internal identifier.
  */
 export const studioSoundV2En = {
   mode: {
@@ -171,22 +170,22 @@ export const studioSoundV2Ko: StudioSoundV2Copy = {
   },
   models: {
     label: '모델',
-    menuTitle: '모델 고르기',
+    menuTitle: '모델 선택',
     infoLabel: '{name} 설명 보기',
     sunoV6: {
       name: 'Suno v6',
       oneLiner: '안정적인 보컬과 편곡 · 2곡 (MP3)',
-      tip: '설명이나 가사·스타일로 2개의 MP3 버전을 만들어요.',
+      tip: '설명이나 가사, 스타일을 바탕으로 MP3 2곡을 만들어요.',
     },
     sunoV6Wild: {
       name: 'Suno v6 Wild',
       oneLiner: '실험적인 편곡과 전개 · 2곡 (MP3)',
-      tip: '더 과감한 편곡과 멜로디를 시도해요. 2개의 MP3 버전을 만들어요.',
+      tip: '더 과감한 편곡과 멜로디를 시도하며 MP3 2곡을 만들어요.',
     },
     minimaxMusic3: {
       name: 'MiniMax Music 3.0',
       oneLiner: '최대 75초 길이 지정 · 1곡 (WAV)',
-      tip: '1~75초 사이로 길이를 지정하고 1곡의 WAV 파일을 만들어요.',
+      tip: '1~75초 사이로 길이를 지정해 WAV 파일 1곡을 만들어요.',
     },
   },
   simple: {
@@ -212,7 +211,7 @@ export const studioSoundV2Ko: StudioSoundV2Copy = {
     helperSubmit: '가사 쓰기',
     helperDrafting: '쓰는 중…',
     helperClose: '닫기',
-    minimaxTagNote: '이 모델은 [Verse], [Chorus] 같은 태그 줄에 추가 설명 없이 태그만 적어요.',
+    minimaxTagNote: '이 모델은 [Verse], [Chorus] 같은 태그 줄에 추가 설명 없이 태그만 적어 주세요.',
     toggleCard: '가사 카드 접기·펼치기',
   },
   styles: {
@@ -261,7 +260,7 @@ export const studioSoundV2Ko: StudioSoundV2Copy = {
   },
   titleField: {
     label: '곡 제목 (선택)',
-    placeholder: '비워 두면 자동으로 이름을 붙어요',
+    placeholder: '비워 두면 자동으로 이름을 붙여요',
   },
   footer: {
     clear: '입력 지우기',
@@ -275,10 +274,10 @@ export const studioSoundV2Ko: StudioSoundV2Copy = {
     createLabel: '{credits}크레딧으로 만들기',
   },
   errors: {
-    lyricsDraftFailed: '가사 초안을 만들지 못해 멈췄어요. 크레딧은 빠지지 않았어요.',
-    designFailed: '지금은 설계하지 못했어요. 적은 문장 그대로 만들 수 있어요.',
+    lyricsDraftFailed: '가사 초안을 만들지 못했어요. 크레딧은 사용되지 않았어요.',
+    designFailed: '지금은 설계할 수 없어요. 적어 주신 문장 그대로 만들 수 있어요.',
     draftNeedTopic: '먼저 주제나 음악 설명을 적어 주세요.',
-    overLimit: '이 모델에서 보낼 수 있는 글자 수를 넘었어요. 조금 줄여 주세요.',
+    overLimit: '이 모델의 글자 수 제한을 넘었어요. 내용을 조금 줄여 주세요.',
   },
   attach: {
     rowLabel: '참고 자료',
@@ -297,19 +296,19 @@ export const studioSoundV2Ko: StudioSoundV2Copy = {
     inspoEmpty: '음악 보관함에 선택할 곡이 아직 없어요.',
     inspoLimit: '인스포는 최대 3곡까지 붙일 수 있어요.',
     inspoCount: '{count} / 3곡 선택',
-    inspoReady: '이 곡의 스타일 방향을 그대로 참고해요',
+    inspoReady: '이 곡의 스타일 방향을 참고해요',
     reading: '음악 특징을 읽는 중…',
     readingVoice: '보이스 특징을 읽는 중…',
-    readFailed: '파일을 읽지 못했어요. 빼고 그대로 만들 수 있어요.',
+    readFailed: '파일을 읽지 못했어요. 이 파일 없이도 만들 수 있어요.',
     uploadFailed: '파일을 올리지 못했어요. 형식과 용량을 확인해 주세요.',
     retry: '다시 읽기',
     remove: '{name} 빼기',
     audioTruthLabel: '오디오 참고 방식 안내',
     audioTruthTip: '음원 파일 자체는 음악 모델에 보내지 않고, 음악적 특징만 읽어 스타일 방향에 반영해요.',
     voiceTruthLabel: '보이스 참고 방식 안내',
-    voiceTruthTip: '올린 목소리와 같은 목소리로 부르지는 않아요. 음역, 음색, 창법 특징만 글로 읽어 반영해요.',
+    voiceTruthTip: '올린 목소리와 똑같이 부르지는 않아요. 음역, 음색, 창법 특징만 읽어 반영해요.',
     inspoTruthLabel: '인스포 참고 방식 안내',
-    inspoTruthTip: '스튜디오에서 만든 곡은 추가 분석 없이 스타일 방향만 참고하며, 제목과 가사는 가져오지 않아요.',
+    inspoTruthTip: '스튜디오에서 만든 곡은 추가 분석 없이 저장된 스타일 방향만 참고하며, 제목과 가사는 가져오지 않아요.',
     pickerClose: '닫기',
     madeTrackBadge: '스튜디오 곡',
     uploadedTrackBadge: '올린 파일',

@@ -13,7 +13,6 @@
  * the floating dock and the one overlay. One accent-filled button on the screen: 만들기 when the composer is
  * there, else the open row's main action (TASTE 19); with the composer, the row's main action is ink-filled.
  */
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import { createStudioApi, isFailure, measureInBrowser } from '@/components/brand-studio/api';
 import { newRequestId } from '@/components/brand-studio/copy';
@@ -38,11 +37,14 @@ import { StudioAllowanceNotice } from '../studio-allowance-notice';
 import { MusicComposer, type ComposerDesign, type ComposerHandle, type ComposerInput, type LyricsDraftRequest } from './composer';
 import { SendToVideoDialog, type SendTarget } from './send-dialog';
 import { PendingRow, TrackRow, type RowActions } from './track-row';
-import type { ComposerV2Handle, soundMusicV2CreateInput, soundMusicV2DesignInput } from './v2/music-composer-v2';
+import {
+  MusicComposerV2,
+  SoundStudioV2Split,
+  type ComposerV2Handle,
+  type soundMusicV2CreateInput,
+  type soundMusicV2DesignInput,
+} from './v2/music-composer-v2';
 import s from './sound.module.css';
-
-const DynamicSoundStudioV2Split = dynamic(() => import('./v2/music-composer-v2').then((m) => m.SoundStudioV2Split));
-const DynamicMusicComposerV2 = dynamic(() => import('./v2/music-composer-v2').then((m) => m.MusicComposerV2));
 
 export interface SoundStudioProps {
   organizationId: string;
@@ -932,9 +934,9 @@ export function SoundStudio(props: SoundStudioProps) {
       ) : null}
 
       {v2Active && v2Copy ? (
-        <DynamicSoundStudioV2Split
+        <SoundStudioV2Split
           composer={
-            <DynamicMusicComposerV2
+            <MusicComposerV2
               composerRef={v2Composer}
               organizationId={organizationId}
               brandProjectId={openBrandProjectId}
