@@ -80,9 +80,9 @@ function laneResolution(resolution: string | undefined): '720p' | '1080p' | null
   return value === '720p' || value === '1080p' ? value : null;
 }
 
-/** The charge when Sunra reports none: the token formula for this length and resolution, with the fee. */
-function estimatedBookedUsd(resolution: '720p' | '1080p', seconds: number): number {
-  return sunraBookedUsd(estimateSeedanceUsd({ resolution, seconds, referenceVideoSeconds: 0 }));
+/** The charge when Sunra reports none: the token formula for this length, video refs, and resolution, with the fee. */
+function estimatedBookedUsd(resolution: '720p' | '1080p', seconds: number, referenceVideoSeconds = 0): number {
+  return sunraBookedUsd(estimateSeedanceUsd({ resolution, seconds, referenceVideoSeconds }));
 }
 
 function refuse(message: string): RenderFailure {
@@ -241,20 +241,37 @@ export async function startSunraRender(
   } else {
     const resolution = laneResolution(input.resolution);
     if (resolution === null) throw refuse(`the Sunra lane renders 720p or 1080p, not ${String(input.resolution)}`);
-    if (input.references.some((reference) => reference.type !== 'image')) throw refuse('the Sunra lane sends reference images only');
-    const images = input.references.map((reference) => reference.url);
+    const images: string[] = [];
+    const videos: string[] = [];
+    const audios: string[] = [];
+    for (const reference of input.references) {
+      const type: unknown = reference.type;
+      if (type === 'image') images.push(reference.url);
+      else if (type === 'video') videos.push(reference.url);
+      else if (type === 'audio') audios.push(reference.url);
+      else throw refuse(`Seedance takes image, video or audio references, not ${JSON.stringify(type ?? null)}`);
+    }
 
-    const prompt = toSunraReferenceSyntax(input.prompt, images.length);
-    const missing = unattachedReferences(prompt, images.length);
+    const counts = { images: images.length, videos: videos.length, audios: audios.length };
+    const prompt = toSunraReferenceSyntax(input.prompt, counts);
+    const missing = unattachedReferences(prompt, counts);
     if (missing.length) throw refuse(`the prompt names ${missing.join(', ')} that this request does not carry`);
 
     try {
-      request = seedanceReferenceRequest({ prompt, resolution, ratio: input.aspect, seconds, referenceImages: images });
+      request = seedanceReferenceRequest({
+        prompt,
+        resolution,
+        ratio: input.aspect,
+        seconds,
+        referenceImages: images,
+        ...(videos.length ? { referenceVideos: videos } : {}),
+        ...(audios.length ? { referenceAudios: audios } : {}),
+      });
     } catch (error) {
       if (error instanceof SeedanceRequestError) throw refuse(error.message);
       throw error;
     }
-    estimateUsd = estimatedBookedUsd(resolution, seconds);
+    estimateUsd = estimatedBookedUsd(resolution, seconds, input.referenceVideoSeconds ?? 0);
   }
 
   let id: string;
@@ -279,6 +296,7 @@ export interface SunraPollArgs {
   model?: VideoModelKey;
   seconds: number;
   resolution?: string;
+  referenceVideoSeconds?: number;
   /** Called once Sunra reports success, before the film is downloaded (the wait's "마무리"). Must not throw. */
   onProviderDone?: () => Promise<void>;
 }
@@ -304,7 +322,8 @@ async function failCharged(deps: SunraRenderDeps, taskId: string, failure: Rende
 export async function pollSunraRender(taskId: string, args: SunraPollArgs, deps: SunraRenderDeps): Promise<VideoPoll> {
   const model: SunraLaneModel = args.model === 'magi-2' ? 'magi-2' : SUNRA_LANE_MODEL;
   const resolution: '720p' | '1080p' = model === 'magi-2' ? '1080p' : (laneResolution(args.resolution) ?? '720p');
-  const estimate = model === 'magi-2' ? sunraBookedUsd(estimateMagi2Usd(args.seconds)) : estimatedBookedUsd(resolution, args.seconds);
+  const refVideoSec = args.referenceVideoSeconds ?? 0;
+  const estimate = model === 'magi-2' ? sunraBookedUsd(estimateMagi2Usd(args.seconds)) : estimatedBookedUsd(resolution, args.seconds, refVideoSec);
 
   // The caller's marker: the submit was sent (or about to be) and its answer is not on the row yet.
   if (taskId.startsWith(SUNRA_DISPATCH_PREFIX)) {
@@ -381,7 +400,7 @@ export async function pollSunraRender(taskId: string, args: SunraPollArgs, deps:
   if (file.bytes.byteLength === 0) return { status: 'pending' };
 
   if (billed !== null) {
-    const guard = evaluateSunraPriceGuardrail({ model, resolution, seconds: args.seconds, actualBilledUsd: billed });
+    const guard = evaluateSunraPriceGuardrail({ model, resolution, seconds: args.seconds, referenceVideoSeconds: refVideoSec, actualBilledUsd: billed });
     if (!guard.withinGuardrail) {
       const reason = guard.alert?.reason === 'no_baseline'
         ? `no pinned price baseline for ${model} ${resolution} (${args.seconds}s billed $${billed})`

@@ -49,7 +49,9 @@ import { Field, INPUT, LABEL, OpForm } from '@/components/admin/chrome';
 import { StatusPill } from '@/components/admin/patterns';
 import { MediaDrop, type MediaDropLabels } from '@/components/admin/media-drop';
 import { AdminPosterFrame } from '@/components/admin/poster-frame';
+import { TemplateReferenceAssets } from '@/components/admin/template-reference-assets';
 import { useCaseLabel } from '@/components/prompts/labels';
+import { totalReferenceVideoSeconds, type PromptFixedReference, type StudioReferenceAsset } from '@/lib/renders/studio-reference-contract';
 
 /**
  * The prompt editor's field list, extracted so THREE screens can share one truth (2026-08-15).
@@ -180,7 +182,7 @@ export function StagedMedia({ row, dict }: { row: PromptRow; dict: Dict }) {
  * to the price fields so a price is never set blind. A proposal only: it writes nothing and blocks
  * nothing; the warning fires below the band's lower edge (images cost × 1.10, films a 5% margin).
  */
-function CostFloorNote({ row, dict }: { row: PromptRow | null; dict: Dict }) {
+function CostFloorNote({ row, dict, referenceVideoSeconds = 0 }: { row: PromptRow | null; dict: Dict; referenceVideoSeconds?: number }) {
   if (!row) return null;
   const a = dict.admin;
   // An image's cost is its ENGINE's, not a duration: each model has its own official per-image
@@ -204,7 +206,7 @@ function CostFloorNote({ row, dict }: { row: PromptRow | null; dict: Dict }) {
   const only1080 = is1080pOnlyTemplate(row);
   const engine = row.engine && isVideoEngine(row.engine) ? row.engine : null;
   const { model, seconds } = videoModelForEngine(engine, row.runtimeSeconds);
-  const q1080 = costFloor({ model, resolution: '1080p', seconds, aspect: row.aspectDefault ?? '9:16' });
+  const q1080 = costFloor({ model, resolution: '1080p', seconds, aspect: row.aspectDefault ?? '9:16', referenceVideoSeconds });
   if (!q1080) return null;
   const film = (providerUsd: number, level?: 'min') => baseKrw({ medium: 'video', providerUsd }, level);
   const p1080 = film(q1080.providerUsd);
@@ -217,7 +219,7 @@ function CostFloorNote({ row, dict }: { row: PromptRow | null; dict: Dict }) {
       </p>
     );
   }
-  const q720 = costFloor({ model, resolution: '720p', seconds, aspect: row.aspectDefault ?? '9:16' });
+  const q720 = costFloor({ model, resolution: '720p', seconds, aspect: row.aspectDefault ?? '9:16', referenceVideoSeconds });
   if (!q720) return null;
   const p720 = film(q720.providerUsd);
   const below = (row.priceKrw > 0 && row.priceKrw < film(q720.providerUsd, 'min')) || (row.price1080Krw > 0 && row.price1080Krw < film(q1080.providerUsd, 'min'));
@@ -313,7 +315,16 @@ export function LockBlockRefusalNote({ detail, dict }: { detail: string | undefi
   return <LockRefusalNotice lines={lines} className="mt-3 rounded-[10px] border border-accent px-3.5 py-2.5 text-[13px] text-accent" />;
 }
 
-export function PromptFields({ row, dict, look, recipeTemplate = false, magi2Open = false }: {
+export function PromptFields({
+  row,
+  dict,
+  look,
+  recipeTemplate = false,
+  magi2Open = false,
+  fixedReferences = [],
+  reusableReferences = [],
+  referencesSchemaReady = false,
+}: {
   row: PromptRow | null;
   dict: Dict;
   /**
@@ -329,10 +340,14 @@ export function PromptFields({ row, dict, look, recipeTemplate = false, magi2Ope
   recipeTemplate?: boolean;
   /** Whether TWINGS_PERSONAL_MAGI2 && TWINGS_PERSONAL_SUNRA_FACES are on in the server environment. */
   magi2Open?: boolean;
+  fixedReferences?: PromptFixedReference[];
+  reusableReferences?: StudioReferenceAsset[];
+  referencesSchemaReady?: boolean;
 }) {
   const a = dict.admin;
   const existing = row === null ? {} : parsePromptMedia(row.media);
   const creating = row === null;
+  const refVideoSeconds = totalReferenceVideoSeconds(fixedReferences);
   // Create-only: the two things `prompt.create` refuses without (a use case, a poster) say so up front.
   const labels = mediaDropLabels(a);
   if (creating) labels.posterHeading = `${a.fieldPromptPoster} · ${a.requiredMark}`;
@@ -416,6 +431,19 @@ export function PromptFields({ row, dict, look, recipeTemplate = false, magi2Ope
         />
       </Field>
       <TemplateLocksNote promptText={row?.promptText ?? null} cast={row?.cast ?? null} recipeTemplate={recipeTemplate} dict={dict} />
+
+      {!recipeTemplate && (
+        <TemplateReferenceAssets
+          initialItems={fixedReferences}
+          initialReusable={reusableReferences}
+          schemaReady={referencesSchemaReady}
+          initialMedium={row?.medium ?? 'video'}
+          initialCast={row?.cast ?? 'solo'}
+          initialEngine={row?.engine ?? null}
+          initialPrompt={row?.promptText ?? ''}
+          labels={a.fixedReferences}
+        />
+      )}
 
       <details open={row !== null} className="border border-hairline p-3">
         <summary className="cursor-pointer font-label text-eyebrow">{a.promptOptionalDetails}</summary>
@@ -522,7 +550,7 @@ export function PromptFields({ row, dict, look, recipeTemplate = false, magi2Ope
           <input type="number" name="price1080Krw" min={0} step={100} defaultValue={row?.price1080Krw ?? 0} className={INPUT} />
         </Field>
       </div>
-      <CostFloorNote row={row} dict={dict} />
+      <CostFloorNote row={row} dict={dict} referenceVideoSeconds={refVideoSeconds} />
 
       {/* docs/TEMPLATES-IA.md §7 — the engine and the aspect the make step opens in. Both lists are
           the union across media; the operation refuses a pairing that does not match the output. */}
@@ -765,9 +793,11 @@ export function PromptCard({
 export function TemplateSpecSummaryCard({
   row,
   dict,
+  referenceVideoSeconds = 0,
 }: {
   row: PromptRow;
   dict: Dict;
+  referenceVideoSeconds?: number;
 }) {
   const a = dict.admin;
   const p = dict.adminConsole.prompts;
@@ -803,12 +833,14 @@ export function TemplateSpecSummaryCard({
       resolution: '720p',
       seconds,
       aspect: row.aspectDefault ?? '9:16',
+      referenceVideoSeconds,
     });
     const q1080 = costFloor({
       model,
       resolution: '1080p',
       seconds,
       aspect: row.aspectDefault ?? '9:16',
+      referenceVideoSeconds,
     });
     if (q720) {
       cost720Usd = q720.providerUsd;

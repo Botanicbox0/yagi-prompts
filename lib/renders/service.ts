@@ -20,7 +20,7 @@ import { getTossGateway, type TossGateway } from '@/lib/billing/toss-gateway';
 import { addTossReport, billingErrorCode, emptyTossReport, logBilling, reconcileTossPayments, renderPaymentStatus, type TossReconcileReport } from '@/lib/billing/toss-service';
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
-import { aspectsForMedium, engineProvider, isEngineId, isImageAspect, isImageEngine, isVideoAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
+import { aspectsForMedium, engineProvider, isEngineId, isImageAspect, isImageEngine, isSunraEngine, isVideoAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
 import { loadPromptById, loadPromptBySlug, type PromptRow } from '@/lib/prompts/repo';
 import { isForSale } from '@/lib/twings/products';
 import { DEFAULT_CREATOR_RESOLUTION, isCreatorResolution, renderResolution, renderableResolution, type CreatorResolution } from '@/lib/twings/resolution';
@@ -44,7 +44,8 @@ import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/l
 import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { toNativeIapOs } from '@/lib/mobile/iap/verify';
 import { readMakerFile } from '@/lib/recipes/assets';
-import { fixedVideoReferenceUrls } from './template-references';
+import { totalReferenceVideoSeconds } from './studio-reference-contract';
+import { loadRenderJobReferences, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
 import type { RenderNotifier } from './notify';
 import { buildRenderPrompt } from './prompt';
 import {
@@ -796,16 +797,35 @@ async function renderNow(
       })
     : prompt.text;
 
+  const fixed = await resolveTemplateFixedReferences(deps.sql, template.id, deps.siteUrl);
+  if (fixed.source === 'db') {
+    await snapshotRenderJobReferences(deps.sql, job.id, fixed.items);
+  }
+
   if (job.medium === 'image') {
     if (!isImageEngine(job.engine) || !isImageAspect(job.aspect)) throw new RenderFailure('engine_error', `unknown image engine/aspect ${job.engine} ${job.aspect}`, false);
+    const fixedImageRefs: StepReference[] = [];
+    if (fixed.source === 'db') {
+      for (const item of fixed.items) {
+        if (item.kind !== 'image') continue;
+        const bytes = await deps.store.read(item.storageKey);
+        const mime: RenderPhoto['mime'] =
+          item.mime === 'image/png' || item.mime === 'image/webp' ? item.mime : 'image/jpeg';
+        fixedImageRefs.push({ kind: 'bytes', bytes, mime });
+      }
+    }
     const customImageRefs: StepReference[] = customSlots
       .map((slot) => slotFiles[slot])
       .filter((f): f is RenderPhoto & { key: string } => Boolean(f))
       .map((f) => ({ kind: 'bytes', bytes: f.bytes, mime: f.mime }));
-    const imageReferences: StepReference[] | undefined =
-      customImageRefs.length > 0 && photo !== null
-        ? [{ kind: 'bytes', bytes: photo.bytes, mime: photo.mime }, ...customImageRefs]
-        : undefined;
+    const hasExtra = fixedImageRefs.length > 0 || customImageRefs.length > 0;
+    const imageReferences: StepReference[] | undefined = hasExtra
+      ? [
+          ...(photo !== null ? [{ kind: 'bytes' as const, bytes: photo.bytes, mime: photo.mime }] : []),
+          ...fixedImageRefs,
+          ...customImageRefs,
+        ]
+      : undefined;
     const output = await runImageRender(
       { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, photo, assetId, ...(imageReferences ? { references: imageReferences } : {}) },
       deps.engines ?? {},
@@ -830,17 +850,53 @@ async function renderNow(
     const url = await deps.store.url(file.key, 30 * 60);
     customVideoUrls.push(url ?? `data:${file.mime};base64,${Buffer.from(file.bytes).toString('base64')}`);
   }
-  const referenceUrls = [
-    ...fixedVideoReferenceUrls(template.id, deps.siteUrl),
-    ...await campaignRenderReferenceUrls(deps.sql, deps.store, job.id),
-    ...customVideoUrls,
-  ];
+  let fixedVideoRefs: Array<{ type: 'image' | 'video' | 'audio'; url: string }> | undefined;
+  let referenceVideoSeconds = 0;
+  let referenceUrls: string[] = [];
+  if (fixed.source === 'db') {
+    fixedVideoRefs = [];
+    for (const item of fixed.items) {
+      const signed = await deps.store.url(item.storageKey, 30 * 60);
+      if (item.kind === 'image') {
+        const imgUrl =
+          signed ?? `data:${item.mime};base64,${Buffer.from(await deps.store.read(item.storageKey)).toString('base64')}`;
+        fixedVideoRefs.push({ type: 'image', url: imgUrl });
+      } else {
+        if (!signed) {
+          throw new RenderFailure('engine_error', `fixed ${item.kind} reference needs a storage URL the provider can fetch`, false);
+        }
+        fixedVideoRefs.push({ type: item.kind, url: signed });
+      }
+    }
+    for (const url of [...await campaignRenderReferenceUrls(deps.sql, deps.store, job.id), ...customVideoUrls]) {
+      fixedVideoRefs.push({ type: 'image', url });
+    }
+    referenceVideoSeconds = totalReferenceVideoSeconds(fixed.items);
+  } else {
+    referenceUrls = [
+      ...fixed.urls,
+      ...await campaignRenderReferenceUrls(deps.sql, deps.store, job.id),
+      ...customVideoUrls,
+    ];
+  }
   const dispatch = await claimCampaignDispatch(deps.sql, job.id, job.attempts, now);
   if (dispatch.campaign && !dispatch.claimed) { report.waiting += 1; return; }
+  const sunraDirectRefs = isSunraEngine(job.engine)
+    ? [
+        ...(job.inputKey ? [{ type: 'image' as const, url: (await deps.store.url(job.inputKey, 30 * 60)) ?? '' }] : []),
+        ...(fixedVideoRefs ?? referenceUrls.map((url) => ({ type: 'image' as const, url }))),
+      ].filter((item) => item.url.length > 0)
+    : null;
   try {
   const started = await startVideoRender(
-    { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, seconds: prepared?.seconds ?? template.runtimeSeconds ?? 5, photo, assetId,
-      fixedReferenceUrls: referenceUrls,
+    { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, seconds: prepared?.seconds ?? template.runtimeSeconds ?? 5,
+      photo: sunraDirectRefs ? null : photo,
+      assetId: sunraDirectRefs ? null : assetId,
+      ...(sunraDirectRefs
+        ? { references: sunraDirectRefs, referenceVideoSeconds }
+        : fixedVideoRefs
+          ? { fixedReferences: fixedVideoRefs, referenceVideoSeconds }
+          : { fixedReferenceUrls: referenceUrls }),
       resolution: renderResolution(job.resolution),
       ...(deps.callbackUrl ? { callbackUrl: deps.callbackUrl } : {}) },
     deps.engines ?? {},
@@ -897,8 +953,10 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
     const effectiveRecipe = recipe?.recipe ? sliceCarouselRecipe(recipe.recipe, job.selectedFrames) : null;
     const film = effectiveRecipe ? primaryStep(effectiveRecipe) : null;
     const { model, seconds } = videoModelFor(job.engine, film?.kind === 'video' ? film.params.duration : request?.runtime_seconds ?? template?.runtimeSeconds ?? 5);
+    const snapRefs = await loadRenderJobReferences(deps.sql, job.id).catch(() => []);
+    const referenceVideoSeconds = totalReferenceVideoSeconds(snapRefs);
     const polled = await pollVideoRender(
-      { taskId: job.providerTaskId, model, seconds, resolution: renderResolution(job.resolution), aspect: job.aspect, onProviderDone: () => markRenderFinishing(deps.sql, job.id, now) },
+      { taskId: job.providerTaskId, model, seconds, resolution: renderResolution(job.resolution), aspect: job.aspect, ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}), onProviderDone: () => markRenderFinishing(deps.sql, job.id, now) },
       deps.engines ?? {},
     );
     if (polled.status === 'pending') {

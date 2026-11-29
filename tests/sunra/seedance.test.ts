@@ -87,6 +87,12 @@ describe('toSunraReferenceSyntax', () => {
     );
   });
 
+  it('converts attached Video N and Audio N tokens alongside Image N while keeping unattached counts untouched', () => {
+    expect(
+      toSunraReferenceSyntax('Image 1 follows Video 1 with Audio 1, ignoring Video 2 and Audio 2.', { images: 1, videos: 1, audios: 1 }),
+    ).toBe('@Image1 follows @Video1 with @Audio1, ignoring Video 2 and Audio 2.');
+  });
+
   it('LIMIT (documented): the text alone cannot tell a quoted line from a quoted reference', () => {
     // A slot token a maker put inside quotes reads exactly like dialogue once it is "Image 2", so it stays plain words.
     // engineStepPrompt always appends the identity line outside any quotes, so the person is still bound by "@ImageN".
@@ -105,6 +111,8 @@ describe('unattachedReferences', () => {
     expect(unattachedReferences('@Image1 and Image 3 dance with Video 1 and @Audio1.', 2)).toEqual(['Image 3', 'Video 1', '@Audio1']);
     expect(unattachedReferences('@Image 4 waves.', 2)).toEqual(['@Image 4']);
     expect(unattachedReferences('She says "Image 7 and Video 2".', 2)).toEqual([]);
+    expect(unattachedReferences('@Image1 @Video1 @Audio1', { images: 1, videos: 1, audios: 1 })).toEqual([]);
+    expect(unattachedReferences('@Image1 @Video2 @Audio1', { images: 1, videos: 1, audios: 1 })).toEqual(['@Video2']);
   });
 });
 

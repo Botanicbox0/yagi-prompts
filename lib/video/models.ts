@@ -135,6 +135,7 @@ export interface VideoQuoteInput {
   resolution: '480p' | '720p' | '1080p';
   seconds: number;
   aspect: string;
+  referenceVideoSeconds?: number;
 }
 
 /**
@@ -158,7 +159,13 @@ export function quoteVideo(input: VideoQuoteInput): { providerUsd: number; provi
     return { providerUsd, providerTokens: null };
   }
   if (isArkModelKey(input.model)) {
-    const quote = quoteArkVideo({ model: input.model, resolution: input.resolution, seconds: input.seconds, aspect: input.aspect });
+    const quote = quoteArkVideo({
+      model: input.model,
+      resolution: input.resolution,
+      seconds: input.seconds,
+      aspect: input.aspect,
+      ...(input.referenceVideoSeconds !== undefined ? { referenceVideoSeconds: input.referenceVideoSeconds } : {}),
+    });
     return quote === null ? null : { providerUsd: quote.providerUsd, providerTokens: quote.providerTokens };
   }
   throw new UnknownVideoEngineError(String(input.model));

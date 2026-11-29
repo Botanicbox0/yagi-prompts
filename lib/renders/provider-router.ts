@@ -14,6 +14,7 @@
 
 import { createHash } from 'node:crypto';
 import { SUNRA_TOPUP_FEE_MULTIPLIER } from '@/lib/sunra/client';
+import { estimateSeedanceUsd } from '@/lib/sunra/seedance';
 
 export const MODELARK_HARD_CONCURRENCY_LIMIT = 10 as const;
 export const MODELARK_SOFT_OVERFLOW_THRESHOLD = 8 as const;
@@ -63,8 +64,18 @@ export function expectedSunraVideoUsd(input: {
   model: SunraVideoModelId;
   resolution: '720p' | '1080p';
   seconds: number;
+  referenceVideoSeconds?: number;
   includeTopupFee?: boolean;
 }): number | null {
+  if (input.model === 'seedance-2.5' && typeof input.referenceVideoSeconds === 'number' && input.referenceVideoSeconds > 0) {
+    const raw = estimateSeedanceUsd({
+      resolution: input.resolution,
+      seconds: Math.max(1, input.seconds),
+      referenceVideoSeconds: input.referenceVideoSeconds,
+    });
+    const multiplier = input.includeTopupFee ? SUNRA_TOPUP_FEE_MULTIPLIER : 1;
+    return Math.round(raw * multiplier * 10000) / 10000;
+  }
   const row = Object.prototype.hasOwnProperty.call(SUNRA_BASE_USD_PER_SEC, input.model) ? SUNRA_BASE_USD_PER_SEC[input.model] : undefined;
   const perSec = row && Object.prototype.hasOwnProperty.call(row, input.resolution) ? row[input.resolution] : undefined;
   if (typeof perSec !== 'number' || !Number.isFinite(perSec) || perSec <= 0) return null;
@@ -96,6 +107,7 @@ export function evaluateSunraPriceGuardrail(input: {
   model: SunraVideoModelId;
   resolution: '720p' | '1080p';
   seconds: number;
+  referenceVideoSeconds?: number;
   actualBilledUsd: number;
   maxDriftRatio?: number;
   now?: Date;
@@ -105,6 +117,7 @@ export function evaluateSunraPriceGuardrail(input: {
     model: input.model,
     resolution: input.resolution,
     seconds: input.seconds,
+    referenceVideoSeconds: input.referenceVideoSeconds,
     includeTopupFee: false
   });
   const detectedAt = (input.now ?? new Date()).toISOString();

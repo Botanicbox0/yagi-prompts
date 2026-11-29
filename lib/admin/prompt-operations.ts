@@ -58,6 +58,16 @@ import { planStylingDeclaration, templateCardStyling } from '@/lib/template-dire
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
 import { promptLengthRefusal, promptLengthUpdateRefusal, type TemplateLengthInput } from '@/lib/prompts/prompt-length';
+import {
+  parseFixedReferencesJson,
+  validatePromptFixedReferences,
+  type FixedReferenceBindingInput,
+} from '@/lib/renders/studio-reference-contract';
+import {
+  loadStudioReferencesByIds,
+  replacePromptReferences,
+  studioReferencesSchemaReady,
+} from '@/lib/renders/studio-references';
 import { fail, ok, type AdminContext, type AdminOutcome } from './context';
 import * as f from './form';
 import type { AdminOperation, ParseResult } from './operations';
@@ -251,6 +261,66 @@ const NOT_FOUND_DETAIL = 'the prompt this form points at no longer exists';
 /** Every prompt mutation lands back on the moderation surface. */
 const BACK = ADMIN_PROMPTS_PATH;
 
+async function validateFixedReferencesForPrompt(
+  ctx: AdminContext,
+  args: {
+    rawJson: string;
+    medium: 'image' | 'video';
+    cast: TemplateCast;
+    engine: string | null;
+    promptText: string;
+  },
+): Promise<{ ok: true; items: FixedReferenceBindingInput[] | null } | { ok: false; detail: string }> {
+  const parsed = parseFixedReferencesJson(args.rawJson);
+  if (parsed === null) return { ok: true, items: null };
+  if (!parsed.ok) return { ok: false, detail: parsed.detail };
+
+  const ready = await studioReferencesSchemaReady(ctx.sql);
+  if (!ready) {
+    if (parsed.items.length > 0) {
+      return { ok: false, detail: 'fixedReferences: migration 0214 required' };
+    }
+    return { ok: true, items: null };
+  }
+
+  if (parsed.items.length === 0) {
+    return { ok: true, items: [] };
+  }
+
+  const assets = await loadStudioReferencesByIds(
+    ctx.sql,
+    parsed.items.map((item) => item.assetId),
+  );
+  const hydrated = [];
+  for (const item of parsed.items) {
+    const asset = assets.get(item.assetId);
+    if (!asset) {
+      return { ok: false, detail: `fixedReferences: unknown or archived asset ${item.assetId}` };
+    }
+    hydrated.push({
+      assetId: asset.id,
+      kind: asset.kind,
+      role: item.role ?? asset.role,
+      label: asset.label,
+      containsPerson: asset.containsPerson,
+      durationSeconds: asset.durationSeconds,
+      reusable: asset.reusable,
+    });
+  }
+
+  const check = validatePromptFixedReferences({
+    medium: args.medium,
+    cast: args.cast,
+    engine: args.engine,
+    promptText: args.promptText,
+    items: hydrated,
+  });
+  if (!check.ok) {
+    return { ok: false, detail: check.errors.join('; ') };
+  }
+  return { ok: true, items: parsed.items };
+}
+
 /**
  * Stage the posted files onto an existing media object.
  *
@@ -340,6 +410,14 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     if (length !== null) return fail('invalid', length);
     const lookRefused = await lookRefusal(ctx, look);
     if (lookRefused !== null) return fail('invalid', lookRefused);
+    const fixedRefsCheck = await validateFixedReferencesForPrompt(ctx, {
+      rawJson: f.str(form, 'fixedReferencesJson'),
+      medium: fields.medium,
+      cast: fields.cast ?? 'solo',
+      engine: fields.engine,
+      promptText: input.promptText,
+    });
+    if (!fixedRefsCheck.ok) return fail('invalid', fixedRefsCheck.detail);
     const id = randomUUID();
     const staged = await applyUploads(ctx, id, form, {});
     if (!staged.ok) return fail('upload', staged.detail);
@@ -381,6 +459,9 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     });
     // A new row is born `any` (the column default); only another style is written, and audited.
     await saveLook(ctx, { id, slug }, 'any', look);
+    if (fixedRefsCheck.items !== null) {
+      await replacePromptReferences(ctx.sql, id, fixedRefsCheck.items);
+    }
 
     ctx.revalidatePrompts?.();
     return ok('published', { detail: slug, to: BACK });
@@ -591,6 +672,14 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     const lookRefused = await lookRefusal(ctx, look);
     if (lookRefused !== null) return fail('invalid', lookRefused);
     const lookBefore = look === undefined ? 'any' : (await loadPromptLook(ctx.sql, input.id)) ?? 'any';
+    const fixedRefsCheck = await validateFixedReferencesForPrompt(ctx, {
+      rawJson: f.str(form, 'fixedReferencesJson'),
+      medium: fields.medium,
+      cast: fields.cast ?? row.cast,
+      engine: fields.engine,
+      promptText: input.promptText,
+    });
+    if (!fixedRefsCheck.ok) return fail('invalid', fixedRefsCheck.detail);
 
     const staged = await applyUploads(ctx, input.id, form, parsePromptMedia(row.media));
     if (!staged.ok) return fail('upload', staged.detail);
@@ -616,6 +705,9 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     });
     if (!saved) return fail('notFound', NOT_FOUND_DETAIL);
     await saveLook(ctx, { id: input.id, slug: input.slug }, lookBefore, look);
+    if (fixedRefsCheck.items !== null) {
+      await replacePromptReferences(ctx.sql, input.id, fixedRefsCheck.items);
+    }
 
     ctx.revalidatePrompts?.();
     // No `to` (P2-8): update, feature and visibility are in-place edits, so the form's own `_back`

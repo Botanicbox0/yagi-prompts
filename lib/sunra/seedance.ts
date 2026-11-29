@@ -28,6 +28,8 @@ export const SEEDANCE_REFERENCE_ENDPOINT = 'bytedance/seedance-2.5/reference-to-
 export const SEEDANCE_RATIOS = ['9:16', '3:4', '1:1', '4:3', '16:9', '21:9'] as const;
 /** The brand catalogue's limit for Seedance 2.5 on Sunra (`maxReferenceImages`). */
 export const SEEDANCE_MAX_REFERENCE_IMAGES = 9;
+export const SEEDANCE_MAX_REFERENCE_VIDEOS = 1;
+export const SEEDANCE_MAX_REFERENCE_AUDIOS = 3;
 /** The provider's range for one Seedance 2.5 run (whole seconds). */
 export const SEEDANCE_MIN_SECONDS = 4;
 export const SEEDANCE_MAX_SECONDS = 30;
@@ -61,7 +63,11 @@ export interface SeedanceReferenceInput {
   /** Output seconds, whole, as priced. Never clamped here: a length the price did not cover is refused. */
   seconds: number;
   /** Public https URLs, in the order the prompt names them (@Image1, @Image2, …). */
-  referenceImages: readonly string[];
+  referenceImages?: readonly string[];
+  /** Optional public https video reference URLs (@Video1). */
+  referenceVideos?: readonly string[];
+  /** Optional public https audio reference URLs (@Audio1, …). */
+  referenceAudios?: readonly string[];
 }
 
 export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpoint: string; body: Record<string, unknown> } {
@@ -71,12 +77,23 @@ export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpo
   if (!Number.isInteger(input.seconds) || input.seconds < SEEDANCE_MIN_SECONDS || input.seconds > SEEDANCE_MAX_SECONDS) {
     throw new SeedanceRequestError(`${input.seconds} seconds (whole seconds from ${SEEDANCE_MIN_SECONDS} to ${SEEDANCE_MAX_SECONDS})`);
   }
-  if (input.referenceImages.length === 0) throw new SeedanceRequestError('needs at least one reference image');
-  if (input.referenceImages.length > SEEDANCE_MAX_REFERENCE_IMAGES) throw new SeedanceRequestError(`takes at most ${SEEDANCE_MAX_REFERENCE_IMAGES} reference images`);
-  for (const url of input.referenceImages) {
+  const images = input.referenceImages ?? [];
+  const videos = input.referenceVideos ?? [];
+  const audios = input.referenceAudios ?? [];
+  if (images.length + videos.length + audios.length === 0) throw new SeedanceRequestError('needs at least one reference');
+  if (images.length > SEEDANCE_MAX_REFERENCE_IMAGES) throw new SeedanceRequestError(`takes at most ${SEEDANCE_MAX_REFERENCE_IMAGES} reference images`);
+  if (videos.length > SEEDANCE_MAX_REFERENCE_VIDEOS) throw new SeedanceRequestError(`takes at most ${SEEDANCE_MAX_REFERENCE_VIDEOS} reference video`);
+  if (audios.length > SEEDANCE_MAX_REFERENCE_AUDIOS) throw new SeedanceRequestError(`takes at most ${SEEDANCE_MAX_REFERENCE_AUDIOS} reference audios`);
+  for (const url of images) {
     if (!isPublicHttpsUrl(url)) throw new SeedanceRequestError('a reference image must be a public https URL');
   }
-  // Key for key what lib/brand-studio/provider/requests.ts `videoRequest` sends for a reference run.
+  for (const url of videos) {
+    if (!isPublicHttpsUrl(url)) throw new SeedanceRequestError('a reference video must be a public https URL');
+  }
+  for (const url of audios) {
+    if (!isPublicHttpsUrl(url)) throw new SeedanceRequestError('a reference audio must be a public https URL');
+  }
+  // Key for key what lib/brand-studio/provider/requests.ts `videoRequest` / `remixRequest` sends.
   return {
     endpoint: SEEDANCE_REFERENCE_ENDPOINT,
     body: {
@@ -87,7 +104,9 @@ export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpo
       output_format: 'mp4',
       generate_audio: true,
       ratio: input.ratio,
-      reference_images: [...input.referenceImages],
+      ...(images.length ? { reference_images: [...images] } : {}),
+      ...(videos.length ? { reference_videos: [...videos], omni_reference_task_type: 'reference' } : {}),
+      ...(audios.length ? { reference_audios: [...audios] } : {}),
     },
   };
 }
@@ -116,29 +135,39 @@ export function outsideQuotes(text: string, fn: (plain: string) => string): stri
   return out + fn(text.slice(at));
 }
 
-/** "Image 2" → "@Image2" for images 1..`images`; anything else (a higher number, "image 2", "@Image 2") is left as written. */
-export function toSunraReferenceSyntax(prompt: string, images: number): string {
+export type SunraReferenceCounts = number | { images: number; videos?: number; audios?: number };
+
+function normalizeCounts(counts: SunraReferenceCounts): { images: number; videos: number; audios: number } {
+  if (typeof counts === 'number') return { images: counts, videos: 0, audios: 0 };
+  return { images: counts.images, videos: counts.videos ?? 0, audios: counts.audios ?? 0 };
+}
+
+/** "Image 2" → "@Image2", "Video 1" → "@Video1", "Audio 1" → "@Audio1" for attached counts; others stay untouched. */
+export function toSunraReferenceSyntax(prompt: string, counts: SunraReferenceCounts): string {
+  const have = normalizeCounts(counts);
   return outsideQuotes(prompt, (plain) =>
-    plain.replace(/(?<![\w@])Image (\d+)\b/g, (match, digits: string) => {
+    plain.replace(/(?<![\w@])(Image|Video|Audio) (\d+)\b/g, (match, kind: string, digits: string) => {
       const n = Number.parseInt(digits, 10);
-      return n >= 1 && n <= images ? `@Image${n}` : match;
+      const limit = kind === 'Image' ? have.images : kind === 'Video' ? have.videos : have.audios;
+      return n >= 1 && n <= limit ? `@${kind}${n}` : match;
     }),
   );
 }
 
 /**
- * The references a prompt names, outside quotes, that a request with `images` reference images (and no video
- * or audio) does not carry: "@Image3" or "Image 3" past the count, any video or audio token. A prompt asking
- * for a missing reference still renders, is billed, and is wrong, so the caller refuses it before sending.
+ * The references a prompt names, outside quotes, that a request with `counts` references
+ * does not carry: "@Image3" or "Image 3" past the count, or an unattached Video/Audio token.
  */
-export function unattachedReferences(prompt: string, images: number): string[] {
+export function unattachedReferences(prompt: string, counts: SunraReferenceCounts): string[] {
+  const have = normalizeCounts(counts);
   const missing: string[] = [];
   outsideQuotes(prompt, (plain) => {
     for (const match of plain.matchAll(/(?<![\w@])(@(?:Image|Video|Audio) ?\d+|(?:Image|Video|Audio) \d+)\b/g)) {
       const token = match[1]!;
       const kind = /Image|Video|Audio/.exec(token)![0];
       const n = Number.parseInt(/\d+/.exec(token)![0], 10);
-      if (kind !== 'Image' || n < 1 || n > images) missing.push(token);
+      const limit = kind === 'Image' ? have.images : kind === 'Video' ? have.videos : have.audios;
+      if (n < 1 || n > limit) missing.push(token);
     }
     return plain;
   });

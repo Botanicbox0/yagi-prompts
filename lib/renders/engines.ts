@@ -312,6 +312,10 @@ export interface VideoRenderInput {
   callbackUrl?: string;
   /** Reviewed product/set references, ordered AFTER the customer's identity. Server-owned only. */
   fixedReferenceUrls?: readonly string[];
+  /** Typed fixed template references (`image | video | audio`) ordered AFTER customer identity. */
+  fixedReferences?: ReadonlyArray<{ type: 'image' | 'video' | 'audio'; url: string }>;
+  /** Total attached reference video seconds for cost estimation and Sunra price guardrails. */
+  referenceVideoSeconds?: number;
   /** What the job was bought at (render_jobs.resolution); absent = the 720p default. */
   resolution?: CreatorResolution;
   /** A recipe step's references in prompt order, replacing photo/assetId/fixedReferenceUrls. */
@@ -366,8 +370,17 @@ export async function startVideoRender(
     }
   } else if (input.assetId) content.push({ type: 'image_url', image_url: { url: assetReference(input.assetId) }, role: 'reference_image' });
   else if (input.photo) content.push({ type: 'image_url', image_url: { url: dataUrl(input.photo) }, role: 'reference_image' });
-  for (const url of input.references ? [] : input.fixedReferenceUrls ?? []) {
-    content.push({ type: 'image_url', image_url: { url }, role: 'reference_image' });
+  const extraFixed = input.references
+    ? []
+    : (input.fixedReferences ?? (input.fixedReferenceUrls ?? []).map((url) => ({ type: 'image' as const, url })));
+  for (const reference of extraFixed) {
+    content.push(
+      reference.type === 'video'
+        ? { type: 'video_url', video_url: { url: reference.url }, role: 'reference_video' }
+        : reference.type === 'audio'
+          ? { type: 'audio_url', audio_url: { url: reference.url }, role: 'reference_audio' }
+          : { type: 'image_url', image_url: { url: reference.url }, role: 'reference_image' },
+    );
   }
   try {
     const { id } = await client.createVideoTask({
@@ -408,7 +421,11 @@ async function startKlingRender(input: VideoRenderInput, deps: RenderEngineDeps)
   } else {
     if (input.assetId) throw new RenderFailure('engine_error', 'Kling takes the photo itself, not a ModelArk asset', false);
     if (input.photo) references.push({ type: 'image', url: dataUrl(input.photo) });
-    for (const url of input.fixedReferenceUrls ?? []) references.push({ type: 'image', url });
+    const extraFixed = input.fixedReferences ?? (input.fixedReferenceUrls ?? []).map((url) => ({ type: 'image' as const, url }));
+    for (const reference of extraFixed) {
+      if (reference.type === 'audio') throw new RenderFailure('engine_error', 'Kling takes image or video references only', false);
+      references.push({ type: reference.type, url: reference.url });
+    }
   }
   if (references.some((reference) => reference.url.startsWith('asset://'))) throw new RenderFailure('engine_error', 'Kling cannot read a ModelArk asset', false);
   const resolution: KlingResolution = (input.resolution ?? VIDEO_RESOLUTION) === '1080p' ? '1080p' : '720p';
@@ -427,6 +444,7 @@ export type VideoPoll =
 
 export async function pollVideoRender(args: {
   taskId: string; model: VideoModelKey; seconds: number; resolution?: CreatorResolution | '480p'; aspect?: string;
+  referenceVideoSeconds?: number;
   /** Called once the provider reports success, before the film is downloaded (the wait's "마무리"). Must not throw. */
   onProviderDone?: () => Promise<void>;
 }, deps: RenderEngineDeps = {}): Promise<VideoPoll> {
@@ -461,7 +479,7 @@ export async function pollVideoRender(args: {
     const resolution = args.resolution ?? VIDEO_RESOLUTION;
     // Public subscription quotes cover 720p/1080p. Preserve legacy 480p polling without
     // claiming a tariff or dimensions that have not been verified for that resolution.
-    const quote = resolution === '720p' || resolution === '1080p' ? quoteArkVideo({ model: args.model, resolution, seconds: args.seconds, aspect: args.aspect ?? '9:16' }) : null;
+    const quote = resolution === '720p' || resolution === '1080p' ? quoteArkVideo({ model: args.model, resolution, seconds: args.seconds, aspect: args.aspect ?? '9:16', ...(args.referenceVideoSeconds !== undefined ? { referenceVideoSeconds: args.referenceVideoSeconds } : {}) }) : null;
     const completionTokens = Number.isSafeInteger(task.completionTokens) && (task.completionTokens ?? 0) > 0 ? task.completionTokens : null;
     const costUsd = quote ? completionTokens === null ? quote.providerUsd : completionTokens * quote.providerUsd / quote.providerTokens : null;
     return { status: 'succeeded', output: { ...downloaded, provider: 'modelark', costUsd, costSource: costUsd === null ? undefined : completionTokens === null ? 'estimate' : 'provider_usage', completionTokens } };
