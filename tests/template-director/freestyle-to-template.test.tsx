@@ -166,7 +166,7 @@ describe('Make Your Own Video & Maker 80% Revenue Engine + Selective Frame Picke
     expect(html).not.toContain('크레딧');
   });
 
-  it('renders CreatorCampaignHub with 2 monetization tracks (Official Format vs Guided Custom Video) and 3-point payout checklist', () => {
+  it('renders CreatorCampaignHub with 9:16 format examples and 2 truthful audience tracks (open vs influencer)', () => {
     const html = renderToStaticMarkup(
       <CreatorCampaignHub
         locale="ko"
@@ -177,12 +177,12 @@ describe('Make Your Own Video & Maker 80% Revenue Engine + Selective Frame Picke
     );
 
     expect(html).toContain('data-creator-campaign-hub');
-    expect(html).toContain('data-campaign-monetization-tracks');
-    expect(html).toContain('data-campaign-track="format"');
-    expect(html).toContain('data-campaign-track="guided-custom"');
-    expect(html).toContain('data-campaign-guide-simulator');
-    expect(html).toContain('data-campaign-payout-checklist');
+    expect(html).toContain('data-campaign-format-preview');
+    expect(html).toContain('data-campaign-tracks');
+    expect(html).toContain('data-campaign-track="open"');
+    expect(html).toContain('data-campaign-track="influencer"');
     expect(html).toContain('200만 뷰+');
     expect(html).not.toContain('#ED1E1E');
+    expect(html).not.toMatch(/#3875c5|#3063a7|#f3f7fa|#e8eff7/i);
   });
 });
