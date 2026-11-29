@@ -9,7 +9,7 @@ import { interpolate } from "@/lib/i18n/format";
 import { formatBrandDate, formatBrandTimestamp, formatFileSize } from "./format";
 import { ProjectTabs } from './project-tabs';
 import { CampaignContracts } from './contracts';
-import { CampaignPerformance } from './performance';
+import { CampaignPerformance, type CampaignPayoutSummary } from './performance';
 import { metricProvenance, postHandle, postPresentation } from '@/lib/brands/workspace/performance';
 import { unsetDateKey } from '@/lib/brands/workspace/schedule';
 import { DecisionFields } from './decision-fields';
@@ -101,6 +101,20 @@ export function PostTable({
   );
 }
 
+export interface LinkedContestSummary {
+  id: string;
+  slug: string;
+  title: { ko: string; en: string };
+  prizeTotal: { ko: string; en: string };
+  approvedCount: number;
+  winners: Array<{
+    id: string;
+    title: string;
+    placement: number | null;
+    snsUrl: string;
+  }>;
+}
+
 export function ProjectDetail({
   project: p,
   b,
@@ -120,6 +134,8 @@ export function ProjectDetail({
   roomEntry = null,
   opsTrack = null,
   prototypeLayer = null,
+  payoutSummary = null,
+  linkedContest = null,
 }: {
   project: BrandProjectDetail;
   b: BrandCopy;
@@ -157,6 +173,8 @@ export function ProjectDetail({
   opsTrack?: string | null;
   /** Server-rendered prototype panels (`BRAND_WORKSPACE_PROTOTYPE_LAYER=on`); null/omitted by default. */
   prototypeLayer?: ProjectPrototypeSlots | null;
+  payoutSummary?: CampaignPayoutSummary | null;
+  linkedContest?: LinkedContestSummary | null;
 }) {
   // `role: "studio"` outside /admin is the TWINGS team's read-only view: it is not the customer's seat.
   const staffView = !studio && p.role === "studio";
@@ -262,7 +280,31 @@ export function ProjectDetail({
       <ProjectTabs b={b} pendingReviews={p.status === "active" ? p.contents.filter(c => c.version === newest.get(c.slotKey) && c.decision === "pending").length : 0} comments={p.messages.length} usage={usage !== null} campaign={applicants !== null} shortlist={shortlist ? shortlistCount : 0}>
       <section id="performance" className="bw-panel">
         <CampaignTimelineView timeline={campaignTimeline(p)} b={b} />
-        <CampaignPerformance project={p} b={b} locale={locale} showUnready={studio} usageCta={Boolean(usage?.eligible.some((s) => s.kind === "post"))}/>
+        <CampaignPerformance project={p} b={b} locale={locale} showUnready={studio} usageCta={Boolean(usage?.eligible.some((s) => s.kind === "post"))} {...(payoutSummary ? { payoutSummary } : {})}/>
+        {linkedContest && (
+          <div className="bw-panel" data-linked-contest={linkedContest.id} style={{ marginTop: "16px" }}>
+            <h3>{locale === "en" ? "Linked Contest Results" : "연결된 공모전 참여 현황"}</h3>
+            <p className="bw-muted">
+              {locale === "en" ? linkedContest.title.en : linkedContest.title.ko} ·{" "}
+              {locale === "en" ? linkedContest.prizeTotal.en : linkedContest.prizeTotal.ko} ·{" "}
+              {locale === "en"
+                ? `${linkedContest.approvedCount} approved entries`
+                : `승인된 출품작 ${linkedContest.approvedCount}건`}
+            </p>
+            {linkedContest.winners.length > 0 && (
+              <ul className="bw-list">
+                {linkedContest.winners.map((w) => (
+                  <li key={w.id}>
+                    <strong>{w.placement !== null ? `#${w.placement}` : (locale === "en" ? "Entry" : "출품작")}</strong> · {w.title}{" "}
+                    <a href={w.snsUrl} target="_blank" rel="noopener noreferrer">
+                      ↗
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <CreatorCampaignProgress participation={p.participation ?? []} copy={b.creatorCampaign} locale={locale} />
       </section>
       {shortlist}

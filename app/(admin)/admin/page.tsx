@@ -90,6 +90,12 @@ export default async function AdminHomePage() {
             <a href="/admin/payments" className="admin-btn">
               {c.nav.payments}
             </a>
+            <a href="/admin/meetings" className="admin-btn">
+              {dict.campaignOpsV2.admin.meetingsNav}
+            </a>
+            <a href="/admin/brand-workspace/templates" className="admin-btn">
+              {dict.campaignOpsV2.admin.templatesNav}
+            </a>
           </div>
         }
       />

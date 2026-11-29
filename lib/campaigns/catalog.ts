@@ -3,10 +3,14 @@ import type { HostKind } from '@/lib/contests/schemas';
 import { loadCampaignCounts, loadPublicCampaigns, type CampaignRow } from './repo';
 import type {
   CampaignLocalized,
+  CampaignMode,
   CampaignPlatform,
+  CampaignSelectionMode,
   CampaignStatus,
   Deliverable,
+  MeasurementMode,
   Requirements,
+  ReviewTiming,
 } from './schemas';
 
 /**
@@ -38,6 +42,13 @@ export interface CampaignCard {
   postDeadlineAt: string | null;
   requirements: Requirements;
   publishedAt: string | null;
+  campaignMode: CampaignMode;
+  selectionMode: CampaignSelectionMode;
+  participantCap: number | null;
+  reviewTiming: ReviewTiming;
+  settlementWindowDays: number;
+  measurementMode: MeasurementMode;
+  guidelines: string[];
 }
 
 export interface CampaignCatalog {
@@ -67,6 +78,13 @@ export function toCampaignCard(row: CampaignRow, slotsTaken: number): CampaignCa
     postDeadlineAt: row.postDeadlineAt,
     requirements: row.requirements,
     publishedAt: row.publishedAt,
+    campaignMode: row.campaignMode,
+    selectionMode: row.selectionMode,
+    participantCap: row.participantCap,
+    reviewTiming: row.reviewTiming,
+    settlementWindowDays: row.settlementWindowDays,
+    measurementMode: row.measurementMode,
+    guidelines: row.guidelines,
   };
 }
 

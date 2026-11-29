@@ -8,6 +8,7 @@ import { CampaignWizard, type WizardFormat } from "@/components/brand-workspace/
 import { ProjectIntakeWizard } from "@/components/brand-workspace/project-intake-wizard";
 import {
   parseAllowedIntakeTrack,
+  parseIntakeCampaignMode,
   parseIntakeFormatPreset,
   parseIntakeParticipantMix,
 } from "@/lib/brands/workspace/intake-brief";
@@ -28,9 +29,10 @@ export default async function NewBrandProject({
     start?: string | string[];
     preset?: string | string[];
     mix?: string | string[];
+    mode?: string | string[];
   }>;
 }) {
-  const [{ organizationId, track, start, preset, mix }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([searchParams, brandContext()]);
+  const [{ organizationId, track, start, preset, mix, mode }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([searchParams, brandContext()]);
   if (!sql) return <p role="alert">{b.unavailable}</p>;
   const { selection, choice, choices } = await brandScope({ sql, verifiedEmail }, viewer, organizationId);
   if (selection.state === "unavailable") return <BrandUnavailable b={b} />;
@@ -55,6 +57,7 @@ export default async function NewBrandProject({
   const validatedTrack = opsOpen ? parseAllowedIntakeTrack(track, !selfStudioClosed) : null;
   const parsedPreset = opsOpen ? parseIntakeFormatPreset(preset) : null;
   const parsedMix = opsOpen ? parseIntakeParticipantMix(mix) : null;
+  const parsedMode = opsOpen ? parseIntakeCampaignMode(mode) : null;
   const intakeCopy = dict?.intakeBrief ?? (locale === "en" ? intakeBriefEn : intakeBriefKo);
   const opsHeaderCopy =
     opsStart && validatedTrack
@@ -131,9 +134,10 @@ export default async function NewBrandProject({
           organizations={organizations.map(({ id, name }) => ({ id, name }))}
           initialTrack={opsOpen ? (validatedTrack ?? undefined) : (typeof track === "string" ? track : undefined)}
           selfStudioClosed={selfStudioClosed}
-          {...(opsStart ? { opsStart: true } : {})}
+          {...(opsStart ? { opsStart: true, opsV2Copy: { intake: dict.campaignOpsV2.intake, meetings: dict.campaignOpsV2.meetings } } : {})}
           {...(opsOpen && parsedPreset ? { initialPreset: parsedPreset } : {})}
           {...(opsOpen && parsedMix ? { initialMix: parsedMix } : {})}
+          {...(opsOpen && parsedMode ? { initialMode: parsedMode } : {})}
         />
       ) : (
         <CampaignWizard

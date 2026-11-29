@@ -55,8 +55,23 @@ export type IntakeContactChannel = (typeof INTAKE_CONTACT_CHANNELS)[number];
 export const INTAKE_PARTICIPANT_MIXES = ['influencers', 'everyday_users', 'mixed'] as const;
 export type IntakeParticipantMix = (typeof INTAKE_PARTICIPANT_MIXES)[number];
 
-export const INTAKE_SELECTION_MODES = ['brand_picks', 'studio_picks'] as const;
+export const INTAKE_SELECTION_MODES = ['brand_picks', 'studio_picks', 'open_ugc'] as const;
 export type IntakeSelectionMode = (typeof INTAKE_SELECTION_MODES)[number];
+
+export const INTAKE_CAMPAIGN_MODES = ['locked_format', 'freestyle', 'contest'] as const;
+export type IntakeCampaignMode = (typeof INTAKE_CAMPAIGN_MODES)[number];
+
+export const INTAKE_PAYOUT_MODELS = ['flat', 'hybrid', 'per_view'] as const;
+export type IntakePayoutModel = (typeof INTAKE_PAYOUT_MODELS)[number];
+
+export const INTAKE_REVIEW_TIMINGS = ['post_publish', 'pre_publish'] as const;
+export type IntakeReviewTiming = (typeof INTAKE_REVIEW_TIMINGS)[number];
+
+export function parseIntakeCampaignMode(raw: string | string[] | undefined): IntakeCampaignMode | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return null;
+  return (INTAKE_CAMPAIGN_MODES as readonly string[]).includes(val) ? (val as IntakeCampaignMode) : null;
+}
 
 export const INTAKE_FORMAT_STYLES = [
   'wearable_look',
@@ -133,6 +148,7 @@ export const IntakeBriefSchema = z
       })
       .default({ startsOn: null, dueOn: null }),
     budgetBand: z.enum(INTAKE_BUDGET_BANDS).default('undecided'),
+    budgetNote: cleanText(0, 200).optional(),
     contact: z
       .object({
         name: cleanText(1, 80),
@@ -142,10 +158,24 @@ export const IntakeBriefSchema = z
       }),
     campaign: z
       .object({
+        campaignMode: z.enum(INTAKE_CAMPAIGN_MODES).default('locked_format'),
         participantMix: z.enum(INTAKE_PARTICIPANT_MIXES).default('mixed'),
         selectionMode: z.enum(INTAKE_SELECTION_MODES).default('brand_picks'),
+        participantCap: z.number().int().min(1).max(5000).nullable().optional(),
         formatStyle: z.enum(INTAKE_FORMAT_STYLES).default('wearable_look'),
         participantScale: z.enum(INTAKE_PARTICIPANT_SCALES).default('undecided'),
+        payoutModel: z.enum(INTAKE_PAYOUT_MODELS).default('flat'),
+        baseFeeHintKrw: z.number().int().min(0).max(100_000_000).nullable().optional(),
+        viewBonusCapKrw: z.number().int().min(0).max(100_000_000).nullable().optional(),
+        settlementWindowDays: z.number().int().min(7).max(14).default(7),
+        reviewTiming: z.enum(INTAKE_REVIEW_TIMINGS).default('post_publish'),
+        freestyleGuidelines: z.array(cleanText(1, 160)).max(12).optional(),
+      })
+      .optional(),
+    templatePass: z
+      .object({
+        expectedCreators: z.number().int().min(1).max(5000).nullable().optional(),
+        usageScope: cleanText(0, 500).default(''),
       })
       .optional(),
   })

@@ -8,6 +8,7 @@ import { formatDate, interpolate, localize } from '@/lib/i18n/format';
 import { formatCampaignDateTime } from '@/lib/campaigns/dates';
 import { signInHref } from '@/lib/billing/links';
 import { loadMyCampaigns } from '@/lib/campaigns/service';
+import { listUserTemplateContracts } from '@/lib/brands/templates/service';
 import { payoutSentence } from '@/lib/campaigns/copy';
 import { MY_CAMPAIGNS_PATH, campaignHref, campaignsHref, campaignMakePath } from '@/lib/campaigns/links';
 import { renderHref } from '@/lib/renders/share';
@@ -17,7 +18,7 @@ import { AppHeader } from '@/components/app/app-header';
 import { OPEN_CAMPAIGNS_PATH } from '@/lib/influencers/rules';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { TextSwap } from '@/components/ui/text-swap';
-import { reportViewsAction, submitPostAction } from './actions';
+import { reportViewsAction, submitDraftAction, submitPostAction } from './actions';
 
 /**
  * `/campaigns/mine` — every campaign the signed-in creator applied to, each with its five-step
@@ -38,9 +39,16 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
   const [locale, viewer, query] = await Promise.all([getLocaleFromHeaders(), getViewer(), searchParams ?? Promise.resolve({} as SearchParams)]);
   const dict = getDictionary(locale);
   const c = dict.campaigns;
+  const v2c = dict.campaignOpsV2.consumer;
   const labels = campaignLabels(dict);
   const sql = await getSqlRunner();
-  const mine = viewer.userId === null || sql === null ? [] : await loadMyCampaigns({ sql }, viewer.userId);
+  const [mine, signedTemplates] =
+    viewer.userId === null || sql === null
+      ? [[], []]
+      : await Promise.all([
+          loadMyCampaigns({ sql }, viewer.userId),
+          listUserTemplateContracts(sql, viewer.userId),
+        ]);
   const linked = sql ? await linkedParticipationIds(sql, mine.map(({ application }) => application.id)) : new Set<string>();
   const ok = one(query, 'ok');
   const err = one(query, 'err');
@@ -48,10 +56,13 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
 
   const notice = (() => {
     if (ok === 'posted') return c.postSaved;
+    if (ok === 'draft') return v2c.draftWaitingBadge;
     if (ok === 'views') return c.viewsSaved;
     switch (err) {
       case 'production_required':
         return c.production.errors.production_required;
+      case 'draft_approval_required':
+        return v2c.draftRequiredBody;
       case 'sign_in_required':
         return c.errSignIn;
       case 'wrong_platform':
@@ -142,9 +153,45 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                     {!production.canCreate && !production.job && <p className="mt-3 text-sm opacity-60">{c.production.errors[production.blockedReason as keyof typeof c.production.errors] ?? c.production.unavailable}</p>}
                     {production.job?.status === 'failed' && !production.canCreate && <p className="mt-3 text-sm opacity-60">{c.production.retryPending}</p>}
                   </div>}
-                  {canPost && (
+                  {canPost && campaign.reviewTiming === 'pre_publish' && application.draftApprovedAt === null && (
+                    <form action={submitDraftAction} data-draft-form className="mt-6 flex flex-col gap-3 rounded-xl border border-hairline p-5">
+                      <input type="hidden" name="id" value={application.id} />
+                      <strong className="text-sm">{v2c.draftRequiredTitle}</strong>
+                      <p className="text-sm opacity-75">{application.draftUrl ? v2c.draftWaitingBadge : v2c.draftRequiredBody}</p>
+                      <label className="block">
+                        <span className="block font-label text-eyebrow uppercase opacity-60">{v2c.draftUrlLabel}</span>
+                        <input
+                          type="url"
+                          name="draftUrl"
+                          required
+                          maxLength={URL_MAX}
+                          defaultValue={application.draftUrl ?? ''}
+                          placeholder="https://..."
+                          className={`${INPUT} mt-2`}
+                        />
+                      </label>
+                      <div>
+                        <button type="submit" className="inline-block border border-current px-5 py-2.5 font-label text-label uppercase">
+                          {application.draftUrl ? v2c.draftResubmitCta : v2c.draftSubmitCta}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {canPost && (campaign.reviewTiming !== 'pre_publish' || application.draftApprovedAt !== null) && (
                     <form action={submitPostAction} data-post-form className="mt-6 flex flex-col gap-3 border-t border-hairline pt-5">
                       <input type="hidden" name="id" value={application.id} />
+                      {campaign.reviewTiming === 'pre_publish' && application.draftApprovedAt !== null ? (
+                        <p className="text-xs font-medium text-accent">{v2c.draftApprovedBadge}</p>
+                      ) : campaign.selectionMode === 'open_ugc' && application.status === 'selected' ? (
+                        <p className="text-xs font-medium text-accent">{v2c.instantSelectedNotice}</p>
+                      ) : null}
+                      <div>
+                        <strong className="text-sm">{v2c.linkGuideTitle}</strong>
+                        <p className="mt-1 text-xs opacity-70">
+                          {interpolate(v2c.linkGuideBody, { days: String(campaign.settlementWindowDays) })}
+                        </p>
+                      </div>
                       <label className="block">
                         <span className="block font-label text-eyebrow uppercase opacity-60">{c.fieldPostUrl}</span>
                         <input type="url" name="postUrl" required maxLength={URL_MAX} defaultValue={application.postUrl ?? ''} placeholder="https://www.instagram.com/reel/…" className={`${INPUT} mt-2`} />
@@ -154,6 +201,10 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                             date: formatCampaignDateTime(campaign.postDeadlineAt, locale) ?? '',
                           })}
                         </span>
+                      </label>
+                      <label className="flex items-start gap-2.5 text-xs leading-relaxed opacity-85">
+                        <input type="checkbox" name="disclosureConfirmed" required defaultChecked={application.disclosureConfirmed} className="mt-0.5" />
+                        <span>{v2c.disclosureCheckbox}</span>
                       </label>
                       <div>
                         <button type="submit" className="inline-block bg-accent px-5 py-2.5 font-label text-label text-white uppercase">
@@ -170,6 +221,52 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                       </a>
                     </p>
                   )}
+
+                  {(application.status === 'posted' || application.status === 'verified' || application.status === 'paid') &&
+                    campaign.measurementMode !== 'creator_self' && (
+                      <section className="mt-5 rounded-xl border border-hairline p-4" data-studio-measurement-timeline>
+                        <p className="font-label text-eyebrow uppercase text-accent">
+                          {interpolate(v2c.measurementTitle, { days: String(campaign.settlementWindowDays) })}
+                        </p>
+                        <ol className="mt-3 grid grid-cols-3 gap-2 font-mono text-[0.7rem]">
+                          {v2c.measurementTimeline.map((label, idx) => {
+                            const reached =
+                              idx === 0 ||
+                              (idx === 1 && (application.viewsSnapshot !== null || application.status === 'verified' || application.status === 'paid')) ||
+                              (idx === 2 && application.status === 'paid');
+                            return (
+                              <li key={label} className={`border-t-2 pt-2 ${reached ? 'border-accent text-accent' : 'border-hairline opacity-45'}`}>
+                                {interpolate(label, { days: String(campaign.settlementWindowDays) })}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                        {application.viewsSnapshot !== null ? (
+                          <p className="mt-3 font-mono text-xs">
+                            {interpolate(v2c.latestMetricsLabel, {
+                              views: application.viewsSnapshot.toLocaleString(locale),
+                              likes: (application.latestLikes ?? 0).toLocaleString(locale),
+                              comments: (application.latestComments ?? 0).toLocaleString(locale),
+                            })}
+                          </p>
+                        ) : null}
+                        {application.computedBonusCents !== null ? (
+                          <p className="mt-1 font-mono text-xs text-accent">
+                            {interpolate(v2c.estimatedBonusLabel, {
+                              amount: formatWon(application.computedBonusCents, locale),
+                            })}
+                          </p>
+                        ) : null}
+                        {application.settlementLockAt ? (
+                          <p className="mt-1 font-mono text-xs opacity-65">
+                            {interpolate(v2c.settlementDateLabel, {
+                              date: formatDate(application.settlementLockAt, locale) ?? '',
+                            })}
+                          </p>
+                        ) : null}
+                        <p className="mt-2 text-xs opacity-60">{v2c.noSelfReportNeeded}</p>
+                      </section>
+                    )}
 
                   {application.status === 'verified' && application.holdUntil && (
                     <p data-hold-until className="mt-3 font-mono text-[0.78rem] opacity-70">
@@ -201,6 +298,30 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
               );
             })}
           </ul>
+        )}
+
+        {viewer.userId !== null && signedTemplates.length > 0 && (
+          <section className="mt-14 border-t border-hairline pt-10" data-my-signed-template-contracts>
+            <h2 className="font-display text-xl font-bold uppercase">{v2c.signedTemplatesTitle}</h2>
+            <ul className="mt-5 grid gap-4 sm:grid-cols-2">
+              {signedTemplates.map((item) => (
+                <li key={item.contractId} className="border border-hairline p-5">
+                  <p className="font-mono text-xs opacity-60">{item.organizationName}</p>
+                  <strong className="mt-1 block text-base">{item.passTitle}</strong>
+                  <p className="mt-1 text-xs opacity-70">{item.contractTitle}</p>
+                  <p className="mt-2 font-mono text-xs opacity-60">
+                    {formatDate(item.signedAt, locale) ?? item.signedAt.slice(0, 10)}
+                  </p>
+                  <a
+                    href={`/t/${encodeURIComponent(item.passCode)}`}
+                    className="mt-4 inline-block font-label text-xs uppercase text-accent underline"
+                  >
+                    {dict.campaignOpsV2.templates.consumer.launchGeneratorCta} →
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </main>
     </div>

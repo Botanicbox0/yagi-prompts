@@ -161,6 +161,34 @@ export function computePayout(rule: PayoutRule, metrics: { views: number }): Pay
   return { cents, flatCents, variableCents: cents - flatCents, floored, capped };
 }
 
+export function computeSettlementLockAt(postedAt: Date | string, settlementWindowDays: number): Date {
+  const days = Math.min(14, Math.max(7, Math.floor(settlementWindowDays || 7)));
+  return new Date(new Date(postedAt).getTime() + days * DAY_MS);
+}
+
+/**
+ * Computes payout respecting both per-creator `rule.maxCents` AND the remaining campaign budget
+ * hard cap (`remainingBudgetCapCents`). Integer KRW arithmetic only.
+ */
+export function computeCappedCampaignBonus(
+  rule: PayoutRule,
+  metrics: { views: number },
+  remainingBudgetCapCents: number | null,
+): PayoutBreakdown {
+  const base = computePayout(rule, metrics);
+  if (remainingBudgetCapCents === null) return base;
+  const ceiling = Math.max(0, Math.floor(remainingBudgetCapCents));
+  if (base.cents <= ceiling) return base;
+  const cappedFlat = Math.min(base.flatCents, ceiling);
+  return {
+    cents: ceiling,
+    flatCents: cappedFlat,
+    variableCents: Math.max(0, ceiling - cappedFlat),
+    floored: false,
+    capped: true,
+  };
+}
+
 /** For a flat rule the payout is known at verification; a view-based rule needs the snapshot. */
 export function needsMetrics(rule: PayoutRule): boolean {
   return rule.model !== 'flat';

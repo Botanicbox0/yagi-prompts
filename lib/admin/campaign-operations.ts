@@ -115,6 +115,19 @@ function campaignFields(form: FormData) {
       disclosure: f.bool(form, 'disclosure'),
     },
     budgetCents: intOrNull(form, 'budgetCents'),
+    campaignMode: f.str(form, 'campaignMode') || 'locked_format',
+    selectionMode: f.str(form, 'selectionMode') || 'brand_selects',
+    participantCap: intOrNull(form, 'participantCap'),
+    reviewTiming: f.str(form, 'reviewTiming') || 'post_publish',
+    settlementWindowDays: intOrNull(form, 'settlementWindowDays') ?? 7,
+    measurementMode: f.str(form, 'measurementMode') || 'creator_self',
+    guidelines: f
+      .text(form, 'guidelines')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0),
+    contestId: f.str(form, 'contestId') || null,
+    budgetCapCents: intOrNull(form, 'budgetCapCents'),
   };
 }
 

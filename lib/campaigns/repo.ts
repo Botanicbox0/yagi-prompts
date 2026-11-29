@@ -1,15 +1,20 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { HostKind } from '@/lib/contests/schemas';
 import {
+  parseGuidelines,
   parsePayoutRule,
   parseRequirements,
   type ApplicationStatus,
   type CampaignLocalized,
+  type CampaignMode,
   type CampaignPlatform,
+  type CampaignSelectionMode,
   type CampaignStatus,
   type Deliverable,
+  type MeasurementMode,
   type PayoutRule,
   type Requirements,
+  type ReviewTiming,
 } from './schemas';
 
 /**
@@ -47,6 +52,15 @@ export interface CampaignRow {
   payout: PayoutRule | null;
   requirements: Requirements;
   budgetCents: number | null;
+  campaignMode: CampaignMode;
+  selectionMode: CampaignSelectionMode;
+  participantCap: number | null;
+  reviewTiming: ReviewTiming;
+  settlementWindowDays: number;
+  measurementMode: MeasurementMode;
+  guidelines: string[];
+  contestId: string | null;
+  budgetCapCents: number | null;
   createdAt: string | null;
   publishedAt: string | null;
 }
@@ -60,12 +74,23 @@ export interface ApplicationRow {
   snsUrl: string;
   followerCount: number;
   selectedAt: string | null;
+  draftUrl: string | null;
+  draftSubmittedAt: string | null;
+  draftApprovedAt: string | null;
+  disclosureConfirmed: boolean;
   postUrl: string | null;
   postPlatform: CampaignPlatform | null;
   postedAt: string | null;
   verifiedAt: string | null;
   holdUntil: string | null;
   viewsSnapshot: number | null;
+  latestLikes: number | null;
+  latestComments: number | null;
+  latestShares: number | null;
+  latestSaves: number | null;
+  metricsMeasuredAt: string | null;
+  computedBonusCents: number | null;
+  settlementLockAt: string | null;
   metricsSource: 'self' | 'admin' | 'api' | null;
   payoutCents: number | null;
   paidAt: string | null;
@@ -108,6 +133,15 @@ interface RawCampaign {
   payout: unknown;
   requirements: unknown;
   budget_cents: number | string | null;
+  campaign_mode?: string | null;
+  selection_mode?: string | null;
+  participant_cap?: number | null;
+  review_timing?: string | null;
+  settlement_window_days?: number | null;
+  measurement_mode?: string | null;
+  guidelines?: unknown;
+  contest_id?: string | null;
+  budget_cap_cents?: number | string | null;
   created_at: Date | string | null;
   published_at: Date | string | null;
 }
@@ -121,12 +155,23 @@ interface RawApplication {
   sns_url: string;
   follower_count: number;
   selected_at: Date | string | null;
+  draft_url?: string | null;
+  draft_submitted_at?: Date | string | null;
+  draft_approved_at?: Date | string | null;
+  disclosure_confirmed?: boolean | null;
   post_url: string | null;
   post_platform: string | null;
   posted_at: Date | string | null;
   verified_at: Date | string | null;
   hold_until: Date | string | null;
   views_snapshot: number | string | null;
+  latest_likes?: number | string | null;
+  latest_comments?: number | string | null;
+  latest_shares?: number | string | null;
+  latest_saves?: number | string | null;
+  metrics_measured_at?: Date | string | null;
+  computed_bonus_cents?: number | string | null;
+  settlement_lock_at?: Date | string | null;
   metrics_source: string | null;
   payout_cents: number | string | null;
   paid_at: Date | string | null;
@@ -139,12 +184,17 @@ interface RawApplication {
 
 const CAMPAIGN_COLUMNS = `id, slug, status, title, summary, brief, host_name, host_kind, host_url, media,
                           style_slug, platforms, deliverable, slots, applications_close_at, post_deadline_at,
-                          payout, requirements, budget_cents, created_at, published_at`;
+                          payout, requirements, budget_cents, campaign_mode, selection_mode, participant_cap,
+                          review_timing, settlement_window_days, measurement_mode, guidelines, contest_id,
+                          budget_cap_cents, created_at, published_at`;
 
 const VERSION_EXPR = `to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const APPLICATION_COLUMNS = `id, campaign_id, creator_id, status, pitch, sns_url, follower_count, selected_at,
+                             draft_url, draft_submitted_at, draft_approved_at, disclosure_confirmed,
                              post_url, post_platform, posted_at, verified_at, hold_until, views_snapshot,
+                             latest_likes, latest_comments, latest_shares, latest_saves,
+                             metrics_measured_at, computed_bonus_cents, settlement_lock_at,
                              metrics_source, payout_cents, paid_at, payout_ref, reject_reason,
                              created_at, updated_at, ${VERSION_EXPR} as version`;
 
@@ -162,6 +212,10 @@ function toInt(value: number | string | null): number | null {
 const HOST_KINDS: readonly string[] = ['brand', 'platform', 'studio', 'creator', 'community'];
 const PLATFORMS: readonly string[] = ['instagram', 'tiktok', 'youtube'];
 const DELIVERABLES: readonly string[] = ['reel', 'feed', 'story', 'short', 'video'];
+const CAMPAIGN_MODES_LIST: readonly string[] = ['locked_format', 'freestyle', 'contest'];
+const SELECTION_MODES_LIST: readonly string[] = ['brand_selects', 'studio_selects', 'open_ugc'];
+const REVIEW_TIMINGS_LIST: readonly string[] = ['post_publish', 'pre_publish'];
+const MEASUREMENT_MODES_LIST: readonly string[] = ['creator_self', 'studio_crawl', 'platform_api'];
 
 export function toCampaign(raw: RawCampaign): CampaignRow {
   return {
@@ -184,6 +238,23 @@ export function toCampaign(raw: RawCampaign): CampaignRow {
     payout: parsePayoutRule(raw.payout),
     requirements: parseRequirements(raw.requirements),
     budgetCents: toInt(raw.budget_cents),
+    campaignMode: (CAMPAIGN_MODES_LIST.includes(raw.campaign_mode ?? '')
+      ? raw.campaign_mode
+      : 'locked_format') as CampaignMode,
+    selectionMode: (SELECTION_MODES_LIST.includes(raw.selection_mode ?? '')
+      ? raw.selection_mode
+      : 'brand_selects') as CampaignSelectionMode,
+    participantCap: toInt(raw.participant_cap ?? null),
+    reviewTiming: (REVIEW_TIMINGS_LIST.includes(raw.review_timing ?? '')
+      ? raw.review_timing
+      : 'post_publish') as ReviewTiming,
+    settlementWindowDays: Math.min(14, Math.max(7, toInt(raw.settlement_window_days ?? null) ?? 7)),
+    measurementMode: (MEASUREMENT_MODES_LIST.includes(raw.measurement_mode ?? '')
+      ? raw.measurement_mode
+      : 'creator_self') as MeasurementMode,
+    guidelines: parseGuidelines(raw.guidelines),
+    contestId: raw.contest_id ?? null,
+    budgetCapCents: toInt(raw.budget_cap_cents ?? null),
     createdAt: toIso(raw.created_at),
     publishedAt: toIso(raw.published_at),
   };
@@ -199,12 +270,23 @@ function toApplication(raw: RawApplication): ApplicationRow {
     snsUrl: raw.sns_url,
     followerCount: raw.follower_count,
     selectedAt: toIso(raw.selected_at),
+    draftUrl: raw.draft_url ?? null,
+    draftSubmittedAt: toIso(raw.draft_submitted_at ?? null),
+    draftApprovedAt: toIso(raw.draft_approved_at ?? null),
+    disclosureConfirmed: raw.disclosure_confirmed === true,
     postUrl: raw.post_url,
     postPlatform: PLATFORMS.includes(raw.post_platform ?? '') ? (raw.post_platform as CampaignPlatform) : null,
     postedAt: toIso(raw.posted_at),
     verifiedAt: toIso(raw.verified_at),
     holdUntil: toIso(raw.hold_until),
     viewsSnapshot: toInt(raw.views_snapshot),
+    latestLikes: toInt(raw.latest_likes ?? null),
+    latestComments: toInt(raw.latest_comments ?? null),
+    latestShares: toInt(raw.latest_shares ?? null),
+    latestSaves: toInt(raw.latest_saves ?? null),
+    metricsMeasuredAt: toIso(raw.metrics_measured_at ?? null),
+    computedBonusCents: toInt(raw.computed_bonus_cents ?? null),
+    settlementLockAt: toIso(raw.settlement_lock_at ?? null),
     metricsSource:
       raw.metrics_source === 'self' || raw.metrics_source === 'admin' || raw.metrics_source === 'api'
         ? raw.metrics_source
@@ -316,15 +398,27 @@ export interface CampaignWriteArgs {
   payout: PayoutRule;
   requirements: Requirements;
   budgetCents: number | null;
+  campaignMode?: CampaignMode;
+  selectionMode?: CampaignSelectionMode;
+  participantCap?: number | null;
+  reviewTiming?: ReviewTiming;
+  settlementWindowDays?: number;
+  measurementMode?: MeasurementMode;
+  guidelines?: string[];
+  contestId?: string | null;
+  budgetCapCents?: number | null;
 }
 
 export async function insertCampaign(sql: SqlRunner, args: CampaignWriteArgs & { id: string }): Promise<void> {
   await sql.query(
     `insert into campaigns
        (id, slug, status, title, summary, brief, host_name, host_kind, host_url, style_slug, platforms,
-        deliverable, slots, applications_close_at, post_deadline_at, payout, requirements, budget_cents)
+        deliverable, slots, applications_close_at, post_deadline_at, payout, requirements, budget_cents,
+        campaign_mode, selection_mode, participant_cap, review_timing, settlement_window_days,
+        measurement_mode, guidelines, contest_id, budget_cap_cents)
      values ($1, $2, 'draft', $3::jsonb, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10::text[],
-             $11, $12, $13::timestamptz, $14::timestamptz, $15::jsonb, $16::jsonb, $17)`,
+             $11, $12, $13::timestamptz, $14::timestamptz, $15::jsonb, $16::jsonb, $17,
+             $18, $19, $20, $21, $22, $23, $24::jsonb, $25, $26)`,
     [
       args.id,
       args.slug,
@@ -343,6 +437,15 @@ export async function insertCampaign(sql: SqlRunner, args: CampaignWriteArgs & {
       JSON.stringify(args.payout),
       JSON.stringify(args.requirements),
       args.budgetCents,
+      args.campaignMode ?? 'locked_format',
+      args.selectionMode ?? 'brand_selects',
+      args.participantCap ?? null,
+      args.reviewTiming ?? 'post_publish',
+      args.settlementWindowDays ?? 7,
+      args.measurementMode ?? 'creator_self',
+      JSON.stringify(args.guidelines ?? []),
+      args.contestId ?? null,
+      args.budgetCapCents ?? null,
     ],
   );
 }
@@ -353,7 +456,10 @@ export async function updateCampaign(sql: SqlRunner, id: string, args: CampaignW
         set slug = $2, title = $3::jsonb, summary = $4::jsonb, brief = $5::jsonb, host_name = $6, host_kind = $7,
             host_url = $8, style_slug = $9, platforms = $10::text[], deliverable = $11, slots = $12,
             applications_close_at = $13::timestamptz, post_deadline_at = $14::timestamptz,
-            payout = case when $18::boolean then payout else $15::jsonb end, requirements = $16::jsonb, budget_cents = $17
+            payout = case when $18::boolean then payout else $15::jsonb end, requirements = $16::jsonb, budget_cents = $17,
+            campaign_mode = $19, selection_mode = $20, participant_cap = $21, review_timing = $22,
+            settlement_window_days = $23, measurement_mode = $24, guidelines = $25::jsonb,
+            contest_id = $26, budget_cap_cents = $27
       where id = $1
       returning id`,
     [
@@ -375,6 +481,15 @@ export async function updateCampaign(sql: SqlRunner, id: string, args: CampaignW
       JSON.stringify(args.requirements),
       args.budgetCents,
       preserveStoredPayout,
+      args.campaignMode ?? 'locked_format',
+      args.selectionMode ?? 'brand_selects',
+      args.participantCap ?? null,
+      args.reviewTiming ?? 'post_publish',
+      args.settlementWindowDays ?? 7,
+      args.measurementMode ?? 'creator_self',
+      JSON.stringify(args.guidelines ?? []),
+      args.contestId ?? null,
+      args.budgetCapCents ?? null,
     ],
   );
   return rows.length > 0;
@@ -455,6 +570,8 @@ export interface ApplyArgs {
   pitch: string;
   snsUrl: string;
   followerCount: number;
+  initialStatus?: 'applied' | 'selected';
+  selectedAt?: string | null;
 }
 
 /**
@@ -463,14 +580,16 @@ export interface ApplyArgs {
  * the row is the creator's record and the apply form is not offered.
  */
 export async function upsertApplication(sql: SqlRunner, args: ApplyArgs): Promise<{ id: string; created: boolean }> {
+  const initialStatus = args.initialStatus ?? 'applied';
+  const selectedAt = initialStatus === 'selected' ? (args.selectedAt ?? new Date().toISOString()) : null;
   const { rows } = await sql.query<{ id: string; created: boolean }>(
-    `insert into campaign_applications (campaign_id, creator_id, pitch, sns_url, follower_count)
-     values ($1, $2, $3, $4, $5)
+    `insert into campaign_applications (campaign_id, creator_id, status, selected_at, pitch, sns_url, follower_count)
+     values ($1, $2, $3, $4::timestamptz, $5, $6, $7)
      on conflict (campaign_id, creator_id) do update
         set pitch = excluded.pitch, sns_url = excluded.sns_url, follower_count = excluded.follower_count
       where campaign_applications.status = 'applied'
      returning id, (xmax = 0) as created`,
-    [args.campaignId, args.creatorId, args.pitch, args.snsUrl, args.followerCount],
+    [args.campaignId, args.creatorId, initialStatus, selectedAt, args.pitch, args.snsUrl, args.followerCount],
   );
   const row = rows[0];
   if (!row) throw new ApplicationLocked();
@@ -547,14 +666,65 @@ export async function transitionApplication(
 export async function submitPost(
   sql: SqlRunner,
   id: string,
-  post: { postUrl: string; postPlatform: CampaignPlatform | null },
+  post: {
+    postUrl: string;
+    postPlatform: CampaignPlatform | null;
+    disclosureConfirmed?: boolean;
+    settlementLockAt?: string | null;
+  },
 ): Promise<boolean> {
   const { rows } = await sql.query<{ id: string }>(
     `update campaign_applications
-        set status = 'posted', post_url = $2, post_platform = $3, posted_at = now(), reject_reason = null
+        set status = 'posted',
+            post_url = $2,
+            post_platform = $3,
+            posted_at = now(),
+            reject_reason = null,
+            disclosure_confirmed = coalesce($4::boolean, disclosure_confirmed),
+            settlement_lock_at = coalesce($5::timestamptz, settlement_lock_at)
       where id = $1 and status in ('selected','rejected')
       returning id`,
-    [id, post.postUrl, post.postPlatform],
+    [
+      id,
+      post.postUrl,
+      post.postPlatform,
+      post.disclosureConfirmed ?? null,
+      post.settlementLockAt ?? null,
+    ],
+  );
+  return rows.length > 0;
+}
+
+export async function submitDraft(
+  sql: SqlRunner,
+  id: string,
+  draftUrl: string,
+): Promise<boolean> {
+  const { rows } = await sql.query<{ id: string }>(
+    `update campaign_applications
+        set draft_url = $2,
+            draft_submitted_at = now(),
+            draft_approved_at = null,
+            draft_approved_by = null
+      where id = $1 and status in ('selected', 'rejected')
+      returning id`,
+    [id, draftUrl],
+  );
+  return rows.length > 0;
+}
+
+export async function approveDraft(
+  sql: SqlRunner,
+  id: string,
+  approverId: string,
+): Promise<boolean> {
+  const { rows } = await sql.query<{ id: string }>(
+    `update campaign_applications
+        set draft_approved_at = now(),
+            draft_approved_by = $2
+      where id = $1 and status in ('selected', 'rejected') and draft_url is not null
+      returning id`,
+    [id, approverId],
   );
   return rows.length > 0;
 }
