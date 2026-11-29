@@ -57,6 +57,7 @@ describe("admin users screen", () => {
     expect(markup).toContain(FIXTURE_USERS.free.displayName);
     expect(markup).toContain("data-user-masked-email");
     expect(markup).toContain("***@");
+    expect(markup).toContain(`href="/admin/users?role=paid"`);
     expect(markup).toContain(`href="/admin/users?role=admin"`);
     expect(markup).toContain(`href="/admin/users?role=creative"`);
     expect(markup).not.toContain(FIXTURE_USERS.free.email);

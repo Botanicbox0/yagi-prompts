@@ -117,8 +117,8 @@ async function seedRow(
 
 describe('Slice N2 admin navigation, slots, delete, and publish staleness', () => {
   it('registers brandNews in AdminShell beside brand entries, highlights active menu item, keeps /admin link and requireAdmin guard', async () => {
-    const brandsGroup = ADMIN_NAV_GROUPS.find((g) => g.key === 'brands')!;
-    expect(brandsGroup.items).toContain('brandNews');
+    const systemGroup = ADMIN_NAV_GROUPS.find((g) => g.key === 'system')!;
+    expect(systemGroup.items).toContain('brandNews');
     expect((ADMIN_NAV_PATHS as Record<string, string>).brandNews).toBe('/admin/brand-news');
 
     const ko = getDictionary('ko');

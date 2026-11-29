@@ -42,7 +42,7 @@ export default async function AdminBrandRooms({ searchParams }: { searchParams: 
   const waiting = channels ? [...channels, ...newRequests].reduce((n, ch) => n + ch.teamUnread, 0) : 0;
   const statusWord = (status: string) => dict.brandWorkspace.status[status as keyof typeof dict.brandWorkspace.status] ?? status;
   return (
-    <AdminShell dict={dict.admin} locale={locale} active="brandWorkspace">
+    <AdminShell dict={dict.admin} locale={locale} active="brandRooms">
       <OutcomeBanner
         dict={dict.admin}
         ok={typeof search.ok === "string" ? search.ok : undefined}

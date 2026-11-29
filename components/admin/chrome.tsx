@@ -1,7 +1,9 @@
 import {
-  ADMIN_NAV_GROUPS,
   ADMIN_NAV_PATHS,
+  ADMIN_NAV_SECONDARY_GROUPS,
   adminNavGroupOf,
+  isSecondaryAdminNav,
+  visiblePrimaryNavGroups,
   type AdminShellKey,
 } from "@/lib/admin/workflow";
 import { WorkspaceLanguage } from "@/components/brand-workspace/language";
@@ -394,7 +396,7 @@ export function AdminShell({
             aria-label={workflow.navigation}
             className="admin-nav"
           >
-            {ADMIN_NAV_GROUPS.map((navGroup) => (
+            {visiblePrimaryNavGroups(process.env, active).map((navGroup) => (
               <section
                 key={navGroup.key}
                 className="admin-nav-group"
@@ -417,6 +419,43 @@ export function AdminShell({
                 </ul>
               </section>
             ))}
+            <details
+              className="admin-nav-more"
+              data-admin-nav-more
+              open={isSecondaryAdminNav(active) || undefined}
+            >
+              <summary className="admin-nav-more-summary">
+                <span>{c.moreNav}</span>
+                <span className="admin-nav-more-count">
+                  {ADMIN_NAV_SECONDARY_GROUPS.reduce((sum, g) => sum + g.items.length, 0)}
+                </span>
+              </summary>
+              <div className="admin-nav-more-groups">
+                {ADMIN_NAV_SECONDARY_GROUPS.map((navGroup) => (
+                  <section
+                    key={navGroup.key}
+                    className="admin-nav-group"
+                    aria-labelledby={`admin-nav-${navGroup.key}`}
+                  >
+                    <h2 id={`admin-nav-${navGroup.key}`}>{c.groups[navGroup.key]}</h2>
+                    <ul>
+                      {navGroup.items.map((key) => (
+                        <li key={key}>
+                          <a
+                            href={ADMIN_NAV_PATHS[key]}
+                            data-admin-nav={key}
+                            aria-current={active === key ? "page" : undefined}
+                          >
+                            <NavIcon name={key} />
+                            <span>{c.nav[key]}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </details>
             <div className="admin-rail-foot">
               <PublicLink href={`/${locale}`}>{dict.navSite} ↗</PublicLink>
               <OpForm op="caches.refresh" back={here}>

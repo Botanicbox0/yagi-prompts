@@ -23,7 +23,10 @@ import {
   countManualPaymentsByEnvironment,
   defaultPaymentEnvironment,
   loadManualPayments,
+  loadPaymentLedger,
   paymentChecksFilter,
+  paymentLedgerFilter,
+  paymentLedgerHref,
 } from '@/lib/admin/render-board';
 import { insertRenderJob } from '@/lib/renders/repo';
 import PaymentChecksPage from '@/app/(admin)/admin/payments/page';
@@ -230,5 +233,53 @@ describe('admin payments environment filter and UI controls', () => {
     vi.stubEnv('TOSS_SECRET_KEY', 'test_gsk_probe');
     const mismatchMarkup = await html(RenderDetailPage({ params: Promise.resolve({ id: renderId }) }));
     expect(mismatchMarkup).not.toContain(`data-payment-recheck="${paidOrderId}"`);
+  });
+
+  it('renders full payment ledger with normal paid orders, revenue summary, status filters, and name search without leaking PII', async () => {
+    const templateId = (await h.sql.query<{ id: string }>('select id from prompt_items where slug = $1', [TEMPLATE])).rows[0]!.id;
+    const paidOrderId = randomUUID();
+    await h.sql.query(
+      `insert into billing_payments (id, user_id, environment, amount_krw, status, payment_key, template_id, template_slug,
+         order_name, aspect, locale, render_ref, input_key, input_mime, consent_at, approved_at, expires_at)
+       values ($1, $2, 'live', 6900, 'paid', $3, $4, $5, 'normal paid order', '9:16', 'ko', $1, 'p/in.jpg', 'image/jpeg', now(), now(), now() + interval '1 day')`,
+      [paidOrderId, FIXTURE_USERS.free.id, `live-secret-key-${paidOrderId}`, templateId, TEMPLATE],
+    );
+
+    vi.stubEnv('TOSS_CLIENT_KEY', 'live_gck_probe');
+    vi.stubEnv('TOSS_SECRET_KEY', 'live_gsk_probe');
+
+    const ledger = await loadPaymentLedger(h.sql, paymentLedgerFilter({}, { TOSS_CLIENT_KEY: 'live_gck_probe', TOSS_SECRET_KEY: 'live_gsk_probe' }));
+    expect(ledger.summary.paidAmountKrw).toBe(11800);
+    expect(ledger.summary.paidCount).toBe(2);
+    expect(ledger.summary.manualCount).toBe(1);
+    expect(ledger.byStatus.all).toBe(3);
+    expect(ledger.byStatus.paid).toBe(2);
+    expect(ledger.byStatus.manual).toBe(1);
+    expect(JSON.stringify(ledger)).not.toContain('live-secret-key-');
+    expect(JSON.stringify(ledger)).not.toContain(FIXTURE_USERS.free.email);
+
+    expect(
+      paymentLedgerHref(paymentLedgerFilter({ status: 'paid' }, { TOSS_CLIENT_KEY: 'live_gck_probe', TOSS_SECRET_KEY: 'live_gsk_probe' }), {
+        environment: 'test',
+      }),
+    ).toBe('/admin/payments?env=test&status=paid');
+
+    const allLiveHtml = await html(PaymentChecksPage({ searchParams: Promise.resolve({}) }));
+    expect(allLiveHtml).toContain('data-admin-payment-summary');
+    expect(allLiveHtml).toContain('11,800원');
+    expect(allLiveHtml).toContain('6,900원');
+    expect(allLiveHtml).toContain(`data-payment-row="${paidOrderId}"`);
+    expect(allLiveHtml).toContain(`data-payment-row="${liveId}"`);
+    expect(allLiveHtml).toContain(FIXTURE_USERS.free.displayName);
+    expect(allLiveHtml).not.toContain('live-secret-key-');
+    expect(allLiveHtml).not.toContain(FIXTURE_USERS.free.email);
+
+    const paidOnlyHtml = await html(PaymentChecksPage({ searchParams: Promise.resolve({ status: 'paid' }) }));
+    expect(paidOnlyHtml).toContain(`data-payment-row="${paidOrderId}"`);
+    expect(paidOnlyHtml).not.toContain(`data-payment-row="${liveId}"`);
+
+    const manualOnlyHtml = await html(PaymentChecksPage({ searchParams: Promise.resolve({ status: 'manual' }) }));
+    expect(manualOnlyHtml).toContain(`data-payment-row="${liveId}"`);
+    expect(manualOnlyHtml).not.toContain(`data-payment-row="${paidOrderId}"`);
   });
 });

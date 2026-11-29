@@ -21,7 +21,7 @@ import {
   renderBoardHref,
   renderTone,
 } from "@/lib/admin/render-board";
-import { formatAdminTime, formatCount, formatDuration, formatUsd, shortId } from "@/lib/admin/format";
+import { formatAdminTime, formatCount, formatDuration, formatKrw, formatUsd, shortId } from "@/lib/admin/format";
 
 /**
  * `/admin/renders` — the render board (docs/ADMIN.md §7.1, PLATFORM-2.0 §10). Every render, newest
@@ -189,14 +189,40 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                       </span>
                     </span>
                   ),
-                  status: <StatusPill tone={renderTone(job.status)}>{a.renderStatuses[job.status]}</StatusPill>,
+                  status: (
+                    <span className="flex flex-col items-start gap-1">
+                      <StatusPill tone={renderTone(job.status)}>{a.renderStatuses[job.status]}</StatusPill>
+                      {job.feedbackStatus ? (
+                        <a href={`/admin/renders/${job.id}#render-feedback`} className="admin-row-link">
+                          <StatusPill tone={job.feedbackStatus === "new" ? "action" : "hold"}>
+                            {interpolate(r.feedbackBadge, {
+                              status:
+                                a.feedbackStatuses[job.feedbackStatus as keyof typeof a.feedbackStatuses] ??
+                                job.feedbackStatus,
+                            })}
+                          </StatusPill>
+                        </a>
+                      ) : null}
+                    </span>
+                  ),
                   duration: formatDuration(job.startedAt ?? job.createdAt, job.finishedAt, locale) ?? "—",
                   cost: formatUsd(job.costUsd),
                   kind: <span className="admin-nowrap">{r.kinds[job.kind]}</span>,
                   payment: job.paymentStatus ? (
-                    <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
-                      {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
-                    </StatusPill>
+                    job.paymentId ? (
+                      <a href={`/admin/payments?q=${shortId(job.paymentId)}`} className="admin-row-link">
+                        <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
+                          {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
+                        </StatusPill>
+                        {job.paymentAmountKrw !== null ? (
+                          <span className="admin-cell-sub">{formatKrw(job.paymentAmountKrw, locale)}</span>
+                        ) : null}
+                      </a>
+                    ) : (
+                      <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
+                        {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
+                      </StatusPill>
+                    )
                   ) : (
                     "—"
                   ),

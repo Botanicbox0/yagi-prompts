@@ -44,7 +44,7 @@ export interface AdminQueueDefinition {
 
 export const ADMIN_QUEUES: readonly AdminQueueDefinition[] = [
   // A customer paid and the automatic refund or fulfilment gave up (docs/PLATFORM-2.0.md §2.2-4).
-  { key: "paymentsManual", group: "customers", href: "/admin/payments" },
+  { key: "paymentsManual", group: "customers", href: "/admin/payments?status=manual" },
   { key: "renderFailures", group: "customers", href: "/admin/renders?status=failed" },
   { key: "brandStudioLaneStale", group: "brands", href: "/admin/brand-studio" },
   { key: "brandStudioFailures", group: "brands", href: "/admin/brand-studio" },
