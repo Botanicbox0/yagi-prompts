@@ -42,7 +42,7 @@ import {
   tidyPrompt,
 } from '@/lib/brand-studio/enhancer/schema';
 import type { EnhanceInput, EnhanceResult } from '@/lib/brand-studio/enhancer/types';
-import { brandSeedanceRulesV2Open } from '@/lib/flags';
+import { brandSeedanceRulesV2Open, brandSeedanceRulesV3Open } from '@/lib/flags';
 import { createMediaAnalyzer, DIRECTOR_THUMBS_MAX, resolveDirectorProvider } from './analyzer';
 import { loadDirectorPlaybooks, playbookRuleLines } from './playbooks';
 import {
@@ -337,6 +337,7 @@ export function buildSeedanceDirectorSystemInstruction(options: {
   hasImageRefs: boolean;
   hasVideoRef: boolean;
   rulesV2?: boolean;
+  rulesV3?: boolean;
   hasPerson?: boolean;
   personTokens?: readonly string[];
   hasSeparateGarmentRef?: boolean;
@@ -807,6 +808,7 @@ export class DefaultPromptCompiler implements PromptCompiler {
       ...(rulesV2
         ? {
             rulesV2: true,
+            rulesV3: brandSeedanceRulesV3Open(deps.env),
             hasPerson: hasPersonInDirectorScene(input, analysis),
             personTokens,
             hasSeparateGarmentRef: binding.bound.some((b) => b.token && b.ref.kind === 'image' && isGarmentReference(b.ref)),

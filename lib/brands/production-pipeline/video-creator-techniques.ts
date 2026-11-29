@@ -561,12 +561,12 @@ export function buildTwoStageApprovalAndReelsMasterPlan(options: {
         : "본편 마감 전 4배 빠른 구도·모션·표정 스피드 컨펌",
       microActingRules: isEn
         ? [
-            "1–2mm Subtle Micro-Acting (No exaggerated open-mouth grimaces)",
+            "Context-Adaptive Acting (Calm editorial micro-acting vs. grounded causal reactions; no cartoon O-mouth)",
             "18° / 45° / 90° Off-Axis Camera Alternation (Zero flat passport shots)",
             "Mid-Wide 35–50% Subject Height Cap for Architectural Breathing Room",
           ]
         : [
-            "1~2mm 미세 표정 연기 가드 (과장된 입 벌림·작위적 윙크 원천 배제)",
+            "장르·맥락 적응형 자연 연기 가드 (화보는 절제된 포즈, 서사·상황극은 인과적 감정선 · 과장된 O자 입 배제)",
             "18° · 45° · 90° 비정면 앵글 교차 (평면적인 증명사진 구도 배제)",
             "미드와이드 인물 높이 35~50% 제한 (공간 여백 및 제품 몰입도 확보)",
           ],
@@ -590,5 +590,118 @@ export function buildTwoStageApprovalAndReelsMasterPlan(options: {
     },
     deliverableStems,
     igEditsExportChecklist,
+  };
+}
+
+export type ReferenceAssetShaderKind =
+  | "person_bustup_3x4"
+  | "isolated_garment_neck_down"
+  | "natural_outdoor_product_or_vehicle"
+  | "showroom_product_or_vehicle"
+  | "flat_vector_logo_card"
+  | "environment_setting";
+
+export type VideoSegmentationMode =
+  | "single_coherent_clip"
+  | "act_based_2_to_3_clips"
+  | "multi_clip_longform";
+
+export interface UniversalSeedanceGuardInput {
+  totalDurationSec: number;
+  physicalStateTransitionCount: number;
+  singlePhysicalSpace?: boolean;
+  hasLiveActionHuman?: boolean;
+  hasFastMultiLimbSubjectAction?: boolean;
+  vehicleTravelDirection?: "frame-left" | "frame-right" | "camera-forward" | null;
+  attachedReferences?: readonly {
+    slot: string;
+    kind: ReferenceAssetShaderKind;
+  }[];
+}
+
+export interface UniversalSeedanceGuardPlan {
+  segmentationMode: VideoSegmentationMode;
+  recommendedClipCount: number;
+  recommendedActDurationsSec: readonly number[];
+  rejectedLiveActionSlots: readonly string[];
+  deglareRequiredSlots: readonly string[];
+  cameraRestraintDirectiveEn: string | null;
+  spatialVectorDirectiveEn: string | null;
+}
+
+/**
+ * Module 5: Act-Based Segmentation, Non-Human Reference Shader Hygiene & Spatial Vector Guard
+ * - `<= 15s` single-space scene -> 1 coherent clip (prevents 3–5s micro-splitting resets).
+ * - `16–30s` multi-stage physical narrative (`>= 3` state transitions) -> 2–3 Act clips (8–12s each)
+ *   to prevent 30s 360°-orbit attention overload, split/duplicated creatures, and reverse vehicle motion.
+ * - Rejects flat vector logo cards in live-action human R2V calls (route to planar post-tracking or clean product photo)
+ *   and flags showroom LED product/vehicle references for specular hotspot de-glaring.
+ */
+export function planUniversalSeedanceProductionGuard(
+  input: UniversalSeedanceGuardInput,
+): UniversalSeedanceGuardPlan {
+  const dur = Math.max(4, Math.round(input.totalDurationSec));
+  const transitions = Math.max(0, Math.round(input.physicalStateTransitionCount));
+  const singleSpace = input.singlePhysicalSpace ?? true;
+
+  let segmentationMode: VideoSegmentationMode;
+  let recommendedActDurationsSec: number[];
+
+  if (dur <= 15 && singleSpace) {
+    segmentationMode = "single_coherent_clip";
+    recommendedActDurationsSec = [dur];
+  } else if (dur <= 30) {
+    if (transitions >= 3 || !singleSpace) {
+      segmentationMode = "act_based_2_to_3_clips";
+      const clipCount = dur >= 24 && transitions >= 4 ? 3 : 2;
+      if (clipCount === 3) {
+        const a1 = Math.min(12, Math.max(8, Math.round(dur * 0.37)));
+        const a2 = Math.min(12, Math.max(8, Math.round(dur * 0.37)));
+        const a3 = Math.max(4, dur - a1 - a2);
+        recommendedActDurationsSec = [a1, a2, a3];
+      } else {
+        const a1 = Math.round(dur / 2);
+        recommendedActDurationsSec = [a1, dur - a1];
+      }
+    } else {
+      segmentationMode = "single_coherent_clip";
+      recommendedActDurationsSec = [dur];
+    }
+  } else {
+    segmentationMode = "multi_clip_longform";
+    const clipCount = Math.ceil(dur / 10);
+    const base = Math.floor(dur / clipCount);
+    const rem = dur % clipCount;
+    recommendedActDurationsSec = Array.from({ length: clipCount }, (_, idx) =>
+      idx < rem ? base + 1 : base,
+    );
+  }
+
+  const refs = input.attachedReferences ?? [];
+  const rejectedLiveActionSlots = input.hasLiveActionHuman
+    ? refs.filter((r) => r.kind === "flat_vector_logo_card").map((r) => r.slot)
+    : [];
+  const deglareRequiredSlots = refs
+    .filter((r) => r.kind === "showroom_product_or_vehicle")
+    .map((r) => r.slot);
+
+  const cameraRestraintDirectiveEn = input.hasFastMultiLimbSubjectAction
+    ? "Hold the camera steady or gently framed so rapid subject velocity reads clearly, keeping one single connected body moving continuously across the surface without disembodied limbs from opposite edges."
+    : null;
+
+  const spatialVectorDirectiveEn = input.vehicleTravelDirection
+    ? input.vehicleTravelDirection === "camera-forward"
+      ? "Vehicle faces toward the camera axis and rolls strictly forward along its front bumper vector, never reversing backward."
+      : `Vehicle faces ${input.vehicleTravelDirection} and moves forward toward ${input.vehicleTravelDirection}, never reversing backward.`
+    : null;
+
+  return {
+    segmentationMode,
+    recommendedClipCount: recommendedActDurationsSec.length,
+    recommendedActDurationsSec,
+    rejectedLiveActionSlots,
+    deglareRequiredSlots,
+    cameraRestraintDirectiveEn,
+    spatialVectorDirectiveEn,
   };
 }

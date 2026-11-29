@@ -52,11 +52,26 @@ export const SKIN_MATTE_CONTRACT_A10 =
   'True-to-life undertone with natural lip colour and zero beauty-filter smoothing.';
 
 /**
- * Seedance 2.5 video skin and exposure contract (TWINGS-SOTA-BRIDGE.md §2-2, 2026-11-26).
- * Inserted once per compiled video prompt (never per shot) by `serializeSeedance` when `hasPerson && spec.skin_contract`.
+ * Seedance 2.5 low-key / balanced video skin and exposure contract (TWINGS-SOTA-BRIDGE.md §2-2).
+ * Inserted once per compiled video prompt (never per shot) by `serializeSeedance` for low-key / balanced scenes.
  */
 export const SKIN_VIDEO_CONTRACT_SEEDANCE =
   'looking like scanned, slightly underexposed 35mm film: soft contrast, cool lifted blacks (#14171C), fine organic grain, gentle halation on the brightest whites; one soft key light a stop under; skin stays natural and warm, unretouched matte-satin with visible micro-pores and fine stray flyaway hairs, never over-lit or glossy, with no blush';
+
+/**
+ * Seedance 2.5 sunlit / high-key outdoor daylight skin contract (TWINGS-SOTA-BRIDGE.md §2-2, 2026-11-29).
+ * Prevents dark low-key `#14171C` underexposure priors from clashing with bright outdoor / coastal sunlight.
+ */
+export const SKIN_VIDEO_CONTRACT_SEEDANCE_DAYLIGHT =
+  'looking like scanned warm daylight 35mm film: natural raking sunlight, smooth highlight roll-off without forehead or nose-bridge clipping, fine organic grain; skin stays natural and warm, unretouched matte-satin with visible micro-pores and fine stray flyaway hairs, matching ambient shadow floor and color spill, never over-lit or glossy, with no blush';
+
+export function resolveSeedanceSkinContract(spec: Pick<ShotSpec, 'tone'>): string {
+  const isBrightOutdoorKey =
+    (spec.tone.key_classification === 'high-key veiled' ||
+      spec.tone.key_classification === 'bright editorial lifted') &&
+    spec.tone.shadow_share_pct <= 20;
+  return isBrightOutdoorKey ? SKIN_VIDEO_CONTRACT_SEEDANCE_DAYLIGHT : SKIN_VIDEO_CONTRACT_SEEDANCE;
+}
 
 /** a12 camera & lighting equipment brand names forbidden in prompts. */
 export const BANNED_EQUIPMENT_BRANDS = [
@@ -445,7 +460,8 @@ function serializeSeedance(
     .map((r, i) => {
       const token = isKling ? `<<<image_${i + 1}>>>` : `@Image ${i + 1}`;
       const controls = r.controls.length > 0 ? r.controls.join(', ') : r.role;
-      return `${token} anchors ${r.role} (${controls})`;
+      const ignoreClause = r.ignore.length > 0 ? `; ignore ${r.ignore.join(', ')}` : '';
+      return `${token} anchors ${r.role} (${controls}${ignoreClause})`;
     })
     .join('; ');
 
@@ -478,7 +494,7 @@ function serializeSeedance(
   const productLock = spec.product
     ? `Product geometry lock: ${spec.product.name} keeps exact ${spec.product.vessel_geometry}, ${spec.product.label_lock}, and ${spec.product.material_finish} without morphing.`
     : '';
-  const skinLock = hasPerson && spec.skin_contract ? SKIN_VIDEO_CONTRACT_SEEDANCE : '';
+  const skinLock = hasPerson && spec.skin_contract ? resolveSeedanceSkinContract(spec) : '';
 
   const shotLines = timeline.map((s) => {
     const startStr = s.start.toFixed(1);

@@ -627,7 +627,17 @@ export function promptGuardMode(
  * to `origin/main`.
  */
 export function brandSeedanceRulesV2Open(env: Record<string, string | undefined> = process.env): boolean {
-  return env.BRAND_SEEDANCE_RULES_V2 === 'on';
+  return env.BRAND_SEEDANCE_RULES_V2 === 'on' || env.BRAND_SEEDANCE_RULES_V3 === 'on';
+}
+
+/**
+ * docs/TWINGS-SOTA-BRIDGE.md §2-2 (2026-11-29) — Universal Seedance 2.5 v3 additions on top of v2
+ * (non-human showroom flash & flat-vector shader isolation, single-body trajectory, steady camera
+ * restraint on rapid multi-limb/slapstick choreography, and explicit screen-space travel direction).
+ * Default OFF so `BRAND_SEEDANCE_RULES_V2=on` keeps its frozen G1b system-text parity digest.
+ */
+export function brandSeedanceRulesV3Open(env: Record<string, string | undefined> = process.env): boolean {
+  return env.BRAND_SEEDANCE_RULES_V3 === 'on';
 }
 
 /**

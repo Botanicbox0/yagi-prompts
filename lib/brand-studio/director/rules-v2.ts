@@ -180,6 +180,7 @@ export function buildSeedanceDirectorSystemInstructionV2(options: {
   hasPerson?: boolean;
   personTokens?: readonly string[];
   hasSeparateGarmentRef?: boolean;
+  rulesV3?: boolean;
 }): string {
   const hasPerson = options.hasPerson ?? true;
   const personTokens = options.personTokens ?? [];
@@ -227,11 +228,11 @@ ${modeGuidance}
 Mandatory Seedance 2.5 Grammar & Quality Rules:
 1. OMIT all redundant headers: never write "Create a Seedance video", aspect ratio (9:16, 16:9), resolution (480p, 1080p, 4K), FPS, or model names.
 2. Exact block order separated by line breaks:
-${referenceAuthorityRule}
+${referenceAuthorityRule}${options.rulesV3 ? '\n   - Reference shader hygiene: keep product and logo references free of showroom flash glare or flat graphic shader bleed.' : ''}
    - Anti-boilerplate discipline: state reference authority, physique proportions, off-axis eyeline preference, and exclusions ONCE outside the timeline. Never repeat body-proportion text, negative defence clauses, or eyeline boilerplate inside individual shot lines — keep each shot line strictly to framing, action, camera movement, and cut handoff.
    - Camera by genre (no global camera lock): infer the genre from the brief:
      * Action, music video, fantasy, chase, or kinetic narrative -> moving camera (${DIRECTOR_V2_DYNAMIC_CAMERA_LIST}) written with start, path, and end.
-     * Fashion editorial, lookbook, beauty, or calm portrait -> cut rhythm and micro-movement inside held poses (${SEEDANCE_V2_EDITORIAL_MOTION_LIST}), alternating camera angles (18° / 45° / 90° / OTS), avoiding forced pantomime.
+     * Fashion editorial, lookbook, beauty, or calm portrait -> cut rhythm and micro-movement inside held poses (${SEEDANCE_V2_EDITORIAL_MOTION_LIST}), alternating camera angles (18° / 45° / 90° / OTS), avoiding forced pantomime.${options.rulesV3 ? '\n     * Fast multi-limbed or slapstick subject choreography -> hold the camera steady with one connected body trajectory and explicit screen-space travel direction.' : ''}
    - Seconds-based timeline from 0.0s to ${options.seconds.toFixed(1)}s ("0.0s–Xs: …") with contiguous ranges and an explicit handoff at the end of every non-final shot ("hard cut", "match cut on …", or "continuous").
 ${visualStyleRule}
    - Optional single "Exclusions:" line (once, never per shot) for ${DIRECTOR_V2_EXCLUSIONS_PHRASE}.
@@ -264,9 +265,9 @@ function referenceClauseV2(b: BoundReference, token: string): string {
   }
   switch (b.ref.role) {
     case 'product':
-      return `${token} supplies only the product (exact shape, label geometry, proportions, and surface colours)`;
+      return `${token} supplies only the product (exact shape, label geometry, proportions, and surface colours; ignore studio flash glare and showroom reflections)`;
     case 'logo':
-      return `${token} supplies only the exact logo mark (no redrawing or mirroring)`;
+      return `${token} supplies only the exact logo mark (no redrawing, mirroring, or flat vector shader bleed across skin or scenery)`;
     case 'style':
       return `${token} supplies only lighting palette and surface atmosphere (not subjects or layout)`;
     case 'place':

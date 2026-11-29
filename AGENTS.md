@@ -62,6 +62,7 @@ npm run sweep:anon             # 익명 방문자 스윕 1,000+ 체크, "SWEEP P
 - 렌더 파이프라인(`lib/renders/*`)과 인물 자산(`lib/identity/*`, `lib/ark/*`)은 안전 장치다. **얼굴 검증·제공사 검수를 우회하는 코드는 어떤 이유로도 쓰지 않는다.**
 - **UI를 만들거나 이미지·영상을 생성하기 전에 `docs/design/IDENTITY.md`를 먼저 읽는다.** TWINGS의 색, 서체, 컴포넌트, 사진과 영상 만드는 법, 모델 역할의 고정 원본이다(대표 결정 2026-10-30). 값은 `lib/design/identity.ts`, 위반은 `tests/design/identity.test.ts`가 막는다.
 - UI 작업 전 `docs/design/TASTE.md`와 `docs/design/TOOLBOX.md`를 읽는다. 대표가 화면에 대해 좋다·싫다고 한 것은 같은 PR에서 TASTE.md에 추가한다. TWINGS 화면은 전역 YAGI v1.2 레드를 쓰지 않는다.
+- **영상 · 9:16 릴스 · 자막 오버레이 · 사운드 정본 참조 (`D:\dev\Video-Creator`)**: `lib/renders/*`, `lib/template-director/*`, `lib/brand-studio/{compose,director,editor-v2,enhancer,film-sheet}/*`, `lib/brands/{briefs,sound,finish,production-pipeline}/*` 및 캠페인/랜딩 영상을 설계·수정할 때는 `D:\dev\Video-Creator\AGENTS.md`, `D:\dev\Video-Creator\.agents\skills\seedance-film-director\SKILL.md`, `D:\dev\Video-Creator\.agents\skills\reels-craft\SKILL.md`, `D:\dev\Video-Creator\docs\TWINGS-SOTA-BRIDGE.md`를 온디맨드로 읽어 조명 적응형 피부 광학, 비인물 레퍼런스 셰이더 위생, 맥락형 인과 연기, Act 단위 클립 분할, 세이프존(`x ∈ [130, 950]`, `y ≤ 1440`), 순수 `#000000` 레터박스, 2-Tier 라우드니스(`-9 LUFS` 뮤직 릴스 / `-14 LUFS` 내레이션) 규격을 일치시킨다. 스킬 파일을 이 저장소에 복제하지 않는다.
 
 ## 5. 문안·브랜드 규칙 (어기면 리뷰에서 반려)
 

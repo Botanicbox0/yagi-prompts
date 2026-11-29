@@ -799,17 +799,38 @@ function buildMeasuredCameraDescription(
   }
 
   const rad = shot.camera_analysis.radial_divergence_per_s;
+  const highVelocitySubjectOnSteadyScene =
+    shot.camera_analysis.subject_motion_px_per_s >= 220 &&
+    shot.camera_analysis.bg_motion_px_per_s <= 45;
+  const motionHint = highVelocitySubjectOnSteadyScene
+    ? 'restrained steady framing so rapid subject velocity reads clearly'
+    : shot.camera_analysis.motion_hint;
   const radialDesc =
-    rad > 0.15
-      ? `deliberate optical push-in (+${rad.toFixed(2)}/s)`
-      : rad < -0.15
-        ? `measured pull-back (${rad.toFixed(2)}/s)`
-        : 'locked focal distance';
+    highVelocitySubjectOnSteadyScene
+      ? 'locked focal distance'
+      : rad > 0.15
+        ? `deliberate optical push-in (+${rad.toFixed(2)}/s)`
+        : rad < -0.15
+          ? `measured pull-back (${rad.toFixed(2)}/s)`
+          : 'locked focal distance';
 
   return (
-    `${anglePhrase}, ${shot.camera_analysis.motion_hint} (${radialDesc}), ` +
+    `${anglePhrase}, ${motionHint} (${radialDesc}), ` +
     `anchored off-center at x=${anchor.x_pct}% y=${anchor.y_pct}% ` +
     `(Mid-Wide ${clampedHeight}% height, ${margin}% frame margin)`
+  );
+}
+
+function isEditorialReverseContext(
+  sanitized: Pick<VideoReverseAnalysis, 'title'>,
+  customBrief?: string
+): boolean {
+  const joined = `${sanitized.title.en} ${sanitized.title.ko} ${customBrief ?? ''}`.toLowerCase();
+  if (/\b(comedy|surprise|startle|flinch|slapstick|carwash|reaction|twist)\b|코미디|깜짝|세차|반전|놀람/.test(joined)) {
+    return false;
+  }
+  return /\b(runway|lookbook|editorial|couture|beauty|atelier|portrait|still life)\b|런웨이|룩북|화보|뷰티|정물/.test(
+    joined
   );
 }
 
@@ -848,6 +869,8 @@ export function compileVideoReverseAdaptation(input: {
   const rawShots = [...sanitized.shots].sort((a, b) => a.start_s - b.start_s);
   const shotCount = rawShots.length;
   const minShotDur = 0.2;
+
+  const editorialActing = isEditorialReverseContext(sanitized, input.customBrief);
 
   // Normalize timeline boundaries with reserved tail budget so start < end strictly holds for every shot
   let cursorStart = 0;
@@ -900,11 +923,12 @@ export function compileVideoReverseAdaptation(input: {
         ' Product-only optical lock: 50mL palm-scale geometry, unwarped front label, zero human face intrusion.';
     } else if (matrix.change.enforceAntiPlasticAndAntiComposite) {
       if (!primarySubjectDirectiveInjected) {
-        directiveClause =
-          ' Subject keeps softly closed lips (1-2mm part), calm off-axis eyeline, unretouched matte-satin skin with rim-lit flyaways, and room-matched shadow floor.';
+        directiveClause = editorialActing
+          ? ' Subject keeps softly closed lips (1-2mm part), calm off-axis eyeline, and scene-matched shadow falloff.'
+          : ' Subject reacts with grounded causal human expression (no cartoon O-mouth or wide toothy grin), natural off-axis eyeline, and scene-matched shadow falloff.';
         primarySubjectDirectiveInjected = true;
-      } else {
-        directiveClause = ' Continuity lock: 1-2mm parted lips, off-axis eyeline, matte skin.';
+      } else if (editorialActing) {
+        directiveClause = ' Continuity lock: calm off-axis eyeline.';
       }
     }
 
@@ -935,14 +959,19 @@ export function compileVideoReverseAdaptation(input: {
       role: 'identity',
       consented: true,
       controls: ['face-geometry', 'skin-undertone', 'hair-silhouette'],
-      ignore: ['studio-flash-background', 'pink-blush', 'source-wardrobe']
+      ignore: ['studio-flash-background', 'artificial-cheek-tint', 'source-wardrobe']
     });
   }
   references.push({
     asset_id: 'brand_hero_product_cutout',
     role: 'product',
     controls: ['vessel-geometry', 'label-typography', 'palm-scale-lock'],
-    ignore: ['background-clutter']
+    ignore: [
+      'background-clutter',
+      'studio-flash-specular-glare',
+      'showroom-reflection',
+      'flat-vector-shader'
+    ]
   });
   references.push({
     asset_id: `ref_video_telemetry_${sanitized.referenceId}`,
@@ -1131,7 +1160,7 @@ export function compileVideoReverseAdaptation(input: {
       ? `브랜드 프렌치 블루 색 대역(${hueLo}°–${hueHi}°) 이식 + 피부·입술 웜톤 단독 보존`
       : '원본 색채 팔레트 유지',
     matrix.change.enforceAntiPlasticAndAntiComposite
-      ? '반(反)플라스틱 매트 스킨·잔머리·밀리미터 미세연기(1–2mm 입술, 오프축 시선) 및 배경 조도 일치(Anti-Composite Law)'
+      ? '조명 적응형 매트-새틴 스킨·잔머리·맥락형 인과 연기(만화식 O자 입·과장 미소 배제) 및 제품 쇼룸 광택·벡터 셰이더 오염 차단'
       : '기본 인물 렌더링',
     matrix.change.enforceStrictNoBgm
       ? 'Strict No-BGM 다이제틱 폴리·룸톤 분리 (배경음악은 후반 마스터에서 0ms 싱크 합성)'
@@ -1144,7 +1173,7 @@ export function compileVideoReverseAdaptation(input: {
       ? `Brand French-Blue hue band (${hueLo}°–${hueHi}°) applied with warm skin/lips protection`
       : 'Original palette retained',
     matrix.change.enforceAntiPlasticAndAntiComposite
-      ? 'Anti-plastic matte skin, flyaway hair, millimeter micro-acting (1-2mm lips, off-axis gaze) & Anti-Composite lighting'
+      ? 'Light-adaptive matte-satin skin, context-adaptive causal acting, showroom glare stripping & Anti-Composite lighting'
       : 'Standard subject rendering',
     matrix.change.enforceStrictNoBgm
       ? 'Strict No-BGM diegetic Foley & room tone isolation (music synced at 0ms in post-master)'

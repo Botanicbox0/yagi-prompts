@@ -155,14 +155,14 @@ export const MORPHIC_APPROVED_VIDEO_LAWS: readonly ApprovedVideoProductionLaw[] 
   },
   {
     id: 'americano_matte_satin_zero_mole_skin',
-    titleKo: '정지 이미지 무모공 · 영상 35mm 언더 노출 매트-새틴 피부결 분리 원칙',
-    titleEn: 'Still vs. Video Skin & Underexposed 35mm Matte-Satin Rule',
+    titleKo: '정지 이미지 무모공 · 영상 조명 적응형 매트-새틴 피부결 원칙',
+    titleEn: 'Still vs. Light-Adaptive Video Matte-Satin Skin Rule',
     customerTipKo:
-      '정지 이미지 부분 보정에서는 모공 강조를 피하고, 영상에서는 1스톱 언더 노출과 자연스러운 매트-새틴 피부결·미세 결·잔머리 표현으로 플래시 하이라이트 클리핑과 플라스틱 질감을 막습니다.',
+      '정지 이미지 부분 보정에서는 모공 강조를 피하고, 영상에서는 현장 조명(야외 자연광·실내 무드광)에 맞춘 하이라이트 롤오프와 매트-새틴 피부결·잔머리 표현으로 번들거림과 플라스틱 질감을 막습니다.',
     customerTipEn:
-      'Still-image local edits keep excluding pore emphasis, while video uses slightly underexposed 35mm film contrast with matte-satin micro-texture and fine stray hairs so skin never clips or turns plastic.',
+      'Still-image local edits exclude pore emphasis, while video matches the true scene light key with smooth highlight roll-off, matte-satin micro-relief, and fine stray hairs so skin never clips or turns plastic.',
     compilerDirectiveEn:
-      'Still-image local edits keep excluding pore emphasis to prevent static portrait aging. For Seedance 2.5 video, apply once in Visual style (never per shot) to stop highlight clipping and temporal smoothing: looking like scanned, slightly underexposed 35mm film: soft contrast, cool lifted blacks (#14171C), fine organic grain, gentle halation on the brightest whites; one soft key light a stop under; skin stays natural and warm, unretouched matte-satin with visible micro-pores and fine stray flyaway hairs, never over-lit or glossy, with no blush.'
+      'Still-image local edits keep excluding pore emphasis to prevent static portrait aging. For Seedance 2.5 video, apply once in Visual style (never per shot) matched to the scene light key — for low-key or indoor scenes: looking like scanned, slightly underexposed 35mm film: soft contrast, cool lifted blacks (#14171C), fine organic grain, gentle halation on the brightest whites; one soft key light a stop under; skin stays natural and warm, unretouched matte-satin with visible micro-pores and fine stray flyaway hairs, never over-lit or glossy, with no blush; for bright sunlit exteriors, adapt exposure to warm raking daylight with smooth highlight roll-off while keeping the same unretouched matte-satin skin and flyaway hairs.'
   },
   {
     id: 'dynamic_hair_and_grounded_shadow_sync',
