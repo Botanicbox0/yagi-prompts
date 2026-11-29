@@ -4,6 +4,7 @@ import type { Viewer } from '@/lib/auth/identity';
 import type { Mailer, SendOutcome } from '@/lib/notify/mailer';
 import { BUSINESS } from '@/lib/legal/documents';
 import { adminUrl } from '@/lib/seo/site-url';
+import { resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 import { loadOwnRender } from './service';
 
 /**
@@ -51,12 +52,15 @@ export interface RenderFeedbackRow extends RenderFeedback {
   renderStatus: string;
   medium: string;
   email: string | null;
+  userName?: string | null;
   hasInput?: boolean;
   hasResult?: boolean;
   hasPoster?: boolean;
   paymentAmountKrw?: number | null;
   paymentStatus?: string | null;
   paymentEnvironment?: string | null;
+  templateVideoUrl?: string | null;
+  templatePosterUrl?: string | null;
 }
 
 interface RawRow {
@@ -69,10 +73,13 @@ interface RawRow {
   message: string | null;
   status: string;
   replied_at: string | Date | null;
+  template_id?: string | null;
   template_slug?: string;
+  template_media?: unknown;
   render_status?: string;
   medium?: string;
   email?: string | null;
+  user_name?: string | null;
   has_input?: boolean;
   has_result?: boolean;
   has_poster?: boolean;
@@ -128,10 +135,13 @@ export async function listRenderFeedback(sql: SqlRunner, args: { statuses: reado
   if (args.statuses.length === 0) return [];
   const { rows } = await sql.query<RawRow>(
     `select ${COLUMNS},
+            j.template_id,
             j.template_slug,
+            pi.media as template_media,
             j.status as render_status,
             j.medium,
             p.email,
+            nullif(btrim(p.display_name), '') as user_name,
             (j.input_key is not null or (bp.input_key is not null and (to_jsonb(bp) ->> 'input_deleted_at') is null)) as has_input,
             (j.status = 'succeeded' and j.result_key is not null and j.result_mime is not null) as has_result,
             (to_jsonb(j) ->> 'poster_key' is not null) as has_poster,
@@ -140,6 +150,7 @@ export async function listRenderFeedback(sql: SqlRunner, args: { statuses: reado
             bp.environment as payment_environment
        from render_feedback f
        join render_jobs j on j.id = f.render_id
+       left join prompt_items pi on pi.id = j.template_id
        left join profiles p on p.id = f.user_id
        left join lateral (
          select amount_krw, status, environment, input_key, input_deleted_at
@@ -157,18 +168,22 @@ export async function listRenderFeedback(sql: SqlRunner, args: { statuses: reado
     const amount = row.payment_amount_krw === null || row.payment_amount_krw === undefined
       ? null
       : Number(row.payment_amount_krw);
+    const preview = resolveAdminTemplatePreview(row.template_id ?? null, row.template_media);
     return {
       ...toFeedback(row),
       templateSlug: row.template_slug ?? '',
       renderStatus: row.render_status ?? '',
       medium: row.medium ?? '',
       email: row.email ?? null,
+      userName: row.user_name ?? null,
       hasInput: Boolean(row.has_input),
       hasResult: Boolean(row.has_result),
       hasPoster: Boolean(row.has_poster),
       paymentAmountKrw: amount !== null && Number.isFinite(amount) ? amount : null,
       paymentStatus: row.payment_status ?? null,
       paymentEnvironment: row.payment_environment ?? null,
+      templateVideoUrl: preview.videoUrl,
+      templatePosterUrl: preview.posterUrl,
     };
   });
 }

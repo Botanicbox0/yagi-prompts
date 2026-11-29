@@ -1,5 +1,8 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import { publicContentUrl } from '@/lib/content/asset-url';
 import { parsePhotoCheck, type PhotoCheck } from '@/lib/identity/photo-check-view';
+import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
+import { parsePromptMedia, type MediaKind } from '@/lib/prompts/schemas';
 import { listJobOutputs } from '@/lib/recipes/repo';
 import { ALL_RENDER_SLOTS, type RenderSlot } from '@/lib/renders/cast-inputs';
 import { renderFilename } from '@/lib/renders/frames';
@@ -24,6 +27,7 @@ export interface AdminRenderSlotSummary {
 
 export interface AdminRenderMediaSummary {
   renderId: string;
+  userDisplayName: string | null;
   hasInput: boolean;
   inputMime: string | null;
   hasResult: boolean;
@@ -33,6 +37,8 @@ export interface AdminRenderMediaSummary {
   slots: AdminRenderSlotSummary[];
   selfiePhotoCheck: PhotoCheck | null;
   feedbackMessage: string | null;
+  templateVideoUrl: string | null;
+  templatePosterUrl: string | null;
 }
 
 export interface AdminRenderMediaObject {
@@ -99,9 +105,43 @@ async function tablePresent(sql: SqlRunner, tableName: string): Promise<boolean>
   return rows[0]?.ok === true;
 }
 
+function resolvePromptAssetUrl(
+  templateId: string | null,
+  rawMedia: unknown,
+  kind: Extract<MediaKind, 'video' | 'poster'>,
+): string | null {
+  const asset = parsePromptMedia(rawMedia)[kind];
+  if (!asset) return null;
+  if (asset.bucket === 'public-content' && asset.published_key) {
+    const publicUrl = publicContentUrl(asset.published_key);
+    if (publicUrl) return publicUrl;
+  }
+  if (templateId && asset.staging_key.length > 0) {
+    return adminMediaPath(promptAdminRef(templateId, kind));
+  }
+  return null;
+}
+
+/**
+ * Resolves safe admin-viewable URLs for a template's reference video & poster without exposing
+ * raw storage keys (`staging_key`, `published_key`).
+ */
+export function resolveAdminTemplatePreview(
+  templateId: string | null,
+  rawMedia: unknown,
+): { videoUrl: string | null; posterUrl: string | null } {
+  return {
+    videoUrl: resolvePromptAssetUrl(templateId, rawMedia, 'video'),
+    posterUrl: resolvePromptAssetUrl(templateId, rawMedia, 'poster'),
+  };
+}
+
 interface JobMediaRow {
   id: string;
+  user_display_name: string | null;
+  template_id: string | null;
   template_slug: string;
+  template_media: unknown;
   status: string;
   input_key: string | null;
   input_mime: string | null;
@@ -118,7 +158,10 @@ async function loadJobMediaRow(sql: SqlRunner, renderId: string): Promise<JobMed
   if (!UUID.test(renderId)) return null;
   const { rows } = await sql.query<JobMediaRow>(
     `select j.id,
+            nullif(btrim(pr.display_name), '') as user_display_name,
+            j.template_id,
             j.template_slug,
+            pi.media as template_media,
             j.status,
             j.input_key,
             j.input_mime,
@@ -133,6 +176,8 @@ async function loadJobMediaRow(sql: SqlRunner, renderId: string): Promise<JobMed
             bp.input_mime as payment_input_mime,
             fb.message as feedback_message
        from render_jobs j
+       left join profiles pr on pr.id = j.user_id
+       left join prompt_items pi on pi.id = j.template_id
        left join lateral (
          select input_key, input_mime, input_deleted_at
            from billing_payments
@@ -204,8 +249,13 @@ export async function loadAdminRenderMediaSummary(
       }));
   }
 
+  const templatePreview = resolveAdminTemplatePreview(row.template_id, row.template_media);
+  const rawName = row.user_display_name?.trim() ?? '';
+  const userDisplayName = rawName && !rawName.includes('@') ? rawName : null;
+
   return {
     renderId: row.id,
+    userDisplayName,
     hasInput,
     inputMime,
     hasResult,
@@ -215,6 +265,8 @@ export async function loadAdminRenderMediaSummary(
     slots,
     selfiePhotoCheck: selfie?.photoCheck ?? null,
     feedbackMessage: row.feedback_message ?? null,
+    templateVideoUrl: templatePreview.videoUrl,
+    templatePosterUrl: templatePreview.posterUrl,
   };
 }
 

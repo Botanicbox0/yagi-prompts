@@ -6001,6 +6001,7 @@ export const en = {
     feedbackMarkClosed: 'Resolve',
     feedbackRender: 'Result',
     feedbackInputLabel: 'Input photo',
+    feedbackTemplateLabel: 'Template reference',
     feedbackResultLabel: 'Generated output',
     feedbackOpenDetail: 'Inspect detail',
     feedbackDownloadResult: 'Download output',

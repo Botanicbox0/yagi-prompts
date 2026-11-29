@@ -150,6 +150,7 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
             columns={[
               { key: "created", label: r.columns.created },
               { key: "template", label: r.columns.template },
+              { key: "account", label: r.columns.account },
               { key: "engine", label: r.columns.engine },
               { key: "status", label: r.columns.status },
               { key: "duration", label: r.columns.duration, numeric: true },
@@ -172,6 +173,12 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                       <span className="admin-cell-sub" title={job.id}>
                         {job.templateSlug} · {shortId(job.id)}
                       </span>
+                    </a>
+                  ),
+                  account: (
+                    <a href={`/admin/users?q=${shortId(job.userId)}`} className="admin-row-link" title={job.userId}>
+                      <span>{job.userDisplayName ?? shortId(job.userId)}</span>
+                      {job.userDisplayName ? <span className="admin-cell-sub">{shortId(job.userId)}</span> : null}
                     </a>
                   ),
                   engine: (

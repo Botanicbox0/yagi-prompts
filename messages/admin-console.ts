@@ -103,7 +103,7 @@ export const adminConsoleEn = {
     count: "{count} renders",
     statusFilter: "Status",
     mediumFilter: "Medium",
-    searchPlaceholder: "Template address or render ID",
+    searchPlaceholder: "Template address, render ID or user name",
     media: { video: "Video", image: "Image" },
     summary: {
       week: "Last 7 days",
@@ -118,6 +118,7 @@ export const adminConsoleEn = {
     columns: {
       created: "Created",
       template: "Template",
+      account: "User",
       engine: "Engine",
       status: "Status",
       duration: "Time",
@@ -184,6 +185,7 @@ export const adminConsoleEn = {
     mediaPanel: {
       heading: "Input & output inspection",
       inputTitle: "Original input photo",
+      templateTitle: "Template reference",
       outputTitle: "Generated output",
       openOriginal: "Open original",
       downloadInput: "Download input",
@@ -315,10 +317,10 @@ export const adminConsoleEn = {
   },
   users: {
     title: "Users",
-    lede: "Accounts across TWINGS, newest first. E-mail, name and selfie photos are never shown here; enter an account ID prefix, a creative @handle, or an exact e-mail address to find one account.",
+    lede: "Accounts across TWINGS, newest first. Raw e-mail and selfie photos are never shown here; enter a user name, account ID prefix, creative @handle, or exact e-mail address to find one account.",
     count: "{count} accounts",
     roleFilter: "Role",
-    searchPlaceholder: "Account ID prefix, @handle, or exact e-mail",
+    searchPlaceholder: "User name, account ID prefix, @handle, or exact e-mail",
     roles: {
       admin: "Admin",
       creative: "AI creative",
@@ -1213,7 +1215,7 @@ export const adminConsoleKo: typeof adminConsoleEn = {
     count: "{count}건",
     statusFilter: "상태",
     mediumFilter: "매체",
-    searchPlaceholder: "템플릿 주소 또는 렌더 ID",
+    searchPlaceholder: "템플릿 주소, 렌더 ID 또는 사용자 이름",
     media: { video: "영상", image: "이미지" },
     summary: {
       week: "최근 7일",
@@ -1228,6 +1230,7 @@ export const adminConsoleKo: typeof adminConsoleEn = {
     columns: {
       created: "생성",
       template: "템플릿",
+      account: "사용자",
       engine: "엔진",
       status: "상태",
       duration: "소요",
@@ -1294,6 +1297,7 @@ export const adminConsoleKo: typeof adminConsoleEn = {
     mediaPanel: {
       heading: "원본 입력 · 생성 결과물",
       inputTitle: "원본 입력 사진",
+      templateTitle: "템플릿 원본",
       outputTitle: "생성 결과물",
       openOriginal: "원본 크게 보기",
       downloadInput: "원본 다운로드",
@@ -1425,10 +1429,10 @@ export const adminConsoleKo: typeof adminConsoleEn = {
   },
   users: {
     title: "사용자",
-    lede: "가입한 계정을 최신순으로 보여 줍니다. 이메일·이름·셀카 원본은 화면에 표시하지 않으며, 계정 ID 앞부분이나 크리에이티브 @핸들, 또는 정확한 이메일을 입력했을 때만 그 계정을 찾습니다.",
+    lede: "가입한 계정을 최신순으로 보여 줍니다. 이메일 평문·셀카 원본은 화면에 표시하지 않으며, 사용자 이름·계정 ID 앞부분·크리에이티브 @핸들 또는 정확한 이메일로 계정을 찾습니다.",
     count: "{count}명",
     roleFilter: "역할",
-    searchPlaceholder: "계정 ID 앞부분, @핸들, 또는 정확한 이메일",
+    searchPlaceholder: "사용자 이름, 계정 ID 앞부분, @핸들, 또는 정확한 이메일",
     roles: {
       admin: "관리자",
       creative: "AI 크리에이티브",

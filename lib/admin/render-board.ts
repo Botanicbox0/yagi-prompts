@@ -39,6 +39,7 @@ export interface RenderBoardFilter {
 export interface RenderBoardRow {
   id: string;
   userId: string;
+  userDisplayName: string | null;
   templateId: string;
   templateSlug: string;
   templateTitle: string | null;
@@ -160,23 +161,33 @@ async function kindExpression(sql: SqlRunner): Promise<string> {
 }
 
 const ROW_COLUMNS = `
-  j.id, j.user_id, j.template_id, j.template_slug, j.medium, j.engine, j.aspect, j.resolution, j.status,
+  j.id, j.user_id, nullif(btrim(pr.display_name), '') as user_display_name,
+  j.template_id, j.template_slug, j.medium, j.engine, j.aspect, j.resolution, j.status,
   j.attempts, j.error_code, j.error_message, j.cost_usd, j.notify_status, j.created_at, j.started_at,
   j.finished_at, pi.title as template_title, pi.title_ko as template_title_ko,
   p.status as payment_status, p.failure_code as payment_failure, fb.status as feedback_status`;
 
 const ROW_JOINS = `
   from render_jobs j
+  left join profiles pr on pr.id = j.user_id
   left join prompt_items pi on pi.id = j.template_id
   left join billing_payments p on p.render_id = j.id
   left join render_feedback fb on fb.render_id = j.id`;
 
 type RawRow = Record<string, unknown>;
 
+function safeDisplayName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("@")) return null;
+  return trimmed;
+}
+
 function toRow(raw: RawRow): RenderBoardRow {
   return {
     id: String(raw.id),
     userId: String(raw.user_id),
+    userDisplayName: safeDisplayName(raw.user_display_name),
     templateId: String(raw.template_id),
     templateSlug: String(raw.template_slug),
     templateTitle: (raw.template_title as string | null) ?? null,
@@ -215,9 +226,12 @@ function where(filter: RenderBoardFilter): { clause: string; params: unknown[] }
   }
   const query = filter.query.trim().toLowerCase();
   if (query !== "") {
-    params.push(`%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    params.push(`${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-    parts.push(`(lower(j.template_slug) like $${params.length - 1} or j.id::text like $${params.length})`);
+    const escaped = query.replace(/[\\%_]/g, (c) => `\\${c}`);
+    params.push(`%${escaped}%`);
+    params.push(`${escaped}%`);
+    parts.push(
+      `(lower(j.template_slug) like $${params.length - 1} escape '\\' or j.id::text like $${params.length} escape '\\' or (position('@' in coalesce(pr.display_name, '')) = 0 and lower(coalesce(pr.display_name, '')) like $${params.length - 1} escape '\\'))`,
+    );
   }
   return { clause: parts.length ? `where ${parts.join(" and ")}` : "", params };
 }
@@ -235,7 +249,10 @@ export async function loadRenderBoard(sql: SqlRunner, filter: RenderBoardFilter,
         limit $${params.length + 1}::int offset $${params.length + 2}::int`,
       [...params, RENDER_PAGE_SIZE, (page - 1) * RENDER_PAGE_SIZE],
     ),
-    sql.query<{ n: number | string }>(`select count(*)::int as n from render_jobs j ${clause}`, params),
+    sql.query<{ n: number | string }>(
+      `select count(*)::int as n from render_jobs j left join profiles pr on pr.id = j.user_id ${clause}`,
+      params,
+    ),
     sql.query<{ status: RenderStatus; n: number | string }>(
       "select status, count(*)::int as n from render_jobs group by status",
     ),

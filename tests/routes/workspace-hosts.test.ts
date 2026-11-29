@@ -75,9 +75,20 @@ describe('workspace middleware boundary', () => {
     expect(response.status).toBe(404); expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(session.calls).toBe(0);
   });
-  it.each(['/auth/choose', '/auth/signin', '/auth/callback', '/auth/open-in-browser', '/_next/static/chunks/app.js', '/fonts/pretendard/pretendard-dynamic-subset.css', '/brand/twings-mark-mask.png', '/icon.png', '/api/admin/media/ref'])('allows only required admin GET routes %s', async path => {
+  it.each(['/auth/choose', '/auth/signin', '/auth/callback', '/auth/open-in-browser', '/_next/static/chunks/app.js', '/fonts/pretendard/pretendard-dynamic-subset.css', '/brand/twings-mark-mask.png', '/icon.png', '/api/admin/media/ref', '/api/admin/renders/00000000-0000-4000-8000-000000000000/media'])('allows only required admin GET routes %s', async path => {
     const response = await middleware(request('admin.twings.app', path));
     expect(response.headers.get('x-middleware-next')).toBe('1'); expect(session.calls).toBe(0);
+  });
+  it('allows admin render media GET/HEAD only on admin.twings.app and blocks POST and brand.twings.app', async () => {
+    const renderMediaPath = '/api/admin/renders/00000000-0000-4000-8000-000000000000/media';
+    expect(adminRouteAllowed(renderMediaPath, 'GET')).toBe(true);
+    expect(adminRouteAllowed(renderMediaPath, 'HEAD')).toBe(true);
+    expect(adminRouteAllowed(renderMediaPath, 'POST')).toBe(false);
+    expect(brandRouteAllowed(renderMediaPath, 'GET')).toBe(false);
+    const adminPass = await middleware(request('admin.twings.app', `${renderMediaPath}?kind=input`));
+    expect(adminPass.headers.get('x-middleware-next')).toBe('1');
+    const brandBlock = await middleware(request('brand.twings.app', `${renderMediaPath}?kind=input`));
+    expect(brandBlock.status).toBe(404);
   });
   it('refuses cross-subdomain POST even if Sec-Fetch-Site claims same-origin', async () => {
     for (const path of ['/api/admin/staging-url', '/admin/do', '/auth/signout']) {

@@ -36,6 +36,7 @@ export interface UserFilter {
 
 export interface AdminUserRow {
   id: string;
+  displayName: string | null;
   maskedEmail: string | null;
   createdAt: string;
   lastActiveAt: string;
@@ -196,16 +197,20 @@ function buildWhere(
         parts.push("false");
       }
     } else {
-      const escapedPrefix = `${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const escaped = q.replace(/[\\%_]/g, (c) => `\\${c}`);
+      const escapedPrefix = `${escaped}%`;
+      const escapedSub = `%${escaped}%`;
       params.push(escapedPrefix);
-      const idMatch = `lower(p.id::text) like $${params.length} escape '\\'`;
+      params.push(escapedSub);
+      const idMatch = `lower(p.id::text) like $${params.length - 1} escape '\\'`;
+      const nameMatch = `(position('@' in coalesce(p.display_name, '')) = 0 and lower(coalesce(p.display_name, '')) like $${params.length} escape '\\')`;
       if (present.has("platform_creators") && hasCreatorHandle) {
         params.push(q);
         parts.push(
-          `(${idMatch} or exists (select 1 from platform_creators pc where pc.user_id = p.id and pc.active = true and lower(pc.handle) = $${params.length}))`,
+          `(${idMatch} or ${nameMatch} or exists (select 1 from platform_creators pc where pc.user_id = p.id and pc.active = true and lower(pc.handle) = $${params.length}))`,
         );
       } else {
-        parts.push(idMatch);
+        parts.push(`(${idMatch} or ${nameMatch})`);
       }
     }
   }
@@ -218,6 +223,7 @@ function buildWhere(
 
 type RawUserRow = {
   id: string;
+  display_name: string | null;
   email: string | null;
   is_admin: boolean;
   created_at: unknown;
@@ -231,6 +237,13 @@ type RawUserRow = {
   render_count: number | string;
   last_active_at: unknown;
 };
+
+function safeUserDisplayName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.includes("@") ? maskEmail(trimmed) : trimmed;
+}
 
 export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promise<AdminUserDirectory> {
   const present = await presentTables(sql, OPTIONAL_TABLES);
@@ -280,6 +293,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
     sql.query<RawUserRow>(
       `select
          p.id,
+         nullif(btrim(p.display_name), '') as display_name,
          p.email,
          p.is_admin,
          p.created_at,
@@ -359,6 +373,7 @@ export async function loadAdminUsers(sql: SqlRunner, filter: UserFilter): Promis
 
     return {
       id,
+      displayName: safeUserDisplayName(raw.display_name),
       maskedEmail: maskEmail(raw.email ? String(raw.email) : null),
       createdAt,
       lastActiveAt,

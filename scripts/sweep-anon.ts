@@ -2153,6 +2153,13 @@ async function sweepRenders(): Promise<void> {
     const adminRenderMedia = await request(`/api/admin/renders/${ID}/media?kind=${kind}`);
     expectEqual(`admin render ${kind} media conceals existence from anonymous`, adminRenderMedia.status, 404);
     expectPresent(`admin render ${kind} media response is private`, adminRenderMedia.cacheControl ?? '', 'no-store');
+    if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
+      const adminHostMedia = await request(`/api/admin/renders/${ID}/media?kind=${kind}`, {
+        headers: { host: 'admin.twings.app' },
+      });
+      expectEqual(`admin.twings.app render ${kind} media conceals existence from anonymous`, adminHostMedia.status, 404);
+      expectPresent(`admin.twings.app render ${kind} media response is private`, adminHostMedia.cacheControl ?? '', 'no-store');
+    }
   }
 
   const tick = await request('/api/renders/tick');

@@ -6,9 +6,9 @@ import { promptHarness, type PromptHarness } from "@/tests/helpers/prompts";
 import { loadAdminUsers, maskEmail, socialTone, userFilter, userHref } from "@/lib/admin/users";
 
 /**
- * docs/ADMIN.md §7.3 — `/admin/users` reads roles, verified social follower counts, active selfie
- * counts, paid orders and renders from the real schema, never exposes e-mail/name/photos in its
- * output, and only matches e-mail when the operator enters the exact address.
+ * docs/ADMIN.md §7.3 — `/admin/users` reads display_name, masked email, roles, verified social
+ * follower counts, active selfie counts, paid orders and renders from the real schema, never exposes
+ * raw e-mail/photos in its output, and only matches e-mail when the operator enters the exact address.
  */
 describe("admin user directory read model", () => {
   let h: PromptHarness;
@@ -86,6 +86,7 @@ describe("admin user directory read model", () => {
 
     const freeUser = dir.rows.find((row) => row.id === FIXTURE_USERS.free.id);
     expect(freeUser).toBeDefined();
+    expect(freeUser!.displayName).toBe(FIXTURE_USERS.free.displayName);
     expect(freeUser!.maskedEmail).toBe(maskEmail(FIXTURE_USERS.free.email));
     expect(freeUser!.maskedEmail).toContain("***@");
     expect(freeUser!.selfieCount).toBe(1);
@@ -101,7 +102,7 @@ describe("admin user directory read model", () => {
     ]);
   });
 
-  it("never carries e-mail, display name, social handle, profile URL, evidence key or selfie storage key", async () => {
+  it("never carries raw e-mail, social handle, profile URL, evidence key or selfie storage key", async () => {
     const dir = await loadAdminUsers(h.sql, userFilter({}));
     for (const row of dir.rows) {
       const json = JSON.stringify(row);
@@ -110,13 +111,16 @@ describe("admin user directory read model", () => {
       expect(json).not.toContain("secret_personal_ig");
       expect(json).not.toContain("private/selfie");
       expect(json).not.toContain("private/evidence");
-      for (const forbidden of ["email", "displayName", "inputKey", "evidenceKey", "profileUrl"]) {
+      for (const forbidden of ["email", "inputKey", "evidenceKey", "profileUrl"]) {
         expect(row).not.toHaveProperty(forbidden);
       }
     }
   });
 
-  it("finds an account by ID prefix or exact e-mail only, and refuses substring e-mail scraping", async () => {
+  it("finds an account by display name, ID prefix or exact e-mail only, and refuses substring e-mail scraping", async () => {
+    const byName = await loadAdminUsers(h.sql, userFilter({ q: FIXTURE_USERS.free.displayName }));
+    expect(byName.rows.map((r) => r.id)).toContain(FIXTURE_USERS.free.id);
+
     const byPrefix = await loadAdminUsers(h.sql, userFilter({ q: FIXTURE_USERS.free.id }));
     expect(byPrefix.rows.map((r) => r.id)).toEqual([FIXTURE_USERS.free.id]);
 

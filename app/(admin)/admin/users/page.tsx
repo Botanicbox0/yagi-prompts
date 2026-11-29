@@ -142,6 +142,11 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
               cells: {
                 account: (
                   <div>
+                    {user.displayName ? (
+                      <div className="font-medium" data-user-display-name>
+                        {user.displayName}
+                      </div>
+                    ) : null}
                     <code title={user.id}>{shortId(user.id)}</code>
                     {user.maskedEmail ? (
                       <span className="admin-cell-sub" data-user-masked-email>
