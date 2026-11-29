@@ -65,6 +65,7 @@ export const NON_PHRASE_STRING_EXPORTS: ReadonlySet<string> = new Set([
   'profiles/gpt-image:GPT_IMAGE_MARKUP_RULE',
   'profiles/seedance:SEEDANCE_PROFILE',
   'profiles/seedance:SEEDANCE_PROFILE_V2',
+  'profiles/seedance:SEEDANCE_PROFILE_V3',
   'profiles/index:CORE_VERSION',
   'enhancer/index:CORE_VERSION',
 ]);
@@ -786,7 +787,7 @@ export type ConfigFamily =
   | 'director-v2';
 
 export function configFamilyOf(cfg: Pick<EquivalenceConfig, 'site' | 'env' | 'input'>): ConfigFamily {
-  const v2 = cfg.env.BRAND_SEEDANCE_RULES_V2 === 'on';
+  const v2 = cfg.env.BRAND_SEEDANCE_RULES_V2 === 'on' || cfg.env.BRAND_SEEDANCE_RULES_V3 === 'on';
   if (cfg.site === 'director') {
     return v2 ? 'director-v2' : 'director-v1';
   }
@@ -842,7 +843,7 @@ export function postAnswerAppendedLinesForConfig(cfg: EquivalenceConfig): string
   }
 
   const dirInp = cfg.input as DirectorCompileInput;
-  const rulesV2 = cfg.env.BRAND_SEEDANCE_RULES_V2 === 'on';
+  const rulesV2 = cfg.env.BRAND_SEEDANCE_RULES_V2 === 'on' || cfg.env.BRAND_SEEDANCE_RULES_V3 === 'on';
   out.push(rulesV2 ? rulesV2Mod.DIRECTOR_V2_SAFE_MATTE_SKIN : compilerMod.DIRECTOR_SCRUB_SKIN_PHRASE);
   const audioMode: DirectorAudioMode = dirInp.video?.audio ?? 'on';
   if (audioMode !== 'off' && audioMode !== 'silent') {

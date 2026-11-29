@@ -439,6 +439,11 @@ const MATRIX: readonly ConfigCase[] = [
     prompt: '이미지 1 모델이 창가에서 걸어가는 장면', references: [PERSON_BASE_REF], brand: null,
     video: { seconds: 8, aspect: '9:16', audio: 'ambient' },
   }, { BRAND_SEEDANCE_RULES_V2: 'on' }),
+  makeEnhancerCase('enh-seedance-video-ambient-v3', {
+    kind: 'video', profile: 'seedance', model: 'seedance-2.5', locale: 'ko',
+    prompt: '이미지 1 모델이 창가에서 걸어가는 장면', references: [PERSON_BASE_REF], brand: null,
+    video: { seconds: 8, aspect: '9:16', audio: 'ambient' },
+  }, { BRAND_SEEDANCE_RULES_V3: 'on' }),
   makeEnhancerCase('enh-seedance-video-native-v1', {
     kind: 'video', profile: 'seedance', model: 'seedance-2.5', locale: 'ko',
     prompt: '이미지 1 제품이 돌아가는 장면', references: [PRODUCT_REF], brand: null,
@@ -522,7 +527,16 @@ const MATRIX: readonly ConfigCase[] = [
     references: [], brand: null,
     video: { seconds: 8, aspect: '9:16', audio: 'on' },
   }, { BRAND_SEEDANCE_RULES_V2: 'on' }),
+  makeDirectorCase('dir-v3-person-ref-on', {
+    kind: 'video', profile: 'seedance', model: 'seedance-2.5', locale: 'ko',
+    prompt: '이미지 2 인물이 이미지 1 코트를 입고 창가를 걷는 장면',
+    references: [GARMENT_REF, { ...PERSON_BASE_REF, index: 2 }], brand: null,
+    video: { seconds: 8, aspect: '9:16', audio: 'on' },
+  }, { BRAND_SEEDANCE_RULES_V3: 'on' }),
 ];
+
+const isV2PlusEnv = (env: Record<string, string | undefined>) =>
+  env.BRAND_SEEDANCE_RULES_V2 === 'on' || env.BRAND_SEEDANCE_RULES_V3 === 'on';
 
 /**
  * Fixed hand-written behaviour-rule locators identified strictly by first 5 words + exact character length
@@ -617,7 +631,7 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     appliesTo: (p) =>
       p.site === 'enhancer' &&
       (p.input as EnhanceInput).profile === 'seedance' &&
-      p.env.BRAND_SEEDANCE_RULES_V2 !== 'on',
+      !isV2PlusEnv(p.env),
   },
   {
     id: 'enh-seedance-v2-boilerplate',
@@ -627,7 +641,7 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     appliesTo: (p) =>
       p.site === 'enhancer' &&
       (p.input as EnhanceInput).profile === 'seedance' &&
-      p.env.BRAND_SEEDANCE_RULES_V2 === 'on',
+      isV2PlusEnv(p.env),
   },
 
   // Director locators (v1 & v2, >= 4 per configuration by properties)
@@ -636,14 +650,14 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     site: 'director',
     first5Words: 'you are a veteran film',
     length: 96,
-    appliesTo: (p) => p.site === 'director' && p.env.BRAND_SEEDANCE_RULES_V2 !== 'on',
+    appliesTo: (p) => p.site === 'director' && !isV2PlusEnv(p.env),
   },
   {
     id: 'dir-v1-omit-headers',
     site: 'director',
     first5Words: 'omit all redundant boilerplate headers',
     length: 156,
-    appliesTo: (p) => p.site === 'director' && p.env.BRAND_SEEDANCE_RULES_V2 !== 'on',
+    appliesTo: (p) => p.site === 'director' && !isV2PlusEnv(p.env),
   },
   {
     id: 'dir-v1-ref-rule',
@@ -652,7 +666,7 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     length: 95,
     appliesTo: (p) =>
       p.site === 'director' &&
-      p.env.BRAND_SEEDANCE_RULES_V2 !== 'on' &&
+      !isV2PlusEnv(p.env) &&
       !isBlueprint(p.input as EnhanceInput) &&
       !p.input.references.some((r) => r.kind === 'video'),
   },
@@ -663,7 +677,7 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     length: 142,
     appliesTo: (p) =>
       p.site === 'director' &&
-      p.env.BRAND_SEEDANCE_RULES_V2 !== 'on' &&
+      !isV2PlusEnv(p.env) &&
       directorIntentOf(p) === 'expand',
   },
   {
@@ -692,28 +706,28 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     site: 'director',
     first5Words: 'you are a veteran film',
     length: 123,
-    appliesTo: (p) => p.site === 'director' && p.env.BRAND_SEEDANCE_RULES_V2 === 'on',
+    appliesTo: (p) => p.site === 'director' && isV2PlusEnv(p.env),
   },
   {
     id: 'dir-v2-omit-headers',
     site: 'director',
     first5Words: 'omit all redundant headers never',
     length: 144,
-    appliesTo: (p) => p.site === 'director' && p.env.BRAND_SEEDANCE_RULES_V2 === 'on',
+    appliesTo: (p) => p.site === 'director' && isV2PlusEnv(p.env),
   },
   {
     id: 'dir-v2-anti-boilerplate',
     site: 'director',
     first5Words: 'anti boilerplate discipline state reference',
     length: 150,
-    appliesTo: (p) => p.site === 'director' && p.env.BRAND_SEEDANCE_RULES_V2 === 'on',
+    appliesTo: (p) => p.site === 'director' && isV2PlusEnv(p.env),
   },
   {
     id: 'dir-v2-boilerplate',
     site: 'director',
     first5Words: 'never repeat body proportion text',
     length: 197,
-    appliesTo: (p) => p.site === 'director' && p.env.BRAND_SEEDANCE_RULES_V2 === 'on',
+    appliesTo: (p) => p.site === 'director' && isV2PlusEnv(p.env),
   },
   {
     id: 'dir-v2-ref-rule',
@@ -722,7 +736,7 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     length: 99,
     appliesTo: (p) =>
       p.site === 'director' &&
-      p.env.BRAND_SEEDANCE_RULES_V2 === 'on' &&
+      isV2PlusEnv(p.env) &&
       !isBlueprint(p.input as EnhanceInput) &&
       !p.input.references.some((r) => r.kind === 'video'),
   },
@@ -733,7 +747,7 @@ const BEHAVIOUR_LOCATORS: readonly BehaviourLocator[] = [
     length: 120,
     appliesTo: (p) =>
       p.site === 'director' &&
-      p.env.BRAND_SEEDANCE_RULES_V2 === 'on' &&
+      isV2PlusEnv(p.env) &&
       directorIntentOf(p) === 'expand',
   },
 ];
@@ -826,7 +840,7 @@ function buildAllowForCase(c: ConfigCase, system: string): { allow: string[]; fa
     fallbackText = '';
   }
   const allow =
-    c.env.BRAND_SEEDANCE_RULES_V2 === 'on'
+    isV2PlusEnv(c.env)
       ? directorAllowV2(
           dirInp,
           binding,
@@ -880,7 +894,7 @@ function generatedAllowInstancesForConfig(
 ): string[] {
   const out: string[] = [];
   const binding = bindReferences(c.input);
-  if (c.env.BRAND_SEEDANCE_RULES_V2 === 'on') {
+  if (isV2PlusEnv(c.env)) {
     for (const tok of ['@Image 1', '@Image1', '<person @Image token>']) {
       const line = seedanceMod.sleeveVolumeLine(tok);
       if (containsNormalizedPhrase(guardedSystem, line) || postAnswerLines.some((l) => containsNormalizedPhrase(l, line))) {

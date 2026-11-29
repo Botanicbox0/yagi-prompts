@@ -3,7 +3,7 @@
  * skill: reference authority first, a visual-style block, a timeline in seconds, plain camera words
  * with a start and an end, the last frame, one sound line.
  */
-import { brandSeedanceRulesV2Open } from '@/lib/flags';
+import { brandSeedanceRulesV2Open, brandSeedanceRulesV3Open } from '@/lib/flags';
 import type { ProfileHeader } from './meta';
 
 export const SEEDANCE_HEADER: ProfileHeader = {
@@ -136,6 +136,17 @@ Write in English, in this order, as short blocks separated by line breaks (total
 Products: ${SEEDANCE_PRODUCT_CONSISTENCY_PHRASE}; never mirrored.
 On-screen text only when asked for, verbatim, inside 【】. Omit all redundant headers: never write "Create a Seedance video", model names, duration, aspect ratio, resolution or FPS headers.`;
 
+export const SEEDANCE_PROFILE_V3 = SEEDANCE_PROFILE_V2
+  .replace(
+    'Skip this block when no token is given.',
+    'Skip this block when no token is given. Keep product and logo references free of showroom flash glare or flat graphic shader bleed.',
+  )
+  .replace(
+    `* Fashion editorial, lookbook, beauty, or portrait: cut rhythm and subtle micro-movement inside held poses (${SEEDANCE_V2_EDITORIAL_MOTION_LIST}), avoiding forced pantomime.`,
+    `* Fashion editorial, lookbook, beauty, or portrait: cut rhythm and subtle micro-movement inside held poses (${SEEDANCE_V2_EDITORIAL_MOTION_LIST}), avoiding forced pantomime.\n     * Fast multi-limbed or slapstick subject choreography: hold the camera steady with one connected body trajectory and explicit screen-space travel direction.`,
+  );
+
 export function seedanceProfile(env: Record<string, string | undefined> = process.env): string {
+  if (brandSeedanceRulesV3Open(env)) return SEEDANCE_PROFILE_V3;
   return brandSeedanceRulesV2Open(env) ? SEEDANCE_PROFILE_V2 : SEEDANCE_PROFILE;
 }
