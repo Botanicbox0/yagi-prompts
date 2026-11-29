@@ -56,7 +56,7 @@ export function roundUpToHundred(krw: number): number {
   return Math.max(100, Math.ceil(krw / 100) * 100);
 }
 
-export function costFloor(input: { model: VideoModelKey; resolution: CreatorResolution; seconds: number; aspect?: string }, assumptions = COST_ASSUMPTIONS): CostFloor | null {
+export function costFloor(input: { model: VideoModelKey; resolution: CreatorResolution; seconds: number; aspect?: string; referenceVideoSeconds?: number }, assumptions = COST_ASSUMPTIONS): CostFloor | null {
   const estimate = quoteVideo({ ...input, aspect: input.aspect ?? '16:9' });
   if (!estimate) return null;
   const { krwPerUsd, vatRate, pgFeeRate, targetMargin } = assumptions;

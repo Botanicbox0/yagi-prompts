@@ -45,6 +45,8 @@ import { loadOriginalPostView } from '@/lib/creator-platform/original-post';
 import { PromptLengthRefusalNote, PromptLengthStatus } from '@/components/admin/prompt-length-status';
 import { templateClipLengths, templateEditHeadroom } from '@/lib/prompts/prompt-length';
 import { personalMagi2Open } from '@/lib/flags';
+import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contract';
+import { listPromptReferences, listReusableStudioReferences, studioReferencesSchemaReady } from '@/lib/renders/studio-references';
 
 /**
  * `/admin/prompts/{id}` — one prompt, everything you can do to it (2026-08-15).
@@ -123,6 +125,15 @@ export default async function AdminPromptItemPage({
   if (row === null) notFound();
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
   const look = sql === null ? null : await loadPromptLook(sql, row.id);
+  const referencesSchemaReady = sql !== null && (await studioReferencesSchemaReady(sql).catch(() => false));
+  const [fixedReferences, reusableReferences] =
+    sql !== null && referencesSchemaReady
+      ? await Promise.all([
+          listPromptReferences(sql, row.id).catch(() => []),
+          listReusableStudioReferences(sql).catch(() => []),
+        ])
+      : [[], []];
+  const refVideoSeconds = totalReferenceVideoSeconds(fixedReferences);
 
   const back = adminPromptPath(row.id);
   const banner = (
@@ -310,7 +321,7 @@ export default async function AdminPromptItemPage({
       {one(query, 'err') === 'invalid' && <LockBlockRefusalNote detail={one(query, 'detail')} dict={dict} />}
       {one(query, 'err') === 'invalid' && <PromptLengthRefusalNote detail={one(query, 'detail')} dict={dict} />}
 
-      <TemplateSpecSummaryCard row={row} dict={dict} />
+      <TemplateSpecSummaryCard row={row} dict={dict} referenceVideoSeconds={refVideoSeconds} />
       <PromptLengthStatus clips={clips} headroom={headroom} dict={dict} engine={row.engine} />
 
     {/* Quick actions FIRST (2026-09-03): they were the last thing on the page, under a
@@ -387,6 +398,9 @@ export default async function AdminPromptItemPage({
             {...(look !== null ? { look } : {})}
             recipeTemplate={templateCompileSource({ promptText: row.promptText, ...stylingSource }).kind === 'recipe'}
             magi2Open={personalMagi2Open()}
+            fixedReferences={fixedReferences}
+            reusableReferences={reusableReferences}
+            referencesSchemaReady={referencesSchemaReady}
           />
 
           <div>

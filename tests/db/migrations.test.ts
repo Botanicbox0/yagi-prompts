@@ -228,6 +228,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'profiles',
       // §13.1 (M6) — the prompts pivot's one new table. Atomic by design: no revisions, no
       // manifest, no constraint triggers; the machinery above still guards playbooks only.
+      'prompt_item_references',
       'prompt_items',
       'prompt_unlocks',
       'publish_assets',
@@ -240,6 +241,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       // docs/TEMPLATES-IA.md §8 (2026-09-06) — the render queue: one row per make, from photo to link.
       'render_job_outputs',
       'render_job_recipes',
+      'render_job_references',
       'render_jobs',
       // docs/PERSONAL-STUDIO.md §5.1 (0188) — the Sunra circuit in one row (the router's memory does not survive serverless).
       'render_provider_state',
@@ -254,6 +256,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'store_iap_wallets',
       'stripe_events',
       'studio_meeting_availability',
+      'studio_reference_assets',
       'subscriptions',
       // 2026-11-23 — durable team notice outbox (0178).
       'support_synced_replies',
@@ -578,6 +581,59 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
     expect(glue).not.toMatch(/create\s+policy/i);
     for (const file of ['0210_core_maker_work_uploads.sql', '0211_glue_maker_work_uploads.sql']) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
+    }
+  });
+
+  it('0214/0215 — studio fixed reference assets schema, constraints, idempotency, and deny-all glue', async () => {
+    const db = await freshDb();
+    const { rows: tbls } = await db.query<{ table_name: string }>(
+      `select table_name from information_schema.tables
+        where table_schema = 'public' and table_name in ('studio_reference_assets','prompt_item_references','render_job_references')
+        order by table_name`,
+    );
+    expect(tbls.map((r) => r.table_name)).toEqual([
+      'prompt_item_references',
+      'render_job_references',
+      'studio_reference_assets',
+    ]);
+
+    const id = `ast_${'a'.repeat(32)}`;
+    const folder = '11111111-1111-4111-8111-111111111111';
+    const sha = 'b'.repeat(64);
+    await db.query(
+      `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, duration_seconds, reusable)
+       values ($1, 'video', 'motion', 'Dance motion clip', $2, 'video/mp4', 102400, $3, 8.50, true)`,
+      [id, `${folder}/${id}.mp4`, sha],
+    );
+    await expect(
+      db.query(
+        `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256)
+         values ('bad_id', 'image', 'product', 'x', $1, 'image/jpeg', 100, $2)`,
+        [`${folder}/ast_${'c'.repeat(32)}.jpg`, sha],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, duration_seconds)
+         values ($1, 'video', 'motion', 'Too long', $2, 'video/mp4', 100, $3, 61.0)`,
+        [`ast_${'d'.repeat(32)}`, `${folder}/ast_${'d'.repeat(32)}.mp4`, sha],
+      ),
+    ).rejects.toThrow();
+
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0214_core_studio_references.sql'), 'utf8'));
+    expect((await db.query<{ n: number }>('select count(*)::int as n from studio_reference_assets')).rows[0]!.n).toBe(1);
+    await db.close();
+
+    const glue = readFileSync(join(MIGRATIONS_DIR, '0215_glue_studio_references.sql'), 'utf8');
+    for (const table of ['studio_reference_assets', 'prompt_item_references', 'render_job_references']) {
+      expect(glue).toContain(`'${table}'`);
+    }
+    expect(glue).toContain('enable row level security');
+    expect(glue).toContain('force row level security');
+    expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
+    expect(glue).not.toMatch(/create\s+policy/i);
+    for (const file of ['0214_core_studio_references.sql', '0215_glue_studio_references.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });

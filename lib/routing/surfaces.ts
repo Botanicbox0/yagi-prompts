@@ -95,6 +95,9 @@ export function adminRouteAllowed(pathname: string, method: string): boolean {
   if (pathname === '/admin/do') return method === 'POST';
   if (isAdminPath(pathname)) return read;
   if (pathname === '/api/admin/staging-url') return method === 'POST';
+  if (pathname === '/api/admin/reference-assets') return read || method === 'POST';
+  if (/^\/api\/admin\/reference-assets\/ast_[0-9a-f]{32}$/.test(pathname)) return method === 'PATCH';
+  if (/^\/api\/admin\/reference-assets\/ast_[0-9a-f]{32}\/media$/.test(pathname)) return read;
   // The team's deliverable upload for project rooms (docs/BRAND-ROOMS.md §6): an address, then local bytes.
   if (pathname === '/api/brand-rooms/reviews/upload') return method === 'POST' || method === 'PUT';
   if (pathname === '/api/admin/brand-workspace') return method === 'POST';

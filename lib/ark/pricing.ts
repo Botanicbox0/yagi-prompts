@@ -11,6 +11,11 @@ const USD_PER_MILLION: Record<ArkModelKey, Partial<Record<'480p' | '720p' | '108
   'seedance-2.0-fast': { '480p': 5.60, '720p': 5.60 },
   'seedance-2.0-mini': { '480p': 3.50, '720p': 3.50 },
 };
+/** Discounted tariff per million tokens when a video reference is attached. */
+const VIDEO_INPUT_USD_PER_MILLION: Partial<Record<ArkModelKey, Partial<Record<'480p' | '720p' | '1080p', number>>>> = {
+  'seedance-2.5': { '480p': 6.40, '720p': 6.40, '1080p': 7.00 },
+  'seedance-2.0': { '480p': 4.20, '720p': 4.20, '1080p': 4.60 },
+};
 const DIMENSIONS: Record<'480p' | '720p' | '1080p', Record<string, readonly [number, number]>> = {
   '480p': { '16:9': [854, 480], '9:16': [480, 854], '4:3': [740, 556], '3:4': [556, 740], '1:1': [640, 640], '21:9': [980, 420] },
   '720p': { '16:9': [1280, 720], '9:16': [720, 1280], '4:3': [1112, 834], '3:4': [834, 1112], '1:1': [960, 960], '21:9': [1470, 630] },
@@ -22,6 +27,7 @@ export interface ArkVideoQuoteInput {
   resolution: '480p' | '720p' | '1080p';
   seconds: number;
   aspect: string;
+  referenceVideoSeconds?: number;
 }
 
 export function quoteArkVideo(input: ArkVideoQuoteInput) {
@@ -29,8 +35,15 @@ export function quoteArkVideo(input: ArkVideoQuoteInput) {
   if (!spec || !Number.isInteger(input.seconds) || input.seconds < spec.minDurationSeconds || input.seconds > spec.maxDurationSeconds) return null;
   const table = DIMENSIONS[input.resolution];
   const dimensions = table && Object.hasOwn(table, input.aspect) ? table[input.aspect] : null;
-  const rate = USD_PER_MILLION[input.model]?.[input.resolution];
+  const refSec = typeof input.referenceVideoSeconds === 'number' && Number.isFinite(input.referenceVideoSeconds) && input.referenceVideoSeconds > 0
+    ? input.referenceVideoSeconds
+    : 0;
+  const videoRate = refSec > 0 ? VIDEO_INPUT_USD_PER_MILLION[input.model]?.[input.resolution] : undefined;
+  const rate = videoRate ?? USD_PER_MILLION[input.model]?.[input.resolution];
   if (!dimensions || rate === undefined) return null;
-  const providerTokens = input.seconds * dimensions[0] * dimensions[1] * 24 / 1024;
+  const billedSeconds = videoRate !== undefined
+    ? input.seconds + Math.max(refSec, Math.ceil((input.seconds * 2) / 3))
+    : input.seconds;
+  const providerTokens = billedSeconds * dimensions[0] * dimensions[1] * 24 / 1024;
   return { providerTokens, providerUsd: providerTokens * rate / 1_000_000 };
 }

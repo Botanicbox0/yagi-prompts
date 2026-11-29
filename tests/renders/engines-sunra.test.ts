@@ -158,7 +158,7 @@ describe('startSunraRender — what goes out', () => {
       ['no references', { ...LANE_INPUT, references: undefined }, null, ON, 'engine_error'],
       ['data url', { ...LANE_INPUT, references: [{ type: 'image', url: 'data:image/png;base64,AAAA' }] }, null, ON, 'engine_error'],
       ['asset url', { ...LANE_INPUT, references: [{ type: 'image', url: 'asset://asset-1' }] }, null, ON, 'engine_error'],
-      ['video reference', { ...LANE_INPUT, references: [{ type: 'image', url: A }, { type: 'video', url: B }] }, null, ON, 'engine_error'],
+      ['unknown reference type', { ...LANE_INPUT, references: [{ type: 'image', url: A }, { type: 'mask' as never, url: B }] }, null, ON, 'engine_error'],
       ['prompt names a missing image', { ...LANE_INPUT, prompt: 'Image 1 and Image 3 dance.' }, null, ON, 'engine_error'],
       ['4:5 frame', { ...LANE_INPUT, aspect: '4:5' as never }, null, ON, 'engine_error'],
     ];
@@ -655,5 +655,53 @@ describe('MAGI-2 on the personal Sunra lane', () => {
     const recDrift = recorder();
     await expect(pollSunraRender('sunra:req-1', magiPoll, deps(drift.client, recDrift))).resolves.toMatchObject({ status: 'succeeded', output: { costUsd: 1.05, costSource: 'provider_usage' } });
     expect(recDrift.circuits).toEqual([{ state: 'open_price_drift', reason: expect.stringMatching(/drift/) }]);
+  });
+
+  it('supports fixed video and audio references on Seedance 2.5 and accounts for referenceVideoSeconds in price guardrails', async () => {
+    const VIDEO_URL = 'https://media.example.com/renders/ref-1/motion.mp4?sig=1';
+    const AUDIO_URL = 'https://media.example.com/renders/ref-1/beat.mp3?sig=1';
+    const { client, calls } = fakeSunra();
+    await startSunraRender(
+      {
+        ...LANE_INPUT,
+        prompt: 'Image 1 moves like Video 1 over Audio 1.',
+        references: [
+          { type: 'image', url: A },
+          { type: 'video', url: VIDEO_URL },
+          { type: 'audio', url: AUDIO_URL },
+        ],
+        referenceVideoSeconds: 8,
+      },
+      deps(client),
+      ON,
+    );
+    expect(calls.submit[0]).toEqual({
+      endpoint: 'bytedance/seedance-2.5/reference-to-video',
+      body: {
+        prompt: '@Image1 moves like @Video1 over @Audio1.',
+        resolution: '720p',
+        duration: 10,
+        draft: false,
+        output_format: 'mp4',
+        generate_audio: true,
+        ratio: '9:16',
+        reference_images: [A],
+        reference_videos: [VIDEO_URL],
+        omni_reference_task_type: 'reference',
+        reference_audios: [AUDIO_URL],
+      },
+    });
+
+    // With 8s ref video on a 10s 720p Seedance 2.5 run, estimateSeedanceUsd is $2.50 (higher than video-less $2.32).
+    // Verify guardrail accepts $2.50 without false price_drift circuit trip!
+    const okPoll = fakeSunra({ status: async () => state({ billingUsd: 2.5 }) });
+    const rec = recorder();
+    const res = await pollSunraRender(
+      'sunra:req-1',
+      { model: 'seedance-2.5', seconds: 10, resolution: '720p', referenceVideoSeconds: 8 },
+      deps(okPoll.client, rec),
+    );
+    expect(res).toMatchObject({ status: 'succeeded', output: { costSource: 'provider_usage' } });
+    expect(rec.circuits).toEqual([]);
   });
 });

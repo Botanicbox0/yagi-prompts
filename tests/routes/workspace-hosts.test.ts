@@ -90,6 +90,28 @@ describe('workspace middleware boundary', () => {
     const brandBlock = await middleware(request('brand.twings.app', `${renderMediaPath}?kind=input`));
     expect(brandBlock.status).toBe(404);
   });
+  it('allows admin studio reference asset routes only on admin.twings.app with exact methods', async () => {
+    const assetId = `ast_${'a'.repeat(32)}`;
+    const listPath = '/api/admin/reference-assets';
+    const itemPath = `/api/admin/reference-assets/${assetId}`;
+    const mediaPath = `/api/admin/reference-assets/${assetId}/media`;
+    expect(adminRouteAllowed(listPath, 'GET')).toBe(true);
+    expect(adminRouteAllowed(listPath, 'POST')).toBe(true);
+    expect(adminRouteAllowed(listPath, 'DELETE')).toBe(false);
+    expect(adminRouteAllowed(itemPath, 'PATCH')).toBe(true);
+    expect(adminRouteAllowed(itemPath, 'GET')).toBe(false);
+    expect(adminRouteAllowed(mediaPath, 'GET')).toBe(true);
+    expect(adminRouteAllowed(mediaPath, 'HEAD')).toBe(true);
+    expect(adminRouteAllowed(mediaPath, 'POST')).toBe(false);
+    for (const path of [listPath, itemPath, mediaPath]) {
+      expect(brandRouteAllowed(path, 'GET')).toBe(false);
+      expect(brandRouteAllowed(path, 'POST')).toBe(false);
+    }
+    const adminPass = await middleware(request('admin.twings.app', listPath));
+    expect(adminPass.headers.get('x-middleware-next')).toBe('1');
+    const brandBlock = await middleware(request('brand.twings.app', listPath));
+    expect(brandBlock.status).toBe(404);
+  });
   it('refuses cross-subdomain POST even if Sec-Fetch-Site claims same-origin', async () => {
     for (const path of ['/api/admin/staging-url', '/admin/do', '/auth/signout']) {
       const response = await middleware(request('admin.twings.app', path, { method: 'POST', headers: { origin: 'https://twings.app', 'sec-fetch-site': 'same-origin' } }));

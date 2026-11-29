@@ -12,6 +12,7 @@ import { PromptFields } from '@/components/admin/prompt-fields';
 import { getSqlRunner } from '@/lib/db/connect';
 import { promptLookSchemaReady } from '@/lib/prompts/repo';
 import { personalMagi2Open } from '@/lib/flags';
+import { listReusableStudioReferences, studioReferencesSchemaReady } from '@/lib/renders/studio-references';
 import { PromptCreateFeedback } from '@/components/admin/prompt-create-feedback';
 
 /**
@@ -49,7 +50,12 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
   await requireAdmin();
   const [locale, params, sql] = await Promise.all([getLocaleFromHeaders(), searchParams, getSqlRunner()]);
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied; a new template starts "for anyone".
-  const lookReady = sql !== null && (await promptLookSchemaReady(sql).catch(() => false));
+  const [lookReady, referencesSchemaReady] = await Promise.all([
+    sql !== null ? promptLookSchemaReady(sql).catch(() => false) : false,
+    sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
+  ]);
+  const reusableReferences =
+    sql !== null && referencesSchemaReady ? await listReusableStudioReferences(sql).catch(() => []) : [];
   const dict = getDictionary(locale);
   const a = dict.admin;
   const caps = { min: USE_CASE_MIN, max: USE_CASE_MAX };
@@ -131,7 +137,14 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
           stylingRequired: a.errStylingRequired, stylingExample: TEMPLATE_STYLING_DEFAULT_BLOCK,
         }}>
         <OpForm op="prompt.create" back={ADMIN_PROMPT_NEW_PATH} className="flex flex-col gap-4">
-          <PromptFields row={null} dict={dict} {...(lookReady ? { look: 'any' as const } : {})} magi2Open={personalMagi2Open()} />
+          <PromptFields
+            row={null}
+            dict={dict}
+            {...(lookReady ? { look: 'any' as const } : {})}
+            magi2Open={personalMagi2Open()}
+            reusableReferences={reusableReferences}
+            referencesSchemaReady={referencesSchemaReady}
+          />
           <div>
             <button type="submit" data-template-publish className={BUTTON_PRIMARY}>
               {a.publishPrompt}
