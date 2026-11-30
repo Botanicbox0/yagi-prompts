@@ -30,6 +30,8 @@ import {
 import { checkStylingBlock, type PublicTemplateStyling } from '@/lib/template-director/styling';
 import { LockRefusalNotice } from '@/components/admin/prompt-create-feedback';
 import { TemplateStylingHelper } from '@/components/admin/template-styling-helper';
+import { TemplatePostProcess } from '@/components/admin/template-post-process';
+import type { PostProcessSpec } from '@/lib/renders/post-process-contract';
 import { visibilityLabel, visibilityOptions } from '@/components/admin/labels';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import type { PromptRow } from '@/lib/prompts/repo';
@@ -324,6 +326,8 @@ export function PromptFields({
   fixedReferences = [],
   reusableReferences = [],
   referencesSchemaReady = false,
+  initialPostProcessSpec = null,
+  postProcessSchemaReady = false,
 }: {
   row: PromptRow | null;
   dict: Dict;
@@ -343,6 +347,8 @@ export function PromptFields({
   fixedReferences?: PromptFixedReference[];
   reusableReferences?: StudioReferenceAsset[];
   referencesSchemaReady?: boolean;
+  initialPostProcessSpec?: PostProcessSpec | null;
+  postProcessSchemaReady?: boolean;
 }) {
   const a = dict.admin;
   const existing = row === null ? {} : parsePromptMedia(row.media);
@@ -442,6 +448,17 @@ export function PromptFields({
           initialEngine={row?.engine ?? null}
           initialPrompt={row?.promptText ?? ''}
           labels={a.fixedReferences}
+        />
+      )}
+
+      {!recipeTemplate && (
+        <TemplatePostProcess
+          initialSpec={initialPostProcessSpec}
+          reusableAssets={reusableReferences}
+          schemaReady={postProcessSchemaReady}
+          labels={a.postProcess}
+          uploadPersonBlockedLabel={a.fixedReferences.uploadPersonBlocked}
+          uploadFailedLabel={a.fixedReferences.uploadFailed}
         />
       )}
 

@@ -10,7 +10,7 @@ import type { TemplateCast, TemplateMedium } from '@/lib/prompts/schemas';
 export const STUDIO_REF_KINDS = ['image', 'video', 'audio'] as const;
 export type StudioRefKind = (typeof STUDIO_REF_KINDS)[number];
 
-export const STUDIO_REF_ROLES = ['product', 'scene', 'look', 'motion', 'audio', 'prop'] as const;
+export const STUDIO_REF_ROLES = ['product', 'scene', 'look', 'motion', 'audio', 'prop', 'logo'] as const;
 export type StudioRefRole = (typeof STUDIO_REF_ROLES)[number];
 
 export const STUDIO_REF_MODES = ['reference', 'edit'] as const;

@@ -9,8 +9,9 @@ import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling'
 import { AdminShell, BUTTON_PRIMARY, OpForm, OutcomeBanner, Panel } from '@/components/admin/chrome';
 import { AdminPageHeader } from '@/components/admin/patterns';
 import { PromptFields } from '@/components/admin/prompt-fields';
+import { TemplateCopilotSidebar } from '@/components/admin/template-copilot-sidebar';
 import { getSqlRunner } from '@/lib/db/connect';
-import { promptLookSchemaReady } from '@/lib/prompts/repo';
+import { promptLookSchemaReady, promptPostProcessSchemaReady } from '@/lib/prompts/repo';
 import { personalMagi2Open } from '@/lib/flags';
 import { listReusableStudioReferences, studioReferencesSchemaReady } from '@/lib/renders/studio-references';
 import { PromptCreateFeedback } from '@/components/admin/prompt-create-feedback';
@@ -50,9 +51,10 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
   await requireAdmin();
   const [locale, params, sql] = await Promise.all([getLocaleFromHeaders(), searchParams, getSqlRunner()]);
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied; a new template starts "for anyone".
-  const [lookReady, referencesSchemaReady] = await Promise.all([
+  const [lookReady, referencesSchemaReady, postProcessSchemaReady] = await Promise.all([
     sql !== null ? promptLookSchemaReady(sql).catch(() => false) : false,
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
+    sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
   ]);
   const reusableReferences =
     sql !== null && referencesSchemaReady ? await listReusableStudioReferences(sql).catch(() => []) : [];
@@ -127,10 +129,11 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
         </p>
       </section>
 
-      <Panel title={a.authorFormTitle}>
-        <PromptCreateFeedback labels={{
-          useCase: interpolate(a.refusedUseCase, caps), poster: a.refusedPoster,
-          invalid: a.errInvalid, upload: a.mediaUploadFailed, session: a.mediaUploadSession,
+      <div data-prompt-workspace className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
+        <Panel title={a.authorFormTitle}>
+          <PromptCreateFeedback labels={{
+            useCase: interpolate(a.refusedUseCase, caps), poster: a.refusedPoster,
+            invalid: a.errInvalid, upload: a.mediaUploadFailed, session: a.mediaUploadSession,
           uncertain: a.promptPublishUncertain, retained: a.promptInputsRetained, publishing: a.promptPublishing,
           draftRestored: a.promptDraftRestored, draftDiscard: a.promptDraftDiscard, draftSavedAt: a.promptDraftSavedAt,
           lockCopy: lockRefusalCopy(a), lengthCopy: a.promptLengthRefusal, lengthCopyForEngine: a.promptLengthRefusalForEngine,
@@ -144,6 +147,7 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
             magi2Open={personalMagi2Open()}
             reusableReferences={reusableReferences}
             referencesSchemaReady={referencesSchemaReady}
+            postProcessSchemaReady={postProcessSchemaReady}
           />
           <div>
             <button type="submit" data-template-publish className={BUTTON_PRIMARY}>
@@ -152,7 +156,9 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
           </div>
         </OpForm>
         </PromptCreateFeedback>
-      </Panel>
+        </Panel>
+        <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
+      </div>
     </AdminShell>
   );
 }

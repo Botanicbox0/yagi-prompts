@@ -45,7 +45,14 @@ import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { toNativeIapOs } from '@/lib/mobile/iap/verify';
 import { readMakerFile } from '@/lib/recipes/assets';
 import { totalReferenceVideoSeconds } from './studio-reference-contract';
-import { loadRenderJobReferences, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
+import { loadRenderJobReferences, loadStudioReferenceById, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
+import { hasActivePostProcess } from './post-process-contract';
+import {
+  createMediaRendererClient,
+  MediaRendererError,
+  recordPostProcessRun,
+  type MediaRendererClient,
+} from './media-renderer-client';
 import type { RenderNotifier } from './notify';
 import { buildRenderPrompt } from './prompt';
 import {
@@ -578,6 +585,8 @@ export interface RenderPassDeps extends RenderServiceDeps {
   releaseAfterUse?: boolean;
   /** Real elapsed time for the recipe budget; `now` is pinned to the pass's start. Pinned by tests. */
   clock?: () => number;
+  /** Cloud Run / local FFmpeg+HyperFrames media renderer (`MEDIA_RENDERER_URL`); tests inject a fake, `null` disables. */
+  mediaRenderer?: MediaRendererClient | null;
 }
 
 export interface RenderPassReport {
@@ -1135,15 +1144,92 @@ async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: Recip
  */
 async function finish(deps: RenderPassDeps, job: RenderJob, output: EngineOutput, now: Date): Promise<void> {
   await markRenderFinishing(deps.sql, job.id, now);
+  let finalOutput = output;
   const resultKey = `${job.id}/result.${extensionFor(output.mime)}`;
-  await deps.store.put(resultKey, output.bytes, output.mime);
+
+  if (job.medium === 'video' && deps.mediaRenderer !== null) {
+    const template = await loadPromptById(deps.sql, job.templateId).catch(() => null);
+    const spec = template?.postProcessSpec;
+    if (hasActivePostProcess(spec)) {
+      const renderer = deps.mediaRenderer ?? createMediaRendererClient(process.env);
+      const rawKey = `${job.id}/raw-result.${extensionFor(output.mime)}`;
+      await deps.store.put(rawKey, output.bytes, output.mime);
+      if (!renderer) {
+        console.warn('[renders] post_process skipped: MEDIA_RENDERER_URL is not configured', { renderId: job.id });
+        await recordPostProcessRun(deps.sql, {
+          renderId: job.id,
+          spec,
+          renderer: spec.renderer === 'hyperframes' ? 'hyperframes' : 'cloud_run',
+          status: 'skipped',
+          sourceKey: rawKey,
+          outputKey: resultKey,
+          errorMessage: 'MEDIA_RENDERER_URL is not configured',
+          finishedAt: now,
+        }).catch(() => undefined);
+      } else {
+        const sourceUrl = await deps.store.url(rawKey, 20 * 60);
+        if (!sourceUrl) {
+          throw new RenderFailure('engine_error', 'post-process renderer requires a fetchable storage URL', false);
+        }
+        let logoUrl: string | null = null;
+        if (spec.logo) {
+          const logoAsset = await loadStudioReferenceById(deps.sql, spec.logo.assetId);
+          if (!logoAsset || logoAsset.kind !== 'image' || logoAsset.containsPerson) {
+            throw new RenderFailure('engine_error', 'post-process logo reference is missing or invalid', false);
+          }
+          logoUrl = await deps.store.url(logoAsset.storageKey, 20 * 60);
+          if (!logoUrl) {
+            throw new RenderFailure('engine_error', 'post-process logo URL is unavailable', false);
+          }
+        }
+        const t0 = Date.now();
+        try {
+          const processed = await renderer.postProcess({
+            renderId: job.id,
+            sourceUrl,
+            logoUrl,
+            spec,
+            aspect: job.aspect,
+          });
+          const durationMs = processed.durationMs || Math.max(0, Date.now() - t0);
+          finalOutput = { ...output, bytes: processed.bytes, mime: processed.mime };
+          await recordPostProcessRun(deps.sql, {
+            renderId: job.id,
+            spec,
+            renderer: processed.rendererUsed,
+            status: 'succeeded',
+            sourceKey: rawKey,
+            outputKey: resultKey,
+            durationMs,
+            finishedAt: now,
+          }).catch(() => undefined);
+        } catch (error) {
+          const retryable = error instanceof MediaRendererError ? error.retryable : true;
+          const message = error instanceof Error ? error.message : String(error);
+          await recordPostProcessRun(deps.sql, {
+            renderId: job.id,
+            spec,
+            renderer: spec.renderer === 'hyperframes' ? 'hyperframes' : 'cloud_run',
+            status: 'failed',
+            sourceKey: rawKey,
+            errorMessage: message,
+            durationMs: Math.max(0, Date.now() - t0),
+            finishedAt: now,
+          }).catch(() => undefined);
+          throw new RenderFailure('engine_error', `post-process failed: ${message}`, retryable);
+        }
+      }
+    }
+  }
+
+  await deps.store.put(resultKey, finalOutput.bytes, finalOutput.mime);
   await deps.sql.transaction(async sql => {
     const ended = await markRenderSucceeded(sql, job.id, {
       resultKey,
-      resultMime: output.mime,
-      resultBytes: output.bytes.byteLength,
-      provider: output.provider,
-      costUsd: output.costUsd,
+      resultMime: finalOutput.mime,
+      resultBytes: finalOutput.bytes.byteLength,
+      provider: finalOutput.provider,
+      costUsd: finalOutput.costUsd,
       shareToken: newShareToken(),
       shareExpiresAt: shareExpiresAt(now),
       finishedAt: now,

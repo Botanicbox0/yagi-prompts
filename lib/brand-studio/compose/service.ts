@@ -20,6 +20,7 @@
  *   Behind `BRAND_STUDIO_EDIT_ASSIST`; off, it answers exactly like an unknown operation. Same gate and the
  *   same per-minute budget as `chat.edit`, free.
  */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Viewer } from '@/lib/auth/identity';
 import { lockOrganization, requireCreate, StudioDenied, studioSeat } from '@/lib/brand-studio/access';
@@ -27,9 +28,17 @@ import { brandProjectFiling, brandProjectForNew, fileStudioJob } from '@/lib/bra
 import type { StudioAllowanceView, StudioErrorCode } from '@/lib/brand-studio/contracts';
 import { creditsOf } from '@/lib/brand-studio/credits';
 import { callGeminiJson, studioGeminiConfig } from '@/lib/brand-studio/enhancer/gemini';
+import { readyAsset, readyOutput } from '@/lib/brand-studio/repo';
 import type { StudioDeps } from '@/lib/brand-studio/types';
 import { allowanceViewWithRefill } from '@/lib/brand-studio/allowance-refill';
 import { loadAllowance } from '@/lib/brand-studio/usage';
+import {
+  createMediaRendererClient,
+  MediaRendererError,
+  type MediaRendererClient,
+  type MotionRenderClipInput,
+  type MotionRenderOverlayInput,
+} from '@/lib/renders/media-renderer-client';
 import { AssistPlanInputSchema, planEditAssist, type AssistPlanResult } from '../edit-assist/service';
 import {
   ComposePatchesEnvelopeSchema,
@@ -37,9 +46,15 @@ import {
   parseComposeChatCommand,
 } from './chat-intent';
 import { COMPOSE_FINAL_RENDER_MODEL, COMPOSE_RENDER_REFUND_WINDOW_MS } from './credits';
-import { COMPOSE_ASPECTS, COMPOSE_FILM_MAX_SEC, type ComposerProject, type TimelinePatch } from './timeline';
+import {
+  COMPOSE_ASPECTS,
+  COMPOSE_DIMENSIONS,
+  COMPOSE_FILM_MAX_SEC,
+  type ComposerProject,
+  type TimelinePatch,
+} from './timeline';
 
-export const COMPOSE_OPERATIONS = ['chat.edit', 'render.reserve', 'render.refund', 'assist.plan'] as const;
+export const COMPOSE_OPERATIONS = ['chat.edit', 'render.reserve', 'render.refund', 'render.server', 'assist.plan'] as const;
 export type ComposeOperation = (typeof COMPOSE_OPERATIONS)[number];
 
 export const COMPOSE_CHAT_LIMIT_PER_MIN = 20;
@@ -71,7 +86,7 @@ function consumeComposeChatSlot(
   return { ok: true, remaining: Math.max(0, limit - recent.length) };
 }
 
-const ChatProjectSchema: z.ZodType<ComposerProject> = z.object({
+const ChatProjectBaseSchema = z.object({
   version: z.literal(1).default(1),
   aspect: z.enum(COMPOSE_ASPECTS).default('9:16'),
   clips: z
@@ -118,6 +133,8 @@ const ChatProjectSchema: z.ZodType<ComposerProject> = z.object({
     .default(null),
 });
 
+const ChatProjectSchema: z.ZodType<ComposerProject> = ChatProjectBaseSchema;
+
 const ChatEditInputSchema = z.object({
   organizationId: z.uuid(),
   message: z.string().trim().min(1).max(500),
@@ -140,6 +157,35 @@ const RenderReserveInputSchema = z.object({
 const RenderRefundInputSchema = z.object({
   organizationId: z.uuid(),
   jobId: z.uuid(),
+});
+
+export const ServerMotionRenderInputSchema = z.object({
+  organizationId: z.uuid(),
+  requestId: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/),
+  fps: z.union([z.literal(24), z.literal(30)]).default(30),
+  htmlComposition: z.string().max(32_768).nullable().optional(),
+  letterboxBlack: z.boolean().default(true),
+  audioLoudness: z.enum(['keep', 'reels_music_9lufs', 'dialogue_14lufs']).default('reels_music_9lufs'),
+  project: ChatProjectBaseSchema.extend({
+    overlays: z
+      .array(
+        z.object({
+          sourceKind: z.enum(['asset', 'output', 'local']),
+          assetId: z.string().max(80).optional(),
+          outputId: z.string().max(80).optional(),
+          srcUrl: z.string().max(500),
+          mediaKind: z.enum(['image', 'video']),
+          startSec: z.number().min(0).max(600),
+          endSec: z.number().min(0.1).max(600),
+          x: z.number().min(0).max(1).default(0.5),
+          y: z.number().min(0).max(1).default(0.5),
+          scale: z.number().min(0.05).max(1.5).default(0.45),
+          opacity: z.number().min(0.05).max(1).default(1),
+        }),
+      )
+      .max(12)
+      .optional(),
+  }),
 });
 
 const COMPOSE_GEMINI_SCHEMA: Record<string, unknown> = {
@@ -217,16 +263,30 @@ export type ComposeRenderRefundResult = {
   allowance: StudioAllowanceView;
 };
 
+export type ComposeServerRenderResult = {
+  ok: true;
+  jobId: string;
+  outputId: string;
+  storageKey: string;
+  url: string;
+  durationMs: number;
+  rendererUsed: 'cloud_run' | 'local_ffmpeg' | 'hyperframes';
+  creditsUsed: number;
+  allowance: StudioAllowanceView;
+};
+
 export type ComposeOperationResult =
   | ComposeFailure
   | ComposeChatResult
   | ComposeRenderReserveResult
   | ComposeRenderRefundResult
+  | ComposeServerRenderResult
   | AssistPlanResult;
 
 export interface ComposeExtraOptions {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
+  mediaRenderer?: MediaRendererClient | null;
   nowMs?: number;
 }
 
@@ -453,6 +513,220 @@ export async function runComposeOperation(
           allowance: await allowanceViewWithRefill(tx, v.organizationId, updated, { now }),
         };
       });
+    } catch (error) {
+      if (error instanceof StudioDenied) return { ok: false, code: error.code };
+      throw error;
+    }
+  }
+
+  if (operation === 'render.server') {
+    const parsed = ServerMotionRenderInputSchema.safeParse(input);
+    if (!parsed.success) return { ok: false, code: 'invalid' };
+    const v = parsed.data;
+    const renderer =
+      extra?.mediaRenderer !== undefined
+        ? extra.mediaRenderer
+        : createMediaRendererClient(extra?.env ?? process.env, extra?.fetchImpl);
+    if (!renderer) {
+      return { ok: false, code: 'provider_unavailable' };
+    }
+    if (v.project.clips.length === 0 && !(v.htmlComposition && v.htmlComposition.trim())) {
+      return { ok: false, code: 'invalid' };
+    }
+
+    try {
+      const filing = await brandProjectFiling(deps.sql, v.organizationId, input);
+    const resolved = await deps.sql.transaction(async (tx) => {
+      const seat = await studioSeat(tx, viewer.userId, v.organizationId, { requireSelfStudio: true });
+      if (seat.role === 'guest') throw new StudioDenied('not_found');
+      requireCreate(seat);
+
+      const existing = (
+        await tx.query<{ id: string; status: string }>(
+          `select id, status from brand_studio_jobs
+            where organization_id = $1 and created_by = $2 and request_id = $3`,
+          [v.organizationId, seat.userId, v.requestId],
+        )
+      ).rows[0];
+      if (existing) {
+        if (existing.status !== 'succeeded') return { kind: 'conflict' as const };
+        const existingOut = (
+          await tx.query<{ id: string; storage_key: string }>(
+            `select id, storage_key from brand_studio_outputs where job_id = $1 order by idx asc limit 1`,
+            [existing.id],
+          )
+        ).rows[0];
+        const allowance = await loadAllowance(tx, v.organizationId, deps.env, now);
+        return {
+          kind: 'existing' as const,
+          jobId: existing.id,
+          outputId: existingOut?.id ?? existing.id,
+          storageKey: existingOut?.storage_key ?? '',
+          allowance: await allowanceViewWithRefill(tx, v.organizationId, allowance, { now }),
+        };
+      }
+
+      const resolveMediaUrl = async (
+        sourceKind: 'asset' | 'output' | 'local',
+        assetId?: string,
+        outputId?: string,
+      ): Promise<string | null> => {
+        if (sourceKind === 'asset' && assetId && UUID.test(assetId)) {
+          const asset = await readyAsset(tx, v.organizationId, assetId);
+          return asset ? deps.media.url(asset.storage_key) : null;
+        }
+        if (sourceKind === 'output' && outputId && UUID.test(outputId)) {
+          const output = await readyOutput(tx, v.organizationId, outputId);
+          return output?.storage_key ? deps.media.url(output.storage_key) : null;
+        }
+        return null;
+      };
+
+      const clips: MotionRenderClipInput[] = [];
+      for (const clip of v.project.clips) {
+        const url = await resolveMediaUrl(clip.sourceKind, clip.assetId, clip.outputId);
+        if (!url) return { kind: 'missing' as const };
+        clips.push({
+          id: clip.id,
+          url,
+          trimStartSec: clip.trimStartSec,
+          trimEndSec: clip.trimEndSec,
+          volume: clip.volume,
+          muted: clip.muted,
+        });
+      }
+
+      const overlays: MotionRenderOverlayInput[] = [];
+      for (const ov of v.project.overlays ?? []) {
+        const url = await resolveMediaUrl(ov.sourceKind, ov.assetId, ov.outputId);
+        if (!url) return { kind: 'missing' as const };
+        overlays.push({
+          url,
+          mediaKind: ov.mediaKind,
+          startSec: ov.startSec,
+          endSec: ov.endSec,
+          x: ov.x,
+          y: ov.y,
+          scale: ov.scale,
+          opacity: ov.opacity,
+        });
+      }
+
+      let bgm: { url: string; volume: number } | null = null;
+      if (v.project.bgm) {
+        const url = await resolveMediaUrl(v.project.bgm.sourceKind, v.project.bgm.assetId, undefined);
+        if (!url) return { kind: 'missing' as const };
+        bgm = { url, volume: v.project.bgm.volume };
+      }
+
+      const brandProjectId = filing.open
+        ? await brandProjectForNew(tx, v.organizationId, { requested: filing.requested, parentOutputId: null, fill: false })
+        : null;
+
+      return { kind: 'ready' as const, seatUserId: seat.userId, clips, overlays, bgm, brandProjectId };
+    });
+
+    if (resolved.kind === 'conflict') return { ok: false, code: 'conflict' };
+    if (resolved.kind === 'missing') return { ok: false, code: 'reference_missing' };
+    if (resolved.kind === 'existing') {
+      return {
+        ok: true,
+        jobId: resolved.jobId,
+        outputId: resolved.outputId,
+        storageKey: resolved.storageKey,
+        url: resolved.storageKey ? deps.media.url(resolved.storageKey) : '',
+        durationMs: 0,
+        rendererUsed: 'cloud_run',
+        creditsUsed: 0,
+        allowance: resolved.allowance,
+      };
+    }
+
+    let rendered;
+    try {
+      rendered = await renderer.renderMotion({
+        requestId: v.requestId,
+        aspect: v.project.aspect,
+        fps: v.fps,
+        clips: resolved.clips,
+        overlays: resolved.overlays,
+        subtitles: v.project.captions.map((c) => ({
+          text: c.text,
+          startSec: c.startSec,
+          endSec: c.endSec,
+          position: c.position,
+          size: c.size,
+        })),
+        bgm: resolved.bgm,
+        letterboxBlack: v.letterboxBlack,
+        audioLoudness: v.audioLoudness,
+        htmlComposition: v.htmlComposition ?? null,
+      });
+    } catch (error) {
+      if (error instanceof MediaRendererError && error.status === 400) {
+        return { ok: false, code: 'invalid' };
+      }
+      return { ok: false, code: 'failed' };
+    }
+
+    const stored = await deps.media.put(rendered.bytes, 'video/mp4');
+    const sha256 = createHash('sha256').update(rendered.bytes).digest('hex');
+    const dims = COMPOSE_DIMENSIONS[v.project.aspect];
+    const ts = now.toISOString();
+    const totalSec = Math.max(
+      1,
+      Math.ceil(
+        resolved.clips.reduce((acc, c) => acc + Math.max(0.1, c.trimEndSec - c.trimStartSec), 0) || 5,
+      ),
+    );
+
+    return await deps.sql.transaction(async (tx) => {
+      await lockOrganization(tx, v.organizationId);
+      const insertedJob = await tx.query<{ id: string }>(
+        `insert into brand_studio_jobs (
+           organization_id, created_by, request_id, kind, status, lane, model,
+           prompt, enhance, refs, params, estimate_krw, usage_krw, created_at, started_at, finished_at
+         ) values (
+           $1, $2, $3, 'video_final', 'succeeded', null, 'twings-motion-1080p',
+           $4, false, '[]'::jsonb, $5::jsonb, 0, 0, $6, $6, $6
+         ) returning id`,
+        [
+          v.organizationId,
+          resolved.seatUserId,
+          v.requestId,
+          v.htmlComposition ? '1080p HyperFrames motion render' : '1080p FFmpeg server motion render',
+          JSON.stringify({
+            resolution: '1080p',
+            seconds: totalSec,
+            aspect: v.project.aspect,
+            source: 'server_motion',
+            renderer: rendered.rendererUsed,
+          }),
+          ts,
+        ],
+      );
+      const jobId = insertedJob.rows[0]!.id;
+      const insertedOut = await tx.query<{ id: string }>(
+        `insert into brand_studio_outputs (
+           job_id, organization_id, idx, kind, status, storage_key, mime, bytes, width, height, sha256, created_at
+         ) values ($1, $2, 0, 'video', 'ready', $3, 'video/mp4', $4, $5, $6, $7, $8)
+         returning id`,
+        [jobId, v.organizationId, stored.key, rendered.bytes.byteLength, dims.width, dims.height, sha256, ts],
+      );
+      await fileStudioJob(tx, v.organizationId, jobId, resolved.brandProjectId);
+      const updated = await loadAllowance(tx, v.organizationId, deps.env, now);
+      return {
+        ok: true as const,
+        jobId,
+        outputId: insertedOut.rows[0]!.id,
+        storageKey: stored.key,
+        url: deps.media.url(stored.key),
+        durationMs: rendered.durationMs,
+        rendererUsed: rendered.rendererUsed,
+        creditsUsed: 0,
+        allowance: await allowanceViewWithRefill(tx, v.organizationId, updated, { now }),
+      };
+    });
     } catch (error) {
       if (error instanceof StudioDenied) return { ok: false, code: error.code };
       throw error;

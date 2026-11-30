@@ -72,4 +72,5 @@ export const INVENTORY: readonly InventoryEntry[] = [
   { file: 'lib/images/gemini.ts', kind: 'gemini-interactions', count: 1, audit: '#35 (image generator, R10)', status: 'not-yet', by: 'S7' },
   { file: 'lib/images/openai.ts', kind: 'openai', count: 2, audit: '#36 (image generator, R10)', status: 'not-yet', by: 'S7' },
   { file: 'lib/images/seedream.ts', kind: 'openai', count: 1, audit: 'not in the audit table (image generator, R10; found by this grep)', status: 'not-yet', by: 'S7' },
+  { file: 'app/api/admin/prompt-copilot/route.ts', kind: 'gemini-json', count: 1, audit: '#37 (staff only, admin copilot draft)', status: 'not-yet', by: 'Admin Copilot (staff only)' },
 ];
