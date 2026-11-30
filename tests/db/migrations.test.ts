@@ -25,6 +25,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(rows.map((r) => r.table_name)).toEqual([
       // docs/RUNBOOK-deletion.md (2026-11-11) — self-serve account deletion: the request, its queue and its 7-day record.
       'account_deletion_requests',
+      'admin_mcp_tokens',
       // docs/PERSONAL-STUDIO.md §6.1 (0188) — one birth-year / 19+ answer per account, server only.
       'adult_confirmations',
       'billing_payments',
@@ -240,6 +241,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'render_feedback',
       // docs/TEMPLATES-IA.md §8 (2026-09-06) — the render queue: one row per make, from photo to link.
       'render_job_outputs',
+      'render_job_post_processes',
       'render_job_recipes',
       'render_job_references',
       'render_jobs',
@@ -634,6 +636,73 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
     expect(glue).not.toMatch(/create\s+policy/i);
     for (const file of ['0214_core_studio_references.sql', '0215_glue_studio_references.sql']) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
+    }
+  });
+
+  it('0216/0217 — admin MCP tokens, logo asset role, template post_process_spec, and render_job_post_processes', async () => {
+    const db = await freshDb();
+    const { rows: tbls } = await db.query<{ table_name: string }>(
+      `select table_name from information_schema.tables
+        where table_schema = 'public' and table_name in ('admin_mcp_tokens','render_job_post_processes')
+        order by table_name`,
+    );
+    expect(tbls.map((r) => r.table_name)).toEqual(['admin_mcp_tokens', 'render_job_post_processes']);
+
+    const { rows: colRows } = await db.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'public' and table_name = 'prompt_items' and column_name = 'post_process_spec'`,
+    );
+    expect(colRows.map((r) => r.column_name)).toEqual(['post_process_spec']);
+
+    const userId = '11111111-1111-4111-8111-111111111111';
+    await db.query(`insert into auth.users (id) values ($1) on conflict do nothing`, [userId]);
+    await db.query(
+      `insert into profiles (id, email, plan, is_admin) values ($1, 'admin@example.com', 'pro', true) on conflict do nothing`,
+      [userId],
+    );
+    await db.query(
+      `insert into admin_mcp_tokens (user_id, client_id, label, token_prefix, token_hash)
+       values ($1, 'claude', 'Dana Mac', 'twadm_01234567', $2)`,
+      [userId, 'a'.repeat(64)],
+    );
+    await expect(
+      db.query(
+        `insert into admin_mcp_tokens (user_id, client_id, label, token_prefix, token_hash)
+         values ($1, 'claude', 'Bad prefix', 'bad_01234567', $2)`,
+        [userId, 'b'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+
+    const logoId = `ast_${'e'.repeat(32)}`;
+    await db.query(
+      `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, reusable)
+       values ($1, 'image', 'logo', 'Brand Logo PNG', $2, 'image/png', 4096, $3, true)`,
+      [logoId, `${userId}/${logoId}.png`, 'c'.repeat(64)],
+    );
+
+    const promptId = '22222222-2222-4222-8222-222222222222';
+    await expect(
+      db.query(
+        `insert into prompt_items (id, slug, source, status, title, prompt_text, text_visibility, medium, post_process_spec)
+         values ($1, 'bad-spec', 'yagi', 'pending', 'Bad', 'prompt text ok', 'pro', 'video', '"not-an-object"'::jsonb)`,
+        [promptId],
+      ),
+    ).rejects.toThrow();
+
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0216_core_admin_mcp_and_post_process.sql'), 'utf8'));
+    expect((await db.query<{ n: number }>('select count(*)::int as n from admin_mcp_tokens')).rows[0]!.n).toBe(1);
+    await db.close();
+
+    const glue = readFileSync(join(MIGRATIONS_DIR, '0217_glue_admin_mcp_and_post_process.sql'), 'utf8');
+    for (const table of ['admin_mcp_tokens', 'render_job_post_processes']) {
+      expect(glue).toContain(`'${table}'`);
+    }
+    expect(glue).toContain('enable row level security');
+    expect(glue).toContain('force row level security');
+    expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
+    expect(glue).not.toMatch(/create\s+policy/i);
+    for (const file of ['0216_core_admin_mcp_and_post_process.sql', '0217_glue_admin_mcp_and_post_process.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });

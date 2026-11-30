@@ -184,6 +184,33 @@ export function TemplateReferenceAssets({
     };
   }, []);
 
+  useEffect(() => {
+    const onApplyFixedRefs = (ev: Event) => {
+      const custom = ev as CustomEvent<{ assetIds?: string[]; assets?: StudioReferenceAsset[] }>;
+      const assetIds = Array.isArray(custom.detail?.assetIds) ? custom.detail.assetIds : [];
+      const suppliedAssets = Array.isArray(custom.detail?.assets) ? custom.detail.assets : [];
+      if (assetIds.length === 0 && suppliedAssets.length === 0) return;
+
+      const byId = new Map<string, StudioReferenceAsset>();
+      for (const a of library) byId.set(a.id, a);
+      for (const a of suppliedAssets) byId.set(a.id, a);
+
+      const resolved: StudioReferenceAsset[] = [];
+      for (const id of assetIds) {
+        const hit = byId.get(id);
+        if (hit) resolved.push(hit);
+      }
+      for (const a of suppliedAssets) {
+        if (!assetIds.includes(a.id)) resolved.push(a);
+      }
+      if (resolved.length > 0) {
+        setItems(resolved.map(fromReusable));
+      }
+    };
+    window.addEventListener('twings:apply-fixed-refs', onApplyFixedRefs);
+    return () => window.removeEventListener('twings:apply-fixed-refs', onApplyFixedRefs);
+  }, [library]);
+
   const slotPlan = useMemo(
     () => computeTemplateReferenceSlots({ cast: liveCast, items }),
     [liveCast, items],

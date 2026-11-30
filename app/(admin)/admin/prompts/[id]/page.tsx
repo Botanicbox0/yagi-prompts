@@ -5,7 +5,7 @@ import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { formatDate, interpolate } from '@/lib/i18n/format';
-import { loadPromptById, loadPromptLook, type PromptRow } from '@/lib/prompts/repo';
+import { loadPromptById, loadPromptLook, promptPostProcessSchemaReady, type PromptRow } from '@/lib/prompts/repo';
 import { ADMIN_PROMPTS_PATH, adminPromptPath, promptHref } from '@/lib/prompts/links';
 import { slugify } from '@/lib/prompts/schemas';
 import {
@@ -39,6 +39,7 @@ import { templateCardStyling, templateCompileSource } from '@/lib/template-direc
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { TemplateStylingPanel } from '@/components/admin/template-styling-panel';
 import { FormatRevisionPanel } from '@/components/admin/format-revision-panel';
+import { TemplateCopilotSidebar } from '@/components/admin/template-copilot-sidebar';
 import { loadFormatRevisionView } from '@/lib/creator-platform/format-revision';
 import { OriginalPostPanel } from '@/components/admin/original-post-panel';
 import { loadOriginalPostView } from '@/lib/creator-platform/original-post';
@@ -124,8 +125,11 @@ export default async function AdminPromptItemPage({
   const row = sql === null ? null : await loadPromptById(sql, id);
   if (row === null) notFound();
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
-  const look = sql === null ? null : await loadPromptLook(sql, row.id);
-  const referencesSchemaReady = sql !== null && (await studioReferencesSchemaReady(sql).catch(() => false));
+  const [look, referencesSchemaReady, postProcessSchemaReady] = await Promise.all([
+    sql === null ? null : loadPromptLook(sql, row.id),
+    sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
+    sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
+  ]);
   const [fixedReferences, reusableReferences] =
     sql !== null && referencesSchemaReady
       ? await Promise.all([
@@ -223,6 +227,33 @@ export default async function AdminPromptItemPage({
             </OpForm>
           </div>
         </Panel>
+
+        {row.source === 'yagi' && (
+          <div data-prompt-workspace className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
+            <Panel title={a.publishedHeading}>
+              <OpForm op="prompt.update" back={back} className="flex flex-col gap-4">
+                <input type="hidden" name="id" value={row.id} />
+                <PromptFields
+                  row={row}
+                  dict={dict}
+                  {...(look !== null ? { look } : {})}
+                  magi2Open={personalMagi2Open()}
+                  fixedReferences={fixedReferences}
+                  reusableReferences={reusableReferences}
+                  referencesSchemaReady={referencesSchemaReady}
+                  initialPostProcessSpec={row.postProcessSpec ?? null}
+                  postProcessSchemaReady={postProcessSchemaReady}
+                />
+                <div>
+                  <button type="submit" className={BUTTON_PRIMARY}>
+                    {a.saveEdits}
+                  </button>
+                </div>
+              </OpForm>
+            </Panel>
+            <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
+          </div>
+        )}
       </AdminShell>
     );
   }
@@ -383,34 +414,39 @@ export default async function AdminPromptItemPage({
         </Panel>
       )}
 
-      <Panel title={row.status === 'archived' ? a.statusLabels.archived : a.publishedHeading}>
-        <OpForm
-          op="prompt.update"
-          back={back}
-          className="flex flex-col gap-4"
-          data-prompt-published={row.slug}
-        >
-          <input type="hidden" name="id" value={row.id} />
-          {/* §3.4.9, rule 3: a recipe template's styling is declared in its steps (the panel below), not in this text. */}
-          <PromptFields
-            row={row}
-            dict={dict}
-            {...(look !== null ? { look } : {})}
-            recipeTemplate={templateCompileSource({ promptText: row.promptText, ...stylingSource }).kind === 'recipe'}
-            magi2Open={personalMagi2Open()}
-            fixedReferences={fixedReferences}
-            reusableReferences={reusableReferences}
-            referencesSchemaReady={referencesSchemaReady}
-          />
+      <div data-prompt-workspace className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
+        <Panel title={row.status === 'archived' ? a.statusLabels.archived : a.publishedHeading}>
+          <OpForm
+            op="prompt.update"
+            back={back}
+            className="flex flex-col gap-4"
+            data-prompt-published={row.slug}
+          >
+            <input type="hidden" name="id" value={row.id} />
+            {/* §3.4.9, rule 3: a recipe template's styling is declared in its steps (the panel below), not in this text. */}
+            <PromptFields
+              row={row}
+              dict={dict}
+              {...(look !== null ? { look } : {})}
+              recipeTemplate={templateCompileSource({ promptText: row.promptText, ...stylingSource }).kind === 'recipe'}
+              magi2Open={personalMagi2Open()}
+              fixedReferences={fixedReferences}
+              reusableReferences={reusableReferences}
+              referencesSchemaReady={referencesSchemaReady}
+              initialPostProcessSpec={row.postProcessSpec ?? null}
+              postProcessSchemaReady={postProcessSchemaReady}
+            />
 
-          <div>
-            <button type="submit" className={BUTTON_PRIMARY}>
-              {a.saveEdits}
-            </button>
-          </div>
-        </OpForm>
-        {marksEditor}
-      </Panel>
+            <div>
+              <button type="submit" className={BUTTON_PRIMARY}>
+                {a.saveEdits}
+              </button>
+            </div>
+          </OpForm>
+          {marksEditor}
+        </Panel>
+        <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
+      </div>
 
       {row.audience !== 'brand' && <TemplateStylingPanel op="prompt.declareStyling" row={row} source={stylingSource} dict={dict} back={back} />}
       {revisionView && (

@@ -16,6 +16,8 @@ import {
   MCP_PROTOCOL_VERSION,
   normalizeMcpOrigin,
 } from '@/lib/brand-studio/mcp';
+import { authenticateAdminMcpToken } from '@/lib/admin/mcp-tokens';
+import { dispatchAdminMcpJsonRpc } from '@/lib/admin/mcp-server';
 import { studioLog, studioRuntimeDeps } from '@/lib/brand-studio/runtime';
 
 /**
@@ -35,6 +37,7 @@ const CREATIVE_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow',
 };
 const CREATIVE_MAX_BODY = 4_400_000;
+const ADMIN_MAX_BODY = 6_000_000;
 const STUDIO_MAX_BODY = 131_072;
 
 const ALLOWED_WEB_MCP_ORIGINS = new Set([
@@ -75,13 +78,34 @@ function originOf(request: Request): string {
   return normalizeMcpOrigin(resolved?.origin ?? new URL(request.url).origin);
 }
 
-function shouldUseBrandStudioMcp(request: Request): { useStudio: boolean; rawToken: string | null } {
+function resolveMcpLane(request: Request): { lane: 'admin' | 'studio' | 'creative'; rawToken: string | null } {
   const reqUrl = new URL(request.url);
   const rawToken = extractMcpBearerToken(reqUrl, request.headers);
-  if (rawToken?.startsWith('twmcp_')) return { useStudio: true, rawToken };
-  if (rawToken?.startsWith('twk_')) return { useStudio: false, rawToken };
-  if (resolveSurface(reqUrl, request.headers) === 'brand') return { useStudio: true, rawToken };
-  return { useStudio: false, rawToken };
+  if (rawToken?.startsWith('twadm_')) return { lane: 'admin', rawToken };
+  if (rawToken?.startsWith('twmcp_')) return { lane: 'studio', rawToken };
+  if (rawToken?.startsWith('twk_')) return { lane: 'creative', rawToken };
+  const surface = resolveSurface(reqUrl, request.headers);
+  if (surface === 'admin') return { lane: 'admin', rawToken };
+  if (surface === 'brand') return { lane: 'studio', rawToken };
+  return { lane: 'creative', rawToken };
+}
+
+function adminUnauthorizedResponse(request: Request): NextResponse {
+  const base = originOf(request);
+  const originHeader = request.headers.get('origin');
+  return NextResponse.json(
+    {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32001, message: 'Admin MCP Bearer token (twadm_...) required' },
+    },
+    {
+      status: 401,
+      headers: mcpCorsHeaders(originHeader, base, {
+        'WWW-Authenticate': 'Bearer realm="twings-admin-mcp"',
+      }),
+    },
+  );
 }
 
 function studioUnauthorizedResponse(request: Request): NextResponse {
@@ -137,8 +161,8 @@ export function GET(request?: Request): NextResponse | Promise<NextResponse> {
 }
 
 async function handleMcpGet(request: Request): Promise<NextResponse> {
-  const { useStudio, rawToken } = shouldUseBrandStudioMcp(request);
-  if (!useStudio) {
+  const { lane, rawToken } = resolveMcpLane(request);
+  if (lane === 'creative') {
     return new NextResponse(null, { status: 405, headers: { ...CREATIVE_HEADERS, Allow: 'POST' } });
   }
   const base = originOf(request);
@@ -148,6 +172,21 @@ async function handleMcpGet(request: Request): Promise<NextResponse> {
       { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
       { status: 403, headers: mcpCorsHeaders(originHeader, base) },
     );
+  }
+  if (lane === 'admin') {
+    const sql = await getSqlRunner();
+    if (!sql) {
+      return NextResponse.json({ ok: false, code: 'provider_unavailable' }, { status: 503, headers: mcpCorsHeaders(originHeader, base) });
+    }
+    const auth = await authenticateAdminMcpToken(sql, rawToken);
+    if (!auth.ok) {
+      if (auth.status === 401) return adminUnauthorizedResponse(request);
+      return NextResponse.json({ ok: false, code: auth.code }, { status: auth.status, headers: mcpCorsHeaders(originHeader, base) });
+    }
+    return new NextResponse(null, {
+      status: 405,
+      headers: mcpCorsHeaders(originHeader, base, { Allow: 'POST, DELETE, OPTIONS' }),
+    });
   }
   if (!brandStudioV2Open()) {
     return NextResponse.json({ ok: false, code: 'not_found' }, { status: 404, headers: mcpCorsHeaders(originHeader, base) });
@@ -177,8 +216,8 @@ export function DELETE(request?: Request): NextResponse | Promise<NextResponse> 
 }
 
 async function handleMcpDelete(request: Request): Promise<NextResponse> {
-  const { useStudio, rawToken } = shouldUseBrandStudioMcp(request);
-  if (!useStudio) {
+  const { lane, rawToken } = resolveMcpLane(request);
+  if (lane === 'creative') {
     return new NextResponse(null, { status: 405, headers: { ...CREATIVE_HEADERS, Allow: 'POST' } });
   }
   const base = originOf(request);
@@ -188,6 +227,18 @@ async function handleMcpDelete(request: Request): Promise<NextResponse> {
       { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
       { status: 403, headers: mcpCorsHeaders(originHeader, base) },
     );
+  }
+  if (lane === 'admin') {
+    const sql = await getSqlRunner();
+    if (!sql) {
+      return NextResponse.json({ ok: false, code: 'provider_unavailable' }, { status: 503, headers: mcpCorsHeaders(originHeader, base) });
+    }
+    const auth = await authenticateAdminMcpToken(sql, rawToken);
+    if (!auth.ok) {
+      if (auth.status === 401) return adminUnauthorizedResponse(request);
+      return NextResponse.json({ ok: false, code: auth.code }, { status: auth.status, headers: mcpCorsHeaders(originHeader, base) });
+    }
+    return new NextResponse(null, { status: 204, headers: mcpCorsHeaders(originHeader, base) });
   }
   if (!brandStudioV2Open()) {
     return NextResponse.json({ ok: false, code: 'not_found' }, { status: 404, headers: mcpCorsHeaders(originHeader, base) });
@@ -204,9 +255,76 @@ async function handleMcpDelete(request: Request): Promise<NextResponse> {
   return new NextResponse(null, { status: 204, headers: mcpCorsHeaders(originHeader, base) });
 }
 
+async function handleAdminMcpPost(request: Request, rawToken: string | null): Promise<NextResponse> {
+  const base = originOf(request);
+  const originHeader = request.headers.get('origin');
+  if (!isAllowedMcpOrigin(originHeader, base)) {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
+      { status: 403, headers: mcpCorsHeaders(originHeader, base) },
+    );
+  }
+
+  const sql = await getSqlRunner();
+  if (!sql) {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Service unavailable' } },
+      { status: 503, headers: mcpCorsHeaders(originHeader, base) },
+    );
+  }
+
+  const auth = await authenticateAdminMcpToken(sql, rawToken);
+  if (!auth.ok) {
+    if (auth.status === 401) return adminUnauthorizedResponse(request);
+    return NextResponse.json({ ok: false, code: auth.code }, { status: auth.status, headers: mcpCorsHeaders(originHeader, base) });
+  }
+
+  const bytes = await readBoundedBody(request, ADMIN_MAX_BODY);
+  if (!bytes) {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Payload too large' } },
+      { status: 413, headers: mcpCorsHeaders(originHeader, base) },
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
+      { status: 400, headers: mcpCorsHeaders(originHeader, base) },
+    );
+  }
+
+  try {
+    const result = await dispatchAdminMcpJsonRpc(
+      {
+        sql,
+        store: await getRenderStore(),
+        adminUserId: auth.userId,
+        origin: base.startsWith('http') ? base : 'https://admin.twings.app',
+      },
+      body,
+    );
+    if (result.kind === 'accepted') {
+      return new NextResponse(null, { status: 202, headers: mcpCorsHeaders(originHeader, base) });
+    }
+    return NextResponse.json(result.payload, { status: 200, headers: mcpCorsHeaders(originHeader, base) });
+  } catch {
+    return NextResponse.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } },
+      { status: 500, headers: mcpCorsHeaders(originHeader, base) },
+    );
+  }
+}
+
 export async function POST(request: Request) {
-  const { useStudio, rawToken } = shouldUseBrandStudioMcp(request);
-  if (!useStudio) {
+  const { lane, rawToken } = resolveMcpLane(request);
+  if (lane === 'admin') {
+    return handleAdminMcpPost(request, rawToken);
+  }
+  if (lane === 'creative') {
     return handleCreativeMcpPost(request);
   }
 

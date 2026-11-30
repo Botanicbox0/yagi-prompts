@@ -1,0 +1,13 @@
+{
+  "name": "twings-media-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "24/7 Cloud Run media compositor (FFmpeg + Headless Chromium / HyperFrames) for TWINGS templates and Brand Studio",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -113,11 +113,18 @@ describe('workspace middleware boundary', () => {
     expect(brandBlock.status).toBe(404);
   });
   it('refuses cross-subdomain POST even if Sec-Fetch-Site claims same-origin', async () => {
-    for (const path of ['/api/admin/staging-url', '/admin/do', '/auth/signout']) {
+    for (const path of ['/api/admin/staging-url', '/admin/do', '/auth/signout', '/api/admin/mcp-tokens', '/api/admin/prompt-copilot']) {
       const response = await middleware(request('admin.twings.app', path, { method: 'POST', headers: { origin: 'https://twings.app', 'sec-fetch-site': 'same-origin' } }));
       expect(response.status).toBe(404);
     }
     expect(adminRouteAllowed('/api/admin/staging-url', 'GET')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/prompt-copilot', 'GET')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/mcp-tokens', 'GET')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/mcp-tokens', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompt-copilot', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/mcp', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/mcp', 'GET')).toBe(true);
+    expect(adminRouteAllowed('/api/mcp', 'DELETE')).toBe(true);
     const allowed = await middleware(request('admin.twings.app', '/api/admin/staging-url', { method: 'POST', headers: { origin: 'https://admin.twings.app', 'sec-fetch-site': 'same-origin' } }));
     expect(allowed.headers.get('x-middleware-next')).toBe('1');
   });

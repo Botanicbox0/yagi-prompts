@@ -12,6 +12,8 @@ import {
   loadPromptById,
   loadPromptLook,
   promptLookSchemaReady,
+  promptPostProcessSchemaReady,
+  savePromptPostProcessSpec,
   setPromptLook,
   rejectPrompt,
   setPromptArchived,
@@ -64,10 +66,16 @@ import {
   type FixedReferenceBindingInput,
 } from '@/lib/renders/studio-reference-contract';
 import {
+  loadStudioReferenceById,
   loadStudioReferencesByIds,
   replacePromptReferences,
   studioReferencesSchemaReady,
 } from '@/lib/renders/studio-references';
+import {
+  parsePostProcessSpecJson,
+  validatePostProcessSpec,
+  type PostProcessSpec,
+} from '@/lib/renders/post-process-contract';
 import { fail, ok, type AdminContext, type AdminOutcome } from './context';
 import * as f from './form';
 import type { AdminOperation, ParseResult } from './operations';
@@ -321,6 +329,37 @@ async function validateFixedReferencesForPrompt(
   return { ok: true, items: parsed.items };
 }
 
+async function validatePostProcessForPrompt(
+  ctx: AdminContext,
+  args: { rawJson: string; medium: 'image' | 'video' },
+): Promise<{ ok: true; spec: PostProcessSpec | null | undefined } | { ok: false; detail: string }> {
+  const parsed = parsePostProcessSpecJson(args.rawJson);
+  if (parsed === null) return { ok: true, spec: undefined };
+  if (!parsed.ok) return { ok: false, detail: parsed.detail };
+  const spec = parsed.spec;
+  if (spec === null) return { ok: true, spec: null };
+
+  if (spec.enabled && args.medium !== 'video') {
+    return { ok: false, detail: 'postProcessSpec: post-processing overlays apply to video templates only' };
+  }
+
+  const schemaReady = await promptPostProcessSchemaReady(ctx.sql);
+  if (!schemaReady) {
+    if (spec.enabled) {
+      return { ok: false, detail: 'postProcessSpec: migration 0216 required' };
+    }
+    return { ok: true, spec: undefined };
+  }
+
+  let logoAsset = null;
+  if (spec.enabled && spec.logo) {
+    logoAsset = await loadStudioReferenceById(ctx.sql, spec.logo.assetId);
+  }
+  const checked = validatePostProcessSpec(spec, logoAsset);
+  if (!checked.ok) return { ok: false, detail: checked.detail };
+  return { ok: true, spec };
+}
+
 /**
  * Stage the posted files onto an existing media object.
  *
@@ -418,6 +457,11 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       promptText: input.promptText,
     });
     if (!fixedRefsCheck.ok) return fail('invalid', fixedRefsCheck.detail);
+    const postProcessCheck = await validatePostProcessForPrompt(ctx, {
+      rawJson: f.str(form, 'postProcessSpecJson'),
+      medium: fields.medium,
+    });
+    if (!postProcessCheck.ok) return fail('invalid', postProcessCheck.detail);
     const id = randomUUID();
     const staged = await applyUploads(ctx, id, form, {});
     if (!staged.ok) return fail('upload', staged.detail);
@@ -461,6 +505,9 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     await saveLook(ctx, { id, slug }, 'any', look);
     if (fixedRefsCheck.items !== null) {
       await replacePromptReferences(ctx.sql, id, fixedRefsCheck.items);
+    }
+    if (postProcessCheck.spec !== undefined) {
+      await savePromptPostProcessSpec(ctx.sql, id, postProcessCheck.spec);
     }
 
     ctx.revalidatePrompts?.();
@@ -680,6 +727,11 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       promptText: input.promptText,
     });
     if (!fixedRefsCheck.ok) return fail('invalid', fixedRefsCheck.detail);
+    const postProcessCheck = await validatePostProcessForPrompt(ctx, {
+      rawJson: f.str(form, 'postProcessSpecJson'),
+      medium: fields.medium,
+    });
+    if (!postProcessCheck.ok) return fail('invalid', postProcessCheck.detail);
 
     const staged = await applyUploads(ctx, input.id, form, parsePromptMedia(row.media));
     if (!staged.ok) return fail('upload', staged.detail);
@@ -707,6 +759,9 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     await saveLook(ctx, { id: input.id, slug: input.slug }, lookBefore, look);
     if (fixedRefsCheck.items !== null) {
       await replacePromptReferences(ctx.sql, input.id, fixedRefsCheck.items);
+    }
+    if (postProcessCheck.spec !== undefined) {
+      await savePromptPostProcessSpec(ctx.sql, input.id, postProcessCheck.spec);
     }
 
     ctx.revalidatePrompts?.();

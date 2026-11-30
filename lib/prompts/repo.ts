@@ -3,6 +3,7 @@ import type { Visibility } from '@/lib/content/visibility';
 import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
 import { templateLookOpen } from '@/lib/flags';
 import { isTemplateLook, toTemplateAudience, type TemplateAudience, type TemplateLook } from '@/lib/template-look/look';
+import { PostProcessSpecSchema, type PostProcessSpec } from '@/lib/renders/post-process-contract';
 
 /**
  * PLAN §13 — every `prompt_items` query, in one driver-agnostic module.
@@ -66,6 +67,8 @@ export interface PromptRow {
    * absent = for anyone (and always absent with the switch off).
    */
   look?: TemplateLook;
+  /** Deterministic post-process overlay config (0216): logo, subtitles, audio loudness, HyperFrames HTML. */
+  postProcessSpec?: PostProcessSpec | null;
 }
 
 interface RawRow {
@@ -103,6 +106,7 @@ interface RawRow {
   catalog_listed?: boolean | null;
   /** Present only while `TWINGS_TEMPLATE_LOOK=on` (see `columns()`). */
   look?: string | null;
+  post_process_spec?: unknown;
 }
 
 /**
@@ -128,6 +132,7 @@ function baseColumns(hasCatalogListed: boolean): string {
                  medium, price_cents, price_krw, runtime_seconds, engine, aspect_default,
                  ${PRICE_1080_COLUMNS},
                  ${CAST_COLUMN},
+                 to_jsonb(prompt_items.*)->'post_process_spec' as post_process_spec,
                  ${catalogCol},
                  reject_reason, created_at, published_at, announced_at`;
 }
@@ -201,7 +206,14 @@ function toRow(raw: RawRow): PromptRow {
     publishedAt: toIso(raw.published_at),
     catalogListed: raw.catalog_listed !== false,
     ...(isTemplateLook(raw.look) ? { look: raw.look } : {}),
+    postProcessSpec: parseStoredPostProcessSpec(raw.post_process_spec),
   };
+}
+
+function parseStoredPostProcessSpec(raw: unknown): PostProcessSpec | null {
+  if (raw === null || raw === undefined) return null;
+  const parsed = PostProcessSpecSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +533,31 @@ export async function setPromptLook(sql: SqlRunner, id: string, look: TemplateAu
     throw new Error('prompt_items.look is missing — apply 0190_core_template_look first');
   }
   await sql.query('update prompt_items set look = $2 where id = $1', [id, look]);
+}
+
+/** Whether migration 0216 (`prompt_items.post_process_spec`) is applied. */
+export async function promptPostProcessSchemaReady(sql: SqlRunner): Promise<boolean> {
+  const { rows } = await sql.query<{ ready: boolean }>(
+    `select exists (select 1 from information_schema.columns
+                     where table_schema = 'public' and table_name = 'prompt_items' and column_name = 'post_process_spec') as ready`,
+  );
+  return rows[0]?.ready === true;
+}
+
+/** Saves or clears a template's post-process overlay spec (0216). */
+export async function savePromptPostProcessSpec(
+  sql: SqlRunner,
+  id: string,
+  spec: PostProcessSpec | null,
+): Promise<void> {
+  if (!(await promptPostProcessSchemaReady(sql))) {
+    if (spec === null || !spec.enabled) return;
+    throw new Error('prompt_items.post_process_spec is missing — apply 0216_core_admin_mcp_and_post_process first');
+  }
+  await sql.query('update prompt_items set post_process_spec = $2::jsonb where id = $1', [
+    id,
+    spec === null ? null : JSON.stringify(spec),
+  ]);
 }
 
 /** Stamp the published media refs back onto the row after the copier has run (§13.1 lifecycle). */
