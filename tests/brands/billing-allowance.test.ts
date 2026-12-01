@@ -207,6 +207,10 @@ describe('allowance precedence, grace window & extra credits', () => {
       reason: 'next month bonus',
     });
     expect(nextMonthGrant.ok).toBe(true);
+    await f.sql.query('update brand_allowance_grants set created_at = $1::timestamptz where organization_id = $2', [
+      now.toISOString(),
+      f.orgId,
+    ]);
 
     // On 2026-11-15: ONLY November grant (40_000) applies: 300_000 + 40_000 = 340_000
     expect(await loadAllowance(f.sql, f.orgId, deps.env, now)).toMatchObject({
@@ -253,6 +257,10 @@ describe('allowance precedence, grace window & extra credits', () => {
       reason: 'one-off test budget',
     });
     expect(grant.ok).toBe(true);
+    await f.sql.query('update brand_allowance_grants set created_at = $1::timestamptz where organization_id = $2', [
+      '2026-11-15T03:00:00.000Z',
+      f.orgId,
+    ]);
     const fixedDeps = studioDeps(f.sql, { now: () => new Date('2026-11-15T03:00:00Z') });
     // Seedream 1 image costs usageKrw(0.04, 'image') = 70 KRW -> 2 runs fit (140 <= 150), 3rd fails (210 > 150)
     const j1 = await createStudioJob(fixedDeps, owner(), {

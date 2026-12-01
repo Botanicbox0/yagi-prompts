@@ -139,6 +139,10 @@ describe('loadBrandOrgList', () => {
       validMonth: '2026-11',
       reason: 'Extra test credit',
     });
+    await sql.query('update brand_allowance_grants set created_at = $1::timestamptz where organization_id = any($2::uuid[])', [
+      now.toISOString(),
+      [orgA, orgB],
+    ]);
 
     // Usage & failed jobs strictly in Org A
     const j1 = await createStudioJob(deps, viewerOf(ids.ownerA), {

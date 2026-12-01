@@ -484,19 +484,19 @@ export async function insertAllowanceGrantInTx(
   }
   if (options.kind === undefined) {
     await sql.query(
-      `insert into brand_allowance_grants (id, organization_id, amount_krw, valid_month, reason, created_by, created_at)
-         values ($1, $2, $3, $4, $5, $6, $7::timestamptz)`,
-      [id, v.organizationId, v.amountKrw, v.validMonth, v.reason, options.createdBy, options.now.toISOString()],
+      `insert into brand_allowance_grants (id, organization_id, amount_krw, valid_month, reason, created_by)
+         values ($1, $2, $3, $4, $5, $6)`,
+      [id, v.organizationId, v.amountKrw, v.validMonth, v.reason, options.createdBy],
     );
     return { ok: true, id };
   }
   const row = (
     await sql.query<{ id: string }>(
-      `insert into brand_allowance_grants (id, organization_id, amount_krw, valid_month, reason, created_by, created_at, kind, carried_from)
-         values ($1, $2, $3, $4, $5, $6, $9::timestamptz, $7, $8)
+      `insert into brand_allowance_grants (id, organization_id, amount_krw, valid_month, reason, created_by, kind, carried_from)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
        on conflict do nothing
        returning id`,
-      [id, v.organizationId, v.amountKrw, v.validMonth, v.reason, options.createdBy, options.kind, options.carriedFrom ?? null, options.now.toISOString()],
+      [id, v.organizationId, v.amountKrw, v.validMonth, v.reason, options.createdBy, options.kind, options.carriedFrom ?? null],
     )
   ).rows[0];
   return { ok: true, id: row ? String(row.id) : null };
