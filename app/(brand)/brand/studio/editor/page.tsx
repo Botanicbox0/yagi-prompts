@@ -6,7 +6,7 @@ import { studioUploadErrorLine } from '@/components/brand-studio/copy';
 import { studioRouteContext } from '@/components/brand-studio/route-context';
 import { exportAutoDownload, exportPathOverride } from '@/lib/brand-studio/editor-v2/decode-plan';
 import { EDITOR_WORKSPACES, type EditorWorkspace } from '@/lib/brand-studio/editor-v2/model';
-import { EDITOR_ASSET_LIMIT, assetRecordOf, editorSources } from '@/lib/brand-studio/editor-v2/sources';
+import { EDITOR_ASSET_LIMIT, assetRecordOf, editorAudioSources, editorSources } from '@/lib/brand-studio/editor-v2/sources';
 import { createStudioMediaStore } from '@/lib/brand-studio/media-store';
 import { loadStudioSpine } from '@/lib/brand-studio/open-project-server';
 import { brandProjectIdOf } from '@/lib/brand-studio/open-project';
@@ -132,6 +132,17 @@ export default async function StudioEditorV2Page({
       : undefined;
 
   const tracksOpen = brandStudioEditorV2TracksOpenFor(choice.id);
+  const audioSources = tracksOpen
+    ? editorAudioSources(
+        choice.id,
+        rawAssets.filter((asset) => asset.kind === 'audio').map((asset) => assetView(asset, media)),
+      )
+    : undefined;
+  const uploadCopy = {
+    errors: dict.brandStudio.errors,
+    unapprovedUpload: dict.brandStudio.unapprovedUpload,
+    uploadFailed: dict.brandStudio.uploadFailed,
+  };
 
   const editor = (
     <EditorV2
@@ -155,7 +166,7 @@ export default async function StudioEditorV2Page({
       nonce={nonce}
       {...(spine ? { spine } : {})}
       {...(realChat ? { realChat, chatCopy: dict.studioEditorChat } : {})}
-      {...(tracksOpen ? { tracksOpen: true, tracksCopy: dict.studioEditorTracks } : {})}
+      {...(tracksOpen ? { tracksOpen: true, tracksCopy: dict.studioEditorTracks, audioSources, audioUploadCopy: uploadCopy } : {})}
     />
   );
 

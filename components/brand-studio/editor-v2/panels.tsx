@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fill } from '@/components/brand-studio/copy';
 import { startRefDrag } from '@/components/brand-studio/refs';
 import { COMPOSE_ASPECTS, COMPOSE_DIMENSIONS, type CaptionPosition } from '@/lib/brand-studio/compose/timeline';
@@ -15,6 +15,7 @@ import {
 } from '@/lib/brand-studio/editor-v2/fixture';
 import { filmContents } from '@/lib/brand-studio/editor-v2/film-contents';
 import { clipFrameAt, formatTimecode, type FrameCaption } from '@/lib/brand-studio/editor-v2/frames';
+import { audioClipCount, findAudioClip } from '@/lib/brand-studio/editor-v2/audio-tracks';
 import { canMoveClipUpOneTrack, findOverlayClip, hasOwnedOverlays } from '@/lib/brand-studio/editor-v2/tracks';
 import { studioEditorTracksEn, studioEditorTracksKo } from '@/messages/studio-editor-tracks';
 import { sourceSeconds } from '@/lib/brand-studio/editor-v2/sources';
@@ -183,58 +184,138 @@ function RealBin({ api, draggableSources = false }: { api: EditorApi; draggableS
   const { copy } = api;
   const c = copy.cut.materials;
   const closed = api.readOnly || api.status !== 'ready';
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const showAudioTab = Boolean(api.tracksOpen && api.tracksCopy);
+  const tab: 'clips' | 'audio' = showAudioTab && api.tabs.cut === 'audio' ? 'audio' : 'clips';
   return (
     <>
-      <div className={styles.tabs} role="presentation">
-        <span className={styles.tabStatic}>{c.clips}</span>
-      </div>
-      <p className={styles.note}>{copy.real.binNote}</p>
-      {api.sources.length === 0 ? (
-        <p className={styles.note} data-editor-bin-empty>{copy.real.binEmpty}</p>
+      {showAudioTab && api.tracksCopy ? (
+        <Tabs
+          value={tab}
+          options={[
+            { value: 'clips', label: api.tracksCopy.audio.tabVideo },
+            { value: 'audio', label: api.tracksCopy.audio.tabAudio },
+          ]}
+          onChange={(value) => api.setTab('cut', value)}
+        />
       ) : (
-        <ul className={styles.clipGrid}>
-          {api.sources.map((source) => {
-            const busy = api.busySource === source.key;
-            const rate = api.rates[source.srcUrl];
-            const seconds = sourceSeconds(source);
-            const dragProps = draggableSources
-              ? {
-                  draggable: !closed,
-                  onDragStart: (event: React.DragEvent<HTMLButtonElement>) => {
-                    if (closed) return;
-                    startRefDrag(event, source.kind === 'output' ? { outputId: source.id } : { assetId: source.id });
-                  },
-                }
-              : {};
-            return (
-              <li key={source.key}>
-                <button
-                  type="button"
-                  className={styles.materialCard}
-                  onClick={() => void api.addSource(source)}
-                  disabled={closed || busy}
-                  title={c.add}
-                  data-editor-source={source.key}
-                  data-busy={busy ? '' : undefined}
-                  {...dragProps}
-                >
-                  <span className={styles.materialThumb} style={source.thumbUrl ? { backgroundImage: `url(${source.thumbUrl})` } : undefined}>
-                    {!source.thumbUrl && <video src={`${source.srcUrl}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" />}
-                    {seconds !== null && <em>{formatClock(seconds)}</em>}
-                    <i aria-hidden="true"><EditorIcon name="plus" /></i>
-                  </span>
-                  <span className={styles.materialMeta}>
-                    <strong title={source.label}>{source.label}</strong>
-                    <small>
-                      {busy ? copy.real.adding : source.kind === 'output' ? c.fromVideoStudio : c.fromAssets}
-                      {!busy && rate ? ` · ${rate} fps` : ''}
-                    </small>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className={styles.tabs} role="presentation">
+          <span className={styles.tabStatic}>{c.clips}</span>
+        </div>
+      )}
+      {tab === 'audio' && api.tracksCopy ? (
+        <>
+          <p className={styles.note}>{api.tracksCopy.audio.binNote}</p>
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept="audio/mpeg,audio/wav,.mp3,.wav"
+            hidden
+            data-editor-audio-upload-input
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void api.uploadAudioFile(file);
+            }}
+          />
+          <button
+            type="button"
+            className={styles.audioUploadBtn}
+            disabled={closed || api.uploadingAudio}
+            onClick={() => audioInputRef.current?.click()}
+            data-editor-audio-upload
+          >
+            <EditorIcon name="upload" />
+            <span>{api.uploadingAudio ? api.tracksCopy.audio.uploading : api.tracksCopy.audio.upload}</span>
+          </button>
+          {api.audioSources.length === 0 ? (
+            <p className={styles.note} data-editor-audio-bin-empty>{api.tracksCopy.audio.binEmpty}</p>
+          ) : (
+            <ul className={styles.audioSourceList}>
+              {api.audioSources.map((source) => {
+                const busy = api.busyAudioSource === source.key;
+                return (
+                  <li key={source.key}>
+                    <button
+                      type="button"
+                      className={styles.audioCard}
+                      onClick={() => void api.addAudioSource(source)}
+                      disabled={closed || busy}
+                      data-editor-audio-source={source.key}
+                      data-busy={busy ? '' : undefined}
+                    >
+                      <span className={styles.audioCardIcon} aria-hidden="true">
+                        <EditorIcon name="audio" />
+                      </span>
+                      <span className={styles.audioCardMeta}>
+                        <strong title={source.label}>{source.label}</strong>
+                        <small>
+                          {busy
+                            ? copy.real.adding
+                            : source.durationSec !== null
+                              ? `${formatClock(source.durationSec)} · ${api.tracksCopy!.audio.fromAssets}`
+                              : api.tracksCopy!.audio.fromAssets}
+                        </small>
+                      </span>
+                      <EditorIcon name="plus" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      ) : (
+        <>
+          <p className={styles.note}>{copy.real.binNote}</p>
+          {api.sources.length === 0 ? (
+            <p className={styles.note} data-editor-bin-empty>{copy.real.binEmpty}</p>
+          ) : (
+            <ul className={styles.clipGrid}>
+              {api.sources.map((source) => {
+                const busy = api.busySource === source.key;
+                const rate = api.rates[source.srcUrl];
+                const seconds = sourceSeconds(source);
+                const dragProps = draggableSources
+                  ? {
+                      draggable: !closed,
+                      onDragStart: (event: React.DragEvent<HTMLButtonElement>) => {
+                        if (closed) return;
+                        startRefDrag(event, source.kind === 'output' ? { outputId: source.id } : { assetId: source.id });
+                      },
+                    }
+                  : {};
+                return (
+                  <li key={source.key}>
+                    <button
+                      type="button"
+                      className={styles.materialCard}
+                      onClick={() => void api.addSource(source)}
+                      disabled={closed || busy}
+                      title={c.add}
+                      data-editor-source={source.key}
+                      data-busy={busy ? '' : undefined}
+                      {...dragProps}
+                    >
+                      <span className={styles.materialThumb} style={source.thumbUrl ? { backgroundImage: `url(${source.thumbUrl})` } : undefined}>
+                        {!source.thumbUrl && <video src={`${source.srcUrl}#t=0.1`} muted playsInline preload="metadata" aria-hidden="true" />}
+                        {seconds !== null && <em>{formatClock(seconds)}</em>}
+                        <i aria-hidden="true"><EditorIcon name="plus" /></i>
+                      </span>
+                      <span className={styles.materialMeta}>
+                        <strong title={source.label}>{source.label}</strong>
+                        <small>
+                          {busy ? copy.real.adding : source.kind === 'output' ? c.fromVideoStudio : c.fromAssets}
+                          {!busy && rate ? ` · ${rate} fps` : ''}
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </>
   );
@@ -303,7 +384,7 @@ function Tabs<T extends string>({ value, options, onChange }: { value: T; option
 
 function CutMaterials({ api }: { api: EditorApi }) {
   const { copy } = api;
-  const tab = api.tabs.cut;
+  const tab: 'clips' | 'titles' = api.tabs.cut === 'titles' ? 'titles' : 'clips';
   const c = copy.cut;
   return (
     <>
@@ -529,15 +610,20 @@ export function ActionPanel({ api, classicHref }: { api: EditorApi; classicHref?
  */
 function StoredContents({ api }: { api: EditorApi }) {
   const contents = filmContents(api.sequence, api.filmView?.film ?? null, api.filmView?.anchor ?? null);
+  const ownedAudio = api.tracksOpen ? audioClipCount(api.sequence) : 0;
   const hasLegacyContents = Boolean(contents.captions || contents.grade || contents.music || contents.effects || contents.stills);
   const hasOwnedOverlaysRow = api.tracksOpen && contents.overlays > 0;
-  if (!hasLegacyContents && !hasOwnedOverlaysRow) return null;
+  const hasOwnedAudioRow = api.tracksOpen && ownedAudio > 0;
+  if (!hasLegacyContents && !hasOwnedOverlaysRow && !hasOwnedAudioRow) return null;
   const overlaysLabel =
     api.tracksCopy?.export.contentsOverlays ??
     (api.locale === 'ko' ? studioEditorTracksKo.export.contentsOverlays : studioEditorTracksEn.export.contentsOverlays);
   const overlaysBlockedNote =
     api.tracksCopy?.export.blocked ??
     (api.locale === 'ko' ? studioEditorTracksKo.export.blocked : studioEditorTracksEn.export.blocked);
+  const audioLabel =
+    api.tracksCopy?.export.contentsAudio ??
+    (api.locale === 'ko' ? studioEditorTracksKo.export.contentsAudio : studioEditorTracksEn.export.contentsAudio);
   return (
     <Section title={api.copy.real.contents.heading}>
       <div data-editor-film-contents>
@@ -563,6 +649,13 @@ function StoredContents({ api }: { api: EditorApi }) {
               {overlaysBlockedNote}
             </p>
           </>
+        )}
+        {hasOwnedAudioRow && (
+          <ul className={styles.filmContents} data-editor-contents-owned="audio">
+            <li data-editor-contents-row="audio">
+              {fill(audioLabel, { count: ownedAudio })}
+            </li>
+          </ul>
         )}
       </div>
     </Section>
@@ -685,6 +778,18 @@ function CutPanel({ api }: { api: EditorApi }) {
               disabled={api.readOnly}
               onChange={(value) => api.setClipAudio(span.index, value === 0 ? clip.volume : value / 100, value === 0)}
             />
+            {api.tracksOpen && api.tracksCopy && (
+              <button
+                type="button"
+                className={styles.quietBtn}
+                disabled={api.readOnly || missing}
+                onClick={() => api.extractAudio(clip.id)}
+                data-editor-extract-audio
+              >
+                <EditorIcon name="extractAudio" />
+                {api.tracksCopy.audio.extract}
+              </button>
+            )}
             {/* A real film's cut is heard in the preview while it plays; the sample footage has no sound. */}
             {!api.real && <p className={styles.note} data-editor-cut-sound-note>{copy.sound.listen.unavailable}</p>}
           </Section>
@@ -760,6 +865,16 @@ function CutPanel({ api }: { api: EditorApi }) {
                 disabled={api.readOnly}
                 onChange={(value) => api.setOverlayAudio(clip.id, value === 0 ? clip.volume : value / 100, value === 0)}
               />
+              <button
+                type="button"
+                className={styles.quietBtn}
+                disabled={api.readOnly}
+                onClick={() => api.extractAudio(clip.id)}
+                data-editor-extract-audio
+              >
+                <EditorIcon name="extractAudio" />
+                {api.tracksCopy.audio.extract}
+              </button>
             </Section>
             <div className={styles.trackMoveRow}>
               <button
@@ -793,6 +908,62 @@ function CutPanel({ api }: { api: EditorApi }) {
             <button type="button" className={styles.quietBtn} onClick={() => api.removeClips([clip.id])} disabled={api.readOnly} data-editor-remove-overlay>
               <EditorIcon name="trash" />
               {api.tracksCopy.actions.removeClip}
+            </button>
+          </>
+        );
+      }
+      const au = findAudioClip(sequence, api.selection[0]!);
+      if (au) {
+        const { clip, trackIndex, clipIndex } = au;
+        return (
+          <>
+            <PanelHead title={clip.label} meta={formatTimecode(clip.frames, fps)} />
+            <Section title={c.clip.length}>
+              <p className={styles.readout} data-editor-audio-readout>
+                <span>{formatTimecode(clip.startFrame, fps)}</span>
+                <i aria-hidden="true" />
+                <span>{formatTimecode(clip.startFrame + clip.frames, fps)}</span>
+              </p>
+              <p className={styles.note}>
+                {fill(api.tracksCopy.lanes.audioCut, { track: trackIndex + 1, number: clipIndex + 1 })}
+              </p>
+              {clip.origin === 'extracted' && (
+                <p className={styles.note} data-editor-audio-extracted-note>
+                  {api.tracksCopy.audio.sourceExtracted}
+                </p>
+              )}
+            </Section>
+            <Section title={c.clip.sound}>
+              <Range
+                label={c.clip.volume}
+                value={Math.round((clip.muted ? 0 : clip.volume) * 100)}
+                min={0}
+                max={100}
+                display={clip.muted ? c.clip.mute : `${Math.round(clip.volume * 100)}`}
+                disabled={api.readOnly}
+                onChange={(value) => api.setAudioClipVolume(clip.id, value === 0 ? clip.volume : value / 100, value === 0)}
+              />
+              <button
+                type="button"
+                className={styles.quietBtn}
+                aria-pressed={clip.muted}
+                disabled={api.readOnly}
+                onClick={() => api.setAudioClipVolume(clip.id, clip.volume > 0 ? clip.volume : 1, !clip.muted)}
+                data-editor-audio-clip-mute
+              >
+                <EditorIcon name={clip.muted ? 'volume' : 'volumeOff'} />
+                {clip.muted ? api.tracksCopy.audio.unmuteClip : api.tracksCopy.audio.muteClip}
+              </button>
+            </Section>
+            <button
+              type="button"
+              className={styles.quietBtn}
+              onClick={() => api.removeClips([clip.id])}
+              disabled={api.readOnly}
+              data-editor-remove-audio
+            >
+              <EditorIcon name="trash" />
+              {api.tracksCopy.audio.removeClip}
             </button>
           </>
         );

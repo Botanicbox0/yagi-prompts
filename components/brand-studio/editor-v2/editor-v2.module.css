@@ -1922,3 +1922,241 @@
 .overlayUnmuteBtn:hover {
   background: rgba(11, 12, 14, 0.96);
 }
+
+/* ── Track mute controls, extracted audio & multi-track audio lanes ── */
+.timeline[data-tracks-open] {
+  grid-template-columns: 108px minmax(0, 1fr);
+}
+.laneNameRow {
+  justify-content: space-between;
+  gap: 4px;
+  padding-right: 4px;
+  min-width: 0;
+}
+.laneNameLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trackMuteBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ys-r-pill);
+  background: transparent;
+  color: var(--ys-ink-secondary);
+  cursor: pointer;
+  transition: background var(--ys-dur) var(--ys-ease), color var(--ys-dur) var(--ys-ease);
+}
+.trackMuteBtn:hover {
+  background: var(--ys-hover);
+  color: var(--ys-ink);
+}
+.trackMuteBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.trackMuteBtn[aria-pressed='true'] {
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  box-shadow: inset 0 0 0 1px var(--ys-line-strong);
+}
+.trackMuteBtn svg {
+  width: 13px;
+  height: 13px;
+}
+.lane[data-track-muted] .clip,
+.lane[data-track-muted] .audioClip {
+  opacity: 0.45;
+}
+.audioClip {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 7px;
+  background: var(--ys-panel);
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.45);
+  cursor: grab;
+  touch-action: none;
+  overflow: hidden;
+  user-select: none;
+}
+.audioClip[data-selected] {
+  box-shadow: inset 0 0 0 2px #fff;
+  z-index: 2;
+}
+.audioClip[data-muted] {
+  opacity: 0.52;
+  box-shadow: inset 0 0 0 1px var(--ys-line-strong);
+}
+.audioClip[data-moving] {
+  z-index: 3;
+  opacity: 0.85;
+  cursor: grabbing;
+}
+.audioClip:hover .clipHandle::after,
+.audioClip[data-selected] .clipHandle::after {
+  opacity: 0.9;
+}
+.audioWave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.audioWave rect {
+  fill: var(--ys-accent);
+  opacity: 0.48;
+}
+.audioClip[data-muted] .audioWave rect {
+  fill: var(--ys-ink-secondary);
+  opacity: 0.28;
+}
+.audioClipBadge {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 14px);
+  margin: 4px 7px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(9, 9, 11, 0.72);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  color: #fff;
+  pointer-events: none;
+}
+.audioClipBadge svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+.audioClipBadge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audioGhost {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 7px;
+  border: 1.5px dashed var(--ys-accent);
+  background: rgba(56, 117, 197, 0.22);
+  pointer-events: none;
+  z-index: 4;
+}
+.dragAudioGhost {
+  position: absolute;
+  z-index: 35;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--ys-panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 0 0 2px var(--ys-accent);
+  opacity: 0.9;
+}
+.audioUploadBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ys-r-control);
+  background: var(--ys-panel);
+  box-shadow: inset 0 0 0 1px var(--ys-line-strong);
+  color: var(--ys-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--ys-dur) var(--ys-ease);
+}
+.audioUploadBtn:hover {
+  background: var(--ys-hover);
+}
+.audioUploadBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.audioUploadBtn svg {
+  width: 14px;
+  height: 14px;
+}
+.audioSourceList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.audioCard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--ys-r-control);
+  background: var(--ys-panel);
+  box-shadow: inset 0 0 0 1px var(--ys-line);
+  color: var(--ys-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ys-dur) var(--ys-ease);
+}
+.audioCard:hover {
+  background: var(--ys-hover);
+}
+.audioCard:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.audioCard svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--ys-ink-secondary);
+}
+.audioCardIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ys-r-sm);
+  background: var(--ys-surface);
+  color: var(--ys-accent);
+  flex-shrink: 0;
+}
+.audioCardMeta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.audioCardMeta strong {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audioCardMeta small {
+  font-size: 11px;
+  color: var(--ys-ink-secondary);
+}

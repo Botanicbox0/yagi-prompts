@@ -39,7 +39,9 @@ import {
 } from './speed-curve';
 
 export type { SpeedCurve, SpeedPoint };
+export type { AudioTrack, AudioTrackClip } from './audio-tracks';
 export type { OverlayClip, OverlayLink, OverlayTrack } from './tracks';
+import { audioTrackViolations, type AudioTrack } from './audio-tracks';
 import { filmFrames, overlayTrackViolations, type OverlayTrack } from './tracks';
 export { filmFrames };
 
@@ -85,8 +87,12 @@ export interface FrameSequence {
   aspect: ComposeAspect;
   clips: FrameClip[];
   captions: FrameCaption[];
+  /** Main video track mute flag (slice audio-tracks; omitted when unmuted). */
+  mainMuted?: boolean;
   /** Parallel video overlay tracks above main (slice E-T; omitted when empty). */
   overlayTracks?: OverlayTrack[];
+  /** Separate audio tracks below main (slice audio-tracks; omitted when empty). */
+  audioTracks?: AudioTrack[];
 }
 
 export interface FrameSpan {
@@ -544,6 +550,9 @@ export function wholeFrameViolations(seq: FrameSequence): string[] {
   });
   if (seq.overlayTracks && seq.overlayTracks.length > 0) {
     out.push(...overlayTrackViolations(seq));
+  }
+  if (seq.audioTracks && seq.audioTracks.length > 0) {
+    out.push(...audioTrackViolations(seq));
   }
   return out;
 }

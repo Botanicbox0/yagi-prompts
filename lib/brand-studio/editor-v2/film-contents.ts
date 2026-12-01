@@ -10,6 +10,7 @@ import { activeColorGradeForFrame, normalizeColorGradeState } from '@/lib/brand-
 import { captionsOnFrames, effectStartSec, overlayFrames, type CutAnchor } from './cut-anchor';
 import { storedCutFor } from './export-plan';
 import { filmFrames, visibleCaptions, type FrameSequence } from './frames';
+import { audioFrameBlockOf } from './stored';
 import { overlayClipCount } from './tracks';
 
 /**
@@ -73,7 +74,7 @@ export function filmContents(sequence: FrameSequence, film: ComposerProject | nu
           ? { kind: 'reference', label: grade.referenceLabel }
           : { kind: 'custom' },
     music: film.bgm && film.bgm.volume > 0 && film.bgm.srcUrl ? film.bgm.label : null,
-    effects: (film.sfxClips ?? []).filter((effect) => effect.volume > 0 && !!effect.srcUrl && effectStartSec(anchor, effect) < seconds).length,
+    effects: (film.sfxClips ?? []).filter((effect) => audioFrameBlockOf(effect) === null && effect.volume > 0 && !!effect.srcUrl && effectStartSec(anchor, effect) < seconds).length,
     // Shown on at least one frame (export-plan.ts imageOverlaysAt): its first frame is inside the film.
     stills: (film.overlays ?? []).filter((overlay) => overlay.mediaKind === 'image' && overlayFrames(anchor, overlay).first < total).length,
     overlays,

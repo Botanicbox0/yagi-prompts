@@ -25,15 +25,18 @@ import {
   COMPOSE_ASPECTS,
   MAX_COMPOSE_CLIPS,
   MAX_COMPOSE_OVERLAYS,
+  MAX_COMPOSE_SFX,
   clipPlaybackRate,
   emptyComposerProject,
   normalizeClipBounds,
   normalizeOverlayClip,
+  normalizeSfxClip,
   parseStoredProject,
   serializeProjectForStorage,
   type ComposeAspect,
   type ComposeClip,
   type ComposeOverlayClip,
+  type ComposeSfxClip,
   type ComposerProject,
 } from '@/lib/brand-studio/compose/timeline';
 import { captionsOnFrames, cutAnchor, storedOverlaySeconds, storedSecToFrame, type CutAnchor } from './cut-anchor';
@@ -41,6 +44,14 @@ import { DEFAULT_FILM_FPS, snapFilmFps, sourceFramesOf } from './fps';
 
 export { captionsOnFrames } from './cut-anchor';
 import { clipMaxFrames, mediaFramesOf, type FrameClip, type FrameSequence } from './frames';
+import {
+  MAX_AUDIO_TRACKS,
+  audioTracksOf,
+  hasOwnedAudioTracks,
+  pruneEmptyAudioTracks,
+  type AudioTrack,
+  type AudioTrackClip,
+} from './audio-tracks';
 import {
   MAX_OVERLAY_TRACKS,
   deriveOverlayStart,
@@ -100,6 +111,8 @@ export interface FrameV2Block {
    * the current editor scoped to the parent cover the pieces too (export-plan.ts `storedCutFor`).
    */
   from?: string[];
+  /** Whole main-track mute toggle (stored on the first clip when true). */
+  mainMuted?: boolean;
 }
 
 export type StoredClip = ComposeClip & { frameV2?: FrameV2Block };
@@ -116,6 +129,7 @@ export interface OverlayFrameV2Block {
   /** 0 = lowest overlay track directly above main; higher index draws on top. */
   trackIndex: number;
   trackId?: string;
+  trackMuted?: boolean;
   startFrame: number;
   link: OverlayLink | null;
   inFrame: number;
@@ -136,6 +150,38 @@ export interface OverlayFrameV2Block {
 }
 
 export type StoredOverlayClip = ComposeOverlayClip & { frameV2?: OverlayFrameV2Block };
+
+export interface AudioFrameV2Mirror {
+  startSec: number;
+  durationSec: number;
+}
+
+export interface AudioFrameV2Block {
+  fps: number;
+  trackIndex: number;
+  trackId?: string;
+  trackMuted?: boolean;
+  startFrame: number;
+  link: OverlayLink | null;
+  inFrame: number;
+  phase: number;
+  frames: number;
+  speedNum: number;
+  speedDen: number;
+  mediaSpan?: { num: number; den: number };
+  speedCurve?: SpeedCurve;
+  sourceFps: number;
+  sourceFrames: number;
+  srcUrl: string;
+  durationSec: number;
+  volume: number;
+  muted: boolean;
+  origin: 'audio' | 'extracted';
+  outputId?: string;
+  mirror: AudioFrameV2Mirror;
+}
+
+export type StoredSfxClip = ComposeSfxClip & { frameV2?: AudioFrameV2Block };
 
 /** The longest line of parents a cut keeps. */
 export const MAX_LINEAGE = 32;
@@ -248,6 +294,48 @@ export function hasStoredOwnedOverlays(project: Pick<ComposerProject, 'overlays'
 /** Count of legacy (non-v2) overlays in a stored film (image overlays or old-editor video overlays; B3). */
 export function legacyOverlayCountOf(project: Pick<ComposerProject, 'overlays'> | null | undefined): number {
   return (project?.overlays ?? []).filter((overlay) => overlayFrameBlockOf(overlay) === null).length;
+}
+
+/** Validated v2 audio track frame block, or `null` for legacy sound effects. */
+export function audioFrameBlockOf(sfx: ComposeSfxClip): AudioFrameV2Block | null {
+  const block = (sfx as StoredSfxClip).frameV2 as Partial<AudioFrameV2Block> | undefined;
+  if (!block || typeof block !== 'object') return null;
+  const { fps, trackIndex, startFrame, inFrame, phase, frames, speedNum, speedDen, sourceFps, sourceFrames, durationSec, volume, muted, origin, mirror, link, mediaSpan, speedCurve } = block;
+  if (block.srcUrl !== sfx.srcUrl) return null;
+  if (!isInt(fps, 1) || !isInt(trackIndex, 0) || !isInt(startFrame, 0)) return null;
+  if (!isInt(inFrame, 0) || !isInt(phase, 0) || !isInt(frames, 1) || !isInt(speedNum, 1) || !isInt(speedDen, 1)) return null;
+  if (phase >= speedDen || !isNum(sourceFps) || sourceFps <= 0 || !isInt(sourceFrames, 1)) return null;
+  if (!isNum(durationSec) || durationSec <= 0 || !isNum(volume) || volume < 0 || volume > 1 || typeof muted !== 'boolean') return null;
+  if (origin !== 'audio' && origin !== 'extracted') return null;
+  if (!mirror || typeof mirror !== 'object') return null;
+  const { startSec: mStart, durationSec: mDuration } = mirror as Partial<AudioFrameV2Mirror>;
+  if (!isNum(mStart) || !isNum(mDuration)) return null;
+  if (link !== null && link !== undefined) {
+    if (typeof link !== 'object' || typeof link.clipId !== 'string' || link.clipId === '' || !isInt(link.sourceFrame, 0)) return null;
+  }
+  if (mediaSpan !== undefined && (!mediaSpan || typeof mediaSpan !== 'object' || !isInt(mediaSpan.num, 1) || !isInt(mediaSpan.den, 1))) return null;
+  if (speedCurve !== undefined && !isValidSpeedCurve(speedCurve)) {
+    const { speedCurve: _droppedCurve, ...constantBlock } = block;
+    return constantBlock as AudioFrameV2Block;
+  }
+  return block as AudioFrameV2Block;
+}
+
+function storedAudioSeconds({ startSec, durationSec }: Pick<ComposeSfxClip, 'startSec' | 'durationSec'>): {
+  start: number;
+  duration: number;
+} {
+  return { start: startSec, duration: durationSec };
+}
+
+/** True when a stored film contains at least one audio clip created by editor v2. */
+export function hasStoredOwnedAudio(project: Pick<ComposerProject, 'sfxClips'> | null | undefined): boolean {
+  return (project?.sfxClips ?? []).some((sfx) => audioFrameBlockOf(sfx) !== null);
+}
+
+/** Count of legacy (non-v2) sound effects in a stored film. */
+export function legacySfxCountOf(project: Pick<ComposerProject, 'sfxClips'> | null | undefined): number {
+  return (project?.sfxClips ?? []).filter((sfx) => audioFrameBlockOf(sfx) === null).length;
 }
 
 function mirrorHolds(clip: ComposeClip, block: FrameV2Block): boolean {
@@ -568,7 +656,7 @@ export function fromStored(project: ComposerProject, measured: MeasuredSources =
   // Load ONLY editor-created video overlays carrying a valid `frameV2` block (C3: legacy overlays stay hidden & untouched).
   let overlayTracks: OverlayTrack[] | undefined;
   if (options.loadOverlays !== false && project.overlays && project.overlays.length > 0) {
-    const byTrackIndex = new Map<number, { id: string; clips: OverlayClip[] }>();
+    const byTrackIndex = new Map<number, { id: string; muted: boolean; clips: OverlayClip[] }>();
     for (const ov of project.overlays.slice(0, MAX_COMPOSE_OVERLAYS)) {
       const block = overlayFrameBlockOf(ov);
       if (!block) continue;
@@ -617,7 +705,8 @@ export function fromStored(project: ComposerProject, measured: MeasuredSources =
         link: safeLink,
       };
       const tIdx = clamp(block.trackIndex, 0, MAX_OVERLAY_TRACKS - 1);
-      const entry = byTrackIndex.get(tIdx) ?? { id: block.trackId || `ov-${tIdx + 1}`, clips: [] };
+      const entry = byTrackIndex.get(tIdx) ?? { id: block.trackId || `ov-${tIdx + 1}`, muted: false, clips: [] };
+      if (block.trackMuted === true) entry.muted = true;
       entry.clips.push(overlayClip);
       byTrackIndex.set(tIdx, entry);
     }
@@ -629,14 +718,90 @@ export function fromStored(project: ComposerProject, measured: MeasuredSources =
           .map(([, entry]) => ({
             id: entry.id,
             clips: entry.clips.sort((a, b) => a.startFrame - b.startFrame),
+            ...(entry.muted ? { muted: true } : {}),
           })),
       );
       if (built.length > 0) overlayTracks = built;
     }
   }
 
+  let audioTracks: AudioTrack[] | undefined;
+  if (options.loadOverlays !== false && project.sfxClips && project.sfxClips.length > 0) {
+    const byTrackIndex = new Map<number, { id: string; muted: boolean; clips: AudioTrackClip[] }>();
+    for (const sfx of project.sfxClips.slice(0, MAX_COMPOSE_SFX)) {
+      const block = audioFrameBlockOf(sfx);
+      if (!block) continue;
+      const sfxSec = storedAudioSeconds(sfx);
+      const { startSec: mStart, durationSec: mDuration } = block.mirror;
+      const mirrorOk = block.fps === fps && mStart === sfxSec.start && mDuration === sfxSec.duration;
+      const source: SourceFields = { sourceFps: block.sourceFps, sourceFrames: block.sourceFrames };
+      const clampedFields = withinFootage(
+        {
+          ...source,
+          inFrame: block.inFrame,
+          phase: block.phase,
+          frames: block.frames,
+          speedNum: block.speedNum,
+          speedDen: block.speedDen,
+          ...(block.mediaSpan ? { mediaSpan: { ...block.mediaSpan } } : {}),
+          ...(block.speedCurve ? { speedCurve: cloneSpeedCurve(block.speedCurve) } : {}),
+        },
+        fps,
+      );
+      const startFrame = mirrorOk ? block.startFrame : storedSecToFrame(mainAnchor, sfxSec.start);
+      const audioClip: AudioTrackClip = {
+        id: sfx.id,
+        label: sfx.label,
+        srcUrl: sfx.srcUrl,
+        sourceFps: clampedFields.sourceFps,
+        sourceFrames: clampedFields.sourceFrames,
+        inFrame: clampedFields.inFrame,
+        phase: clampedFields.phase,
+        frames: clampedFields.frames,
+        speedNum: clampedFields.speedNum,
+        speedDen: clampedFields.speedDen,
+        ...(clampedFields.mediaSpan ? { mediaSpan: clampedFields.mediaSpan } : {}),
+        ...(clampedFields.speedCurve ? { speedCurve: clampedFields.speedCurve } : {}),
+        startFrame,
+        volume: block.volume,
+        muted: block.muted,
+        origin: block.origin,
+        ...(sfx.assetId ? { assetId: sfx.assetId } : {}),
+        ...(block.outputId ? { outputId: block.outputId } : {}),
+        link: block.link && mainIds.has(block.link.clipId) ? block.link : null,
+      };
+      const tIdx = clamp(block.trackIndex, 0, MAX_AUDIO_TRACKS - 1);
+      const entry = byTrackIndex.get(tIdx) ?? { id: block.trackId || `au-${tIdx + 1}`, muted: false, clips: [] };
+      if (block.trackMuted === true) entry.muted = true;
+      entry.clips.push(audioClip);
+      byTrackIndex.set(tIdx, entry);
+    }
+    if (byTrackIndex.size > 0) {
+      const built = pruneEmptyAudioTracks(
+        [...byTrackIndex.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .slice(0, MAX_AUDIO_TRACKS)
+          .map(([, entry]) => ({
+            id: entry.id,
+            clips: entry.clips.sort((a, b) => a.startFrame - b.startFrame),
+            ...(entry.muted ? { muted: true } : {}),
+          })),
+      );
+      if (built.length > 0) audioTracks = built;
+    }
+  }
+
+  const mainMuted =
+    options.loadOverlays !== false &&
+    project.clips.slice(0, MAX_COMPOSE_CLIPS).some((c) => exactBlock(c, fps)?.mainMuted === true);
+
   // The stored captions on these cuts' frames, each at its offset into its cut (spec E, item A).
-  const cuts: FrameSequence = overlayTracks ? { ...mainOnly, overlayTracks } : mainOnly;
+  const cuts: FrameSequence = {
+    ...mainOnly,
+    ...(mainMuted ? { mainMuted: true } : {}),
+    ...(overlayTracks ? { overlayTracks } : {}),
+    ...(audioTracks ? { audioTracks } : {}),
+  };
   return { sequence: { ...cuts, captions: captionsOnFrames(project.captions, mainAnchor) }, exact, derived, corrected, rateUnknown, tentative };
 }
 
@@ -790,6 +955,7 @@ function storedClipOf(
   template: ComposeClip | undefined,
   measuredRate: boolean,
   from: readonly string[],
+  mainMuted = false,
 ): StoredClip {
   const frames: FrameFields = clip;
   const source: SourceFields = clip;
@@ -824,6 +990,7 @@ function storedClipOf(
     durationSec: written.durationSec,
     mirror: { trimStartSec: written.trimStartSec, trimEndSec: written.trimEndSec, playbackRate: written.playbackRate ?? 1 },
     ...(from.length > 0 ? { from: [...from] } : {}),
+    ...(mainMuted ? { mainMuted: true } : {}),
   };
   return { ...written, frameV2: block };
 }
@@ -844,6 +1011,7 @@ function storedOverlayOf(
   clip: OverlayClip,
   trackIndex: number,
   trackId: string,
+  trackMuted: boolean,
   sequence: FrameSequence,
   previousOverlay: ComposeOverlayClip | undefined,
   previousMainClip: ComposeClip | undefined,
@@ -891,6 +1059,7 @@ function storedOverlayOf(
     fps,
     trackIndex,
     trackId,
+    ...(trackMuted ? { trackMuted: true } : {}),
     startFrame: resolvedStart,
     link: clip.link ? { clipId: clip.link.clipId, sourceFrame: clip.link.sourceFrame } : null,
     inFrame: clip.inFrame,
@@ -912,70 +1081,181 @@ function storedOverlayOf(
   return { ...written, frameV2: block };
 }
 
+function storedAudioOf(
+  clip: AudioTrackClip,
+  trackIndex: number,
+  trackId: string,
+  trackMuted: boolean,
+  fps: number,
+  previousSfx: ComposeSfxClip | undefined,
+): StoredSfxClip {
+  const startFrame = Math.max(0, Math.round(clip.startFrame));
+  const rawDurationSec = clip.frames / fps;
+  const sourceLengthSec = Math.max(0.2, clip.sourceFrames / clip.sourceFps);
+  const raw: StoredSfxClip = {
+    id: clip.id,
+    label: clip.label,
+    sourceKind: 'asset',
+    ...(clip.assetId ? { assetId: clip.assetId } : previousSfx?.assetId ? { assetId: previousSfx.assetId } : {}),
+    srcUrl: clip.srcUrl,
+    startSec: startFrame / fps,
+    durationSec: rawDurationSec,
+    volume: clip.volume,
+    frameV2: {
+      fps,
+      trackIndex,
+      trackId,
+      ...(trackMuted ? { trackMuted: true } : {}),
+      startFrame,
+      link: clip.link ? { clipId: clip.link.clipId, sourceFrame: clip.link.sourceFrame } : null,
+      inFrame: clip.inFrame,
+      phase: clip.phase,
+      frames: clip.frames,
+      speedNum: clip.speedNum,
+      speedDen: clip.speedDen,
+      ...(clip.mediaSpan ? { mediaSpan: { ...clip.mediaSpan } } : {}),
+      ...(clip.speedCurve ? { speedCurve: cloneSpeedCurve(clip.speedCurve) } : {}),
+      sourceFps: clip.sourceFps,
+      sourceFrames: clip.sourceFrames,
+      srcUrl: clip.srcUrl,
+      durationSec: sourceLengthSec,
+      volume: clip.volume,
+      muted: clip.muted,
+      origin: clip.origin,
+      ...(clip.outputId ? { outputId: clip.outputId } : {}),
+      mirror: { startSec: startFrame / fps, durationSec: rawDurationSec },
+    },
+  };
+  const written = normalizeSfxClip(raw) as StoredSfxClip;
+  if (written.frameV2) {
+    const writtenSec = storedAudioSeconds(written);
+    written.frameV2 = {
+      ...written.frameV2,
+      mirror: { startSec: writtenSec.start, durationSec: writtenSec.duration },
+    };
+  }
+  return written;
+}
+
 export function toStored(sequence: FrameSequence, previous: ComposerProject, options: ToStoredOptions = {}): ComposerProject {
   const fps = sequence.fps;
+  const writeTracks = options.writeOverlays !== false;
   const byId = new Map(previous.clips.map((clip) => [clip.id, clip]));
   const prevOverlayById = new Map((previous.overlays ?? []).map((ov) => [ov.id, ov]));
+  const prevSfxById = new Map((previous.sfxClips ?? []).map((s) => [s.id, s]));
   const unmeasured = new Set(options.unmeasuredSources ?? []);
-  const clips = sequence.clips.slice(0, MAX_COMPOSE_CLIPS).map((clip) => {
+  const clips = sequence.clips.slice(0, MAX_COMPOSE_CLIPS).map((clip, index) => {
     const own = byId.get(clip.id);
     const known = own ? undefined : options.known?.[clip.id];
     const template = own ? undefined : (known ?? previous.clips.find((stored) => stored.srcUrl === clip.srcUrl));
     const from = own ? lineageOf(own) : known ? lineageOf(known) : [];
-    return storedClipOf(clip, fps, own, template, !options.tentative && !unmeasured.has(clip.srcUrl), from);
+    const mainMuted = writeTracks && index === 0 && Boolean(sequence.mainMuted);
+    return storedClipOf(clip, fps, own, template, !options.tentative && !unmeasured.has(clip.srcUrl), from, mainMuted);
   });
 
-  // Main-track-only byte-identical guarantee (C3, C6): touch `overlays` ONLY when tracks are written and
-  // either the sequence currently has owned overlays or `previous` previously held owned overlays.
+  // Main-track-only byte-identical guarantee (C3, C6): touch `overlays` / `sfxClips` ONLY when tracks
+  // are written and either the sequence or `previous` carries owned blocks.
   const hasSeqOverlays = hasOwnedOverlays(sequence);
   const hadOwnedOverlays = (previous.overlays ?? []).some((ov) => overlayFrameBlockOf(ov) !== null);
-  if (options.writeOverlays === false || (!hasSeqOverlays && !hadOwnedOverlays)) {
+  const hasSeqAudio = hasOwnedAudioTracks(sequence);
+  const hadOwnedAudio = (previous.sfxClips ?? []).some((s) => audioFrameBlockOf(s) !== null);
+  if (!writeTracks || (!hasSeqOverlays && !hadOwnedOverlays && !hasSeqAudio && !hadOwnedAudio)) {
     return { ...previous, version: 1, aspect: sequence.aspect, clips, captions: previous.captions };
   }
 
-  // B3: preserve original overlay ORDER (legacy and existing owned overlays stay in their original slots;
-  // newly created owned overlays are appended in track/time order). Never slice silently — add/lift/split
-  // enforce `legacyOverlayCount + ownedCount <= MAX_COMPOSE_OVERLAYS` up front.
-  const ownedList: StoredOverlayClip[] = [];
-  const ownedById = new Map<string, StoredOverlayClip>();
-  overlayTracksOf(sequence).forEach((track, trackIndex) => {
-    for (const clip of track.clips) {
-      const stored = storedOverlayOf(
-        clip,
-        trackIndex,
-        track.id,
-        sequence,
-        prevOverlayById.get(clip.id),
-        byId.get(clip.id),
-        options.known?.[clip.id],
-      );
-      ownedList.push(stored);
-      ownedById.set(stored.id, stored);
-    }
-  });
-  const combined: ComposeOverlayClip[] = [];
-  const emittedOwnedIds = new Set<string>();
-  for (const existing of previous.overlays ?? []) {
-    if (overlayFrameBlockOf(existing) === null) {
-      combined.push(existing);
-    } else {
-      const updated = ownedById.get(existing.id);
-      if (updated) {
-        combined.push(updated);
-        emittedOwnedIds.add(updated.id);
+  let nextProject: ComposerProject = { ...previous, version: 1, aspect: sequence.aspect, clips, captions: previous.captions };
+
+  if (hasSeqOverlays || hadOwnedOverlays) {
+    // B3: preserve original overlay ORDER (legacy and existing owned overlays stay in their original slots;
+    // newly created owned overlays are appended in track/time order). Never slice silently.
+    const ownedList: StoredOverlayClip[] = [];
+    const ownedById = new Map<string, StoredOverlayClip>();
+    overlayTracksOf(sequence).forEach((track, trackIndex) => {
+      for (const clip of track.clips) {
+        const stored = storedOverlayOf(
+          clip,
+          trackIndex,
+          track.id,
+          Boolean(track.muted),
+          sequence,
+          prevOverlayById.get(clip.id),
+          byId.get(clip.id),
+          options.known?.[clip.id],
+        );
+        ownedList.push(stored);
+        ownedById.set(stored.id, stored);
+      }
+    });
+    const combined: ComposeOverlayClip[] = [];
+    const emittedOwnedIds = new Set<string>();
+    for (const existing of previous.overlays ?? []) {
+      if (overlayFrameBlockOf(existing) === null) {
+        combined.push(existing);
+      } else {
+        const updated = ownedById.get(existing.id);
+        if (updated) {
+          combined.push(updated);
+          emittedOwnedIds.add(updated.id);
+        }
       }
     }
-  }
-  for (const owned of ownedList) {
-    if (!emittedOwnedIds.has(owned.id)) {
-      combined.push(owned);
+    for (const owned of ownedList) {
+      if (!emittedOwnedIds.has(owned.id)) {
+        combined.push(owned);
+      }
+    }
+    if (combined.length === 0) {
+      const { overlays: _dropped, ...rest } = nextProject;
+      nextProject = rest;
+    } else {
+      nextProject = { ...nextProject, overlays: combined };
     }
   }
-  if (combined.length === 0) {
-    const { overlays: _dropped, ...rest } = previous;
-    return { ...rest, version: 1, aspect: sequence.aspect, clips, captions: previous.captions };
+
+  if (hasSeqAudio || hadOwnedAudio) {
+    const ownedAudioList: StoredSfxClip[] = [];
+    const ownedAudioById = new Map<string, StoredSfxClip>();
+    audioTracksOf(sequence).forEach((track, trackIndex) => {
+      for (const clip of track.clips) {
+        const stored = storedAudioOf(
+          clip,
+          trackIndex,
+          track.id,
+          Boolean(track.muted),
+          fps,
+          prevSfxById.get(clip.id),
+        );
+        ownedAudioList.push(stored);
+        ownedAudioById.set(stored.id, stored);
+      }
+    });
+    const combinedSfx: ComposeSfxClip[] = [];
+    const emittedAudioIds = new Set<string>();
+    for (const existing of previous.sfxClips ?? []) {
+      if (audioFrameBlockOf(existing) === null) {
+        combinedSfx.push(existing);
+      } else {
+        const updated = ownedAudioById.get(existing.id);
+        if (updated) {
+          combinedSfx.push(updated);
+          emittedAudioIds.add(updated.id);
+        }
+      }
+    }
+    for (const owned of ownedAudioList) {
+      if (!emittedAudioIds.has(owned.id)) {
+        combinedSfx.push(owned);
+      }
+    }
+    if (combinedSfx.length === 0) {
+      const { sfxClips: _dropped, ...rest } = nextProject;
+      nextProject = rest;
+    } else {
+      nextProject = { ...nextProject, sfxClips: combinedSfx };
+    }
   }
-  return { ...previous, version: 1, aspect: sequence.aspect, clips, captions: previous.captions, overlays: combined };
+
+  return nextProject;
 }
 
 /** The stored film as the cuts on screen would store it, and what v2 shows of it. */
@@ -1021,6 +1301,14 @@ export function ownedSignature(text: string | null | undefined): string {
       const sec = storedOverlaySeconds(ov);
       return [ov.id, ov.srcUrl, sec.start, sec.end, overlayFrameBlockOf(ov)];
     });
+  const ownedAudio = (project.sfxClips ?? [])
+    .slice(0, MAX_COMPOSE_SFX)
+    .filter((sfx) => audioFrameBlockOf(sfx) !== null)
+    .map((sfx) => {
+      const sec = storedAudioSeconds(sfx);
+      return [sfx.id, sfx.srcUrl, sec.start, sec.duration, sfx.volume, audioFrameBlockOf(sfx)];
+    });
+  if (ownedAudio.length > 0) return JSON.stringify([project.aspect, clips, ownedOverlays, ownedAudio]);
   return ownedOverlays.length > 0 ? JSON.stringify([project.aspect, clips, ownedOverlays]) : JSON.stringify([project.aspect, clips]);
 }
 

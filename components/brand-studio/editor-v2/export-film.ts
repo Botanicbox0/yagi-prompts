@@ -28,6 +28,7 @@ import {
   EXPORT_SAMPLE_RATE,
   SOUND_BYTES_LIMIT,
   audioPlan,
+  audioTrackPlan,
   captionsAt,
   exportFilename,
   frameDurationUs,
@@ -57,6 +58,8 @@ import { cutAnchor, effectStartSec, type CutAnchor } from '@/lib/brand-studio/ed
 import { choosePath, codecMeasured, colourAdmitted, cutRatesMatch, decodeGroups, pictureFor, pictureTimes, type ExportPath, type ExportPathOverride } from '@/lib/brand-studio/editor-v2/decode-plan';
 import { CURRENT_EXPORT_BACKGROUND, currentExportFrame } from '@/lib/brand-studio/editor-v2/framing';
 import { filmFrames, type FrameSequence } from '@/lib/brand-studio/editor-v2/frames';
+import { audioTracksOf } from '@/lib/brand-studio/editor-v2/audio-tracks';
+import { audioFrameBlockOf } from '@/lib/brand-studio/editor-v2/stored';
 import { curveTotalFrames, resampleCurvedAudio, resampleCurvedAudioAsync } from '@/lib/brand-studio/editor-v2/speed-curve';
 import { timingOfFile } from '@/lib/brand-studio/editor-v2/container';
 import { soundTrackOf } from '@/lib/brand-studio/editor-v2/media-probe';
@@ -821,19 +824,28 @@ async function mixSound(
   noSoundTrack: ReadonlySet<string> = new Set(),
 ): Promise<{ rendered: AudioBuffer; warnings: ExportWarning[] }> {
   const plan = audioPlan(sequence, EXPORT_SAMPLE_RATE);
+  const trackAudio = audioTrackPlan(sequence, EXPORT_SAMPLE_RATE);
   const totalSec = plan.totalSamples / plan.sampleRate;
   const context = new OfflineAudioContext(2, Math.max(1, plan.totalSamples), plan.sampleRate);
   const read = reader.read;
   const warnings: ExportWarning[] = [];
-  const labelOf = (url: string) => sequence.clips.find((clip) => clip.srcUrl === url)?.label ?? url;
+  const trackClipsAll = audioTracksOf(sequence).flatMap((t) => t.clips);
+  const labelOf = (url: string) =>
+    sequence.clips.find((clip) => clip.srcUrl === url)?.label ??
+    trackClipsAll.find((clip) => clip.srcUrl === url)?.label ??
+    url;
   // The clip a sound read stops on is named by a cut whose sound is heard: a muted piece of the same clip is not
   // what made it read (review item 2). The line then speaks of every cut of that clip.
   const heardLabelOf = (url: string) => sequence.clips.find((clip) => clip.srcUrl === url && !clip.muted && clip.volume > 0)?.label ?? labelOf(url);
   // A cut whose file's own boxes say it has no sound track is silent: it is not read whole (spec F, F2).
   const cutUrls = [...new Set(plan.segments.filter((s) => s.gain > 0 && !noSoundTrack.has(s.srcUrl)).map((s) => s.srcUrl))];
+  const cutUrlSet = new Set(cutUrls);
+  const audibleAudioUrls = [...new Set(trackAudio.segments.filter((s) => s.gain > 0 && !noSoundTrack.has(s.srcUrl)).map((s) => s.srcUrl))].filter(
+    (url) => !cutUrlSet.has(url),
+  );
   const bgm = extras?.bgm && extras.bgm.volume > 0 && extras.bgm.srcUrl ? extras.bgm : null;
-  const sfx = (extras?.sfxClips ?? []).filter((clip) => clip.volume > 0 && clip.srcUrl);
-  const steps = cutUrls.length + (bgm ? 1 : 0) + sfx.length + 2;
+  const sfx = (extras?.sfxClips ?? []).filter((clip) => audioFrameBlockOf(clip) === null && clip.volume > 0 && clip.srcUrl);
+  const steps = cutUrls.length + audibleAudioUrls.length + (bgm ? 1 : 0) + sfx.length + 2;
   let step = 0;
   progress(step, steps);
 
@@ -875,8 +887,34 @@ async function mixSound(
       throw new ExportStop('sound', `could not decode ${label}`, { clip: label, sound });
     }
   };
+  for (const url of audibleAudioUrls) {
+    throwIfAborted(signal);
+    const matchingClip = trackClipsAll.find((clip) => clip.srcUrl === url && !clip.muted && clip.volume > 0);
+    if (matchingClip?.origin === 'extracted') {
+      const bytes = await read(url).catch((error: unknown) => {
+        throw namedSoundStop(error, 'cut', matchingClip.label);
+      });
+      const view = new Uint8Array(bytes);
+      const track = soundTrackOf(view);
+      const lead = soundLead(await timingOfFile(view));
+      const decoded = await context.decodeAudioData(bytes).catch(() => null);
+      throwIfAborted(signal);
+      if (!decoded && track !== 'no') warnings.push({ kind: 'sound', clip: matchingClip.label });
+      else if (decoded && !lead.known) warnings.push({ kind: 'soundPosition', clip: matchingClip.label });
+      leads.set(url, lead.leadSec);
+      buffers.set(url, decoded);
+    } else {
+      const buffer = await decodeSoundFile(url, matchingClip?.label ?? labelOf(url), 'effect');
+      leads.set(url, 0);
+      buffers.set(url, buffer);
+    }
+    progress((step += 1), steps);
+  }
 
   await scheduleCutSoundAsync(context, plan, buffers, (clipId) => soundShiftSec(extras, clipId), (url) => leads.get(url) ?? 0, signal);
+  if (trackAudio.segments.length > 0) {
+    await scheduleCutSoundAsync(context, trackAudio, buffers, () => 0, (url) => leads.get(url) ?? 0, signal);
+  }
 
   // Music and effects, by the current exporter's rules: music loops from its in-point for the whole film.
   if (bgm) {

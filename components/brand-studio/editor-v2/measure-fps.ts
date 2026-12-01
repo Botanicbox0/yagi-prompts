@@ -163,3 +163,45 @@ function measureOnce(src: string, durationSec: number | null, limitMs: number): 
     video.src = src;
   });
 }
+
+/** Reads an audio source's duration in seconds via `<audio preload="metadata">`, or `null` when unavailable. */
+export function measureAudioDuration(src: string): Promise<number | null> {
+  if (typeof document === 'undefined' || !src) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    let audio: HTMLAudioElement | null = null;
+    try {
+      audio = document.createElement('audio');
+    } catch {
+      return resolve(null);
+    }
+    if (!audio || typeof audio.addEventListener !== 'function') return resolve(null);
+    const finish = (seconds: number | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (audio) {
+        audio.removeEventListener('loadedmetadata', onMeta);
+        audio.removeEventListener('error', onError);
+        try {
+          audio.pause?.();
+          audio.removeAttribute('src');
+          audio.load?.();
+        } catch {
+          // ignore cleanup failures in synthetic DOMs
+        }
+      }
+      resolve(seconds);
+    };
+    const onMeta = () => {
+      const dur = audio?.duration;
+      finish(typeof dur === 'number' && Number.isFinite(dur) && dur > 0 ? dur : null);
+    };
+    const onError = () => finish(null);
+    const timer = window.setTimeout(() => finish(null), 3500);
+    audio.preload = 'metadata';
+    audio.addEventListener('loadedmetadata', onMeta, { once: true });
+    audio.addEventListener('error', onError, { once: true });
+    audio.src = src;
+  });
+}

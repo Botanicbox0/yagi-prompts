@@ -22,6 +22,17 @@ import { formatSpeed } from '@/lib/brand-studio/editor-v2/speed-curve';
 import { duckEnvelope, envelopeGainAt, waveform } from '@/lib/brand-studio/editor-v2/model';
 import { formatBinding } from '@/lib/brand-studio/editor-v2/shortcuts';
 import {
+  AUDIO_ROW_HEIGHT,
+  MAX_AUDIO_TRACKS,
+  audioTracksOf,
+  computeAudioDropTarget,
+  timelineExtentFrames,
+  trimAudioClip,
+  type AudioDropTarget,
+  type AudioTrackClip,
+  type AudioTrackRowRect,
+} from '@/lib/brand-studio/editor-v2/audio-tracks';
+import {
   DRAG_ACTIVATION_PX,
   OVERLAY_ROW_HEIGHT,
   TRACK_LIFT_HYSTERESIS_PX,
@@ -88,7 +99,27 @@ type Drag =
       guideFrame: number | null;
       target: DropTarget;
     }
-  | { kind: 'overlay-trim'; clipId: string; edge: 'start' | 'end'; delta: number; guideFrame: number | null };
+  | { kind: 'overlay-trim'; clipId: string; edge: 'start' | 'end'; delta: number; guideFrame: number | null }
+  | {
+      kind: 'audio-move';
+      clipId: string;
+      clipLabel: string;
+      trackIndex: number;
+      frames: number;
+      startFrame: number;
+      pointerY: number;
+      guideFrame: number | null;
+      target: AudioDropTarget;
+    }
+  | { kind: 'audio-trim'; clipId: string; edge: 'start' | 'end'; delta: number; guideFrame: number | null };
+
+function audioWaveSeed(key: string): number {
+  let hash = 7;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) % 2147483647;
+  }
+  return hash || 13;
+}
 
 const SNAP_PX = 7;
 const BAR_PX = 4;
@@ -380,12 +411,13 @@ export function Timeline({ api }: { api: EditorApi }) {
     api.tracksOpen && drag?.kind === 'overlay-move' && drag.target.kind === 'main-track'
       ? drag.frames
       : 0;
-  const liveMainTotal = overlayDropFrames > 0 ? (spans[spans.length - 1]?.end ?? 0) + overlayDropFrames : total;
+  const timelineExtent = api.tracksOpen ? timelineExtentFrames(sequence) : total;
+  const liveMainTotal = overlayDropFrames > 0 ? (spans[spans.length - 1]?.end ?? 0) + overlayDropFrames : timelineExtent;
   const fitPpf = Math.min(MAX_PX_PER_FRAME, total > 0 ? Math.max(0.2, (width - PAD_PX) / total) : 2);
   // W2 + S5c: restore exact `7165e399` fit for everyone; only allow zooming below fitPpf after an explicit track op when tracksOpen.
   const minPpf = api.tracksOpen && zoomPpf !== null ? 0.2 : fitPpf;
   const ppf = zoomPpf === null ? fitPpf : Math.min(MAX_PX_PER_FRAME, Math.max(minPpf, zoomPpf));
-  const contentWidth = Math.max(width, Math.max(total, liveMainTotal) * ppf + PAD_PX);
+  const contentWidth = Math.max(width, Math.max(timelineExtent, liveMainTotal) * ppf + PAD_PX);
   const live = useRef({ ppf, fitPpf, width, playhead, total });
   live.current = { ppf, fitPpf, width, playhead, total };
 
@@ -1149,6 +1181,316 @@ export function Timeline({ api }: { api: EditorApi }) {
     captureEl.addEventListener('lostpointercapture', onLostCapture);
   };
 
+  const collectAudioRowRects = (): {
+    rows: AudioTrackRowRect[];
+    contentTop: number;
+    contentLeft: number;
+    hadNewZone: boolean;
+    scrollTop: number;
+    scrollLeft: number;
+  } => {
+    const contentEl = contentRef.current;
+    const scrollEl = scrollRef.current;
+    const contentRect = contentEl?.getBoundingClientRect() ?? { top: 0, left: 0 };
+    const rows: AudioTrackRowRect[] = [];
+    if (contentEl) {
+      contentEl.querySelectorAll<HTMLElement>('[data-audio-track]').forEach((node) => {
+        const idx = Number(node.getAttribute('data-audio-track'));
+        if (!Number.isInteger(idx)) return;
+        const r = node.getBoundingClientRect();
+        rows.push({ trackIndex: idx, top: r.top, bottom: r.bottom });
+      });
+    }
+    rows.sort((a, b) => a.top - b.top);
+    const hadNewZone = Boolean(contentEl?.querySelector('[data-audio-new-zone]'));
+    return {
+      rows,
+      contentTop: contentRect.top,
+      contentLeft: contentRect.left,
+      hadNewZone,
+      scrollTop: scrollEl?.scrollTop ?? 0,
+      scrollLeft: scrollEl?.scrollLeft ?? 0,
+    };
+  };
+
+  const sameAudioDropTarget = (a: AudioDropTarget, b: AudioDropTarget): boolean => {
+    if (a.kind !== b.kind) return false;
+    if (a.kind === 'audio-row' && b.kind === 'audio-row') return a.trackIndex === b.trackIndex && a.startFrame === b.startFrame;
+    if (a.kind === 'new-audio-track' && b.kind === 'new-audio-track') {
+      return a.insertTrackIndex === b.insertTrackIndex && a.startFrame === b.startFrame && a.lineY === b.lineY;
+    }
+    if (a.kind === 'refused' && b.kind === 'refused') return a.reason === b.reason;
+    return false;
+  };
+
+  const startAudioMove = (event: React.PointerEvent<HTMLDivElement>, trackIndex: number, clip: AudioTrackClip) => {
+    if (event.button !== 0 || !api.tracksOpen) return;
+    if (api.readOnly) return api.select(clip.id, event.shiftKey || event.ctrlKey || event.metaKey);
+    activeDragCleanupRef.current?.();
+    const captureEl = event.currentTarget;
+    const pointerId = event.pointerId;
+    try {
+      captureEl.setPointerCapture?.(pointerId);
+    } catch {
+      // Ignore synthetic test environments without real pointer capture.
+    }
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+    let cachedRects = collectAudioRowRects();
+    const getRects = () => {
+      const scrollEl = scrollRef.current;
+      const curScrollTop = scrollEl?.scrollTop ?? 0;
+      const curScrollLeft = scrollEl?.scrollLeft ?? 0;
+      const hasNewZone = Boolean(contentRef.current?.querySelector('[data-audio-new-zone]'));
+      if (
+        hasNewZone !== cachedRects.hadNewZone ||
+        curScrollTop !== cachedRects.scrollTop ||
+        curScrollLeft !== cachedRects.scrollLeft
+      ) {
+        cachedRects = collectAudioRowRects();
+      }
+      return cachedRects;
+    };
+    const frameFromX = (clientX: number, contentLeft: number) => (clientX - contentLeft) / ppf;
+    const grabOffsetFrames = frameFromX(startX, cachedRects.contentLeft) - clip.startFrame;
+    const targets = collectSnapTargets(sequence, playhead, { excludeClipIds: [clip.id] });
+    let moved = false;
+    let lastMove: Extract<Drag, { kind: 'audio-move' }> | null = null;
+    let prevGuideFrame: number | null = null;
+    let rafId: number | null = null;
+    let pendingPoint: { clientX: number; clientY: number } | null = null;
+    let finished = false;
+
+    const commitPoint = (clientX: number, clientY: number) => {
+      const dx = clientX - startX;
+      const dy = clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < DRAG_ACTIVATION_PX) return;
+      moved = true;
+      const { rows, contentTop, contentLeft } = getRects();
+      const pointerFrame = frameFromX(clientX, contentLeft);
+      const rawStart = Math.max(0, pointerFrame - grabOffsetFrames);
+      const snapped = p8ComputeSnap({
+        frame: rawStart,
+        clipFrames: clip.frames,
+        targets,
+        pxPerFrame: ppf,
+        enabled: api.magnet,
+        prevGuideFrame,
+      });
+      prevGuideFrame = snapped.guideFrame;
+      const target = computeAudioDropTarget({
+        sequence,
+        clipId: clip.id,
+        trackIndex,
+        clientY,
+        dropFrame: snapped.snappedFrame,
+        rows,
+      });
+      const nextMove: Extract<Drag, { kind: 'audio-move' }> = {
+        kind: 'audio-move',
+        clipId: clip.id,
+        clipLabel: clip.label,
+        trackIndex,
+        frames: clip.frames,
+        startFrame: snapped.snappedFrame,
+        pointerY: clientY - contentTop,
+        guideFrame: snapped.guideFrame,
+        target,
+      };
+      if (
+        !lastMove ||
+        lastMove.startFrame !== nextMove.startFrame ||
+        lastMove.guideFrame !== nextMove.guideFrame ||
+        Math.abs(lastMove.pointerY - nextMove.pointerY) >= 1 ||
+        !sameAudioDropTarget(lastMove.target, nextMove.target)
+      ) {
+        lastMove = nextMove;
+        setDrag(nextMove);
+      } else {
+        lastMove = nextMove;
+      }
+    };
+
+    const flushPending = () => {
+      rafId = null;
+      const pt = pendingPoint;
+      pendingPoint = null;
+      if (!finished && pt) commitPoint(pt.clientX, pt.clientY);
+    };
+    const onMove = (e: PointerEvent) => {
+      pendingPoint = { clientX: e.clientX, clientY: e.clientY };
+      if (rafId === null) {
+        if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(flushPending);
+        else flushPending();
+      }
+    };
+    const finish = (commit: boolean) => {
+      if (finished) return;
+      finished = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (commit && pendingPoint) {
+        const pt = pendingPoint;
+        pendingPoint = null;
+        commitPoint(pt.clientX, pt.clientY);
+      } else {
+        pendingPoint = null;
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onCancel);
+      window.removeEventListener('keydown', onKeyDown, true);
+      captureEl.removeEventListener('lostpointercapture', onLostCapture);
+      try {
+        if (captureEl.hasPointerCapture?.(pointerId)) captureEl.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore capture release errors on detached elements.
+      }
+      if (activeDragCleanupRef.current === cleanupAbort) activeDragCleanupRef.current = null;
+      setDrag(null);
+      if (!commit) return;
+      if (!moved) return api.select(clip.id, additive);
+      if (!lastMove) return;
+      const t = lastMove.target;
+      if (t.kind === 'audio-row') {
+        api.moveAudio(clip.id, { kind: 'track', trackIndex: t.trackIndex, startFrame: t.startFrame });
+      } else if (t.kind === 'new-audio-track') {
+        api.moveAudio(clip.id, { kind: 'new-track', insertTrackIndex: t.insertTrackIndex, startFrame: t.startFrame });
+      } else if (t.kind === 'refused') {
+        api.sayAudioRefusal(t.reason);
+      }
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    };
+    const onLostCapture = (e: PointerEvent) => {
+      if (e.buttons === 0) finish(false);
+    };
+    const cleanupAbort = () => finish(false);
+    activeDragCleanupRef.current = cleanupAbort;
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
+    window.addEventListener('keydown', onKeyDown, true);
+    captureEl.addEventListener('lostpointercapture', onLostCapture);
+  };
+
+  const startAudioTrim = (event: React.PointerEvent<HTMLSpanElement>, clip: AudioTrackClip, edge: 'start' | 'end') => {
+    event.stopPropagation();
+    if (event.button !== 0 || api.readOnly || !api.tracksOpen) return;
+    activeDragCleanupRef.current?.();
+    const captureEl = event.currentTarget;
+    const pointerId = event.pointerId;
+    try {
+      captureEl.setPointerCapture?.(pointerId);
+    } catch {
+      // Ignore synthetic test environments.
+    }
+    const startX = event.clientX;
+    const edgeFrame = edge === 'start' ? clip.startFrame : clip.startFrame + clip.frames;
+    const targets = collectSnapTargets(sequence, playhead, { excludeClipIds: [clip.id] });
+    let applied = 0;
+    let prevGuideFrame: number | null = null;
+    let lastDelta: number | null = null;
+    let lastGuide: number | null | undefined = undefined;
+    let rafId: number | null = null;
+    let pendingClientX: number | null = null;
+    let finished = false;
+
+    const commitX = (clientX: number) => {
+      let wanted = Math.round((clientX - startX) / ppf);
+      const snapped = p8ComputeSnap({
+        frame: edgeFrame + wanted,
+        clipFrames: null,
+        targets,
+        pxPerFrame: ppf,
+        enabled: api.magnet,
+        prevGuideFrame,
+      });
+      prevGuideFrame = snapped.guideFrame;
+      wanted = snapped.snappedFrame - edgeFrame;
+      applied = trimAudioClip(sequence, clip.id, edge, wanted).applied;
+      if (applied !== lastDelta || snapped.guideFrame !== lastGuide) {
+        lastDelta = applied;
+        lastGuide = snapped.guideFrame;
+        setDrag({ kind: 'audio-trim', clipId: clip.id, edge, delta: applied, guideFrame: snapped.guideFrame });
+      }
+    };
+    const flushPending = () => {
+      rafId = null;
+      const x = pendingClientX;
+      pendingClientX = null;
+      if (!finished && x !== null) commitX(x);
+    };
+    const onMove = (e: PointerEvent) => {
+      pendingClientX = e.clientX;
+      if (rafId === null) {
+        if (typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(flushPending);
+        else flushPending();
+      }
+    };
+    const finish = (commit: boolean) => {
+      if (finished) return;
+      finished = true;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (commit && pendingClientX !== null) {
+        const x = pendingClientX;
+        pendingClientX = null;
+        commitX(x);
+      } else {
+        pendingClientX = null;
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onCancel);
+      window.removeEventListener('keydown', onKeyDown, true);
+      captureEl.removeEventListener('lostpointercapture', onLostCapture);
+      try {
+        if (captureEl.hasPointerCapture?.(pointerId)) captureEl.releasePointerCapture?.(pointerId);
+      } catch {
+        // Ignore capture release errors.
+      }
+      if (activeDragCleanupRef.current === cleanupAbort) activeDragCleanupRef.current = null;
+      setDrag(null);
+      if (commit && applied !== 0) api.trimAudio(clip.id, edge, applied);
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    };
+    const onLostCapture = (e: PointerEvent) => {
+      if (e.buttons === 0) finish(false);
+    };
+    const cleanupAbort = () => finish(false);
+    activeDragCleanupRef.current = cleanupAbort;
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onCancel);
+    window.addEventListener('keydown', onKeyDown, true);
+    captureEl.addEventListener('lostpointercapture', onLostCapture);
+  };
+
   const startTrim = (event: React.PointerEvent<HTMLSpanElement>, index: number, edge: 'start' | 'end') => {
     event.stopPropagation();
     if (event.button !== 0 || api.readOnly) return;
@@ -1281,7 +1623,7 @@ export function Timeline({ api }: { api: EditorApi }) {
 
   // Only what is on screen (plus a margin) is drawn: at frame level the film is tens of thousands of pixels wide.
   const viewFrom = Math.max(0, Math.floor((scrollLeft - 200) / ppf));
-  const viewTo = Math.min(total, Math.ceil((scrollLeft + width + 200) / ppf));
+  const viewTo = Math.min(Math.max(total, timelineExtent), Math.ceil((scrollLeft + width + 200) / ppf));
   const ticks = rulerTicks(ppf, fps, viewFrom, viewTo);
 
   const frameRatio = (() => {
@@ -1396,27 +1738,40 @@ export function Timeline({ api }: { api: EditorApi }) {
   const overlayRowsDisplay = api.tracksOpen
     ? overlayTracks.map((track, trackIndex) => ({ track, trackIndex })).reverse()
     : [];
+  const audioTracks = api.tracksOpen ? audioTracksOf(sequence) : [];
   const showNewTrackZone = api.tracksOpen && api.isTracksDragging;
+  const showNewAudioTrackZone = api.tracksOpen && drag?.kind === 'audio-move' && audioTracks.length < MAX_AUDIO_TRACKS;
   const gridRowsStyle: CSSProperties | undefined =
-    api.tracksOpen && (overlayRowsDisplay.length > 0 || showNewTrackZone)
+    api.tracksOpen && (overlayRowsDisplay.length > 0 || showNewTrackZone || audioTracks.length > 0 || showNewAudioTrackZone)
       ? {
           gridTemplateRows: [
             'var(--h-ruler)',
             ...(showNewTrackZone ? ['22px'] : []),
             ...overlayRowsDisplay.map(() => `${OVERLAY_ROW_HEIGHT}px`),
+            ...(!api.real ? ['var(--ev-h-titles, var(--h-titles))'] : []),
             'var(--ev-h-video, var(--h-video))',
             'var(--ev-h-captions, var(--h-captions))',
+            ...(!api.real ? ['var(--ev-h-voice, var(--h-voice))', 'var(--ev-h-music, var(--h-music))'] : []),
+            ...audioTracks.map(() => `${AUDIO_ROW_HEIGHT}px`),
+            ...(showNewAudioTrackZone ? ['22px'] : []),
           ].join(' '),
         }
       : undefined;
   const activeDropLineY: number | null =
     (drag?.kind === 'lift' || drag?.kind === 'overlay-move') && drag.target.kind === 'new-track'
       ? drag.target.lineY - (contentRef.current?.getBoundingClientRect().top ?? 0)
-      : null;
+      : drag?.kind === 'audio-move' && drag.target.kind === 'new-audio-track'
+        ? drag.target.lineY - (contentRef.current?.getBoundingClientRect().top ?? 0)
+        : null;
   const activeGhost: { trackIndex: number; startFrame: number; frames: number } | null =
     (drag?.kind === 'lift' || drag?.kind === 'overlay-move') && drag.target.kind === 'overlay-row'
       ? { trackIndex: drag.target.trackIndex, startFrame: drag.startFrame, frames: drag.frames }
       : null;
+  const activeAudioGhost: { trackIndex: number; startFrame: number; frames: number } | null =
+    drag?.kind === 'audio-move' && drag.target.kind === 'audio-row'
+      ? { trackIndex: drag.target.trackIndex, startFrame: drag.startFrame, frames: drag.frames }
+      : null;
+  const dragAudioGhost = drag?.kind === 'audio-move' ? drag : null;
   const dragClipGhost =
     drag?.kind === 'lift' || drag?.kind === 'overlay-move'
       ? (() => {
@@ -1627,6 +1982,7 @@ export function Timeline({ api }: { api: EditorApi }) {
       aria-label={lanes.video}
       data-editor-timeline
       data-real={api.real ? '' : undefined}
+      data-tracks-open={api.tracksOpen ? '' : undefined}
       data-editor-ppf={ppf.toFixed(3)}
       data-editor-thumbs={usage ? `${usage.pictures}:${usage.bytes}` : undefined}
     >
@@ -1735,15 +2091,72 @@ export function Timeline({ api }: { api: EditorApi }) {
         <span className={styles.rulerName}>{formatTimecode(playhead, fps)}</span>
         {showNewTrackZone && <span className={styles.newTrackLabel} />}
         {overlayRowsDisplay.map(({ track, trackIndex }) => (
-          <span key={track.id} data-overlay-lane-name={trackIndex}>
-            {api.tracksCopy ? fill(api.tracksCopy.lanes.overlay, { n: trackIndex + 1 }) : `V${trackIndex + 2}`}
+          <span key={track.id} data-overlay-lane-name={trackIndex} className={styles.laneNameRow}>
+            <span className={styles.laneNameLabel}>
+              {api.tracksCopy ? fill(api.tracksCopy.lanes.overlay, { n: trackIndex + 1 }) : `V${trackIndex + 2}`}
+            </span>
+            {api.tracksCopy && (
+              <button
+                type="button"
+                className={styles.trackMuteBtn}
+                data-track-mute={track.id}
+                aria-pressed={Boolean(track.muted)}
+                aria-label={track.muted ? api.tracksCopy.lanes.unmuteTrack : api.tracksCopy.lanes.muteTrack}
+                title={track.muted ? api.tracksCopy.lanes.unmuteTrack : api.tracksCopy.lanes.muteTrack}
+                disabled={api.readOnly}
+                onClick={() => api.toggleOverlayMute(track.id)}
+              >
+                <EditorIcon name={track.muted ? 'volumeOff' : 'volume'} />
+              </button>
+            )}
           </span>
         ))}
         {!api.real && <span data-lane="titles">{lanes.titles}{renderLaneHandle('titles')}</span>}
-        <span data-lane="video">{lanes.video}{renderLaneHandle('video')}</span>
+        {api.tracksOpen && api.tracksCopy ? (
+          <span data-lane="video" className={styles.laneNameRow}>
+            <span className={styles.laneNameLabel}>{lanes.video}</span>
+            <button
+              type="button"
+              className={styles.trackMuteBtn}
+              data-track-mute="main"
+              aria-pressed={Boolean(sequence.mainMuted)}
+              aria-label={sequence.mainMuted ? api.tracksCopy.lanes.mainUnmute : api.tracksCopy.lanes.mainMute}
+              title={sequence.mainMuted ? api.tracksCopy.lanes.mainUnmute : api.tracksCopy.lanes.mainMute}
+              disabled={api.readOnly}
+              onClick={() => api.toggleMainMute()}
+            >
+              <EditorIcon name={sequence.mainMuted ? 'volumeOff' : 'volume'} />
+            </button>
+            {renderLaneHandle('video')}
+          </span>
+        ) : (
+          <span data-lane="video">{lanes.video}{renderLaneHandle('video')}</span>
+        )}
         <span data-lane="captions">{lanes.captions}{renderLaneHandle('captions')}</span>
         {!api.real && <span data-lane="voice">{lanes.voice}{renderLaneHandle('voice')}</span>}
         {!api.real && <span data-lane="music">{lanes.music}{renderLaneHandle('music')}</span>}
+        {audioTracks.map((track, trackIndex) => (
+          <span key={track.id} data-audio-lane-name={trackIndex} className={styles.laneNameRow}>
+            <span className={styles.laneNameLabel}>
+              {api.tracksCopy ? fill(api.tracksCopy.lanes.audio, { n: trackIndex + 1 }) : `A${trackIndex + 1}`}
+            </span>
+            {api.tracksCopy && (
+              <button
+                type="button"
+                className={styles.trackMuteBtn}
+                data-track-mute={track.id}
+                aria-pressed={Boolean(track.muted)}
+                aria-label={track.muted ? api.tracksCopy.lanes.unmuteTrack : api.tracksCopy.lanes.muteTrack}
+                title={track.muted ? api.tracksCopy.lanes.unmuteTrack : api.tracksCopy.lanes.muteTrack}
+                disabled={api.readOnly}
+                onClick={() => api.toggleAudioMute(track.id)}
+              >
+                <EditorIcon name={track.muted ? 'volumeOff' : 'volume'} />
+              </button>
+            )}
+          </span>
+        ))}
+        {showNewAudioTrackZone && <span className={styles.newTrackLabel} />}
       </div>
       <div className={styles.laneScroll} ref={scrollRef}>
         <div className={styles.laneContent} ref={contentRef} style={{ width: contentWidth, ...gridRowsStyle }} onPointerDown={blank}>
@@ -1767,6 +2180,7 @@ export function Timeline({ api }: { api: EditorApi }) {
               className={styles.lane}
               data-lane={`overlay-${trackIndex}`}
               data-overlay-track={trackIndex}
+              data-track-muted={track.muted ? '' : undefined}
               onPointerDown={blank}
             >
               {track.clips.map((clip, clipIndex) => {
@@ -1890,7 +2304,14 @@ export function Timeline({ api }: { api: EditorApi }) {
             </div>
           )}
 
-          <div ref={mainLaneRef} className={styles.lane} data-lane="video" onPointerDown={blank} data-empty={api.real && spans.length === 0 ? '' : undefined}>
+          <div
+            ref={mainLaneRef}
+            className={styles.lane}
+            data-lane="video"
+            data-track-muted={api.tracksOpen && sequence.mainMuted ? '' : undefined}
+            onPointerDown={blank}
+            data-empty={api.real && spans.length === 0 ? '' : undefined}
+          >
             {api.real && spans.length === 0 && (
               <span className={styles.laneEmpty} style={{ left: scrollLeft }} data-editor-empty-lane>
                 {api.status === 'ready' ? copy.real.emptyLane : copy.real.loading}
@@ -2033,6 +2454,145 @@ export function Timeline({ api }: { api: EditorApi }) {
               ) : (
                 <span className={styles.laneEmpty} style={{ left: scrollLeft }}>{copy.timeline.noMusic}</span>
               )}
+            </div>
+          )}
+
+          {audioTracks.map((track, trackIndex) => (
+            <div
+              key={track.id}
+              className={styles.lane}
+              data-lane={`audio-${trackIndex}`}
+              data-audio-track={trackIndex}
+              data-track-muted={track.muted ? '' : undefined}
+              onPointerDown={blank}
+            >
+              {track.clips.map((clip, clipIndex) => {
+                const trimming = drag?.kind === 'audio-trim' && drag.clipId === clip.id ? drag : null;
+                const moving = drag?.kind === 'audio-move' && drag.clipId === clip.id ? drag : null;
+                let left = clip.startFrame * ppf;
+                let clipWidth = clip.frames * ppf;
+                if (trimming) {
+                  if (trimming.edge === 'start') {
+                    left += trimming.delta * ppf;
+                    clipWidth -= trimming.delta * ppf;
+                  } else {
+                    clipWidth += trimming.delta * ppf;
+                  }
+                }
+                const selected = api.selection.includes(clip.id);
+                const renderedWidth = Math.max(4, clipWidth - (ppf >= 12 ? 1 : 2));
+                const barCount = Math.max(8, Math.min(240, Math.floor(Math.max(24, renderedWidth) / BAR_PX)));
+                const bars = waveform(audioWaveSeed(`${clip.srcUrl}:${clip.id}`), barCount);
+                return (
+                  <div
+                    key={clip.id}
+                    className={styles.audioClip}
+                    style={{
+                      left,
+                      width: renderedWidth,
+                      opacity: moving ? 0.35 : undefined,
+                    }}
+                    data-selected={selected ? '' : undefined}
+                    data-muted={clip.muted ? '' : undefined}
+                    data-moving={moving ? '' : undefined}
+                    data-origin={clip.origin}
+                    onPointerDown={(event) => startAudioMove(event, trackIndex, clip)}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selected}
+                    aria-label={
+                      api.tracksCopy
+                        ? fill(api.tracksCopy.lanes.audioCut, { track: trackIndex + 1, number: clipIndex + 1 })
+                        : clip.label
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        api.select(clip.id, event.shiftKey);
+                      }
+                    }}
+                    data-audio-clip={clip.id}
+                    data-audio-start={clip.startFrame}
+                    data-frames={clip.frames}
+                    data-clip-id={clip.id}
+                  >
+                    <svg
+                      className={styles.audioWave}
+                      viewBox={`0 0 ${barCount * BAR_PX} 40`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      {bars.map((level, barIndex) => {
+                        const height = Math.max(2, level * 32 * (clip.muted ? 0.25 : Math.max(0.2, clip.volume)));
+                        return (
+                          <rect
+                            key={barIndex}
+                            x={barIndex * BAR_PX}
+                            y={20 - height / 2}
+                            width={BAR_PX - 1.5}
+                            height={height}
+                            rx="1"
+                          />
+                        );
+                      })}
+                    </svg>
+                    <span
+                      className={styles.clipHandle}
+                      data-edge="start"
+                      onPointerDown={(event) => startAudioTrim(event, clip, 'start')}
+                      title={copy.timeline.trimStart}
+                    />
+                    <span className={styles.audioClipBadge}>
+                      <EditorIcon name="audio" />
+                      <span>{clip.label}</span>
+                    </span>
+                    <span
+                      className={styles.clipHandle}
+                      data-edge="end"
+                      onPointerDown={(event) => startAudioTrim(event, clip, 'end')}
+                      title={copy.timeline.trimEnd}
+                    />
+                  </div>
+                );
+              })}
+              {activeAudioGhost && activeAudioGhost.trackIndex === trackIndex && (
+                <span
+                  className={styles.audioGhost}
+                  style={{
+                    left: activeAudioGhost.startFrame * ppf,
+                    width: Math.max(4, activeAudioGhost.frames * ppf - 1),
+                  }}
+                  data-audio-ghost={trackIndex}
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+          ))}
+
+          {showNewAudioTrackZone && (
+            <div className={styles.newTrackZone} data-audio-new-zone>
+              <span>{api.tracksCopy?.lanes.newAudioTrackHint}</span>
+            </div>
+          )}
+
+          {dragAudioGhost && (
+            <div
+              className={styles.dragAudioGhost}
+              style={{
+                left: dragAudioGhost.startFrame * ppf,
+                top: Math.max(24, dragAudioGhost.pointerY - AUDIO_ROW_HEIGHT / 2),
+                width: Math.max(24, dragAudioGhost.frames * ppf - 1),
+                height: AUDIO_ROW_HEIGHT,
+              }}
+              data-audio-drag-ghost={dragAudioGhost.clipId}
+              data-audio-drag-start={dragAudioGhost.startFrame}
+              aria-hidden="true"
+            >
+              <span className={styles.audioClipBadge}>
+                <EditorIcon name="audio" />
+                <span>{dragAudioGhost.clipLabel}</span>
+              </span>
             </div>
           )}
 

@@ -5,6 +5,7 @@ import { fill } from '@/components/brand-studio/copy';
 import { unevenWarning, type ExportPath, type ExportPathOverride } from '@/lib/brand-studio/editor-v2/decode-plan';
 import { LAST_FRAME_QUIET_MAX, SOUND_BYTES_LIMIT, burnsCaptions, formatBytes, notIncluded, writesCaptionFile } from '@/lib/brand-studio/editor-v2/export-plan';
 import { filmFrames, formatTimecode, type FrameClip, type FrameSequence } from '@/lib/brand-studio/editor-v2/frames';
+import { audioClipCount } from '@/lib/brand-studio/editor-v2/audio-tracks';
 import { hasOwnedOverlays } from '@/lib/brand-studio/editor-v2/tracks';
 import { studioEditorTracksEn, studioEditorTracksKo, type StudioEditorTracksCopy } from '@/messages/studio-editor-tracks';
 import { captionsToSrt, type EditorWorkspace } from '@/lib/brand-studio/editor-v2/model';
@@ -114,6 +115,7 @@ export function ExportSheet({
     () => (real && view ? filmContents(view.sequence, view.film, view.anchor) : null),
     [real, view],
   );
+  const ownedAudioCount = api.tracksOpen ? audioClipCount(view ? view.sequence : sequence) : 0;
   const block = exportBlockOf({
     real,
     readOnly: api.readOnly,
@@ -210,6 +212,17 @@ export function ExportSheet({
                   tracksCopy?.export.contentsOverlays ??
                     (locale === 'ko' ? studioEditorTracksKo.export.contentsOverlays : studioEditorTracksEn.export.contentsOverlays),
                   { count: viewContents.overlays },
+                )}
+              </li>
+            </ul>
+          )}
+          {api.tracksOpen && ownedAudioCount > 0 && (
+            <ul className={styles.filmContents} data-editor-contents-owned="audio">
+              <li data-editor-contents-row="audio">
+                {fill(
+                  tracksCopy?.export.contentsAudio ??
+                    (locale === 'ko' ? studioEditorTracksKo.export.contentsAudio : studioEditorTracksEn.export.contentsAudio),
+                  { count: ownedAudioCount },
                 )}
               </li>
             </ul>

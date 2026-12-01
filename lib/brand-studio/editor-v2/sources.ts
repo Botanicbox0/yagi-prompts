@@ -26,6 +26,15 @@ export interface EditorSource {
   createdAt: string;
 }
 
+export interface EditorAudioSource {
+  readonly key: string;
+  readonly id: string;
+  readonly label: string;
+  readonly srcUrl: string;
+  readonly durationSec: number | null;
+  readonly createdAt: string;
+}
+
 /** The address the current editor stores for a clip (`sameOriginComposeUrl` in its composer). */
 export function composeStreamUrl(organizationId: string, source: 'asset' | 'output', id: string): string {
   const query = new URLSearchParams({ organizationId, source, id });
@@ -69,6 +78,31 @@ export function editorSources(
       }),
     );
   return [...fromOutputs, ...fromAssets].sort((a, b) => (a.createdAt === b.createdAt ? 0 : a.createdAt < b.createdAt ? 1 : -1));
+}
+
+/** Organization audio assets (mp3/wav), newest first, served over the same-origin compose stream route. */
+export function editorAudioSources(
+  organizationId: string,
+  assets: readonly StudioAssetView[],
+): EditorAudioSource[] {
+  return assets
+    .filter((asset) => asset.kind === 'audio')
+    .map(
+      (asset): EditorAudioSource => ({
+        key: `a:${asset.id}`,
+        id: asset.id,
+        label: asset.name,
+        srcUrl: composeStreamUrl(organizationId, 'asset', asset.id),
+        durationSec:
+          typeof asset.durationMs === 'number' && asset.durationMs > 0
+            ? asset.durationMs / 1000
+            : typeof asset.seconds === 'number' && asset.seconds > 0
+              ? asset.seconds
+              : null,
+        createdAt: asset.createdAt,
+      }),
+    )
+    .sort((a, b) => (a.createdAt === b.createdAt ? 0 : a.createdAt < b.createdAt ? 1 : -1));
 }
 
 /**

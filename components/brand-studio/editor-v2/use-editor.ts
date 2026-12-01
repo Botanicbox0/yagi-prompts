@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { fill } from '@/components/brand-studio/copy';
+import { fill, studioUploadErrorLine } from '@/components/brand-studio/copy';
+import type { MeasuredMedia } from '@/components/brand-studio/api';
 import {
   COMPOSE_DIMENSIONS,
   MAX_COMPOSE_CLIPS,
@@ -16,9 +17,10 @@ import type { GradeNames } from '@/lib/brand-studio/editor-v2/film-contents';
 import { createFilmSession, type FilmConflict, type FilmSession } from '@/lib/brand-studio/editor-v2/film-session';
 import { mapLimit, measuredFromTiming, snapFilmFps, sourceFramesOf } from '@/lib/brand-studio/editor-v2/fps';
 import { emptyFilm, realAssistAllowed, realDoc, sampleHrefFor, workspaceLocked } from '@/lib/brand-studio/editor-v2/real';
-import type { StudioAssetView } from '@/lib/brand-studio/contracts';
+import type { StudioAssetKind, StudioAssetView } from '@/lib/brand-studio/contracts';
 import {
   deepLinkSource,
+  editorAudioSources,
   editorSources,
   footageConfirmedMissing,
   missingAfterRead,
@@ -26,6 +28,7 @@ import {
   sourceSeconds,
   storedClipForSource,
   type AssetRecord,
+  type EditorAudioSource,
   type EditorSource,
 } from '@/lib/brand-studio/editor-v2/sources';
 import {
@@ -33,6 +36,7 @@ import {
   hasStoredOwnedOverlays,
   inheritClip,
   legacyOverlayCountOf,
+  legacySfxCountOf,
   mergeFilmText,
   sourcesToMeasure,
   storedFilmView,
@@ -74,6 +78,24 @@ import {
   type FrameClip,
   type FrameSequence,
 } from '@/lib/brand-studio/editor-v2/frames';
+import {
+  MAX_AUDIO_CLIPS,
+  MAX_AUDIO_TRACKS,
+  addAudioClip,
+  allAudioClips,
+  extractAudioFromClip,
+  findAudioClip,
+  moveAudioClip,
+  removeAudioClips,
+  setAudioClipVolume as setSequenceAudioClipVolume,
+  splitAllAudioClipsAt,
+  splitAudioClipAt,
+  toggleAudioTrackMute,
+  toggleMainTrackMute,
+  toggleOverlayTrackMute,
+  trimAudioClip,
+  type AudioTrackRefusal,
+} from '@/lib/brand-studio/editor-v2/audio-tracks';
 import {
   MAX_OVERLAY_CLIPS,
   MAX_OVERLAY_TRACKS,
@@ -141,7 +163,13 @@ import {
 import type { StudioEditorCopy } from '@/messages/studio-editor';
 import { readFilmText, watchFilmText, writeFilmText } from './film-store';
 import { footageNotFound, readFootage } from './footage-facts';
-import { measureSource } from './measure-fps';
+import { measureAudioDuration, measureSource } from './measure-fps';
+import {
+  precheckChatUploadFile,
+  uploadChatAttachmentFile,
+  type ChatUploadClient,
+  type ChatUploadErrorCopy,
+} from './chat-upload';
 import { loadShortcutPrefs, loadTracksPrefs, saveShortcutPrefs, saveTracksPrefs } from './shortcut-store';
 import {
   DEFAULT_EDITOR_LAYOUT,
@@ -198,7 +226,7 @@ export interface Proposal {
 }
 
 export interface EditorTabs {
-  cut: 'clips' | 'titles';
+  cut: 'clips' | 'titles' | 'audio';
   color: 'looks' | 'references';
 }
 
@@ -247,6 +275,13 @@ export interface EditorOptions {
   tracksCopy?: StudioEditorTracksCopy | null;
   /** UI language for track fallback labels when tracks switch is closed on films carrying v2 overlays. */
   locale?: 'ko' | 'en';
+  /** Organization audio sources for audio tracks (passed only when `tracksOpen` is true). */
+  audioSources?: readonly EditorAudioSource[];
+  /** Upload error messages for local `.mp3`/`.wav` upload in the audio tab. */
+  audioUploadCopy?: ChatUploadErrorCopy | null;
+  audioUploadClient?: ChatUploadClient;
+  audioUploadMeasure?: (file: Blob, kind: StudioAssetKind) => Promise<MeasuredMedia>;
+  brandProjectId?: string | null;
 }
 
 export type FilmStatus = 'loading' | 'ready';
@@ -418,11 +453,20 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
    * one of them is never taken for a missing file).
    */
   const [savedSources, setSavedSources] = useState<readonly EditorSource[]>([]);
+  const [savedAudioSources, setSavedAudioSources] = useState<readonly EditorAudioSource[]>([]);
+  const [busyAudioSource, setBusyAudioSource] = useState<string | null>(null);
+  const [uploadingAudio, setUploadingAudio] = useState(false);
   const savedIdsRef = useRef<string[]>([]);
   const sources = useMemo(() => {
     const given = real?.sources ?? [];
     return savedSources.length === 0 ? given : [...savedSources.filter((saved) => !given.some((source) => source.key === saved.key)), ...given];
   }, [real?.sources, savedSources]);
+  const audioSources = useMemo(() => {
+    const given = options.audioSources ?? [];
+    return savedAudioSources.length === 0
+      ? given
+      : [...savedAudioSources.filter((saved) => !given.some((source) => source.key === saved.key)), ...given];
+  }, [options.audioSources, savedAudioSources]);
   const sourcesRef = useRef(sources);
   sourcesRef.current = sources;
   const noteSavedAsset = useCallback((asset: StudioAssetView) => {
@@ -544,6 +588,10 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
   const maxOwnedOverlays = Math.max(0, MAX_OVERLAY_CLIPS - legacyOverlayCount);
   const maxOwnedOverlaysRef = useRef(maxOwnedOverlays);
   maxOwnedOverlaysRef.current = maxOwnedOverlays;
+  const legacySfxCount = useMemo(() => legacySfxCountOf(storedFilm), [storedFilm]);
+  const maxOwnedAudio = Math.max(0, MAX_AUDIO_CLIPS - legacySfxCount);
+  const maxOwnedAudioRef = useRef(maxOwnedAudio);
+  maxOwnedAudioRef.current = maxOwnedAudio;
 
   const docSequence = doc.sequence;
   const filmView = useMemo(
@@ -918,6 +966,20 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     [tracksCopy, copy, say],
   );
 
+  const sayAudioRefusal = useCallback(
+    (refused: AudioTrackRefusal | undefined) => {
+      if (!refused) return;
+      if (refused === 'track_limit') {
+        say(tracksCopy ? fill(tracksCopy.audio.trackLimit, { max: MAX_AUDIO_TRACKS }) : copy.toast.full);
+      } else if (refused === 'clip_limit') {
+        say(tracksCopy ? fill(tracksCopy.audio.clipLimit, { max: MAX_AUDIO_CLIPS }) : copy.toast.full);
+      } else {
+        say(copy.toast.full);
+      }
+    },
+    [tracksCopy, copy, say],
+  );
+
   // ── Cut ──
   const splitAtPlayhead = useCallback(() => {
     if (isEditLocked()) return;
@@ -933,23 +995,39 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
         edit(() => outcome.seq, outcome.inherit);
         return;
       }
+      const au = findAudioClip(sequence, selection[0]!);
+      if (au) {
+        const id = newId('auclip');
+        const res = splitAudioClipAt(sequence, au.clip.id, playhead, id, maxOwnedAudioRef.current);
+        if (!res) {
+          if (allAudioClips(sequence).length >= maxOwnedAudioRef.current) return sayAudioRefusal('clip_limit');
+          return say(copy.toast.splitNo);
+        }
+        noteTrackOp();
+        edit(() => res.sequence);
+        setSelection([res.rightId]);
+        return;
+      }
     }
     if (sequence.clips.length >= MAX_COMPOSE_CLIPS) return say(cutLimitLine(copy));
     const parent = frameStateAt(sequence, playhead).active;
     if (!parent || parent.offset === 0) return say(copy.toast.splitNo);
     const id = newId('cut');
     edit((current) => splitAtFrame(current, playhead, id), [[id, parent.clip.id]]);
-  }, [tracksOpen, selection, sequence, playhead, edit, say, sayTrackRefusal, copy]);
+  }, [tracksOpen, selection, sequence, playhead, edit, say, sayTrackRefusal, sayAudioRefusal, copy, noteTrackOp]);
 
   const splitAllAtPlayhead = useCallback(() => {
     if (!tracksOpen || isEditLocked()) return;
     const outcome = splitAllTracksAtFrame(sequence, playhead, () => newId('cut'), MAX_COMPOSE_CLIPS, maxOwnedOverlaysRef.current);
-    if (!outcome.ok) {
+    const baseSeq = outcome.ok ? outcome.seq : sequence;
+    const audioSplit = splitAllAudioClipsAt(baseSeq, playhead, () => newId('auclip'), maxOwnedAudioRef.current);
+    if (!outcome.ok && audioSplit.splitIds.length === 0) {
       if (outcome.refused === 'overlay_limit') return sayTrackRefusal('overlay_limit');
       return say(tracksCopy?.toast.splitAllNo ?? copy.toast.splitNo);
     }
-    edit(() => outcome.seq, outcome.inherit);
-  }, [tracksOpen, tracksCopy, sequence, playhead, edit, say, sayTrackRefusal, copy]);
+    if (audioSplit.splitIds.length > 0) noteTrackOp();
+    edit(() => audioSplit.sequence, outcome.ok ? outcome.inherit : undefined);
+  }, [tracksOpen, tracksCopy, sequence, playhead, edit, say, sayTrackRefusal, copy, noteTrackOp]);
 
   const trimToPlayhead = useCallback(
     (edge: 'start' | 'end') => {
@@ -964,6 +1042,16 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
           } else {
             edit((current) => trimOverlayEdge(current, ov.clip.id, 'end', offset - ov.clip.frames).seq);
           }
+          return;
+        }
+        const au = findAudioClip(sequence, selection[0]!);
+        if (au) {
+          const offset = playhead - au.clip.startFrame;
+          if (offset <= 0 || offset >= au.clip.frames) return;
+          noteTrackOp();
+          edit((current) =>
+            trimAudioClip(current, au.clip.id, edge, edge === 'start' ? offset : offset - au.clip.frames).seq,
+          );
           return;
         }
       }
@@ -1095,18 +1183,202 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       if (isEditLocked()) return;
       const mainHits = sequence.clips.filter((clip) => ids.includes(clip.id));
       const overlayHits = tracksOpen ? allOverlayClips(sequence).filter((clip) => ids.includes(clip.id)) : [];
-      if (mainHits.length === 0 && overlayHits.length === 0) return;
+      const audioHits = tracksOpen ? allAudioClips(sequence).filter((clip) => ids.includes(clip.id)) : [];
+      if (mainHits.length === 0 && overlayHits.length === 0 && audioHits.length === 0) return;
       if (mainHits.length > 0 && mainHits.length >= sequence.clips.length) return say(copy.toast.lastCut);
-      if (overlayHits.length > 0) noteTrackOp();
+      if (overlayHits.length > 0 || audioHits.length > 0) noteTrackOp();
       edit((current) => {
         let next = current;
         if (overlayHits.length > 0) next = removeOverlayClips(next, overlayHits.map((c) => c.id));
+        if (audioHits.length > 0) next = removeAudioClips(next, audioHits.map((c) => c.id));
         if (mainHits.length > 0) next = removeClipsFromSequence(next, mainHits.map((c) => c.id));
         return next;
       });
       setSelection([]);
     },
     [tracksOpen, sequence, edit, say, copy, noteTrackOp],
+  );
+
+  const toggleMainMute = useCallback(() => {
+    if (!tracksOpen || isEditLocked()) return;
+    edit((current) => toggleMainTrackMute(current));
+  }, [tracksOpen, edit]);
+
+  const toggleOverlayMute = useCallback(
+    (trackId: string) => {
+      if (!tracksOpen || isEditLocked()) return;
+      edit((current) => toggleOverlayTrackMute(current, trackId));
+    },
+    [tracksOpen, edit],
+  );
+
+  const toggleAudioMute = useCallback(
+    (trackId: string) => {
+      if (!tracksOpen || isEditLocked()) return;
+      edit((current) => toggleAudioTrackMute(current, trackId));
+    },
+    [tracksOpen, edit],
+  );
+
+  const extractAudio = useCallback(
+    (sourceClipId: string) => {
+      if (!tracksOpen || isEditLocked()) return false;
+      const seqNow = docRef.current.sequence;
+      const sourceClip = seqNow.clips.find((c) => c.id === sourceClipId) ?? allOverlayClips(seqNow).find((c) => c.id === sourceClipId);
+      if (!sourceClip) return false;
+      const label = tracksCopy ? fill(tracksCopy.audio.extractedSuffix, { label: sourceClip.label }) : sourceClip.label;
+      const outcome = extractAudioFromClip(seqNow, sourceClipId, {
+        label,
+        maxOwnedAudio: maxOwnedAudioRef.current,
+        newClipId: newId('auclip'),
+      });
+      if (!outcome.ok) {
+        sayAudioRefusal(outcome.reason);
+        return false;
+      }
+      noteTrackOp();
+      edit(() => outcome.sequence);
+      setSelectedTitleId(null);
+      setSelection([outcome.clipId]);
+      setScopeMode('selected');
+      if (tracksCopy) say(tracksCopy.audio.extractedToast);
+      return true;
+    },
+    [tracksOpen, tracksCopy, edit, say, sayAudioRefusal, noteTrackOp],
+  );
+
+  const addAudioSource = useCallback(
+    async (source: EditorAudioSource): Promise<boolean> => {
+      if (!tracksOpen || isEditLocked()) return false;
+      if (allAudioClips(docRef.current.sequence).length >= maxOwnedAudioRef.current) {
+        sayAudioRefusal('clip_limit');
+        return false;
+      }
+      setBusyAudioSource(source.key);
+      const measuredDuration = source.durationSec ?? (await measureAudioDuration(source.srcUrl));
+      setBusyAudioSource((current) => (current === source.key ? null : current));
+      if (isEditLocked()) return false;
+      const now = docRef.current.sequence;
+      const fpsNow = now.fps;
+      const durationSec = Math.max(0.2, measuredDuration ?? 5);
+      const framesCount = Math.max(1, Math.round(durationSec * fpsNow));
+      const playheadNow = Math.max(0, Math.min(Math.max(0, filmFrames(now) - 1), playhead));
+      const outcome = addAudioClip(
+        now,
+        {
+          id: newId('auclip'),
+          label: source.label,
+          srcUrl: source.srcUrl,
+          sourceFps: fpsNow,
+          sourceFrames: framesCount,
+          inFrame: 0,
+          phase: 0,
+          frames: framesCount,
+          speedNum: 1,
+          speedDen: 1,
+          startFrame: playheadNow,
+          volume: 1,
+          muted: false,
+          origin: 'audio',
+          assetId: source.id,
+        },
+        { maxOwnedAudio: maxOwnedAudioRef.current },
+      );
+      if (!outcome.ok) {
+        sayAudioRefusal(outcome.reason);
+        return false;
+      }
+      noteTrackOp();
+      edit(() => outcome.sequence);
+      setSelectedTitleId(null);
+      setSelection([outcome.clipId]);
+      setScopeMode('selected');
+      if (tracksCopy) say(tracksCopy.audio.addedToast);
+      return true;
+    },
+    [tracksOpen, tracksCopy, playhead, edit, say, sayAudioRefusal, noteTrackOp],
+  );
+
+  const uploadAudioFile = useCallback(
+    async (file: File): Promise<boolean> => {
+      const film = realRef.current;
+      if (!tracksOpen || !film || isEditLocked() || uploadingAudio) return false;
+      const check = precheckChatUploadFile(file);
+      if (!check.ok || check.kind !== 'audio') {
+        if (!check.ok && check.code === 'file_too_large' && options.audioUploadCopy) {
+          say(studioUploadErrorLine(options.audioUploadCopy, 'file_too_large'));
+        } else {
+          say(tracksCopy?.audio.uploadUnsupported ?? copy.toast.full);
+        }
+        return false;
+      }
+      setUploadingAudio(true);
+      const uploaded = await uploadChatAttachmentFile({
+        organizationId: film.organizationId,
+        file,
+        brandProjectId: options.brandProjectId ?? null,
+        client: options.audioUploadClient,
+        measure: options.audioUploadMeasure,
+      });
+      setUploadingAudio(false);
+      if (!uploaded.ok) {
+        const msg =
+          uploaded.code !== 'too_long' && options.audioUploadCopy
+            ? studioUploadErrorLine(options.audioUploadCopy, uploaded.code, uploaded.reason)
+            : (tracksCopy?.audio.uploadFailed ?? copy.toast.full);
+        say(msg);
+        return false;
+      }
+      savedIdsRef.current = [...savedIdsRef.current, uploaded.asset.id.toLowerCase()];
+      const [source] = editorAudioSources(film.organizationId, [uploaded.asset]);
+      if (!source) return false;
+      setSavedAudioSources((current) => (current.some((entry) => entry.key === source.key) ? current : [source, ...current]));
+      return addAudioSource(source);
+    },
+    [
+      tracksOpen,
+      uploadingAudio,
+      tracksCopy,
+      copy,
+      options.audioUploadCopy,
+      options.audioUploadClient,
+      options.audioUploadMeasure,
+      options.brandProjectId,
+      say,
+      addAudioSource,
+    ],
+  );
+
+  const moveAudio = useCallback(
+    (clipId: string, target: { kind: 'track'; trackIndex: number; startFrame: number } | { kind: 'new-track'; insertTrackIndex: number; startFrame: number }) => {
+      if (!tracksOpen || isEditLocked()) return false;
+      const outcome = moveAudioClip(docRef.current.sequence, clipId, target);
+      if (!outcome.ok) {
+        sayAudioRefusal(outcome.reason);
+        return false;
+      }
+      noteTrackOp();
+      edit(() => outcome.sequence);
+      return true;
+    },
+    [tracksOpen, edit, sayAudioRefusal, noteTrackOp],
+  );
+
+  const trimAudio = useCallback(
+    (clipId: string, edge: 'start' | 'end', deltaFrames: number) => {
+      if (!tracksOpen || isEditLocked()) return;
+      noteTrackOp();
+      edit((current) => trimAudioClip(current, clipId, edge, deltaFrames).seq);
+    },
+    [tracksOpen, edit, noteTrackOp],
+  );
+
+  const setAudioClipVolume = useCallback(
+    (clipId: string, volume: number, muted: boolean) => {
+      if (!tracksOpen || isEditLocked()) return;
+      edit((current) => setSequenceAudioClipVolume(current, clipId, volume, muted), undefined, 'clip-volume');
+    },
+    [tracksOpen, edit],
   );
 
   const addMaterial = useCallback(
@@ -1683,10 +1955,13 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     openOtherFilm,
     locked: workspaceLocked(isReal, workspace),
     sources,
+    audioSources,
     /** An asset just saved from this screen's export: listed first among the clips (export-keep.tsx). */
     noteSavedAsset,
     addSource,
     busySource,
+    busyAudioSource,
+    uploadingAudio,
     rates,
     unknownRates,
     variableRates,
@@ -1727,7 +2002,9 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     locale,
     storedHasOwnedOverlays,
     maxOwnedOverlays,
+    maxOwnedAudio,
     sayTrackRefusal,
+    sayAudioRefusal,
     isTracksDragging,
     setTracksDragging,
     trackOpSeq,
@@ -1792,6 +2069,15 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     moveSelectedUp,
     moveSelectedDown,
     removeClips,
+    toggleMainMute,
+    toggleOverlayMute,
+    toggleAudioMute,
+    extractAudio,
+    addAudioSource,
+    uploadAudioFile,
+    moveAudio,
+    trimAudio,
+    setAudioClipVolume,
     addMaterial,
     setSpeed,
     setConstantSpeed,
