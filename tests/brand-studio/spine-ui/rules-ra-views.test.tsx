@@ -792,6 +792,11 @@ describe('Spine rules R-A DOM harness', () => {
           copy: d.projectSpine,
           filmMeta: d.studioVideo.workspace.projects.meta,
         }}
+        initialSpine={{
+          tab: 'by_project',
+          openedScope: { kind: 'project', brandProjectId: P_OPEN_SELF },
+          page: { ok: true, items: [], jobs: [], assets: [], films: [], next: null },
+        }}
         injectedLibrary={stubLibrary()}
         api={api}
       />

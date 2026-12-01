@@ -14,11 +14,13 @@ export interface AssetDialogProps {
   onUpdate(assetId: string, patch: { name?: string; role?: StudioAssetView["role"]; tags?: string[] }): Promise<unknown>;
   onDelete(assetId: string): Promise<unknown>;
   onClose(): void;
+  /** Opens directly on the delete confirmation block (when triggered from `지우기`). */
+  initialConfirmDelete?: boolean;
   /** Where focus goes when the dialog closes (the tile; the menu that opened the dialog is gone by then). */
   returnFocus?(): HTMLElement | null;
 }
 
-export function AssetDialog({ asset, copy, onUpdate, onDelete, onClose, returnFocus }: AssetDialogProps) {
+export function AssetDialog({ asset, copy, onUpdate, onDelete, onClose, initialConfirmDelete = false, returnFocus }: AssetDialogProps) {
   const u = copy.uploads;
   const ref = useModal({ returnFocus });
   const backdrop = useBackdropClose(onClose);
@@ -28,7 +30,7 @@ export function AssetDialog({ asset, copy, onUpdate, onDelete, onClose, returnFo
   // Said only while the shown role is still the recognised one.
   const recognised = asset.roleSource === "auto" && Boolean(asset.role) && role === asset.role;
   const [tags, setTags] = useState(asset.tags.join(", "));
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState(initialConfirmDelete);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 

@@ -792,8 +792,12 @@ export async function loadBrandProjectFiles(deps: StudioDeps, viewer: Viewer, ra
       const before = (alias: string): string => (cursor ? `and (${alias}.created_at, ${alias}.id) < ((${cursor.k})::timestamp at time zone 'UTC', (${cursor.i})::uuid)` : '');
       // `$1` is the organization (`UNFILED_ROWS` needs it so).
       const filedRows = (alias: string): string => ('project' in scope ? `${alias}.brand_project_id = ${projectParam}` : UNFILED_ROWS(alias));
+      if (v.kind && v.mediaKind) throw new StudioDenied('invalid');
+      const mediaKind = v.kind ? undefined : v.mediaKind;
       const kinds: readonly BrandProjectFileKind[] = v.kind ? [v.kind] : BRAND_PROJECT_FILE_KINDS;
-      const runKinds = RESULT_KINDS.filter((kind) => kinds.includes(kind));
+      const runKinds: readonly ResultKind[] = mediaKind
+        ? [mediaKind === 'audio' ? 'sound' : mediaKind]
+        : RESULT_KINDS.filter((kind) => kinds.includes(kind));
       const branches: string[] = [];
       let live: string | null = null;
       if (runKinds.length && !('materials' in scope)) {
@@ -808,7 +812,7 @@ export async function loadBrandProjectFiles(deps: StudioDeps, viewer: Viewer, ra
              limit $2)`,
         );
       }
-      if (kinds.includes('upload')) {
+      if (kinds.includes('upload') || mediaKind) {
         // A project's entries: all of them while it takes work; in a finished project, those without a brand-material role
         // (a role-tagged one is 브랜드 자료). Elsewhere the entries with no shown project, by role. Never a saved result shown
         // as its result.
@@ -816,16 +820,17 @@ export async function loadBrandProjectFiles(deps: StudioDeps, viewer: Viewer, ra
           'project' in scope
             ? `${filedRows('a')}${scope.selectable ? '' : ` and ${NOT_BRAND_MATERIAL('a')}`}`
             : `${UNFILED_ASSETS('a')} and ${'materials' in scope ? BRAND_MATERIAL('a') : NOT_BRAND_MATERIAL('a')}`;
+        const assetKindClause = mediaKind ? ` and a.kind = ${param(mediaKind)}` : '';
         branches.push(
           `(select 'asset'::text as type, a.id, a.created_at, ${keyText('a')} as k
               from brand_studio_assets a
-             where a.organization_id = $1 and ${LISTED_LIBRARY_ASSETS('a')} and ${which}
+             where a.organization_id = $1 and ${LISTED_LIBRARY_ASSETS('a')} and ${which}${assetKindClause}
                ${before('a')}
              order by a.created_at desc, a.id desc
              limit $2)`,
         );
       }
-      if (kinds.includes('film') && !('materials' in scope)) {
+      if (kinds.includes('film') && !mediaKind && !('materials' in scope)) {
         branches.push(
           `(select 'film'::text as type, f.id, f.created_at, ${keyText('f')} as k
               from brand_studio_video_projects f

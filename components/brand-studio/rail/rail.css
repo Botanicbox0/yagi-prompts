@@ -30,6 +30,7 @@
 .bsr[data-drop-target] { box-shadow: 0 0 0 2px var(--ys-ink); }
 /* Folded, the handle hugs the right edge of whatever column holds it. */
 .bsr[data-collapsed] { width: 48px; margin-left: auto; padding: 6px; }
+.bsr[data-has-brand-assets]:not([data-collapsed]) { width: 324px; }
 
 .bsr-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .bsr-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -55,6 +56,8 @@
 }
 .bsr-tab:hover { color: var(--ys-ink); }
 .bsr-tab[aria-selected="true"] { background: var(--ys-active-bg); color: var(--ys-active-fg); font-weight: 600; box-shadow: none; }
+.bsr[data-has-brand-assets] .bsr-tab { flex: 1 0 auto; padding: 0 7px; font-size: 12px; letter-spacing: -0.02em; white-space: nowrap; }
+.bsr[data-has-brand-assets] .bsr-fold { width: 32px; height: 32px; }
 
 .bsr-icon-btn {
   display: inline-grid;
@@ -183,6 +186,9 @@
 
 .bsr-uploads, .bsr-folders, .bsr-folder-view { display: flex; flex-direction: column; gap: 10px; }
 .bsr-upload { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.bsr-brand-upload { display: flex; flex-direction: column; gap: 6px; }
+.bsr-brand-upload-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bsr-brand-upload-label { color: var(--ys-ink-secondary); font-size: 12px; font-weight: 500; }
 .bsr-search { position: relative; }
 .bsr-search > .bsr-icon { position: absolute; top: 50%; left: 10px; width: 15px; height: 15px; color: var(--ys-ink-muted); transform: translateY(-50%); pointer-events: none; }
 .bsr-search .bsr-field { padding-left: 32px; }
@@ -219,6 +225,7 @@
 .bsr-thumb-main:active { transform: scale(0.97); }
 .bsr-thumb-main[draggable="true"] { cursor: grab; }
 .bsr-thumb-main img, .bsr-thumb-main video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.bsr-thumb-main[data-contain] img { padding: 10%; object-fit: contain; background: var(--ys-raised); }
 .bsr-dur {
   position: absolute;
   left: 4px;
@@ -422,7 +429,8 @@
 /* --------------------------------------------------------------- phones */
 
 @media (max-width: 900px) {
-  .bsr {
+  .bsr,
+  .bsr[data-has-brand-assets]:not([data-collapsed]) {
     position: fixed;
     inset: auto 0 0 0;
     /* Over the workspace's phone tab bar (70), under its create menu, tips and own sheet (85–95). */

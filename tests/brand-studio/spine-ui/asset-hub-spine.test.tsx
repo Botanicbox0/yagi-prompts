@@ -18,6 +18,7 @@ import { HubDetail, HubTile } from "@/components/brand-studio/asset-hub-tile";
 import { errorLine, fill } from "@/components/brand-studio/copy";
 import { MoveToProjectDialog, createMoveToProjectController } from "@/components/brand-studio/project-chip";
 import { AssetHubSpine } from "@/components/brand-studio/asset-hub-spine";
+import { ByProjectView } from "@/components/brand-studio/asset-hub-spine/by-project-view";
 import { ScopeView, type ScopeTileSelectOpts } from "@/components/brand-studio/asset-hub-spine/scope-view";
 import type { ScopePageState } from "@/components/brand-studio/asset-hub-spine/model";
 import type { StudioLibrary } from "@/components/brand-studio/seams";
@@ -105,6 +106,16 @@ vi.mock("@/lib/brand-studio/service", async () => {
     runStudioOperation: vi.fn(async (_deps: unknown, _viewer: unknown, op: unknown, input: unknown) => {
       pageStub.runOpSpy(op, input);
       if (pageStub.overviewAnswer === "throw") throw new Error("boom");
+      if (
+        op === "project.files" &&
+        typeof pageStub.overviewAnswer === "object" &&
+        pageStub.overviewAnswer !== null &&
+        "ok" in pageStub.overviewAnswer &&
+        pageStub.overviewAnswer.ok
+      ) {
+        const firstAsset = sampleAssets()[0]!;
+        return { ok: true, items: [{ type: "asset", id: firstAsset.id }], assets: [firstAsset], jobs: [], films: [], next: null };
+      }
       return pageStub.overviewAnswer ?? { ok: false, code: "failed" };
     }),
   };
@@ -308,110 +319,47 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
     expect(html).toMatch(/aria-selected="true"[^>]*data-asset-hub-tab="by_project"/);
     expect(html).not.toMatch(/data-asset-hub-tab="all"[^>]*>\s*<span>[^<]+<\/span><span/);
 
-    // Order inside data-asset-hub-spine: 브랜드 자료 -> projects -> 미분류.
-    const materialsAt = html.indexOf("data-asset-hub-materials");
-    const group1At = html.indexOf(`data-asset-hub-group="${P1}"`);
-    const group2At = html.indexOf(`data-asset-hub-group="${P2}"`);
-    const group3At = html.indexOf(`data-asset-hub-group="${P3}"`);
-    const unfiledAt = html.indexOf("data-asset-hub-unfiled");
-    expect(materialsAt).toBeGreaterThan(-1);
-    expect(group1At).toBeGreaterThan(materialsAt);
-    expect(group2At).toBeGreaterThan(group1At);
-    expect(group3At).toBeGreaterThan(group2At);
-    expect(unfiledAt).toBeGreaterThan(group3At);
+    // Direct project picker inside data-asset-hub-spine: pills in exact order + auto-selected first project inline ScopeView (no back button).
+    const pickerAt = html.indexOf("data-asset-hub-project-picker");
+    const pick1Start = html.indexOf("<button", pickerAt);
+    const pick1At = html.indexOf(`data-asset-hub-project-pick="${P1}"`);
+    const pick2Start = html.indexOf("<button", pick1At);
+    const pick2At = html.indexOf(`data-asset-hub-project-pick="${P2}"`);
+    const pick3At = html.indexOf(`data-asset-hub-project-pick="${P3}"`);
+    expect(pickerAt).toBeGreaterThan(-1);
+    expect(pick1At).toBeGreaterThan(pickerAt);
+    expect(pick2At).toBeGreaterThan(pick1At);
+    expect(pick3At).toBeGreaterThan(pick2At);
 
-    // 브랜드 자료 strip: role sub-groups in exact order logo -> product -> person -> place; project logo excluded.
-    const materialsBlock = html.slice(materialsAt, group1At);
-    const roleMarkers = [...materialsBlock.matchAll(/data-asset-hub-materials-role="([^"]+)"/g)].map((m) => m[1]);
-    expect(roleMarkers).toEqual(["logo", "product", "person", "place"]);
-    expect(materialsBlock).not.toContain(asset(1).url);
-    expect(materialsBlock).toContain(asset(5).thumbUrl!);
-    expect(materialsBlock).toContain(dict.studioLibrary.hub.spine.materialsDesc);
+    expect(html).toContain('data-asset-hub-tab="brand_materials"');
+    expect(html).toContain(dict.studioLibrary.hub.spine.tabMaterials);
+    expect(html).toContain(`data-asset-hub-scope="project:${P1}"`);
+    expect(html).not.toContain("data-asset-hub-scope-back");
 
-    // Own project: plain text title (no <a>), counts line in order, video duration badge, no menu/heart on covers, accessible names include group title.
-    const p1Block = html.slice(group1At, group2At);
-    expect(p1Block).toContain('data-origin="self"');
-    expect(p1Block).not.toContain(`href="/brand/projects/${P1}"`);
-    expect(p1Block).toContain(dict.studioLibrary.hub.projects.self);
-    expect(p1Block).toContain("data-asset-hub-group-see-all");
-    expect(p1Block).toContain(`aria-label="${dict.studioLibrary.hub.projects.seeAll} · 봄 향수 론칭"`);
-    expect(p1Block).toContain('aria-label="봄 향수 론칭 1"');
-    expect(p1Block).toContain('aria-label="봄 향수 론칭 2"');
-    expect(p1Block).toContain("0:05");
-    expect(p1Block).not.toContain('aria-haspopup="menu"');
-    expect(p1Block).not.toContain("data-asset-hub-like");
-    if (locale === "ko") {
-      expect(p1Block).toContain("이미지 24 · 영상 6 · 사운드 2 · 올린 파일 1 · 편집본 1");
-    } else {
-      expect(p1Block).toContain("Images 24 · Videos 6 · Sound 2 · Uploaded 1 · Edit 1");
-    }
+    // Own project pill selected by default (`aria-pressed="true"`), team project pill carries team tag + deliverable count.
+    const pick1Block = html.slice(pick1Start, pick2Start);
+    expect(pick1Block).toContain('aria-pressed="true"');
+    expect(pick1Block).toContain('data-origin="self"');
+    expect(pick1Block).toContain("34");
 
-    // Team project: title links to /brand/projects/<id>, counts include 납품본/Deliverables, neutral video cover block (NO <video>, NO audioStage).
-    const p2Block = html.slice(group2At, group3At);
-    expect(p2Block).toContain('data-origin="team"');
-    expect(p2Block).toContain(`href="/brand/projects/${P2}"`);
-    expect(p2Block).toContain(dict.studioLibrary.hub.projects.team);
-    expect(p2Block).toContain(locale === "ko" ? "이미지 3 · 납품본 2" : "Images 3 · Deliverables 2");
-    expect(p2Block).not.toContain("<video");
-    expect(p2Block).not.toContain("audioStage");
-    expect(p2Block).toContain("data-asset-hub-length");
+    const pick2Block = html.slice(pick2Start, pick3At);
+    expect(pick2Block).toContain('aria-pressed="false"');
+    expect(pick2Block).toContain('data-origin="team"');
+    expect(pick2Block).toContain(dict.studioLibrary.hub.projects.team);
+    expect(pick2Block).toContain("5");
 
-    // Empty project without fallback upload images: header + empty string, NO cover list;
-    // upload-only project shows fallback covers from state.assets opening the group (Fix 4-4).
-    const p3Block = html.slice(group3At, unfiledAt);
-    expect(p3Block).toContain(dict.studioLibrary.hub.spine.groupEmpty);
-    expect(p3Block).not.toContain("<ul");
-
-    const uploadOnlyId = id(0x88);
-    const uploadOnlyOverview = makeOverview({
-      projects: [
-        { project: { id: uploadOnlyId, title: "업로드 전용", origin: "self", lastActivityAt: "2026-11-25T10:00:00Z" }, counts: emptyCounts({ upload: 2 }), covers: [] },
-        { project: { id: P3, title: "편집본 전용", origin: "self", lastActivityAt: "2026-11-25T09:00:00Z" }, counts: emptyCounts({ film: 1 }), covers: [] },
-      ],
-    });
-    const fallbackHtml = renderToStaticMarkup(
-      <BrandAssetHub
-        organizationId={ORG}
-        studioCopy={dict.brandStudio}
-        libraryCopy={dict.studioLibrary}
-        initialState={studioState({
-          assets: [
-            asset(61, { brandProjectId: uploadOnlyId, kind: "image", name: "Upload 1" }),
-            asset(62, { brandProjectId: uploadOnlyId, kind: "video", name: "Upload Vid" }),
-            asset(63, { brandProjectId: null, kind: "image", name: "Unfiled Img" }),
-          ],
-        })}
-        injectedLibrary={stubLibrary()}
-        spine={{ overview: uploadOnlyOverview, canMove: true, copy: dict.projectSpine, filmMeta: dict.studioVideo.workspace.projects.meta }}
-      />,
-    );
-    const uploadOnlySection = fallbackHtml.slice(
-      fallbackHtml.indexOf(`data-asset-hub-group="${uploadOnlyId}"`),
-      fallbackHtml.indexOf(`data-asset-hub-group="${P3}"`),
-    );
-    expect(uploadOnlySection).toContain(asset(61).thumbUrl!);
-    expect(uploadOnlySection).not.toContain(asset(62).url);
-    expect(uploadOnlySection).not.toContain(asset(63).thumbUrl!);
-    const filmOnlySection = fallbackHtml.slice(fallbackHtml.indexOf(`data-asset-hub-group="${P3}"`));
-    expect(filmOnlySection).not.toContain("<ul");
-    expect(filmOnlySection).not.toContain(dict.studioLibrary.hub.spine.groupEmpty);
-
-    // 미분류 group: description + count + move button + dedicated see-all marker + cover + accessible names.
-    const unfiledBlock = html.slice(unfiledAt);
-    expect(unfiledBlock).toContain(dict.projectSpine.unfiled);
-    expect(unfiledBlock).toContain(dict.studioLibrary.hub.spine.unfiledDesc);
-    expect(unfiledBlock).toContain("data-asset-hub-unfiled-move");
-    expect(unfiledBlock).toContain("data-asset-hub-unfiled-see-all");
-    expect(unfiledBlock).not.toContain("data-asset-hub-group-see-all");
-    expect(unfiledBlock).toContain(`aria-label="${dict.studioLibrary.hub.projects.seeAll} · ${dict.projectSpine.unfiled}"`);
-    expect(unfiledBlock).toContain(`aria-label="${dict.projectSpine.unfiled} 1"`);
-    expect(materialsBlock).toContain("data-asset-hub-materials-see-all");
-    expect(materialsBlock).toContain(`aria-label="${dict.studioLibrary.hub.projects.seeAll} · ${dict.studioLibrary.hub.spine.tabMaterials}"`);
-    expect(unfiledBlock).toContain(dict.projectSpine.move);
-    expect(unfiledBlock).toContain("https://media.example/st/unfiled-1.png");
+    // Inline ScopeView for P1 shows media-kind filter chips (`전체 · 이미지 · 영상 · 오디오 · 편집본`) and bulk actions.
+    expect([...html.matchAll(/data-asset-hub-scope-kind="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "all",
+      "image",
+      "video",
+      "audio",
+      "film",
+    ]);
+    expect(html).toContain(dict.studioLibrary.hub.spine.projectPickerSearch);
   });
 
-  it("hides 프로젝트로 옮기기 for viewers (canMove: false)", () => {
+  it("hides 프로젝트로 옮기기 and 삭제 for viewers (canMove: false)", () => {
     const dict = getDictionary("ko");
     const html = renderToStaticMarkup(
       <BrandAssetHub
@@ -423,12 +371,13 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
         spine={{ overview: sampleOverview(), canMove: false, copy: dict.projectSpine, filmMeta: dict.studioVideo.workspace.projects.meta }}
       />,
     );
-    expect(html).toContain("data-asset-hub-unfiled");
-    expect(html).not.toContain("data-asset-hub-unfiled-move");
+    expect(html).toContain("data-asset-hub-project-picker");
+    expect(html).not.toContain("data-asset-hub-select");
+    expect(html).not.toContain("data-asset-hub-bulk-delete");
     expect(html).not.toContain(dict.projectSpine.move);
   });
 
-  it("opens on 모든 파일 when there are 0 projects and 0 brand materials, and omits empty materials/unfiled groups", () => {
+  it("opens on 모든 파일 when there are 0 projects and 0 brand materials, and opens on 브랜드 에셋 when only brandMaterials exist", () => {
     const dict = getDictionary("ko");
     const emptyOverview = makeOverview({
       projects: [],
@@ -454,7 +403,7 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
     expect(onAll).not.toContain("data-asset-hub-projects");
     expect(onAll).toContain("data-asset-hub-grid");
 
-    // Zero projects + brandMaterials.count > 0 opens on 프로젝트별 and hides 미분류 when unfiled is 0.
+    // Zero projects + brandMaterials.count > 0 opens directly on brand_materials (`브랜드 에셋`).
     const materialsOnly = makeOverview({
       projects: [],
       brandMaterials: {
@@ -463,7 +412,7 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
         covers: [asset(5, { role: "logo", brandProjectId: null })],
       },
     });
-    const onByProject = renderToStaticMarkup(
+    const onMaterials = renderToStaticMarkup(
       <BrandAssetHub
         organizationId={ORG}
         studioCopy={dict.brandStudio}
@@ -473,9 +422,9 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
         spine={{ overview: materialsOnly, canMove: true, copy: dict.projectSpine, filmMeta: dict.studioVideo.workspace.projects.meta }}
       />,
     );
-    expect(onByProject).toMatch(/aria-selected="true"[^>]*data-asset-hub-tab="by_project"/);
-    expect(onByProject).toContain("data-asset-hub-materials");
-    expect(onByProject).not.toContain("data-asset-hub-unfiled");
+    expect(onMaterials).toMatch(/aria-selected="true"[^>]*data-asset-hub-tab="brand_materials"/);
+    expect(onMaterials).toContain('data-asset-hub-scope="brand_materials"');
+    expect(onMaterials).not.toContain("data-asset-hub-project-picker");
   });
 
   it("caps 브랜드 자료 line at 8 tiles even when more assets exist in state", () => {
@@ -485,20 +434,26 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
       brandMaterials: { count: 12, byRole: { logo: 4, product: 4, person: 4, style: 0, place: 0 }, covers: [] },
     });
     const html = renderToStaticMarkup(
-      <BrandAssetHub
+      <ByProjectView
         organizationId={ORG}
-        studioCopy={dict.brandStudio}
+        overview={overview}
         libraryCopy={dict.studioLibrary}
-        initialState={studioState({ assets: many })}
-        injectedLibrary={stubLibrary()}
-        spine={{ overview, canMove: true, copy: dict.projectSpine, filmMeta: dict.studioVideo.workspace.projects.meta }}
+        projectSpineCopy={dict.projectSpine}
+        state={studioState({ assets: many })}
+        deliverables={[]}
+        canMove={true}
+        query=""
+        onOpenMaterials={() => {}}
+        onOpenProject={() => {}}
+        onOpenUnfiled={() => {}}
+        onMoveUnfiled={() => {}}
       />,
     );
     const materialsHtml = html.slice(html.indexOf("data-asset-hub-materials"));
     expect(materialsHtml.match(/<button /g)).toHaveLength(1 + 8); // 1 see-all button + 8 tiles
   });
 
-  it("filters project groups by initialQuery while keeping 브랜드 자료 and 미분류, and renders opened project scope", () => {
+  it("filters project picker pills by initialQuery and renders opened project scope", () => {
     const dict = getDictionary("ko");
     const overview = sampleOverview();
     const api = createStudioApi({ organizationId: ORG });
@@ -523,15 +478,10 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
         initialQuery="데님없는봄"
       />,
     );
-    expect(searched).toContain("data-asset-hub-materials");
-    expect(searched).toContain("data-asset-hub-unfiled");
-    expect(searched).not.toContain(`data-asset-hub-group="${P1}"`);
-    // Search matching 0 projects while 브랜드 자료 or 미분류 show renders one no-match line where project groups belong (Fix 1-7).
-    const betweenMaterialsAndUnfiled = searched.slice(
-      searched.indexOf("data-asset-hub-materials"),
-      searched.indexOf("data-asset-hub-unfiled"),
-    );
-    expect(betweenMaterialsAndUnfiled).toContain(dict.studioLibrary.uploads.noMatch);
+    expect(searched).toContain("data-asset-hub-project-picker");
+    expect(searched).toContain("data-asset-hub-project-no-match");
+    expect(searched).toContain(dict.studioLibrary.hub.spine.projectPickerNoMatch);
+    expect(searched).not.toContain(`data-asset-hub-project-pick="${P1}"`);
 
     const matched = renderToStaticMarkup(
       <AssetHubSpine
@@ -553,10 +503,10 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
         initialQuery="향수"
       />,
     );
-    expect(matched).toContain(`data-asset-hub-group="${P1}"`);
-    expect(matched).not.toContain(`data-asset-hub-group="${P2}"`);
-    expect(matched).toContain("data-asset-hub-materials");
-    expect(matched).toContain("data-asset-hub-unfiled");
+    expect(matched).toContain(`data-asset-hub-project-pick="${P1}"`);
+    expect(matched).not.toContain(`data-asset-hub-project-pick="${P2}"`);
+    expect(matched).toContain('data-asset-hub-tab="brand_materials"');
+    expect(matched).toContain('data-asset-hub-tab="unfiled"');
 
     const opened = renderToStaticMarkup(
       <AssetHubSpine
@@ -579,7 +529,7 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
       />,
     );
     expect(opened).toContain(`data-asset-hub-scope="project:${P1}"`);
-    expect(opened).toContain("data-asset-hub-scope-back");
+    expect(opened).not.toContain("data-asset-hub-scope-back");
     expect(opened).toContain(dict.studioLibrary.hub.spine.tabByProject);
     expect(opened).toContain("봄 향수 론칭");
   });
@@ -618,17 +568,15 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
       "all",
       "image",
       "video",
-      "sound",
-      "upload",
+      "audio",
       "film",
     ]);
-    // Item 3: overview counts render alongside kind chip labels.
+    // Item 3: overview counts render alongside unified media-kind chip labels.
     expect([...ownProject.matchAll(/data-asset-hub-scope-kind="([^"]+)"[^>]*><span>[^<]+<\/span><span[^>]*>(\d+)<\/span>/g)].map((m) => [m[1], m[2]])).toEqual([
       ["all", "34"],
       ["image", "24"],
       ["video", "6"],
-      ["sound", "2"],
-      ["upload", "1"],
+      ["audio", "2"],
       ["film", "1"],
     ]);
 
@@ -657,6 +605,8 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
     expect([...teamProject.matchAll(/data-asset-hub-scope-kind="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "all",
       "image",
+      "video",
+      "audio",
     ]);
 
     // 브랜드 자료 has no back button, hides zero-count role chip (`style` is 0), and renders overview counts on role chips.
@@ -721,7 +671,8 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
     expect([...unfiled.matchAll(/data-asset-hub-scope-kind="([^"]+)"/g)].map((m) => m[1])).toEqual([
       "all",
       "image",
-      "upload",
+      "video",
+      "audio",
     ]);
   });
 
@@ -1404,22 +1355,19 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
 
     // Team deliverables appear in ByProjectView cover row and inside opened team ScopeView.
     const teamGroupOverview = renderToStaticMarkup(
-      <AssetHubSpine
+      <ByProjectView
         organizationId={ORG}
-        studioCopy={ko.brandStudio}
+        overview={overview}
         libraryCopy={ko.studioLibrary}
+        projectSpineCopy={ko.projectSpine}
         state={studioState({ assets: sampleAssets() })}
-        loadFailed={false}
-        notice={null}
-        onRetryLoad={() => {}}
-        onNotice={() => {}}
         deliverables={teamDeliverables}
-        canOpenStudio={true}
-        api={api}
-        likedKeys={new Set()}
-        spine={{ overview, canMove: true, copy: ko.projectSpine, filmMeta: ko.studioVideo.workspace.projects.meta }}
-        allSection={null}
-        renderScopeTile={renderTestScopeTile(ko.studioLibrary, ko.brandStudio.gallery.editedMark)}
+        canMove={true}
+        query=""
+        onOpenMaterials={() => {}}
+        onOpenProject={() => {}}
+        onOpenUnfiled={() => {}}
+        onMoveUnfiled={() => {}}
       />,
     );
     const p2Slice = teamGroupOverview.slice(
@@ -1491,7 +1439,8 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
 
     const spineWithoutTabBar = spineHtml
       .replace(/<div class="[^"]*segTrack[^"]*" role="tablist"[\s\S]*?<\/div>/, "")
-      .replace(/<span class="[^"]*selectWrap[^"]*"[^>]*><select[^>]*data-asset-hub-view="[^"]*"[\s\S]*?<\/select><\/span>/, "");
+      .replace(/<span class="[^"]*selectWrap[^"]*"[^>]*><select[^>]*data-asset-hub-view="[^"]*"[\s\S]*?<\/select><\/span>/, "")
+      .replace(/ data-contain=""/g, "");
     const legacyWithoutTabBar = legacyHtml.replace(/<div class="[^"]*segTrack[^"]*" role="tablist"[\s\S]*?<\/div>/, "");
 
     expect(spineHtml).toContain('data-asset-hub-view="all"');
@@ -1508,29 +1457,21 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
     delete (unknownRoleAsset as { brandProjectId?: string | null }).brandProjectId;
 
     const withUnknown = renderToStaticMarkup(
-      <AssetHubSpine
+      <ByProjectView
         organizationId={ORG}
-        studioCopy={dict.brandStudio}
+        overview={makeOverview({
+          brandMaterials: { count: 1, byRole: { logo: 1, product: 0, person: 0, style: 0, place: 0 }, covers: [] },
+        })}
         libraryCopy={dict.studioLibrary}
+        projectSpineCopy={dict.projectSpine}
         state={studioState({ assets: [unknownRoleAsset] })}
-        loadFailed={false}
-        notice={null}
-        onRetryLoad={() => {}}
-        onNotice={() => {}}
         deliverables={[]}
-        canOpenStudio={true}
-        api={api}
-        likedKeys={new Set()}
-        spine={{
-          overview: makeOverview({
-            brandMaterials: { count: 1, byRole: { logo: 1, product: 0, person: 0, style: 0, place: 0 }, covers: [] },
-          }),
-          canMove: true,
-          copy: dict.projectSpine,
-          filmMeta: dict.studioVideo.workspace.projects.meta,
-        }}
-        allSection={null}
-        renderScopeTile={renderTestScopeTile(dict.studioLibrary, dict.brandStudio.gallery.editedMark)}
+        canMove={true}
+        query=""
+        onOpenMaterials={() => {}}
+        onOpenProject={() => {}}
+        onOpenUnfiled={() => {}}
+        onMoveUnfiled={() => {}}
       />,
     );
     expect(withUnknown).not.toContain("Unknown filing");
@@ -1574,7 +1515,7 @@ describe("BrandAssetHub with spine prop (§5.2, §5.3)", () => {
       />,
     );
     expect(emptyByProject).toContain(dict.studioLibrary.hub.emptyAll);
-    expect(emptyTabDirect).toContain(dict.studioLibrary.hub.emptyAll);
+    expect(emptyTabDirect).toContain(dict.studioLibrary.hub.spine.projectPickerEmpty);
     expect(emptyTabDirect).not.toContain(dict.studioLibrary.uploads.noMatch);
     expect(emptyTabDirect).toContain("data-asset-hub-empty-upload");
     expect(emptyTabDirect).toContain(dict.studioLibrary.hub.openStudio);
@@ -1877,7 +1818,8 @@ describe("/brand/library page.tsx spine prop gating (§5.1)", () => {
     );
     expect(pageStub.runOpSpy).toHaveBeenCalledWith("project.overview", { organizationId: ORG, filter: "active" });
     expect(ownerHtml).toContain("data-asset-hub-spine");
-    expect(ownerHtml).toContain("data-asset-hub-unfiled-move");
+    expect(ownerHtml).toContain("data-asset-hub-project-picker");
+    expect(ownerHtml).toContain("data-asset-hub-select");
 
     pageStub.org = { id: ORG, name: "Fixture brand", role: "viewer", logoUrl: null };
     pageStub.initialState = studioState({ assets: sampleAssets(), canCreate: false });
@@ -1885,7 +1827,8 @@ describe("/brand/library page.tsx spine prop gating (§5.1)", () => {
       (await ContentLibrary({ searchParams: Promise.resolve({ organizationId: ORG }) })) as ReactElement,
     );
     expect(viewerHtml).toContain("data-asset-hub-spine");
-    expect(viewerHtml).not.toContain("data-asset-hub-unfiled-move");
+    expect(viewerHtml).toContain("data-asset-hub-project-picker");
+    expect(viewerHtml).not.toContain("data-asset-hub-select");
   });
 
   it("falls back to today's page without spine when project.overview fails or throws", async () => {
@@ -1945,9 +1888,9 @@ describe("/brand/library page.tsx spine prop gating (§5.1)", () => {
     const ownerOnlyLogoPage = renderToStaticMarkup(
       (await ContentLibrary({ searchParams: Promise.resolve({ organizationId: ORG }) })) as ReactElement,
     );
-    // Only-logo case: 0 projects + 0 server brandMaterials opens on by_project because orgLogo is present!
-    expect(ownerOnlyLogoPage).toMatch(/aria-selected="true"[^>]*data-asset-hub-tab="by_project"/);
-    expect(ownerOnlyLogoPage).toContain("data-asset-hub-materials");
+    // Only-logo case: 0 projects + 0 server brandMaterials opens straight on brand_materials because orgLogo is present!
+    expect(ownerOnlyLogoPage).toMatch(/aria-selected="true"[^>]*data-asset-hub-tab="brand_materials"/);
+    expect(ownerOnlyLogoPage).toContain('data-asset-hub-scope="brand_materials"');
     expect(ownerOnlyLogoPage).toContain("data-asset-hub-org-logo");
     expect(ownerOnlyLogoPage).toContain(`href="/brand/settings?organizationId=${ORG}#brand-logo-heading"`);
     expect(ownerOnlyLogoPage).toContain(ko.studioLibrary.uploads.edit);
@@ -1968,19 +1911,20 @@ describe("/brand/library page.tsx spine prop gating (§5.1)", () => {
       brandMaterials: { count: 10, byRole: { logo: 6, product: 4, person: 0, style: 0, place: 0 }, covers: [] },
     });
     const cappedHtml = renderToStaticMarkup(
-      <BrandAssetHub
+      <ByProjectView
         organizationId={ORG}
-        studioCopy={ko.brandStudio}
+        overview={cappedOverview}
         libraryCopy={ko.studioLibrary}
-        initialState={studioState({ assets: many })}
-        injectedLibrary={stubLibrary()}
-        spine={{
-          overview: cappedOverview,
-          canMove: true,
-          copy: ko.projectSpine,
-          filmMeta: ko.studioVideo.workspace.projects.meta,
-          orgLogo: orgLogoEdit,
-        }}
+        projectSpineCopy={ko.projectSpine}
+        state={studioState({ assets: many })}
+        deliverables={[]}
+        canMove={true}
+        query=""
+        orgLogo={orgLogoEdit}
+        onOpenMaterials={() => {}}
+        onOpenProject={() => {}}
+        onOpenUnfiled={() => {}}
+        onMoveUnfiled={() => {}}
       />,
     );
     const materialsStrip = cappedHtml.slice(cappedHtml.indexOf("data-asset-hub-materials"));

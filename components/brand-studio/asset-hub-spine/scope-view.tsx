@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   BrandProjectFilesScope,
+  StudioAssetView,
   StudioBrandProjectCounts,
   StudioBrandProjectFiles,
   StudioBrandProjectGroup,
@@ -16,7 +17,7 @@ import type {
 } from "@/lib/brand-studio/contracts";
 import type { VideoProjectSummary } from "@/lib/brand-studio/video-projects/contracts";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
-import type { StudioApi } from "../api";
+import { isFailure, type StudioApi } from "../api";
 import type { HubDeliverable, HubEntry } from "../asset-hub-model";
 import { HubLinkTile } from "../asset-hub-tile";
 import s from "../asset-hub.module.css";
@@ -27,9 +28,11 @@ import { fill } from "../rail/text";
 import sp from "./asset-hub-spine.module.css";
 import {
   brandMaterialsCountsWithLogo,
-  buildKindChips,
+  buildMediaKindChips,
   buildRoleChips,
+  collectScopeDeleteTargets,
   collectScopeMoveInput,
+  computeScopeMediaCounts,
   filmTileAspectRatio,
   filterTeamDeliverables,
   finishedScopeControls,
@@ -83,6 +86,9 @@ export interface ScopeViewProps {
   filmMeta: string;
   canOpenStudio: boolean;
   canMove: boolean;
+  canDelete?: boolean;
+  hideBackButton?: boolean;
+  stateAssets?: readonly StudioAssetView[] | null;
   orgLogo?: SpineOrgLogo | null;
   api: StudioApi;
   query: string;
@@ -95,6 +101,8 @@ export interface ScopeViewProps {
   onBack?(): void;
   onScopeGone(message: string): void;
   onMoved?(projectId: string | null, toast: string): void;
+  onDeleted?(toast: string): void;
+  onRoleFilterChange?(role: ScopeRoleFilter): void;
   onStopSelecting?(): void;
   filmHref?(filmId: string): string | null;
   renderTile(entry: HubEntry, scopeKey: string, selectOpts?: ScopeTileSelectOpts, controls?: ScopeControls): ReactNode;
@@ -204,6 +212,9 @@ export function ScopeView({
   filmMeta,
   canOpenStudio,
   canMove,
+  canDelete = canMove,
+  hideBackButton = false,
+  stateAssets = null,
   orgLogo = null,
   api,
   query,
@@ -216,6 +227,8 @@ export function ScopeView({
   onBack,
   onScopeGone,
   onMoved,
+  onDeleted,
+  onRoleFilterChange,
   onStopSelecting,
   filmHref,
   renderTile,
@@ -244,6 +257,9 @@ export function ScopeView({
     canMove && initialSelectedKeys?.length ? new Set(initialSelectedKeys) : new Set(),
   );
   const [moveSnapshot, setMoveSnapshot] = useState<ScopeMoveSnapshot | null>(null);
+  const [confirmingBulkDelete, setConfirmingBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
 
   const [pageState, dispatch] = useReducer(
     scopePageReducer,
@@ -253,6 +269,7 @@ export function ScopeView({
 
   const reqSeqRef = useRef(0);
   const goneSentForRef = useRef<string | null>(null);
+  const preserveFailedKeysRef = useRef<Set<string> | null>(null);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const scopeBrandProjectId = scope.kind === "project" ? scope.brandProjectId : "";
@@ -267,32 +284,48 @@ export function ScopeView({
     prevScopeIdRef.current = scopeId;
     setKindFilter("all");
     setRoleFilter("all");
+    onRoleFilterChange?.("all");
     setSelecting(canMove && scopeRef.current.kind === "unfiled" && unfiledSelecting);
+    preserveFailedKeysRef.current = null;
     setSelectedKeys(new Set());
     setMoveSnapshot(null);
+    setConfirmingBulkDelete(false);
+    setBulkDeleteError(null);
     goneSentForRef.current = null;
-  }, [canMove, scopeId, unfiledSelecting]);
+  }, [canMove, onRoleFilterChange, scopeId, unfiledSelecting]);
 
   useEffect(() => {
     if (!canMove) {
       setSelecting(false);
       setSelectedKeys(new Set());
       setMoveSnapshot(null);
+      setConfirmingBulkDelete(false);
+      setBulkDeleteError(null);
     } else if (scopeRef.current.kind === "unfiled" && unfiledSelecting) {
       setSelecting(true);
     }
   }, [canMove, unfiledSelecting]);
 
+  const filesFilterArgs = (targetKind: ScopeKindFilter) => {
+    if (targetKind === "all") return {};
+    if (targetKind === "image" || targetKind === "video" || targetKind === "audio") return { mediaKind: targetKind };
+    return { kind: targetKind };
+  };
+
   const fetchFirstPage = useCallback(
     (targetScope: BrandProjectFilesScope, targetKind: ScopeKindFilter) => {
       const seq = ++reqSeqRef.current;
       goneSentForRef.current = null;
-      setSelectedKeys(new Set());
+      const preserved = preserveFailedKeysRef.current;
+      preserveFailedKeysRef.current = null;
+      setSelectedKeys(preserved ?? new Set());
+      setConfirmingBulkDelete(false);
+      setBulkDeleteError(null);
       dispatch({ type: "restart" });
       void api
         .listBrandProjectFiles({
           scope: targetScope,
-          ...(targetKind !== "all" ? { kind: targetKind } : {}),
+          ...filesFilterArgs(targetKind),
         })
         .then((res) => {
           if (seq !== reqSeqRef.current) return;
@@ -333,7 +366,7 @@ export function ScopeView({
     void api
       .listBrandProjectFiles({
         scope: scopeRef.current,
-        ...(kindFilter !== "all" ? { kind: kindFilter } : {}),
+        ...filesFilterArgs(kindFilter),
         cursor,
       })
       .then((res) => {
@@ -382,33 +415,33 @@ export function ScopeView({
     [h.kinds.image, h.kinds.video, projectSpineCopy.film, spineCopy.kindDeliverables, spineCopy.kindSound, spineCopy.kindUploads],
   );
 
+  const mediaCounts = useMemo(() => {
+    const rawCounts = isProject ? (projectGroup?.counts ?? ZERO_COUNTS) : overview.unfiled.counts;
+    return computeScopeMediaCounts(rawCounts, stateAssets, scope);
+  }, [isProject, overview.unfiled.counts, projectGroup?.counts, scope, stateAssets]);
+
   const kindChips = useMemo(() => {
     if (isMaterials) return [];
-    const counts = isProject ? (projectGroup?.counts ?? ZERO_COUNTS) : overview.unfiled.counts;
-    return buildKindChips(
-      counts,
+    return buildMediaKindChips(
+      mediaCounts,
       {
         all: spineCopy.kindAll,
         image: h.kinds.image,
         video: h.kinds.video,
-        sound: spineCopy.kindSound,
-        upload: spineCopy.kindUploads,
+        audio: h.kinds.audio,
         film: projectSpineCopy.film,
       },
       kindFilter,
     );
   }, [
+    h.kinds.audio,
     h.kinds.image,
     h.kinds.video,
     isMaterials,
-    isProject,
     kindFilter,
-    overview.unfiled.counts,
-    projectGroup?.counts,
+    mediaCounts,
     projectSpineCopy.film,
     spineCopy.kindAll,
-    spineCopy.kindSound,
-    spineCopy.kindUploads,
   ]);
 
   const materialsCounts = useMemo(
@@ -435,19 +468,32 @@ export function ScopeView({
         liked: likedKeys,
         query,
         role: isMaterials ? roleFilter : "all",
+        mediaKind: isMaterials ? "all" : kindFilter,
       }),
-    [h.sourceGenerated, isMaterials, likedKeys, pageState, query, roleFilter],
+    [h.sourceGenerated, isMaterials, kindFilter, likedKeys, pageState, query, roleFilter],
   );
 
   const teamDeliverables = useMemo(() => {
-    if (!isProject || projectGroup?.project.origin !== "team" || kindFilter !== "all") return [];
-    return filterTeamDeliverables(deliverables, scopeBrandProjectId, query);
+    if (!isProject || projectGroup?.project.origin !== "team") return [];
+    if (kindFilter === "audio" || kindFilter === "film" || kindFilter === "sound" || kindFilter === "upload") return [];
+    const base = filterTeamDeliverables(deliverables, scopeBrandProjectId, query);
+    if (kindFilter === "image") return base.filter((d) => d.kind === "image");
+    if (kindFilter === "video") return base.filter((d) => d.kind === "video");
+    return base;
   }, [deliverables, isProject, kindFilter, projectGroup?.project.origin, query, scopeBrandProjectId]);
 
   const moveSelection = useMemo(
     () => collectScopeMoveInput(tiles, selectedKeys),
     [selectedKeys, tiles],
   );
+
+  const deleteTargets = useMemo(
+    () => collectScopeDeleteTargets(tiles, selectedKeys, stateAssets),
+    [selectedKeys, stateAssets, tiles],
+  );
+
+  const allTileKeys = useMemo(() => tiles.map((tile) => tile.key), [tiles]);
+  const allSelected = allTileKeys.length > 0 && allTileKeys.every((key) => selectedKeys.has(key));
 
   const projectList = useMemo(() => selectableMoveProjects(overview.projects), [overview.projects]);
   const currentDialogScope = useMemo(
@@ -459,23 +505,104 @@ export function ScopeView({
     setSelecting(false);
     setSelectedKeys(new Set());
     setMoveSnapshot(null);
+    setConfirmingBulkDelete(false);
+    setBulkDeleteError(null);
     onStopSelecting?.();
   };
 
   const changeKindFilter = (next: ScopeKindFilter) => {
     if (next === kindFilter) return;
+    preserveFailedKeysRef.current = null;
     setKindFilter(next);
     setSelectedKeys(new Set());
+    setConfirmingBulkDelete(false);
+    setBulkDeleteError(null);
   };
 
   const changeRoleFilter = (next: ScopeRoleFilter) => {
     if (next === roleFilter) return;
+    preserveFailedKeysRef.current = null;
     setRoleFilter(next);
+    onRoleFilterChange?.(next);
     setSelectedKeys(new Set());
+    setConfirmingBulkDelete(false);
+    setBulkDeleteError(null);
   };
 
   const toggleTileSelection = (key: string) => {
+    setConfirmingBulkDelete(false);
+    setBulkDeleteError(null);
     setSelectedKeys((cur) => toggleScopeSelection(cur, key));
+  };
+
+  const toggleSelectAll = () => {
+    setConfirmingBulkDelete(false);
+    setBulkDeleteError(null);
+    setSelectedKeys(allSelected ? new Set() : new Set(allTileKeys));
+  };
+
+  const confirmBulkDelete = async () => {
+    if (bulkDeleting || deleteTargets.total === 0) return;
+    setBulkDeleting(true);
+    setBulkDeleteError(null);
+    const failedKeys: string[] = [];
+    let deletedCount = 0;
+    let conflictCount = 0;
+    try {
+      for (const target of deleteTargets.assets) {
+        try {
+          const res = await api.call("asset.delete", { organizationId, assetId: target.assetId });
+          if (isFailure(res)) {
+            failedKeys.push(target.tileKey);
+            if (res.code === "conflict") conflictCount += 1;
+          } else {
+            deletedCount += 1;
+          }
+        } catch {
+          failedKeys.push(target.tileKey);
+        }
+      }
+      for (const target of deleteTargets.outputs) {
+        try {
+          const res = target.withSavedCopy
+            ? await api.deleteResultWithSavedCopy(target.outputId)
+            : await api.call("output.delete", { organizationId, outputId: target.outputId });
+          if (isFailure(res)) {
+            failedKeys.push(target.tileKey);
+            if (res.code === "conflict") conflictCount += 1;
+          } else {
+            deletedCount += 1;
+          }
+        } catch {
+          failedKeys.push(target.tileKey);
+        }
+      }
+
+      if (deletedCount === 0) {
+        setBulkDeleteError(conflictCount > 0 ? spineCopy.deleteAssetConflict : errorLine(studioCopy, "failed"));
+        return;
+      }
+
+      if (failedKeys.length === 0) {
+        preserveFailedKeysRef.current = null;
+        leaveSelection();
+        onDeleted?.(fill(spineCopy.deleteSelectedDone, { n: deletedCount }));
+        return;
+      }
+
+      const failedSet = new Set(failedKeys);
+      preserveFailedKeysRef.current = failedSet;
+      setConfirmingBulkDelete(false);
+      setSelectedKeys(failedSet);
+      onDeleted?.(
+        fill(conflictCount > 0 ? spineCopy.deleteSelectedConflict : spineCopy.deleteSelectedPartial, {
+          deleted: deletedCount,
+          failed: failedKeys.length,
+        }),
+      );
+    } finally {
+      setBulkDeleting(false);
+    }
   };
 
   const renderEntry = (entry: HubEntry) => {
@@ -528,7 +655,7 @@ export function ScopeView({
       data-selecting={selecting ? "true" : undefined}
     >
       <div className={sp.placeholderHead}>
-        {isProject && (
+        {isProject && !hideBackButton && (
           <button
             type="button"
             className={`${s.quietBtn} ${sp.scopeBack}`}
@@ -588,10 +715,35 @@ export function ScopeView({
             </p>
           )}
           <div className={sp.groupActions}>
+            {allTileKeys.length > 0 && (
+              <button
+                type="button"
+                className={s.quietBtn}
+                disabled={bulkDeleting}
+                onClick={toggleSelectAll}
+                data-asset-hub-select-all=""
+              >
+                {allSelected ? spineCopy.clearSelection : spineCopy.selectAll}
+              </button>
+            )}
+            {canDelete && scopePolicy.canAddWork && (
+              <button
+                type="button"
+                className={sp.bulkDeleteBtn}
+                disabled={deleteTargets.total === 0 || bulkDeleting}
+                onClick={() => {
+                  setBulkDeleteError(null);
+                  setConfirmingBulkDelete((cur) => !cur);
+                }}
+                data-asset-hub-bulk-delete=""
+              >
+                {spineCopy.deleteSelected}
+              </button>
+            )}
             <button
               type="button"
               className={s.ghostBtn}
-              disabled={moveSelection.totalTargets === 0 || moveSelection.overLimit}
+              disabled={moveSelection.totalTargets === 0 || moveSelection.overLimit || bulkDeleting}
               title={moveSelection.overLimit ? projectSpineCopy.moveTooMany : undefined}
               aria-describedby={moveSelection.overLimit ? limitHintId : undefined}
               onClick={() => setMoveSnapshot(freezeScopeMoveSnapshot(moveSelection))}
@@ -599,8 +751,58 @@ export function ScopeView({
             >
               {projectSpineCopy.move}
             </button>
-            <button type="button" className={s.quietBtn} onClick={leaveSelection}>
+            <button type="button" className={s.quietBtn} disabled={bulkDeleting} onClick={leaveSelection}>
               {projectSpineCopy.cancel}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {canMove && selecting && confirmingBulkDelete && deleteTargets.total > 0 && (
+        <div
+          className={sp.bulkDeleteConfirm}
+          role="group"
+          aria-label={spineCopy.deleteSelected}
+          data-asset-hub-bulk-delete-confirm=""
+        >
+          <div className={sp.bulkDeleteCopy}>
+            <p className={sp.resultDeleteLead}>
+              {fill(spineCopy.deleteSelectedConfirm, { n: deleteTargets.total })}
+            </p>
+            <p className={sp.resultDeleteExtra}>
+              {spineCopy.deleteSelectedNote}
+              {deleteTargets.hasSavedCopy ? ` ${spineCopy.deleteBoth}` : ""}
+              {deleteTargets.skippedFilmCount > 0
+                ? ` ${fill(spineCopy.deleteSelectedSkipFilms, { n: deleteTargets.skippedFilmCount })}`
+                : ""}
+            </p>
+            {bulkDeleteError && (
+              <p className={sp.resultDeleteError} role="alert" data-asset-hub-bulk-delete-error="">
+                {bulkDeleteError}
+              </p>
+            )}
+          </div>
+          <div className={sp.resultDeleteActions}>
+            <button
+              type="button"
+              className={s.quietBtn}
+              disabled={bulkDeleting}
+              onClick={() => {
+                setBulkDeleteError(null);
+                setConfirmingBulkDelete(false);
+              }}
+              data-asset-hub-bulk-delete-cancel=""
+            >
+              {libraryCopy.uploads.cancel}
+            </button>
+            <button
+              type="button"
+              className={sp.resultDeleteConfirmBtn}
+              disabled={bulkDeleting}
+              onClick={() => void confirmBulkDelete()}
+              data-asset-hub-bulk-delete-yes=""
+            >
+              {fill(spineCopy.deleteSelectedAction, { n: deleteTargets.total })}
             </button>
           </div>
         </div>

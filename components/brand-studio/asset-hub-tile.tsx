@@ -87,6 +87,7 @@ export interface HubTileProps {
    * main action is the first item of the "more" menu, as on every tile. The sheet is unchanged.
    */
   compact?: boolean;
+  containMedia?: boolean;
   soundMarker?: boolean;
   selecting?: boolean;
   selected?: boolean;
@@ -98,7 +99,7 @@ export interface HubTileProps {
   onAction(action: HubAction): void;
 }
 
-export function HubTile({ entry, copy, editedMark, name, liked, main, more, moreLabel, compact = false, soundMarker = false, selecting = false, selected = false, onToggleSelect, menuOpen, onMenu, onOpen, onLike, onAction }: HubTileProps) {
+export function HubTile({ entry, copy, editedMark, name, liked, main, more, moreLabel, compact = false, containMedia = false, soundMarker = false, selecting = false, selected = false, onToggleSelect, menuOpen, onMenu, onOpen, onLike, onAction }: HubTileProps) {
   // A stored size is trusted; a guessed one is corrected from the media itself once it loads.
   const [measured, setMeasured] = useState<number | null>(null);
   const [hovering, setHovering] = useState(false);
@@ -117,6 +118,7 @@ export function HubTile({ entry, copy, editedMark, name, liked, main, more, more
   const items: MenuItem[] = (main ? [main, ...more] : more).map((action) => ({
     key: action.key,
     label: action.label,
+    tone: action.tone,
     href: action.href,
     attrs: marker(action),
     run: action.href ? undefined : () => onAction(action),
@@ -147,6 +149,7 @@ export function HubTile({ entry, copy, editedMark, name, liked, main, more, more
         aria-label={fill(copy.item.view, { name })}
         aria-pressed={selecting ? selected : undefined}
         onClick={selecting ? onToggleSelect : onOpen}
+        data-contain={containMedia && entry.kind === "image" ? "" : undefined}
         data-asset-hub-open
       >
         {entry.kind === "audio" ? (

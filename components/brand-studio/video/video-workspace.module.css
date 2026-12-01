@@ -2072,6 +2072,10 @@
   display: none;
 }
 
+.videoRailSlot:has(:global(.bsr[data-has-brand-assets]:not([data-collapsed]))) .recentDrawerPanel {
+  width: 324px;
+}
+
 .videoRailSlot :global(.bsr) {
   position: static;
   height: auto;

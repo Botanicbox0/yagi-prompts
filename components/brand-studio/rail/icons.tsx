@@ -1,5 +1,6 @@
 /** The rail's line icons, inline (no icon library). Decorative: always aria-hidden. */
 const paths = {
+  brand: "M12 3.5 19 6.5v5.5c0 4.2-2.9 7.5-7 8.5-4.1-1-7-4.3-7-8.5V6.5l7-3z",
   folder: "M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
   heart: "M12 19.5s-7-4.3-7-9.6A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.3c0 5.3-7 9.6-7 9.6z",
   upload: "M12 15.5V4.5M7.5 9 12 4.5 16.5 9M5 19.5h14",

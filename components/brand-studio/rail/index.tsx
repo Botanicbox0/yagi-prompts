@@ -13,14 +13,15 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEven
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { REF_DRAG_TYPE, type RefSource } from "../refs";
 import type { LibraryItemView, LibraryRailProps, StudioFolderView } from "../seams";
+import { BrandAssetsTab } from "./brand-assets-tab";
 import { SkeletonGrid, FoldersTab } from "./folders-tab";
 import { RailIcon, type RailIconName } from "./icons";
 import { hasExtras, isTempFolder } from "./library-store";
 import { RailMenu, Thumb, type MenuItem, type RailKit, type ThumbAction } from "./parts";
-import { fill, itemName, itemOfAsset, itemOfOutput, RAIL_STORAGE_KEY, RAIL_TABS, readRailPrefs, writeError, type RailPrefs, type RailTab } from "./text";
+import { fill, itemName, itemOfAsset, itemOfOutput, RAIL_STORAGE_KEY, RAIL_TABS, RAIL_TABS_WITH_BRAND, readRailPrefs, tabLabel, writeError, type RailPrefs, type RailTab } from "./text";
 import { UploadsTab } from "./uploads-tab";
 
-const TAB_ICONS: Record<RailTab, RailIconName> = { folders: "folder", liked: "heart", uploads: "upload" };
+const TAB_ICONS: Record<RailTab, RailIconName> = { brand_assets: "brand", folders: "folder", liked: "heart", uploads: "upload" };
 const PHONE = "(max-width: 900px)";
 const SPRING_LOAD_MS = 450;
 const STATUS_MS = 4000;
@@ -37,7 +38,8 @@ export function LibraryRail(
   },
 ) {
   const { copy, library, canCreate, attachOnPress } = props;
-  const [tab, setTab] = useState<RailTab>(props.initialTab ?? "uploads");
+  const tabs = props.showBrandAssetsTab ? RAIL_TABS_WITH_BRAND : RAIL_TABS;
+  const [tab, setTab] = useState<RailTab>(props.initialTab && tabs.includes(props.initialTab) ? props.initialTab : "uploads");
   const [collapsed, setCollapsed] = useState(false);
   const [phone, setPhone] = useState(false);
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
@@ -55,7 +57,7 @@ export function LibraryRail(
   // client render agree.
   useEffect(() => {
     try {
-      const prefs = readRailPrefs(window.localStorage.getItem(RAIL_STORAGE_KEY));
+      const prefs = readRailPrefs(window.localStorage.getItem(RAIL_STORAGE_KEY), tabs);
       if (prefs) {
         setCollapsed(prefs.collapsed);
         setTab(prefs.tab);
@@ -69,7 +71,7 @@ export function LibraryRail(
     const change = () => setPhone(query.matches);
     query.addEventListener("change", change);
     return () => query.removeEventListener("change", change);
-  }, []);
+  }, [tabs]);
   useEffect(
     () => () => {
       if (statusTimer.current) clearTimeout(statusTimer.current);
@@ -249,12 +251,12 @@ export function LibraryRail(
   };
 
   const tabKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    const at = RAIL_TABS.indexOf(tab);
+    const at = tabs.indexOf(tab);
     const next =
-      event.key === "ArrowRight" ? RAIL_TABS[(at + 1) % RAIL_TABS.length]
-      : event.key === "ArrowLeft" ? RAIL_TABS[(at + RAIL_TABS.length - 1) % RAIL_TABS.length]
-      : event.key === "Home" ? RAIL_TABS[0]
-      : event.key === "End" ? RAIL_TABS[RAIL_TABS.length - 1]
+      event.key === "ArrowRight" ? tabs[(at + 1) % tabs.length]
+      : event.key === "ArrowLeft" ? tabs[(at + tabs.length - 1) % tabs.length]
+      : event.key === "Home" ? tabs[0]
+      : event.key === "End" ? tabs[tabs.length - 1]
       : null;
     if (!next) return;
     event.preventDefault();
@@ -293,6 +295,7 @@ export function LibraryRail(
       data-library-rail
       data-studio-assets
       data-library-tab={tab}
+      data-has-brand-assets={props.showBrandAssetsTab ? "" : undefined}
       data-open={props.open ? "" : undefined}
       data-collapsed={folded ? "" : undefined}
       data-drop-target={dropActive ? "" : undefined}
@@ -314,7 +317,7 @@ export function LibraryRail(
       onDrop={(event) => {
         springCancel();
         setDropActive(false);
-        if (!canCreate || !event.dataTransfer.files.length) return;
+        if (event.defaultPrevented || !canCreate || !event.dataTransfer.files.length) return;
         event.preventDefault();
         props.onFiles(Array.from(event.dataTransfer.files));
         choose("uploads", true);
@@ -325,13 +328,13 @@ export function LibraryRail(
           <button type="button" className="bsr-icon-btn" aria-label={copy.expand} title={copy.expand} aria-expanded={false} onClick={() => fold(false)}>
             <RailIcon name="expand" />
           </button>
-          {RAIL_TABS.map((value) => (
+          {tabs.map((value) => (
             <button
               key={value}
               type="button"
               className="bsr-icon-btn"
-              aria-label={copy.tabs[value]}
-              title={copy.tabs[value]}
+              aria-label={tabLabel(copy, value)}
+              title={tabLabel(copy, value)}
               data-active={value === tab ? "" : undefined}
               onClick={() => choose(value, true)}
               onDragOver={springTo(value === "liked" ? "folders" : value, true)}
@@ -345,7 +348,7 @@ export function LibraryRail(
         <>
           <div className="bsr-head">
             <div className="bsr-tabs" role="tablist" aria-label={copy.tabsLabel} onKeyDown={tabKeys}>
-              {RAIL_TABS.map((value) => (
+              {tabs.map((value) => (
                 <button
                   key={value}
                   id={`${id}-tab-${value}`}
@@ -360,7 +363,7 @@ export function LibraryRail(
                   onDragOver={value === "folders" ? springTo("folders", false) : undefined}
                   onDragLeave={value === "folders" ? springCancel : undefined}
                 >
-                  {copy.tabs[value]}
+                  {tabLabel(copy, value)}
                 </button>
               ))}
             </div>
@@ -375,7 +378,23 @@ export function LibraryRail(
             {status}
           </p>
           <div className="bsr-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${tab}`} data-library-panel={tab}>
-            {tab === "uploads" ? (
+            {tab === "brand_assets" && props.showBrandAssetsTab ? (
+              <BrandAssetsTab
+                kit={kit}
+                organizationId={props.organizationId}
+                assets={props.assets}
+                notice={props.notice}
+                uploading={props.uploading}
+                searchId={props.searchId}
+                dropActive={dropActive}
+                onFiles={(files, role) => {
+                  if (props.onBrandAssetFiles) props.onBrandAssetFiles(files, role);
+                  else props.onFiles(files);
+                }}
+                onUpdate={props.onUpdate}
+                onDelete={props.onDelete}
+              />
+            ) : tab === "uploads" ? (
               <UploadsTab
                 kit={kit}
                 assets={props.assets}

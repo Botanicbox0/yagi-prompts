@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { z } from "zod";
-import type { BrandProjectFilingInput, FilmSheet, ReviseMarkReadSchema, StudioAssetView, StudioErrorCode, StudioFailure, StudioJobCreate, StudioJobGroupCreate, StudioJobView, StudioProjectRef, StudioReviseMarkRead, StudioState } from "@/lib/brand-studio/contracts";
+import type { BrandProjectFilingInput, FilmSheet, ReviseMarkReadSchema, StudioAssetRole, StudioAssetView, StudioErrorCode, StudioFailure, StudioJobCreate, StudioJobGroupCreate, StudioJobView, StudioProjectRef, StudioReviseMarkRead, StudioState } from "@/lib/brand-studio/contracts";
 import { belongsToOpenProject, brandProjectIdOf, queryParamOfOpenProject, type OpenProject } from "@/lib/brand-studio/open-project";
 import { createStudioApi, isFailure, measureInBrowser, type ApiResult, type StudioApi, type StudioOps } from "./api";
 import { newRequestId } from "./copy";
@@ -493,23 +493,35 @@ export function useStudio({
   const [uploads, setUploads] = useState<Array<{ id: string; name: string }>>([]);
   const upload = useCallback(
     /** `transient`: a source made for one run and deleted afterwards ("빈 곳 채우기"); its role is not read. */
-    async (file: File, options: { transient?: boolean } = {}) => {
+    async (file: File, options: { transient?: boolean; unfiled?: boolean; role?: StudioAssetRole } = {}) => {
       const id = newRequestId();
       setUploads((current) => [...current, { id, name: file.name }]);
       try {
-        const brandProjectId = spineActive ? intoBrandProject.current : null;
+        const brandProjectId = spineActive && !options.unfiled ? intoBrandProject.current : null;
         const result = await api.upload(file, {
           requestId: id,
           measure: measureInBrowser,
           ...(options.transient ? { transient: true } : {}),
+          ...(options.role ? { role: options.role } : {}),
           ...(brandProjectId ? { brandProjectId } : {}),
         });
         if (!isFailure(result)) {
-          dispatch({ type: "assetUpserted", asset: result.asset });
+          let uploadedAsset = result.asset;
+          if (options.role && uploadedAsset.role !== options.role) {
+            const patched = await api.call("asset.update", {
+              organizationId,
+              assetId: uploadedAsset.id,
+              role: options.role,
+            });
+            if (!isFailure(patched)) uploadedAsset = patched.asset;
+          }
+          dispatch({ type: "assetUpserted", asset: uploadedAsset });
           refreshSilently();
-          const assetId = result.asset.id;
-          if (result.roleCheck) setAwaitingRoles((current) => ({ ids: [...new Set([...current.ids, assetId])], reads: 0 }));
-          return result;
+          const assetId = uploadedAsset.id;
+          if (result.roleCheck && !options.role) {
+            setAwaitingRoles((current) => ({ ids: [...new Set([...current.ids, assetId])], reads: 0 }));
+          }
+          return { ...result, asset: uploadedAsset };
         }
         if (
           brandProjectId &&
@@ -528,7 +540,7 @@ export function useStudio({
         setUploads((current) => current.filter((u) => u.id !== id));
       }
     },
-    [api, refreshSilently, spineActive],
+    [api, organizationId, refreshSilently, spineActive],
   );
 
   const saveEditedImage = useCallback(
