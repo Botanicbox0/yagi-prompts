@@ -57,6 +57,7 @@ import {
   TemplateCopilotDraftSchema,
   validateCopilotDraft,
 } from '@/lib/admin/template-copilot-contract';
+import { hasLinkedPlatformFormat, listCompanyMakers, resolveCompanyMaker } from '@/lib/makers/company';
 import type { JsonRpcRequest, JsonRpcResponse } from '@/lib/brand-studio/mcp/server';
 import { MCP_PROTOCOL_VERSION } from '@/lib/brand-studio/mcp/server';
 
@@ -130,6 +131,14 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
         id: { type: 'string', description: 'Template UUID.' },
         slug: { type: 'string', description: 'Template slug.' },
       },
+    },
+  },
+  {
+    name: 'admin_list_company_makers',
+    description: 'List active internal company-payout maker profiles (payout="company") available for template attribution.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
     },
   },
   {
@@ -207,6 +216,9 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
         suggestedPriceCents: { type: 'integer', minimum: 0 },
         fixedReferenceIds: { type: 'array', items: { type: 'string' }, maxItems: 8 },
         postProcessSpec: { type: 'object' },
+        companyMakerId: { type: 'string', description: 'UUID of an active company-payout maker profile.' },
+        companyMakerHandle: { type: 'string', description: 'Handle (e.g. "yunseolfromseoul") of an active company-payout maker.' },
+        textVisibility: { type: 'string', enum: ['hidden', 'pro', 'public'], default: 'pro' },
       },
     },
   },
@@ -233,6 +245,9 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
         processMdKo: { type: 'string' },
         fixedReferenceIds: { type: 'array', items: { type: 'string' }, maxItems: 8 },
         postProcessSpec: { type: 'object' },
+        companyMakerId: { type: ['string', 'null'], description: 'Assign or clear an active company-payout maker UUID.' },
+        companyMakerHandle: { type: ['string', 'null'], description: 'Assign or clear an active company-payout maker handle.' },
+        textVisibility: { type: 'string', enum: ['hidden', 'pro', 'public'] },
       },
     },
   },
@@ -413,10 +428,18 @@ async function callAdminMcpTool(
           engine: row.engine,
           aspectDefault: row.aspectDefault,
           runtimeSeconds: row.runtimeSeconds,
+          authorId: row.authorId,
+          authorHandle: row.authorHandle,
+          textVisibility: row.textVisibility,
           hasPostProcess: Boolean(row.postProcessSpec?.enabled),
           adminEditUrl: `${ctx.origin}/admin/prompts/${row.id}`,
         }));
       return toolSuccess({ ok: true, count: filtered.length, templates: filtered });
+    }
+
+    case 'admin_list_company_makers': {
+      const makers = await listCompanyMakers(ctx.sql);
+      return toolSuccess({ ok: true, count: makers.length, makers });
     }
 
     case 'admin_get_template': {
@@ -582,17 +605,26 @@ async function callAdminMcpTool(
       const postCheck = await validatePostProcessInput(ctx.sql, draft.postProcessSpec);
       if (!postCheck.ok) return toolFailure('invalid', postCheck.message);
 
+      const wantsMaker = Boolean(draft.companyMakerId || draft.companyMakerHandle);
+      const companyMaker = wantsMaker
+        ? await resolveCompanyMaker(ctx.sql, { userId: draft.companyMakerId, handle: draft.companyMakerHandle })
+        : null;
+      if (wantsMaker && !companyMaker) {
+        return toolFailure('invalid', 'Active company-payout maker not found.');
+      }
+
       const id = randomUUID();
       const baseSlug = slugify(draft.slug ?? title, `draft-${id.slice(0, 8)}`);
       const slug = await freeSlugForDraft(ctx.sql, baseSlug);
       const useCase = draft.useCase && draft.useCase.length > 0 ? draft.useCase : ['brand-ad'];
+      const textVisibility = draft.textVisibility ?? 'pro';
 
       await insertPrompt(ctx.sql, {
         id,
         slug,
         source: 'yagi',
-        authorId: null,
-        authorHandle: null,
+        authorId: companyMaker?.userId ?? null,
+        authorHandle: companyMaker?.publicProfile ? companyMaker.handle : null,
         status: 'pending',
         models: [engine],
         title,
@@ -600,7 +632,7 @@ async function callAdminMcpTool(
         promptText,
         processMd: draft.processMd ?? null,
         processMdKo: draft.processMdKo ?? null,
-        textVisibility: 'pro',
+        textVisibility,
         media: null,
         useCase,
         featured: false,
@@ -628,7 +660,17 @@ async function callAdminMcpTool(
         actorId: ctx.adminUserId,
         entityId: id,
         action: 'mcp.prompt.createDraft',
-        details: { slug, medium, cast, engine, refCount: assetsLoaded.bindings.length, postProcess: Boolean(postCheck.spec?.enabled) },
+        details: {
+          slug,
+          medium,
+          cast,
+          engine,
+          authorId: companyMaker?.userId ?? null,
+          authorHandle: companyMaker?.handle ?? null,
+          textVisibility,
+          refCount: assetsLoaded.bindings.length,
+          postProcess: Boolean(postCheck.spec?.enabled),
+        },
       });
 
       return toolSuccess({
@@ -636,6 +678,9 @@ async function callAdminMcpTool(
         id,
         slug,
         status: 'pending',
+        authorId: companyMaker?.userId ?? null,
+        authorHandle: companyMaker?.publicProfile ? companyMaker.handle : null,
+        textVisibility,
         adminEditUrl: `${ctx.origin}/admin/prompts/${id}`,
       });
     }
@@ -699,6 +744,41 @@ async function callAdminMcpTool(
         postSpecToSave = postCheck.spec;
       }
 
+      const wantsMakerChange = 'companyMakerId' in rest || 'companyMakerHandle' in rest;
+      const linkedFormat = (wantsMakerChange || patch.textVisibility !== undefined)
+        ? await hasLinkedPlatformFormat(ctx.sql, existing.id)
+        : false;
+      if (patch.textVisibility !== undefined && linkedFormat && patch.textVisibility !== 'hidden') {
+        return toolFailure('format_locked', 'Templates linked to a maker format must keep textVisibility="hidden".');
+      }
+
+      let nextAuthorId: string | null | undefined;
+      let nextAuthorHandle: string | null = existing.authorHandle;
+      if (wantsMakerChange) {
+        if (linkedFormat) {
+          return toolFailure('format_locked', 'Cannot reassign author on a template linked to a maker format.');
+        }
+        const clearing =
+          (patch.companyMakerId === null || patch.companyMakerHandle === null) &&
+          !(typeof patch.companyMakerId === 'string' && patch.companyMakerId.length > 0) &&
+          !(typeof patch.companyMakerHandle === 'string' && patch.companyMakerHandle.length > 0);
+        if (clearing) {
+          nextAuthorId = null;
+          nextAuthorHandle = null;
+        } else {
+          const maker = await resolveCompanyMaker(ctx.sql, {
+            userId: patch.companyMakerId,
+            handle: patch.companyMakerHandle,
+          });
+          if (!maker) {
+            return toolFailure('invalid', 'Active company-payout maker not found.');
+          }
+          nextAuthorId = maker.userId;
+          nextAuthorHandle = maker.publicProfile ? maker.handle : null;
+        }
+      }
+      const nextTextVisibility = patch.textVisibility ?? existing.textVisibility;
+
       await updatePrompt(ctx.sql, {
         id: existing.id,
         slug: existing.slug,
@@ -709,8 +789,9 @@ async function callAdminMcpTool(
         processMdKo: patch.processMdKo !== undefined ? patch.processMdKo : existing.processMdKo,
         sourceUrl: existing.sourceUrl,
         useCase: patch.useCase ?? existing.useCase,
-        authorHandle: existing.authorHandle,
-        textVisibility: existing.textVisibility,
+        ...(nextAuthorId !== undefined ? { authorId: nextAuthorId } : {}),
+        authorHandle: nextAuthorHandle,
+        textVisibility: nextTextVisibility,
         featured: existing.featured,
         models: existing.models,
         medium,
@@ -736,7 +817,12 @@ async function callAdminMcpTool(
         actorId: ctx.adminUserId,
         entityId: existing.id,
         action: 'mcp.prompt.updateDraft',
-        details: { slug: existing.slug, status: existing.status },
+        details: {
+          slug: existing.slug,
+          status: existing.status,
+          ...(nextAuthorId !== undefined ? { authorId: nextAuthorId, authorHandle: nextAuthorHandle } : {}),
+          textVisibility: nextTextVisibility,
+        },
       });
 
       return toolSuccess({
@@ -744,6 +830,9 @@ async function callAdminMcpTool(
         id: existing.id,
         slug: existing.slug,
         status: existing.status,
+        authorId: nextAuthorId !== undefined ? nextAuthorId : existing.authorId,
+        authorHandle: nextAuthorHandle,
+        textVisibility: nextTextVisibility,
         adminEditUrl: `${ctx.origin}/admin/prompts/${existing.id}`,
       });
     }

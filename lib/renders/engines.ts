@@ -318,6 +318,8 @@ export interface VideoRenderInput {
   referenceVideoSeconds?: number;
   /** What the job was bought at (render_jobs.resolution); absent = the 720p default. */
   resolution?: CreatorResolution;
+  /** Whether the video model should synthesize native audio; defaults to true. False when external audio is muxed later. */
+  generateAudio?: boolean;
   /** A recipe step's references in prompt order, replacing photo/assetId/fixedReferenceUrls. */
   references?: ReadonlyArray<{ type: 'image' | 'video' | 'audio'; url: string }>;
   /** `'sunra'`: the personal Sunra lane (./engines-sunra.ts). Absent: the engine's own provider, as always. */
@@ -389,7 +391,7 @@ export async function startVideoRender(
       resolution: input.resolution ?? VIDEO_RESOLUTION,
       ratio: input.aspect as ArkRatio,
       duration: seconds,
-      generateAudio: true,
+      generateAudio: input.generateAudio ?? true,
       watermark: false,
       ...(input.callbackUrl ? { callbackUrl: input.callbackUrl } : {}),
     });

@@ -152,11 +152,17 @@ export async function deleteMakerFiles(sql: SqlRunner, store: RenderStore, forma
   return rows.length;
 }
 
-/** The pass's reader: a file by handle, wherever its format stands (an accepted template keeps its files). */
-export async function readMakerFile(sql: SqlRunner, store: RenderStore, handle: string): Promise<{ key: string; mime: string; kind: MakerAssetKind; bytes: Uint8Array } | null> {
+/** Lightweight metadata lookup for a maker asset (key, mime, kind) without reading bytes. */
+export async function resolveMakerFileMeta(sql: SqlRunner, handle: string): Promise<{ key: string; mime: string; kind: MakerAssetKind } | null> {
   if (!ASSET_HANDLE.test(handle)) return null;
   const { rows } = await sql.query<{ storage_key: string; mime: string; kind: MakerAssetKind }>("select storage_key,mime,kind from platform_format_assets where id=$1 and role='reference'", [handle]);
   const row = rows[0];
-  if (!row) return null;
-  return { key: row.storage_key, mime: row.mime, kind: row.kind, bytes: await store.read(row.storage_key) };
+  return row ? { key: row.storage_key, mime: row.mime, kind: row.kind } : null;
+}
+
+/** The pass's reader: a file by handle, wherever its format stands (an accepted template keeps its files). */
+export async function readMakerFile(sql: SqlRunner, store: RenderStore, handle: string): Promise<{ key: string; mime: string; kind: MakerAssetKind; bytes: Uint8Array } | null> {
+  const meta = await resolveMakerFileMeta(sql, handle);
+  if (!meta) return null;
+  return { ...meta, bytes: await store.read(meta.key) };
 }

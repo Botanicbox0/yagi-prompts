@@ -46,6 +46,7 @@ import { loadOriginalPostView } from '@/lib/creator-platform/original-post';
 import { PromptLengthRefusalNote, PromptLengthStatus } from '@/components/admin/prompt-length-status';
 import { templateClipLengths, templateEditHeadroom } from '@/lib/prompts/prompt-length';
 import { personalMagi2Open } from '@/lib/flags';
+import { hasLinkedPlatformFormat, listCompanyMakers } from '@/lib/makers/company';
 import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contract';
 import { listPromptReferences, listReusableStudioReferences, studioReferencesSchemaReady } from '@/lib/renders/studio-references';
 
@@ -125,10 +126,12 @@ export default async function AdminPromptItemPage({
   const row = sql === null ? null : await loadPromptById(sql, id);
   if (row === null) notFound();
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
-  const [look, referencesSchemaReady, postProcessSchemaReady] = await Promise.all([
+  const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked] = await Promise.all([
     sql === null ? null : loadPromptLook(sql, row.id),
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
+    sql !== null && row.source === 'yagi' ? listCompanyMakers(sql).catch(() => []) : [],
+    sql !== null && row.source === 'yagi' ? hasLinkedPlatformFormat(sql, row.id).catch(() => false) : false,
   ]);
   const [fixedReferences, reusableReferences] =
     sql !== null && referencesSchemaReady
@@ -243,6 +246,8 @@ export default async function AdminPromptItemPage({
                   referencesSchemaReady={referencesSchemaReady}
                   initialPostProcessSpec={row.postProcessSpec ?? null}
                   postProcessSchemaReady={postProcessSchemaReady}
+                  companyMakers={companyMakers}
+                  companyMakerLocked={companyMakerLocked}
                 />
                 <div>
                   <button type="submit" className={BUTTON_PRIMARY}>
@@ -435,6 +440,8 @@ export default async function AdminPromptItemPage({
               referencesSchemaReady={referencesSchemaReady}
               initialPostProcessSpec={row.postProcessSpec ?? null}
               postProcessSchemaReady={postProcessSchemaReady}
+              companyMakers={companyMakers}
+              companyMakerLocked={companyMakerLocked}
             />
 
             <div>

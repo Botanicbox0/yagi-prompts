@@ -35,6 +35,9 @@ export const TemplateCopilotDraftSchema = z.object({
   suggestedPriceCents: z.number().int().min(0).max(50_000).optional(),
   fixedReferenceIds: z.array(z.string().regex(STUDIO_REF_ASSET_ID_RE)).max(8).optional(),
   postProcessSpec: PostProcessSpecSchema.nullable().optional(),
+  companyMakerId: z.string().uuid().nullable().optional(),
+  companyMakerHandle: z.string().trim().min(1).max(40).nullable().optional(),
+  textVisibility: z.enum(['hidden', 'pro', 'public']).optional(),
 });
 export type TemplateCopilotDraft = z.infer<typeof TemplateCopilotDraftSchema>;
 

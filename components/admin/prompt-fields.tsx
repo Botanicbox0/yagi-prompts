@@ -54,6 +54,7 @@ import { AdminPosterFrame } from '@/components/admin/poster-frame';
 import { TemplateReferenceAssets } from '@/components/admin/template-reference-assets';
 import { useCaseLabel } from '@/components/prompts/labels';
 import { totalReferenceVideoSeconds, type PromptFixedReference, type StudioReferenceAsset } from '@/lib/renders/studio-reference-contract';
+import type { CompanyMakerOption } from '@/lib/makers/company';
 
 /**
  * The prompt editor's field list, extracted so THREE screens can share one truth (2026-08-15).
@@ -328,6 +329,8 @@ export function PromptFields({
   referencesSchemaReady = false,
   initialPostProcessSpec = null,
   postProcessSchemaReady = false,
+  companyMakers = [],
+  companyMakerLocked = false,
 }: {
   row: PromptRow | null;
   dict: Dict;
@@ -349,6 +352,10 @@ export function PromptFields({
   referencesSchemaReady?: boolean;
   initialPostProcessSpec?: PostProcessSpec | null;
   postProcessSchemaReady?: boolean;
+  /** Active `payout = 'company'` makers assignable from the admin form. */
+  companyMakers?: CompanyMakerOption[];
+  /** True when linked to a `platform_formats` row whose `author_id` is frozen by 0059. */
+  companyMakerLocked?: boolean;
 }) {
   const a = dict.admin;
   const existing = row === null ? {} : parsePromptMedia(row.media);
@@ -360,6 +367,10 @@ export function PromptFields({
   const offeredVideoEngines = enginesForMedium('video', { includeMagi2: magi2Open });
   const offeredAllEngines: readonly string[] = [...offeredVideoEngines, ...IMAGE_ENGINE_IDS];
   const preservedEngine = row?.engine && !offeredAllEngines.includes(row.engine) ? row.engine : null;
+  const matchedCompanyMakerId =
+    row?.authorId && companyMakers.some((maker) => maker.userId === row.authorId) ? row.authorId : '';
+  const hasUnlistedAuthor = Boolean(row?.authorId && !matchedCompanyMakerId);
+  const makerLocked = companyMakerLocked || hasUnlistedAuthor;
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -387,6 +398,31 @@ export function PromptFields({
           />
         </Field>}
       </div>
+
+      {companyMakers.length > 0 && (row === null || row.source === 'yagi') && (
+        <Field label={a.fieldCompanyMaker} hint={makerLocked ? a.companyMakerLockedHint : a.companyMakerHint}>
+          {makerLocked ? (
+            <div data-admin-company-maker-locked className={`${INPUT} opacity-75`}>
+              {row?.authorHandle ? `@${row.authorHandle}` : a.companyMakerStudioDefault}
+            </div>
+          ) : (
+            <select
+              name="companyMakerId"
+              defaultValue={matchedCompanyMakerId}
+              data-admin-company-maker
+              className={INPUT}
+            >
+              <option value="">{a.companyMakerStudioDefault}</option>
+              {companyMakers.map((maker) => (
+                <option key={maker.userId} value={maker.userId}>
+                  @{maker.handle}
+                  {maker.displayName ? ` (${maker.displayName})` : ''} · {a.companyMakerRevenueTag}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
 
       {!row && <p className="font-mono text-[0.72rem] opacity-60">{a.promptAddressAutomatic}</p>}
 

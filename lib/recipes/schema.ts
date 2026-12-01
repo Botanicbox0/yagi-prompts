@@ -20,6 +20,7 @@ import { MAX_ENGINE_PROMPT_CHARS, promptCharLimit, verifiedPromptCharLimit } fro
 export const RECIPE_VERSION = 2;
 /** Ten since 2026-11-02 (founder): render_job_outputs must accept it first (0072). */
 export const MAX_RECIPE_STEPS = 10;
+export const MAX_VIDEO_SEGMENTS = 6;
 export const MAX_STEP_INPUTS = 6;
 /**
  * The most one step's prompt may hold on any engine: 15,000 characters, Seedance 2.5's limit PER CLIP (founder,
@@ -91,7 +92,13 @@ export const PARTNER_SLOT = 'partner';
 const Name = z.string().regex(NAME);
 const SlotRole = z.enum(RECIPE_SLOT_ROLES).optional();
 const UserSlot = z.object({ kind: z.literal('image'), source: z.literal('user'), required: z.boolean(), role: SlotRole }).strict();
-const CreatorSlot = z.object({ kind: z.enum(['image', 'video', 'audio']), source: z.literal('creator'), asset: z.string().regex(ASSET_HANDLE), role: SlotRole }).strict();
+const CreatorSlot = z.object({
+  kind: z.enum(['image', 'video', 'audio']),
+  source: z.literal('creator'),
+  asset: z.string().regex(ASSET_HANDLE),
+  role: SlotRole,
+  durationSeconds: z.number().positive().max(120).optional(),
+}).strict();
 const Slot = z.discriminatedUnion('source', [UserSlot, CreatorSlot]);
 const Prompt = z.string().trim().min(MIN_STEP_PROMPT_CHARS).max(MAX_STEP_PROMPT_CHARS);
 /**
@@ -133,7 +140,21 @@ const GuideStep = z.object({
   prompt: Prompt,
   note: Note,
 }).strict();
-const Output = z.union([z.object({ from: Name }).strict(), z.object({ frames: z.array(Name).min(1).max(MAX_RECIPE_STEPS) }).strict()]);
+const VideoSegment = z.object({
+  from: Name,
+  startSeconds: z.number().min(0).max(120).optional(),
+  endSeconds: z.number().positive().max(120).optional(),
+}).strict();
+const StitchedVideoOutput = z.object({
+  segments: z.array(VideoSegment).min(1).max(MAX_VIDEO_SEGMENTS),
+  audio: Name.optional(),
+  audioStartSeconds: z.number().min(0).max(600).optional(),
+}).strict();
+const Output = z.union([
+  z.object({ from: Name }).strict(),
+  z.object({ frames: z.array(Name).min(1).max(MAX_RECIPE_STEPS) }).strict(),
+  StitchedVideoOutput,
+]);
 const RecipeShape = z.object({
   version: z.literal(RECIPE_VERSION),
   slots: z.record(Name, Slot),
@@ -146,6 +167,7 @@ const RecipeShape = z.object({
 export type RecipeSlot = z.infer<typeof Slot>;
 export type RecipeStep = z.infer<typeof Step>;
 export type RecipeGuideStep = z.infer<typeof GuideStep>;
+export type RecipeVideoSegment = z.infer<typeof VideoSegment>;
 export type ImageRecipeStep = z.infer<typeof ImageStep>;
 export type VideoRecipeStep = z.infer<typeof VideoStep>;
 export type Recipe = z.infer<typeof RecipeShape>;
@@ -175,12 +197,44 @@ export function promptTokens(prompt: string): string[] | null {
 }
 
 export function outputSteps(recipe: Recipe): string[] {
-  return 'from' in recipe.output ? [recipe.output.from] : recipe.output.frames;
+  if ('from' in recipe.output) return [recipe.output.from];
+  if ('frames' in recipe.output) return recipe.output.frames;
+  return recipe.output.segments.map((segment) => segment.from);
 }
 
 export function recipeMedium(recipe: Recipe): RecipeMedium {
   if ('frames' in recipe.output) return 'carousel';
+  if ('segments' in recipe.output) return 'video';
   return recipe.steps.find((step) => step.id === (recipe.output as { from: string }).from)?.kind === 'video' ? 'video' : 'image';
+}
+
+export function recipeOutputAudioSlot(recipe: Recipe): string | null {
+  return 'segments' in recipe.output && recipe.output.audio ? recipe.output.audio : null;
+}
+
+export function recipeRequiresVideoAssembly(recipe: Recipe): boolean {
+  return 'segments' in recipe.output;
+}
+
+export function recipeRuntimeSeconds(recipe: Recipe): number | null {
+  if ('frames' in recipe.output) return null;
+  if ('segments' in recipe.output) {
+    let total = 0;
+    for (const segment of recipe.output.segments) {
+      const step = recipe.steps.find((s) => s.id === segment.from);
+      if (step?.kind !== 'video') continue;
+      const start = segment.startSeconds ?? 0;
+      const end = segment.endSeconds ?? step.params.duration;
+      total += Math.max(0, end - start);
+    }
+    return total > 0 ? Math.max(1, Math.round(total)) : null;
+  }
+  if ('from' in recipe.output) {
+    const fromId = recipe.output.from;
+    const step = recipe.steps.find((s) => s.id === fromId);
+    return step?.kind === 'video' ? step.params.duration : null;
+  }
+  return null;
 }
 
 /** The step whose result is the template's result (a carousel's first frame). */
@@ -327,6 +381,9 @@ export function parseRecipe(raw: unknown, options: ParseRecipeOptions = {}): Rec
   if (hasPet && hasPartner) issues.push({ code: 'cast_mix' });
   let extraUserSlots = 0;
   for (const [name, slot] of slots) {
+    if (slot.source === 'creator' && slot.kind === 'image' && slot.durationSeconds !== undefined) {
+      issues.push({ code: 'shape', slot: name });
+    }
     if (slot.source === 'user' && name !== SELFIE_SLOT && slot.role !== 'pet' && slot.role !== 'partner') {
       extraUserSlots += 1;
       const validExtraRole = slot.role && slot.role !== 'person';
@@ -393,22 +450,58 @@ export function parseRecipe(raw: unknown, options: ParseRecipeOptions = {}): Rec
     const flagged = issues.some((issue) => issue.code === 'shape' && issue.step === step.id);
     if (limit !== null && !flagged && engineStepPrompt(recipe, step).length > limit) issues.push({ code: 'shape', step: step.id });
   }
+  if ('segments' in recipe.output && recipe.output.audio) {
+    const audioSlot = recipe.slots[recipe.output.audio];
+    if (audioSlot && audioSlot.source === 'creator' && audioSlot.kind === 'audio') {
+      used.add(recipe.output.audio);
+    }
+  }
   const personSlotSet = personSlots(recipe);
   for (const [name] of slots) if (!used.has(name)) issues.push(personSlotSet.has(name) ? { code: 'no_identity' } : { code: 'unused_slot', slot: name });
 
-  // Layout: one image, one film, an image then a film — or a carousel of one to ten images.
+  // Layout: one image, one film, an image then a film — a carousel of 1..10 images — or stitched video segments.
   const kinds = recipe.steps.map((step) => step.kind);
   if ('from' in recipe.output) {
     const layout = kinds.join(',');
     if (!['image', 'video', 'image,video'].includes(layout)) issues.push({ code: 'step_layout' });
     if (recipe.output.from !== recipe.steps[recipe.steps.length - 1]?.id) issues.push({ code: 'output' });
-  } else {
+  } else if ('frames' in recipe.output) {
     if (kinds.some((kind) => kind !== 'image')) issues.push({ code: 'step_layout' });
     const frames = recipe.output.frames;
     if (new Set(frames).size !== frames.length || frames.some((frame) => !seen.has(frame))) issues.push({ code: 'output' });
     // A step nobody shows and nobody reads is money spent on nothing.
     const read = new Set(recipe.steps.flatMap((step) => step.inputs));
     for (const step of recipe.steps) if (!frames.includes(step.id) && !read.has(step.id)) issues.push({ code: 'output', step: step.id });
+  } else {
+    const videoSteps = kinds.filter((kind) => kind === 'video').length;
+    if (videoSteps === 0 || videoSteps > MAX_VIDEO_SEGMENTS) issues.push({ code: 'step_layout' });
+    const segmentStepIds = recipe.output.segments.map((segment) => segment.from);
+    for (const segment of recipe.output.segments) {
+      const step = seen.get(segment.from);
+      if (!step || step.kind !== 'video') {
+        issues.push({ code: 'output', step: segment.from });
+        continue;
+      }
+      const start = segment.startSeconds ?? 0;
+      const end = segment.endSeconds ?? step.params.duration;
+      if (start < 0 || end <= start || end > step.params.duration) {
+        issues.push({ code: 'duration', step: segment.from });
+      }
+    }
+    const read = new Set(recipe.steps.flatMap((step) => step.inputs));
+    for (const step of recipe.steps) {
+      if (!segmentStepIds.includes(step.id) && !read.has(step.id)) {
+        issues.push({ code: 'output', step: step.id });
+      }
+    }
+    if (recipe.output.audio) {
+      const audioSlot = recipe.slots[recipe.output.audio];
+      if (!audioSlot || audioSlot.source !== 'creator' || audioSlot.kind !== 'audio') {
+        issues.push({ code: 'output', slot: recipe.output.audio });
+      }
+    } else if (recipe.output.audioStartSeconds !== undefined) {
+      issues.push({ code: 'output' });
+    }
   }
 
   // Whenever a person slot is present (or in consumer mode), every result must feature the person —
@@ -480,7 +573,7 @@ function formatShapeReason(issue: RecipeZodIssue): string {
     case 'invalid_union':
       if (last === 'source') return 'expected "user" | "creator"';
       if (last === 'kind') return 'expected "image" | "video"';
-      if (last === 'output') return 'must be { from: "<step_id>" } or { frames: ["<step_id>", ...] }';
+      if (last === 'output') return 'must be { from }, { frames: [...] }, or { segments: [...] }';
       return 'does not match any allowed shape';
     default:
       return 'invalid value';

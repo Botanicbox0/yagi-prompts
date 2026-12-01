@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { insertPrompt } from '@/lib/prompts/repo';
-import { legacyPromptText, parseRecipe, type Recipe } from '@/lib/recipes/schema';
+import { legacyPromptText, parseRecipe, primaryStep, type Recipe } from '@/lib/recipes/schema';
 
 /**
  * docs/CREATOR-PLATFORM.md (2026-11-25) — an accepted format template the way the studio's maker-film import and the
@@ -80,7 +80,7 @@ export async function seedFormatTemplate(
   const recipe = options.recipe ?? filmRecipe();
   const checked = parseRecipe(recipe, { studio: true });
   if (!checked.ok) throw new Error('fixture recipe must parse');
-  const primary = checked.recipe.steps.find((s) => s.id === ('from' in checked.recipe.output ? checked.recipe.output.from : checked.recipe.output.frames[0]))!;
+  const primary = primaryStep(checked.recipe);
   const templateId = randomUUID();
   const slug = options.slug ?? `format-fixture-${templateId.slice(0, 8)}`;
   const film = primary.kind === 'video' ? primary : null;

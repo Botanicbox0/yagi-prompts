@@ -76,6 +76,7 @@ import {
   validatePostProcessSpec,
   type PostProcessSpec,
 } from '@/lib/renders/post-process-contract';
+import { hasLinkedPlatformFormat, resolveCompanyMaker } from '@/lib/makers/company';
 import { fail, ok, type AdminContext, type AdminOutcome } from './context';
 import * as f from './form';
 import type { AdminOperation, ParseResult } from './operations';
@@ -227,6 +228,34 @@ async function saveLook(ctx: AdminContext, row: { id: string; slug: string }, be
       'insert into platform_audit (actor_id, entity_id, action, reason, details) values ($1, $2, $3, $4, $5::jsonb)',
       [ctx.viewer.userId, row.id, 'prompt.look', 'admin_template_look', JSON.stringify({ slug: row.slug, from: before, to: look })],
     );
+  }
+}
+
+async function writeCompanyMakerAudit(
+  ctx: AdminContext,
+  args: { id: string; slug: string; fromAuthorId: string | null; toAuthorId: string | null; handle: string | null },
+): Promise<void> {
+  if (!ctx.viewer.userId) return;
+  try {
+    const { rows } = await ctx.sql.query<{ t: string | null }>("select to_regclass('public.platform_audit')::text as t");
+    if (!rows[0]?.t) return;
+    await ctx.sql.query(
+      'insert into platform_audit (actor_id, entity_id, action, reason, details) values ($1, $2, $3, $4, $5::jsonb)',
+      [
+        ctx.viewer.userId,
+        args.id,
+        'prompt.companyMaker',
+        'admin_company_maker',
+        JSON.stringify({
+          slug: args.slug,
+          fromAuthorId: args.fromAuthorId,
+          toAuthorId: args.toAuthorId,
+          handle: args.handle,
+        }),
+      ],
+    );
+  } catch {
+    // Non-blocking in minimal test schemas without platform_audit.
   }
 }
 
@@ -449,6 +478,13 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     if (length !== null) return fail('invalid', length);
     const lookRefused = await lookRefusal(ctx, look);
     if (lookRefused !== null) return fail('invalid', lookRefused);
+    const rawCompanyMakerId = f.str(form, 'companyMakerId');
+    const companyMaker = rawCompanyMakerId
+      ? await resolveCompanyMaker(ctx.sql, { userId: rawCompanyMakerId })
+      : null;
+    if (rawCompanyMakerId && companyMaker === null) {
+      return fail('invalid', 'companyMakerId: active company maker not found');
+    }
     const fixedRefsCheck = await validateFixedReferencesForPrompt(ctx, {
       rawJson: f.str(form, 'fixedReferencesJson'),
       medium: fields.medium,
@@ -484,8 +520,8 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       id,
       slug,
       source: 'yagi',
-      authorId: null,
-      authorHandle: null,
+      authorId: companyMaker?.userId ?? null,
+      authorHandle: companyMaker?.publicProfile ? companyMaker.handle : null,
       status: 'published',
       models: input.models,
       title: input.title,
@@ -501,6 +537,15 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       ...fields,
       publishedAt: 'now',
     });
+    if (companyMaker) {
+      await writeCompanyMakerAudit(ctx, {
+        id,
+        slug,
+        fromAuthorId: null,
+        toAuthorId: companyMaker.userId,
+        handle: companyMaker.handle,
+      });
+    }
     // A new row is born `any` (the column default); only another style is written, and audited.
     await saveLook(ctx, { id, slug }, 'any', look);
     if (fixedRefsCheck.items !== null) {
@@ -719,6 +764,32 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     const lookRefused = await lookRefusal(ctx, look);
     if (lookRefused !== null) return fail('invalid', lookRefused);
     const lookBefore = look === undefined ? 'any' : (await loadPromptLook(ctx.sql, input.id)) ?? 'any';
+    const companyMakerPosted = form.has('companyMakerId');
+    const rawCompanyMakerId = companyMakerPosted ? f.str(form, 'companyMakerId') : '';
+    const linkedFormat = await hasLinkedPlatformFormat(ctx.sql, input.id);
+    const nextTextVisibility = effectiveTextVisibility(row.source, input.textVisibility);
+    if (linkedFormat && nextTextVisibility !== 'hidden') {
+      return fail('invalid', 'textVisibility: linked maker format must stay hidden');
+    }
+    let nextAuthorId: string | null | undefined;
+    let nextAuthorHandle: string | null = normalizeHandle(input.handle);
+    let nextMakerAuditHandle: string | null = null;
+    if (companyMakerPosted && row.source === 'yagi') {
+      if (linkedFormat) {
+        if ((rawCompanyMakerId || null) !== row.authorId) {
+          return fail('invalid', 'companyMakerId: cannot reassign a template linked to a maker format');
+        }
+      } else if (rawCompanyMakerId === '') {
+        nextAuthorId = null;
+        if (row.authorId !== null) nextAuthorHandle = null;
+      } else {
+        const maker = await resolveCompanyMaker(ctx.sql, { userId: rawCompanyMakerId });
+        if (!maker) return fail('invalid', 'companyMakerId: active company maker not found');
+        nextAuthorId = maker.userId;
+        nextAuthorHandle = maker.publicProfile ? maker.handle : null;
+        nextMakerAuditHandle = maker.handle;
+      }
+    }
     const fixedRefsCheck = await validateFixedReferencesForPrompt(ctx, {
       rawJson: f.str(form, 'fixedReferencesJson'),
       medium: fields.medium,
@@ -749,13 +820,23 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       processMdKo: input.processMdKo,
       sourceUrl: input.sourceUrl,
       useCase: input.useCase,
-      authorHandle: normalizeHandle(input.handle),
+      ...(nextAuthorId !== undefined ? { authorId: nextAuthorId } : {}),
+      authorHandle: nextAuthorHandle,
       // The community rule is applied to the payload here and enforced by the CHECK underneath.
-      textVisibility: effectiveTextVisibility(row.source, input.textVisibility),
+      textVisibility: nextTextVisibility,
       featured: input.featured,
       ...fields,
     });
     if (!saved) return fail('notFound', NOT_FOUND_DETAIL);
+    if (nextAuthorId !== undefined && nextAuthorId !== row.authorId) {
+      await writeCompanyMakerAudit(ctx, {
+        id: input.id,
+        slug: input.slug,
+        fromAuthorId: row.authorId,
+        toAuthorId: nextAuthorId,
+        handle: nextMakerAuditHandle,
+      });
+    }
     await saveLook(ctx, { id: input.id, slug: input.slug }, lookBefore, look);
     if (fixedRefsCheck.items !== null) {
       await replacePromptReferences(ctx.sql, input.id, fixedRefsCheck.items);

@@ -582,6 +582,8 @@ export interface UpdatePromptArgs {
   processMdKo?: string | null;
   sourceUrl?: string | null;
   useCase: string[];
+  /** Omitted ⇒ keep existing `author_id`; `string | null` sets/clears `author_id` (trigger 0060 syncs handle). */
+  authorId?: string | null;
   authorHandle: string | null;
   textVisibility: Visibility;
   featured: boolean;
@@ -603,6 +605,7 @@ export async function updatePrompt(sql: SqlRunner, args: UpdatePromptArgs): Prom
   const { rows } = await sql.query<{ id: string }>(
     `update prompt_items
         set slug = $2, title = $3, title_ko = $4, prompt_text = $5, use_case = $6,
+            author_id = case when $25::boolean then $26::uuid else author_id end,
             author_handle = $7, text_visibility = $8::visibility, featured = $9,
             process_md = $10, process_md_ko = $11, source_url = $12, models = $13,
             medium = coalesce($14, medium),
@@ -640,6 +643,8 @@ export async function updatePrompt(sql: SqlRunner, args: UpdatePromptArgs): Prom
       args.priceKrw ?? null,
       args.price1080Cents ?? null,
       args.price1080Krw ?? null,
+      args.authorId !== undefined,
+      args.authorId ?? null,
     ],
   );
   if (rows.length > 0 && args.cast !== undefined) await setPromptCast(sql, args.id, args.cast);

@@ -10,7 +10,7 @@ import { probeVideoDurationSeconds, promptStagingKey, publishPromptMedia, sha256
 import { AssetRefSchema } from '@/lib/content/schemas';
 import { centsForKrw, isRoyalty, price1080KrwFor, quoteRecipeBase } from './pricing';
 import { parseDisclosure, parsePresentation } from './repo';
-import { legacyPromptText, primaryStep, recipeCast, type Recipe } from './schema';
+import { legacyPromptText, primaryStep, recipeCast, recipeRuntimeSeconds, type Recipe } from './schema';
 import { defaultTimelineKeyframes, parseVideoKeyframes } from '@/lib/prompts/keyframes';
 import { imageTestRecipe } from './test-render';
 
@@ -104,7 +104,7 @@ export async function selfPublishFormat(
   const { media } = await publishPromptMedia(deps.storage, example.kind === 'image' ? { poster: ref } : { video: ref });
 
   const primary = primaryStep(recipe);
-  const film = recipe.steps.find((step) => step.kind === 'video');
+  const runtimeSeconds = recipeRuntimeSeconds(recipe);
   // 720p is the price; 1080p is its own, the 1080p base plus the same raise (lib/recipes/resolution.ts).
   const priceKrw = quoteRecipeBase(recipe, row.royalty_krw!).proposedKrw;
   const price1080Krw = price1080KrwFor(recipe, priceKrw);
@@ -113,7 +113,7 @@ export async function selfPublishFormat(
     id: templateId, slug, source: 'yagi', authorId: userId, authorHandle: null, status: 'published', publishedAt: 'now',
     models: [primary.engine], title: row.title, titleKo: row.title_ko, promptText: legacyPromptText(recipe), textVisibility: 'hidden',
     media, useCase: [], featured: false, medium: primary.kind, engine: primary.engine, aspectDefault: primary.params.aspect,
-    runtimeSeconds: film?.kind === 'video' ? film.params.duration : null, priceKrw, priceCents: centsForKrw(priceKrw),
+    runtimeSeconds, priceKrw, priceCents: centsForKrw(priceKrw),
     ...(price1080Krw > 0 ? { price1080Krw, price1080Cents: centsForKrw(price1080Krw) } : {}),
     // docs/CAST-CATEGORIES.md §1: the recipe's photo slots say who is in it.
     cast: recipeCast(recipe),
@@ -124,13 +124,13 @@ export async function selfPublishFormat(
   if (unlist) {
     await tx.query('update prompt_items set catalog_listed = false where id = $1', [templateId]);
   }
-  if (film?.kind === 'video') {
+  if (runtimeSeconds !== null) {
     try {
       const { rows: kfRows } = await tx.query<{ keyframes: unknown }>(
         "select coalesce(to_jsonb(f.*)->'keyframes', 'null'::jsonb) as keyframes from platform_formats f where f.id=$1",
         [row.id],
       );
-      const keyframes = parseVideoKeyframes(kfRows[0]?.keyframes ?? null) ?? defaultTimelineKeyframes(film.params.duration);
+      const keyframes = parseVideoKeyframes(kfRows[0]?.keyframes ?? null) ?? defaultTimelineKeyframes(runtimeSeconds);
       await tx.query('update prompt_items set keyframes=$2::jsonb where id=$1', [templateId, JSON.stringify(keyframes)]);
     } catch {
       // Pre-0088 schemas lack prompt_items.keyframes; publish still succeeds and runtime falls back to default beats.

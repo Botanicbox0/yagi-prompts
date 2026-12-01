@@ -34,16 +34,16 @@ import { deleteExpiredEditReferences, loadSubscriptionRender, subscriptionRender
 import { prepareSubscriptionPrompt } from '@/lib/premium-editing/service';
 import type { PremiumEditClient } from '@/lib/premium-editing/provider';
 import { RenderFailure, baseFailureCode, pollVideoRender, runImageRender, startVideoRender, videoModelFor, type EngineOutput, type RenderEngineDeps, type RenderFailureCode, type RenderPhoto, type StepReference } from './engines';
-import { ensureJobRecipe, ensureMakerSandbox, insertJobOutputs, insertJobRecipe, loadJobRecipe, loadTemplateRecipe, MAKER_SANDBOX_ID, MAKER_SANDBOX_SLUG, renderPurpose, saveStepRecord, type JobRecipe } from '@/lib/recipes/repo';
-import { recordedUsd, runRecipe, type RecipeResult } from '@/lib/recipes/execute';
+import { ensureJobRecipe, ensureMakerSandbox, insertJobOutputs, insertJobRecipe, loadJobRecipe, loadTemplateRecipe, MAKER_SANDBOX_ID, MAKER_SANDBOX_SLUG, renderPurpose, saveStepRecord, type JobRecipe, type RecipeState, type StepRecord } from '@/lib/recipes/repo';
+import { nextPendingVideoStep, recordedUsd, runRecipe, stepReferenceVideoSeconds, type RecipeResult } from '@/lib/recipes/execute';
 import { recipeAtResolution } from '@/lib/recipes/resolution';
-import { primaryStep, recipeNeedsIdentity, type Recipe } from '@/lib/recipes/schema';
+import { primaryStep, recipeNeedsIdentity, recipeOutputAudioSlot, recipeRequiresVideoAssembly, type Recipe } from '@/lib/recipes/schema';
 import { compileDirectorPrompt } from '@/lib/template-director/flash-director';
 import { parseDirectorSpecInput, type PersonalDirectorSpec } from '@/lib/template-director/schema';
 import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/lib/twings/selective-frames';
 import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { toNativeIapOs } from '@/lib/mobile/iap/verify';
-import { readMakerFile } from '@/lib/recipes/assets';
+import { readMakerFile, resolveMakerFileMeta } from '@/lib/recipes/assets';
 import { totalReferenceVideoSeconds } from './studio-reference-contract';
 import { loadRenderJobReferences, loadStudioReferenceById, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
 import { hasActivePostProcess } from './post-process-contract';
@@ -52,11 +52,13 @@ import {
   MediaRendererError,
   recordPostProcessRun,
   type MediaRendererClient,
+  type MotionRenderClipInput,
 } from './media-renderer-client';
 import type { RenderNotifier } from './notify';
 import { buildRenderPrompt } from './prompt';
 import {
   ASSET_TASK_PREFIX,
+  advanceRenderVideoStep,
   claimAssetDispatch,
   parseAssetTask,
   claimRenderJobs,
@@ -76,6 +78,7 @@ import {
   requeueRenderJob,
   yieldRenderJob,
   type RenderJob,
+  type RenderProvider,
 } from './repo';
 import { markRenderFinishing } from './extras';
 import { loadRenderFrames } from './frames';
@@ -960,12 +963,28 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
     const request = deps.subscriptionSchemaReady ? await loadSubscriptionRender(deps.sql, job.id) : null;
     const recipe = await loadJobRecipe(deps.sql, job.id);
     const effectiveRecipe = recipe?.recipe ? sliceCarouselRecipe(recipe.recipe, job.selectedFrames) : null;
-    const film = effectiveRecipe ? primaryStep(effectiveRecipe) : null;
-    const { model, seconds } = videoModelFor(job.engine, film?.kind === 'video' ? film.params.duration : request?.runtime_seconds ?? template?.runtimeSeconds ?? 5);
+    const sizedRecipe = effectiveRecipe ? recipeAtResolution(effectiveRecipe, job.resolution) : null;
+    const activeStep = sizedRecipe ? (nextPendingVideoStep(sizedRecipe, recipe!.state) ?? primaryStep(sizedRecipe)) : null;
+    const hasMoreVideoSteps = Boolean(
+      sizedRecipe &&
+      activeStep &&
+      sizedRecipe.steps.some((step) => step.kind === 'video' && step.id !== activeStep.id && !recipe!.state.steps?.[step.id]),
+    );
+    const activeEngine = activeStep?.kind === 'video' && isVideoEngine(activeStep.engine) ? activeStep.engine : job.engine;
+    const { model, seconds } = videoModelFor(activeEngine, activeStep?.kind === 'video' ? activeStep.params.duration : request?.runtime_seconds ?? template?.runtimeSeconds ?? 5);
     const snapRefs = await loadRenderJobReferences(deps.sql, job.id).catch(() => []);
-    const referenceVideoSeconds = totalReferenceVideoSeconds(snapRefs);
+    const recipeRefSec = sizedRecipe && activeStep?.kind === 'video' ? stepReferenceVideoSeconds(sizedRecipe, activeStep) : 0;
+    const referenceVideoSeconds = recipeRefSec > 0 ? recipeRefSec : totalReferenceVideoSeconds(snapRefs);
     const polled = await pollVideoRender(
-      { taskId: job.providerTaskId, model, seconds, resolution: renderResolution(job.resolution), aspect: job.aspect, ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}), onProviderDone: () => markRenderFinishing(deps.sql, job.id, now) },
+      {
+        taskId: job.providerTaskId,
+        model,
+        seconds,
+        resolution: renderResolution(job.resolution),
+        aspect: job.aspect,
+        ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
+        ...(hasMoreVideoSteps ? {} : { onProviderDone: () => markRenderFinishing(deps.sql, job.id, now) }),
+      },
       deps.engines ?? {},
     );
     if (polled.status === 'pending') {
@@ -973,16 +992,40 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
       return;
     }
     if (polled.status === 'succeeded') {
-      if (recipe?.recipe && film) {
-        // The film is the recipe's last step: store it like any result, then book every step's cost.
-        const key = `${job.id}/step-${film.id.replace(/_/g, '-')}.${extensionFor(polled.output.mime)}`;
+      if (sizedRecipe && activeStep) {
+        const key = `${job.id}/step-${activeStep.id.replace(/_/g, '-')}.${extensionFor(polled.output.mime)}`;
         await deps.store.put(key, polled.output.bytes, polled.output.mime);
-        await finishRecipe(deps, job, [{ step: film.id, key, mime: polled.output.mime, bytes: polled.output.bytes.byteLength }], addCost(recordedUsd(recipe.state), polled.output.costUsd), polled.output, now);
+        const record: StepRecord = {
+          key,
+          mime: polled.output.mime,
+          bytes: polled.output.bytes.byteLength,
+          usd: polled.output.costUsd,
+        };
+        await saveStepRecord(deps.sql, job.id, activeStep.id, record);
+        const updatedState: RecipeState = { steps: { ...(recipe?.state.steps ?? {}), [activeStep.id]: record } };
+        const nextStep = nextPendingVideoStep(sizedRecipe, updatedState);
+        if (nextStep !== null) {
+          const advanced = await advanceRenderVideoStep(deps.sql, job.id, job.providerTaskId);
+          if (!advanced) {
+            report.waiting += 1;
+            return;
+          }
+          const claimed = await claimRenderJobs(deps.sql, { now, limit: 1, jobId: job.id });
+          if (claimed[0]) await executeClaimed(deps, claimed[0], now, report, new Set());
+          else report.waiting += 1;
+          return;
+        }
+        const totalUsd = recordedUsd(updatedState);
+        if (recipeRequiresVideoAssembly(sizedRecipe)) {
+          await assembleStitchedRecipeVideo(deps, job, sizedRecipe, updatedState, polled.output.provider, totalUsd, now);
+        } else {
+          await finishRecipe(deps, job, [{ step: activeStep.id, key, mime: polled.output.mime, bytes: polled.output.bytes.byteLength }], totalUsd, polled.output, now);
+        }
       } else await finish(deps, job, polled.output, now);
       report.succeeded += 1;
       return;
     }
-    await settleFailure(deps, job, film ? new RenderFailure(polled.failure.code, `[${film.id}] ${polled.failure.message}`, polled.failure.retryable, film.id) : polled.failure, now, report);
+    await settleFailure(deps, job, activeStep ? new RenderFailure(polled.failure.code, `[${activeStep.id}] ${polled.failure.message}`, polled.failure.retryable, activeStep.id) : polled.failure, now, report);
   } catch (error) {
     await settleFailure(deps, job, error, now, report);
   }
@@ -1069,6 +1112,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
         }
       : undefined,
     makerFile: (handle) => readMakerFile(deps.sql, deps.store, handle),
+    makerFileMeta: (handle) => resolveMakerFileMeta(deps.sql, handle),
     person: async ({ bytes, key }) => {
       const reference = await personAsset(deps, job, bytes, key);
       if (reference.kind === 'fail') throw reference.failure;
@@ -1100,9 +1144,115 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
   const first = run.results[0]!;
   const primary = primaryStep(effectiveRecipe).engine;
   const provider = isEngineId(primary) ? engineProvider(primary) : 'modelark';
+  if (recipeRequiresVideoAssembly(effectiveRecipe)) {
+    const latestState = (await loadJobRecipe(deps.sql, job.id))?.state ?? recipe.state;
+    await assembleStitchedRecipeVideo(deps, job, effectiveRecipe, latestState, provider, run.usd, now);
+    for (const assetId of new Set(run.assets)) await recordIdentityUse(deps.sql, { userId: job.userId, assetId, now });
+    report.succeeded += 1;
+    return;
+  }
   await finishRecipe(deps, job, run.results, run.usd, { bytes: await deps.store.read(first.key), mime: first.mime, provider, costUsd: run.usd }, now);
   for (const assetId of new Set(run.assets)) await recordIdentityUse(deps.sql, { userId: job.userId, assetId, now });
   report.succeeded += 1;
+}
+
+async function assembleStitchedRecipeVideo(
+  deps: RenderPassDeps,
+  job: RenderJob,
+  recipe: Recipe,
+  state: RecipeState,
+  provider: RenderProvider,
+  totalUsd: number | null,
+  now: Date,
+): Promise<void> {
+  if (!('segments' in recipe.output)) {
+    throw new RenderFailure('engine_error', 'video assembly requires segments output', false);
+  }
+  await markRenderFinishing(deps.sql, job.id, now);
+  const renderer = deps.mediaRenderer === undefined ? createMediaRendererClient(process.env) : deps.mediaRenderer;
+  if (!renderer) {
+    throw new RenderFailure('engine_error', 'MEDIA_RENDERER_URL is not configured for multi-clip video stitching', false);
+  }
+
+  const audioSlotName = recipeOutputAudioSlot(recipe);
+  let audioUrl: string | null = null;
+  if (audioSlotName) {
+    const audioSlot = recipe.slots[audioSlotName];
+    if (!audioSlot || audioSlot.source !== 'creator' || audioSlot.kind !== 'audio') {
+      throw new RenderFailure('engine_error', `invalid audio slot ${audioSlotName} for video assembly`, false);
+    }
+    const audioMeta = await resolveMakerFileMeta(deps.sql, audioSlot.asset);
+    if (!audioMeta || audioMeta.kind !== 'audio') {
+      throw new RenderFailure('engine_error', `maker audio file ${audioSlot.asset} is missing`, false);
+    }
+    audioUrl = await deps.store.url(audioMeta.key, 30 * 60);
+    if (!audioUrl) {
+      throw new RenderFailure('engine_error', `audio slot ${audioSlotName} requires a fetchable storage URL`, false);
+    }
+  }
+
+  const hasExternalAudio = audioUrl !== null;
+  const clips: MotionRenderClipInput[] = [];
+  for (const segment of recipe.output.segments) {
+    const record = state.steps?.[segment.from];
+    const step = recipe.steps.find((s) => s.id === segment.from);
+    if (!record || step?.kind !== 'video') {
+      throw new RenderFailure('bad_output', `[${segment.from}] video step record missing for stitching`, false, segment.from);
+    }
+    const url = await deps.store.url(record.key, 30 * 60);
+    if (!url) {
+      throw new RenderFailure('engine_error', `[${segment.from}] video stitching requires fetchable storage URLs`, false, segment.from);
+    }
+    clips.push({
+      id: segment.from,
+      url,
+      trimStartSec: segment.startSeconds ?? 0,
+      trimEndSec: segment.endSeconds ?? step.params.duration,
+      volume: hasExternalAudio ? 0 : 1,
+      muted: hasExternalAudio,
+    });
+  }
+
+  const rawAspect = isVideoAspect(job.aspect) ? job.aspect : primaryStep(recipe).params.aspect;
+  const mappedAspect: '9:16' | '16:9' | '4:5' | '1:1' =
+    rawAspect === '9:16' || rawAspect === '16:9' || rawAspect === '4:5' || rawAspect === '1:1'
+      ? rawAspect
+      : '16:9';
+
+  let stitched;
+  try {
+    stitched = await renderer.renderMotion({
+      requestId: job.id,
+      aspect: mappedAspect,
+      fps: 24,
+      clips,
+      bgm: audioUrl
+        ? {
+            url: audioUrl,
+            volume: 1,
+            ...(recipe.output.audioStartSeconds !== undefined ? { startSec: recipe.output.audioStartSeconds } : {}),
+          }
+        : null,
+      letterboxBlack: true,
+      audioLoudness: hasExternalAudio ? 'reels_music_9lufs' : 'keep',
+      outputResolution: renderResolution(job.resolution),
+    });
+  } catch (error) {
+    const retryable = error instanceof MediaRendererError ? error.retryable : true;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new RenderFailure('engine_error', `video stitch failed: ${message}`, retryable);
+  }
+
+  const assembledKey = `${job.id}/assembled.${extensionFor(stitched.mime)}`;
+  await deps.store.put(assembledKey, stitched.bytes, stitched.mime);
+  await finishRecipe(
+    deps,
+    job,
+    [{ step: 'assembled', key: assembledKey, mime: stitched.mime, bytes: stitched.bytes.byteLength }],
+    totalUsd,
+    { bytes: stitched.bytes, mime: stitched.mime, provider, costUsd: totalUsd },
+    now,
+  );
 }
 
 /**
