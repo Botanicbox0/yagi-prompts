@@ -106,7 +106,12 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   // `app_metadata` is written by the auth server and is not user-editable (docs/qa/toss-checkout/
   // REVIEW-ACCOUNT.md); `user_metadata` would be, so it is never consulted here.
   const review = sessionUser?.app_metadata?.purpose === 'toss_review';
-  return resolveViewer({ id: userId, email: sessionUser?.email ?? null }, identity, { review });
+  const emailVerified = Boolean(
+    sessionUser &&
+      sessionUser.id === userId &&
+      sessionUser.email_confirmed_at,
+  );
+  return resolveViewer({ id: userId, email: sessionUser?.email ?? null }, identity, { review, emailVerified });
 });
 
 /** §3.7 — `/admin/*` is gated at the edge on session, and HERE on `is_admin`. */

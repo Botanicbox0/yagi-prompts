@@ -20,7 +20,7 @@
  * module keeps it in one table row instead and hands the router the state it read.
  */
 import type { SqlRunner } from '@/lib/db/sql-runner';
-import { personalSunraFacesOpen } from '@/lib/flags';
+import { personalSunraFacesOpen, staffSunraTestOpen } from '@/lib/flags';
 import { sunraConfigFromEnv } from '@/lib/sunra/client';
 import { HOLD_COOLDOWN_MS, OUTAGE_COOLDOWN_MS, selectVideoProvider, type CircuitBreakerState, type ProviderRouteDecision, type SelectProviderInput } from './provider-router';
 
@@ -138,4 +138,25 @@ export async function sunraLaneGate(
   });
   if (decision.primary !== 'sunra') return closed('router', circuit);
   return { open: true, reason: 'ok', circuit };
+}
+
+/**
+ * Gate for the `@yagiworkshop.xyz` staff Sunra credit test lane.
+ * Independent of `TWINGS_PERSONAL_SUNRA_FACES`; checks kill-switch, API key, and Sunra circuit breaker.
+ */
+export async function sunraStaffGate(
+  sql: SqlRunner,
+  env: Record<string, string | undefined> = process.env,
+  now: Date = new Date(),
+): Promise<SunraLaneGate> {
+  if (!staffSunraTestOpen(env)) return closed('flag_off');
+  if (sunraConfigFromEnv(env) === null) return closed('no_key');
+  try {
+    const circuit = await readSunraCircuit(sql, now);
+    if (circuit !== 'closed') return closed('circuit', circuit);
+    return { open: true, reason: 'ok', circuit };
+  } catch {
+    // Isolated test schemas lacking migration 0188 treat the circuit as closed.
+    return { open: true, reason: 'ok', circuit: 'closed' };
+  }
 }

@@ -64,6 +64,10 @@ export interface RecipeRunContext {
   callbackUrl?: string;
   /** True once this invocation has too little time left to start another step (a large set outlives one). */
   outOfTime?(): boolean;
+  /** Route Seedance/MAGI-2 video steps through the direct Sunra URL lane instead of ModelArk identity assets. */
+  videoLane?: 'sunra';
+  /** Marks staff Sunra credit tests on internal `@yagiworkshop.xyz` runs. */
+  staffTest?: boolean;
 }
 
 export interface RecipeResult { step: string; key: string; mime: string; bytes: number }
@@ -117,6 +121,11 @@ function tagged(error: unknown, step: string): RenderFailure {
   return new RenderFailure(failure.code, `[${step}] ${failure.message}`, failure.retryable, step);
 }
 
+function isSunraRecipeVideoStep(step: RecipeStep): boolean {
+  if (step.kind !== 'video') return false;
+  return step.engine === 'seedance-2.0' || step.engine === 'seedance-2.5' || step.engine === 'magi-2';
+}
+
 export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
   const { recipe } = ctx;
   const person = personInputs(recipe);
@@ -153,7 +162,8 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
           });
         }
       }
-      const viaAsset = identityPath(step.engine) === 'asset';
+      const useSunraVideoStep = ctx.videoLane === 'sunra' && isSunraRecipeVideoStep(step);
+      const viaAsset = !useSunraVideoStep && identityPath(step.engine) === 'asset';
       if (viaAsset && step.inputs.some((input) => partners.has(input))) throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);
       const rawPrompt = engineStepPrompt(recipe, step);
       const prompt = ctx.stepPromptOverride
@@ -200,7 +210,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
           references.push({ type: 'image', url: assetReference(ref.assetId) });
           continue;
         }
-        if (person.has(input.name)) {
+        if (person.has(input.name) && !useSunraVideoStep) {
           // A bytes provider (Kling): the face goes as the bytes themselves, never a storage URL.
           references.push({ type: 'image', url: dataUrl(input.bytes, input.mime) });
           continue;
@@ -212,7 +222,12 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
         } else if (input.kind === 'audio') {
           if (url === null) throw new RenderFailure('engine_error', 'a reference audio needs a storage URL the provider can fetch', false);
           references.push({ type: 'audio', url });
-        } else references.push({ type: 'image', url: url ?? dataUrl(input.bytes, input.mime) });
+        } else {
+          if (useSunraVideoStep && url === null) {
+            throw new RenderFailure('engine_error', 'a Sunra reference needs a storage URL the provider can fetch', false);
+          }
+          references.push({ type: 'image', url: url ?? dataUrl(input.bytes, input.mime) });
+        }
       }
       const aspect: VideoAspect = shown.has(step.id) && isVideoAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
       const referenceVideoSeconds = stepReferenceVideoSeconds(recipe, step);
@@ -222,6 +237,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
         references, resolution: step.params.resolution,
         ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
         ...(generateAudio ? {} : { generateAudio: false }),
+        ...(useSunraVideoStep ? { lane: 'sunra' as const, ...(ctx.staffTest ? { staffTest: true } : {}) } : {}),
         ...(ctx.callbackUrl ? { callbackUrl: ctx.callbackUrl } : {}),
       }, ctx.engines);
       return { kind: 'handed', step: step.id, taskId: started.taskId, provider: started.provider, seconds: started.seconds, usd, assets };

@@ -94,10 +94,17 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
         row.source === 'yagi' ? a.sourceYagi : a.sourceCommunity
       } · ${formatDate(row.publishedAt ?? row.createdAt, locale) ?? '—'}`}
       actions={
-        row.status === 'published' ? (
-          <PublicLink href={promptHref(locale, row.slug)} className={BUTTON} target="_blank" rel="noopener noreferrer">
-            {a.viewLive}
-          </PublicLink>
+        row.audience !== 'brand' && (row.status === 'pending' || row.status === 'published') ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <PublicLink href={`/renders/preview/${row.slug}`} className={BUTTON} target="_blank" rel="noopener noreferrer">
+              {a.testPreview}
+            </PublicLink>
+            {row.status === 'published' ? (
+              <PublicLink href={promptHref(locale, row.slug)} className={BUTTON} target="_blank" rel="noopener noreferrer">
+                {a.viewLive}
+              </PublicLink>
+            ) : null}
+          </div>
         ) : undefined
       }
     />

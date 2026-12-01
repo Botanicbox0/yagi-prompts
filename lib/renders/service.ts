@@ -10,12 +10,14 @@ import type { StorageDriver } from '@/lib/storage';
 import { reserveProduction } from '@/lib/brands/production/service';
 import { savedSelfiePhoto } from '@/lib/identity/selfie-service';
 import type { SqlRunner } from '@/lib/db/sql-runner';
-import type { Viewer } from '@/lib/auth/identity';
+import { isStaffViewer, type Viewer } from '@/lib/auth/identity';
 import type { ArkAssetsClient } from '@/lib/ark/assets';
 import { releaseAfterUse, releaseAfterUseEnabled } from '@/lib/identity/rotation';
 import { ASSET_WAIT_HOURS, assetLibraryMode, ensureIdentityAsset, ensureVirtualGroup, identityStatusFor, loadIdentityGroup, needsIdentity, needsLiveness, pollIdentityAsset, recordIdentityUse, type AssetLibraryMode, type IdentityDeps } from '@/lib/identity/service';
 import { purchaseOpenFor } from '@/lib/auth/purchase-gate';
-import type { RenderPipelineMode } from '@/lib/flags';
+import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen, type RenderPipelineMode } from '@/lib/flags';
+import { sunraConfigFromEnv } from '@/lib/sunra/client';
+import { recordSunraCircuit, sunraStaffGate } from './sunra-lane';
 import { getTossGateway, type TossGateway } from '@/lib/billing/toss-gateway';
 import { addTossReport, billingErrorCode, emptyTossReport, logBilling, reconcileTossPayments, renderPaymentStatus, type TossReconcileReport } from '@/lib/billing/toss-service';
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/config';
@@ -73,6 +75,7 @@ import {
   markRenderRunningWithTask,
   markRenderSucceeded,
   markRenderWaitingForAsset,
+  recordRenderProviderCharge,
   recoverStaleRenderJobs,
   releaseHeldRenderJobs,
   requeueRenderJob,
@@ -90,7 +93,6 @@ import {
 } from './cast-inputs';
 import { PARTNER_SLOT, PET_SLOT } from '@/lib/recipes/schema';
 import { checkPetPhoto, petRefusal, type PetPhotoVerdict } from './pet-photo-check';
-import { personalSunraFacesOpen } from '@/lib/flags';
 import type { PartnerCheckStamp } from './cast-inputs';
 import { partnerAtFulfilment, partnerIntake, type PartnerPhotoCheck, type PartnerRuleRefusal } from './partner-rules';
 
@@ -134,6 +136,33 @@ export function isPhotoMime(value: unknown): value is PhotoMime {
  * under `=review`. Re-exported here because this is where every render caller already looks.
  */
 export const canStartRender = purchaseOpenFor;
+
+export function isSunraRoutableVideoEngine(
+  engine: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (engine === 'seedance-2.0' || engine === 'seedance-2.5') return true;
+  return engine === 'magi-2' && personalMagi2Open(env);
+}
+
+/**
+ * True when an internal `@yagiworkshop.xyz` staff test should route Seedance/MAGI-2 through Sunra
+ * credits (`SUNRA_API_KEY`) instead of ModelArk (`ark`).
+ */
+export function shouldUseStaffSunraLane(
+  template: Pick<PromptRow, 'medium'>,
+  recipe: Recipe | null,
+  engine: string,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (!staffSunraTestOpen(env) || sunraConfigFromEnv(env) === null) return false;
+  if (recipe) {
+    return recipe.steps.some(
+      (step) => step.kind === 'video' && isSunraRoutableVideoEngine(step.engine, env),
+    );
+  }
+  return template.medium === 'video' && isSunraRoutableVideoEngine(engine, env);
+}
 
 export interface RenderServiceDeps {
   sql: SqlRunner;
@@ -256,7 +285,7 @@ export interface CreateRenderInput {
 
 export async function createRenderJob(deps: RenderServiceDeps, viewer: Viewer, input: CreateRenderInput): Promise<CreateRenderOutcome> {
   if (viewer.userId === null) return { ok: false, code: 'sign_in_required' };
-  if (viewer.isAdmin) return createAuthorizedRender(deps, viewer, input);
+  if (isStaffViewer(viewer)) return createAuthorizedRender(deps, viewer, input);
   // Opening the studio must never open a free direct POST /api/renders bypass.
   if (!input.paymentOrderId) return { ok: false, code: 'not_open' };
   return deps.sql.transaction(async (sql) => {
@@ -405,11 +434,20 @@ export async function createRewardImageJob(deps:RenderServiceDeps,viewer:Viewer,
 async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, input: CreateRenderInput, reservedId?: string, brandTemplate?: PromptRow): Promise<CreateRenderOutcome> {
   if (viewer.userId === null) return { ok: false, code: 'sign_in_required' };
   const now = deps.now ?? new Date();
+  const staff = isStaffViewer(viewer);
+  const isInternalTest = staff && !input.paymentOrderId && !brandTemplate;
 
   const template = brandTemplate ?? await loadPromptBySlug(deps.sql, input.templateSlug);
-  if (template === null || template.status !== 'published') return { ok: false, code: 'not_found' };
-  if (!brandTemplate && template.audience === 'brand') return {ok:false,code:'not_found'};
-  if (!brandTemplate && !isForSale(template)) return { ok: false, code: 'not_for_sale' };
+  if (
+    template === null ||
+    (template.status !== 'published' && !(isInternalTest && template.status === 'pending'))
+  ) {
+    return { ok: false, code: 'not_found' };
+  }
+  if (!brandTemplate && template.audience === 'brand') return { ok: false, code: 'not_found' };
+  if (!brandTemplate && !(isInternalTest && template.status === 'pending') && !isForSale(template)) {
+    return { ok: false, code: 'not_for_sale' };
+  }
 
   const engine = resolveEngine(template.engine, template.medium);
   if (!(aspectsForMedium(template.medium) as readonly string[]).includes(input.aspect)) return { ok: false, code: 'bad_aspect' };
@@ -425,6 +463,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
   const recipe = await loadTemplateRecipe(deps.sql, template.id);
   const makeInputs = makeInputsFrom(template, recipe);
   if (makeInputs === null) return { ok: false, code: 'not_for_sale' };
+  const useSunraStaff = isInternalTest && shouldUseStaffSunraLane(template, recipe, engine);
   const id = reservedId ?? randomUUID();
   let primary = input.photo;
   // A pet-only template's one photo is the pet: cleaned of its metadata like every slot photo.
@@ -486,13 +525,20 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
   const mode = deps.mode ?? assetLibraryMode();
   // A recipe sends the face to ModelArk if ANY step does (an OpenAI result can still feed a Seedance film).
   // A pet is never a face (lib/recipes/schema.ts), so a pet-only recipe never waits for the check.
-  const viaLibrary = recipe ? mode === 'liveness' && recipeNeedsIdentity(recipe) : needsLiveness(engine, mode);
+  // Verified staff tests routed to Sunra skip the ModelArk identity bank.
+  const viaLibrary = useSunraStaff
+    ? false
+    : recipe
+      ? mode === 'liveness' && recipeNeedsIdentity(recipe)
+      : needsLiveness(engine, mode);
   // Only the liveness mode has a door to hold a job behind; the virtual library makes the group on the way.
   const held = viaLibrary && (await identityStatusFor(deps.sql, viewer.userId, mode)) !== 'active';
   if (held && !input.holdForIdentity) return { ok: false, code: 'identity_required' };
 
-  const recent = await countRenderJobsSince(deps.sql, viewer.userId, new Date(now.getTime() - 24 * 60 * 60 * 1000));
-  if (recent >= RENDER_JOBS_PER_DAY) return { ok: false, code: 'rate_limited' };
+  if (!isInternalTest) {
+    const recent = await countRenderJobsSince(deps.sql, viewer.userId, new Date(now.getTime() - 24 * 60 * 60 * 1000));
+    if (recent >= RENDER_JOBS_PER_DAY) return { ok: false, code: 'rate_limited' };
+  }
 
   const inputKey = `${id}/input.${extensionFor(primary.mime)}`;
   await deps.store.put(inputKey, primary.bytes, primary.mime);
@@ -523,6 +569,8 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     status: held ? 'held' : 'queued',
     selectedFrames: normalizedFrames,
     directorSpec,
+    provider: useSunraStaff ? 'sunra' : null,
+    isInternalTest,
   });
   if (input.selfieId) await deps.sql.query('update render_jobs set identity_selfie_id=$2 where id=$1',[id,input.selfieId]);
   return { ok: true, id, held };
@@ -893,25 +941,50 @@ async function renderNow(
   }
   const dispatch = await claimCampaignDispatch(deps.sql, job.id, job.attempts, now);
   if (dispatch.campaign && !dispatch.claimed) { report.waiting += 1; return; }
-  const sunraDirectRefs = isSunraEngine(job.engine)
-    ? [
-        ...(job.inputKey ? [{ type: 'image' as const, url: (await deps.store.url(job.inputKey, 30 * 60)) ?? '' }] : []),
-        ...(fixedVideoRefs ?? referenceUrls.map((url) => ({ type: 'image' as const, url }))),
-      ].filter((item) => item.url.length > 0)
-    : null;
+  const useSunra = isSunraEngine(job.engine) || job.provider === 'sunra';
+  let sunraDirectRefs: Array<{ type: 'image' | 'video' | 'audio'; url: string }> | null = null;
+  if (useSunra) {
+    if (job.isInternalTest) {
+      const gate = await sunraStaffGate(deps.sql, process.env, now);
+      if (!gate.open) {
+        throw new RenderFailure(
+          gate.reason === 'no_key' ? 'no_engine_key' : 'engine_error',
+          `staff Sunra test lane unavailable (${gate.reason}${gate.circuit ? `: ${gate.circuit}` : ''})`,
+          false,
+        );
+      }
+    }
+    const refs: Array<{ type: 'image' | 'video' | 'audio'; url: string }> = [];
+    if (job.inputKey) {
+      const inputUrl = await deps.store.url(job.inputKey, 30 * 60);
+      if (!inputUrl) {
+        throw new RenderFailure('engine_error', 'a Sunra reference needs a storage URL the provider can fetch', false);
+      }
+      refs.push({ type: 'image', url: inputUrl });
+    }
+    for (const ref of fixedVideoRefs ?? referenceUrls.map((url) => ({ type: 'image' as const, url }))) {
+      refs.push(ref);
+    }
+    sunraDirectRefs = refs;
+  }
   try {
   const started = await startVideoRender(
     { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, seconds: prepared?.seconds ?? template.runtimeSeconds ?? 5,
       photo: sunraDirectRefs ? null : photo,
       assetId: sunraDirectRefs ? null : assetId,
       ...(sunraDirectRefs
-        ? { references: sunraDirectRefs, referenceVideoSeconds }
+        ? {
+            references: sunraDirectRefs,
+            referenceVideoSeconds,
+            lane: 'sunra' as const,
+            ...(job.isInternalTest ? { staffTest: true } : {}),
+          }
         : fixedVideoRefs
           ? { fixedReferences: fixedVideoRefs, referenceVideoSeconds }
           : { fixedReferenceUrls: referenceUrls }),
       resolution: renderResolution(job.resolution),
       ...(deps.callbackUrl ? { callbackUrl: deps.callbackUrl } : {}) },
-    deps.engines ?? {},
+    engineDepsForJob(deps, job, now),
   );
   if (dispatch.campaign) await acknowledgeCampaignTask(deps.sql, job.id, started.taskId);
   else await markRenderRunningWithTask(deps.sql, job.id, { provider: started.provider, taskId: started.taskId });
@@ -926,6 +999,26 @@ async function renderNow(
   report.waiting += 1;
 }
 
+function engineDepsForJob(deps: RenderPassDeps, job: RenderJob, now: Date): RenderEngineDeps {
+  const base = deps.engines ?? {};
+  if (job.provider !== 'sunra' && !isSunraEngine(job.engine) && !job.providerTaskId?.startsWith('sunra')) {
+    return base;
+  }
+  return {
+    ...base,
+    onProviderCharge:
+      base.onProviderCharge ??
+      (async (taskId, usd, source) => {
+        await recordRenderProviderCharge(deps.sql, job.id, { taskId, usd, source });
+      }),
+    onSunraCircuit:
+      base.onSunraCircuit ??
+      (async (state, reason) => {
+        await recordSunraCircuit(deps.sql, state, reason, now).catch(() => undefined);
+      }),
+  };
+}
+
 async function executeClaimed(deps: RenderPassDeps, job: RenderJob, now: Date, report: RenderPassReport, handedOff: Set<string>): Promise<void> {
   try {
     const resumed = await resumeCampaignDispatch(deps.sql, job.id);
@@ -935,7 +1028,10 @@ async function executeClaimed(deps: RenderPassDeps, job: RenderJob, now: Date, r
     const recipe = await jobRecipeFor(deps, job);
     if (recipe) { await renderRecipe(deps, job, recipe, now, report, handedOff); return; }
     const photo = await readPhoto(deps.store, job);
-    const reference = await resolveReference(deps, job, photo);
+    const reference: Reference =
+      job.provider === 'sunra' || isSunraEngine(job.engine)
+        ? { kind: 'bytes' }
+        : await resolveReference(deps, job, photo);
     if (reference.kind === 'fail') throw reference.failure;
     if (reference.kind === 'wait') {
       // The bank is still comparing the photo: park the job on the asset; the poll picks it up.
@@ -985,7 +1081,7 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
         ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
         ...(hasMoreVideoSteps ? {} : { onProviderDone: () => markRenderFinishing(deps.sql, job.id, now) }),
       },
-      deps.engines ?? {},
+      engineDepsForJob(deps, job, now),
     );
     if (polled.status === 'pending') {
       report.waiting += 1;
@@ -1081,6 +1177,17 @@ async function jobRecipeFor(deps: RenderPassDeps, job: RenderJob): Promise<JobRe
 
 async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRecipe, now: Date, report: RenderPassReport, handedOff: Set<string>): Promise<void> {
   const startedAt = (deps.clock ?? Date.now)();
+  const useSunra = job.provider === 'sunra';
+  if (useSunra && job.isInternalTest) {
+    const gate = await sunraStaffGate(deps.sql, process.env, now);
+    if (!gate.open) {
+      throw new RenderFailure(
+        gate.reason === 'no_key' ? 'no_engine_key' : 'engine_error',
+        `staff Sunra test lane unavailable (${gate.reason}${gate.circuit ? `: ${gate.circuit}` : ''})`,
+        false,
+      );
+    }
+  }
   const photo = await readPhoto(deps.store, job);
   // The buyer's resolution, not the one the recipe was written at (lib/recipes/resolution.ts): the
   // order was priced for it. A test or review render carries the recipe's own, so nothing moves there.
@@ -1092,10 +1199,11 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
     outputAspect: job.aspect,
     state: recipe.state,
     store: deps.store,
-    engines: deps.engines ?? {},
+    engines: engineDepsForJob(deps, job, now),
     selfie: photo && job.inputKey ? { ...photo, key: job.inputKey } : null,
     // docs/CAST-CATEGORIES.md §3 — the pet or partner photo (a pet-only job's pet is its input photo).
     userSlots,
+    ...(useSunra ? { videoLane: 'sunra' as const, staffTest: job.isInternalTest === true } : {}),
     audioMode: job.directorSpec?.audioMode,
     stepPromptOverride: job.directorSpec || CUSTOM_REF_SLOTS.some((slot) => Boolean(userSlots[slot]))
       ? ({ step, prompt, isOutput, customSlots }) => {

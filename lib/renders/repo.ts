@@ -54,6 +54,7 @@ export interface RenderJob {
   updatedAt: string;
   selectedFrames: number[] | null;
   directorSpec: PersonalDirectorSpec | null;
+  isInternalTest: boolean;
 }
 
 interface RawRow {
@@ -91,6 +92,7 @@ interface RawRow {
   updated_at: Date | string;
   selected_frames?: number[] | null;
   director_spec?: unknown;
+  is_internal_test?: boolean | null;
 }
 
 const COLUMN_NAMES = [
@@ -101,9 +103,9 @@ const COLUMN_NAMES = [
   'claimed_at', 'started_at', 'finished_at', 'created_at', 'updated_at',
   'selected_frames', 'director_spec',
 ] as const;
-const COLUMNS = COLUMN_NAMES.join(', ');
+const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test`;
 /** The same list qualified for the claim's UPDATE … FROM, where the CTE also carries an `id`. */
-const J_COLUMNS = COLUMN_NAMES.map((name) => `j.${name}`).join(', ');
+const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test`;
 
 function iso(value: Date | string | null): string | null {
   if (value === null) return null;
@@ -172,12 +174,33 @@ function toJob(raw: RawRow): RenderJob {
     updatedAt: iso(raw.updated_at) ?? '',
     selectedFrames: parseSelectedFramesRow(raw.selected_frames),
     directorSpec: parseDirectorSpecRow(raw.director_spec),
+    isInternalTest: raw.is_internal_test === true,
   };
 }
 
 // ---------------------------------------------------------------------------
 // writes
 // ---------------------------------------------------------------------------
+
+const internalTestColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+
+/** True once migration 0218 (`render_jobs.is_internal_test`) is present. Fail-safe false for minimal test DBs. */
+export function hasInternalTestColumn(sql: SqlRunner): Promise<boolean> {
+  let cached = internalTestColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'is_internal_test'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    internalTestColCache.set(sql, cached);
+  }
+  return cached;
+}
 
 export interface InsertRenderJobArgs {
   id: string;
@@ -196,15 +219,47 @@ export interface InsertRenderJobArgs {
   status?: 'queued' | 'held';
   selectedFrames?: number[] | null;
   directorSpec?: PersonalDirectorSpec | null;
+  provider?: RenderProvider | null;
+  isInternalTest?: boolean;
 }
 
 export async function insertRenderJob(sql: SqlRunner, args: InsertRenderJobArgs): Promise<void> {
+  const withInternalTest = await hasInternalTestColumn(sql);
+  const directorJson = args.directorSpec ? JSON.stringify(args.directorSpec) : null;
+  if (withInternalTest) {
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, locale,
+         input_key, input_mime, status, resolution, selected_frames, director_spec, provider, is_internal_test
+       )
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb, $15, $16)`,
+      [
+        args.id,
+        args.userId,
+        args.templateId,
+        args.templateSlug,
+        args.medium,
+        args.engine,
+        args.aspect,
+        args.locale,
+        args.inputKey,
+        args.inputMime,
+        args.status ?? 'queued',
+        args.resolution ?? null,
+        args.selectedFrames ?? null,
+        directorJson,
+        args.provider ?? null,
+        args.isInternalTest === true,
+      ],
+    );
+    return;
+  }
   await sql.query(
     `insert into render_jobs (
        id, user_id, template_id, template_slug, medium, engine, aspect, locale,
-       input_key, input_mime, status, resolution, selected_frames, director_spec
+       input_key, input_mime, status, resolution, selected_frames, director_spec, provider
      )
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb)`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb, $15)`,
     [
       args.id,
       args.userId,
@@ -219,9 +274,33 @@ export async function insertRenderJob(sql: SqlRunner, args: InsertRenderJobArgs)
       args.status ?? 'queued',
       args.resolution ?? null,
       args.selectedFrames ?? null,
-      args.directorSpec ? JSON.stringify(args.directorSpec) : null,
+      directorJson,
+      args.provider ?? null,
     ],
   );
+}
+
+/**
+ * Idempotently record a billed provider charge (used when a Sunra submit or poll fails after spend).
+ */
+export async function recordRenderProviderCharge(
+  sql: SqlRunner,
+  jobId: string,
+  args: { taskId: string | null; usd: number; source: 'provider_usage' | 'estimate' },
+): Promise<void> {
+  await sql.query(
+    `update render_jobs
+        set cost_usd = $2,
+            provider = 'sunra',
+            provider_task_id = coalesce(provider_task_id, $3)
+      where id = $1`,
+    [jobId, args.usd, args.taskId],
+  );
+  try {
+    await sql.query('update render_jobs set cost_source = $2 where id = $1', [jobId, args.source]);
+  } catch {
+    // Minimal schemas lacking cost_source keep cost_usd intact.
+  }
 }
 
 /**

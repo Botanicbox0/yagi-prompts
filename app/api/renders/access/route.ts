@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server';
+import { isStaffViewer } from '@/lib/auth/identity';
 import { getViewer } from '@/lib/auth/viewer';
 import { storefrontOpen } from '@/lib/auth/purchase-gate';
 import { getSqlRunner } from '@/lib/db/connect';
@@ -6,7 +7,7 @@ import { assetLibraryMode, identityStatusFor, needsLiveness } from '@/lib/identi
 import { resolveEngine } from '@/lib/images/engines';
 import { loadPreferences } from '@/lib/notify/preferences';
 import { loadPromptBySlug } from '@/lib/prompts/repo';
-import { canStartRender } from '@/lib/renders/service';
+import { canStartRender, shouldUseStaffSunraLane } from '@/lib/renders/service';
 import { currentSelfie, selfieView, type SelfieView } from '@/lib/identity/selfie-service';
 import { getSubscriptionSummary, getSubscriptionUsePercent } from '@/lib/creator-subscriptions/repo';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
@@ -51,6 +52,7 @@ const HEADERS: Record<string, string> = {
 
 export async function GET(request: Request): Promise<NextResponse> {
   const viewer = await getViewer();
+  const staff = isStaffViewer(viewer);
   let live = canStartRender(viewer);
   const slug = new URL(request.url).searchParams.get('template');
   const signedIn = viewer.userId !== null;
@@ -84,7 +86,14 @@ export async function GET(request: Request): Promise<NextResponse> {
       selfie = selfieRow ? selfieView(selfieRow) : null;
       interest = prefs?.newPlaybook === true;
       if (askAdult) adultConfirmed = await isAdultConfirmed(sql, viewer.userId);
-      const template = candidate?.audience === 'brand' ? null : candidate;
+      const statusAllowed =
+        candidate?.status === undefined ||
+        candidate.status === 'published' ||
+        (staff && candidate.status === 'pending');
+      const template =
+        candidate && candidate.audience !== 'brand' && statusAllowed
+          ? candidate
+          : null;
       if (template !== null) {
         const mr = getDictionary(locale).makerRecipe;
         // docs/PERSONAL-STUDIO.md §3.3–§3.4.9: the member reads and copies the steps without the compiler's lock and
@@ -128,12 +137,18 @@ export async function GET(request: Request): Promise<NextResponse> {
         const mode = assetLibraryMode();
         // The render service's own rule (lib/renders/service.ts): a recipe needs the check only when a
         // face reaches ModelArk — never for a pet (docs/CAST-CATEGORIES.md §3).
+        const resolved = resolveEngine(template.engine, template.medium);
         const recipe = await loadTemplateRecipe(sql, template.id);
-        identityRequired = recipe ? mode === 'liveness' && recipeNeedsIdentity(recipe) : needsLiveness(resolveEngine(template.engine, template.medium), mode);
+        const usesStaffSunra = staff && shouldUseStaffSunraLane(template, recipe, resolved);
+        identityRequired = usesStaffSunra
+          ? false
+          : recipe
+            ? mode === 'liveness' && recipeNeedsIdentity(recipe)
+            : needsLiveness(resolved, mode);
         if (identityRequired) identity = await identityStatusFor(sql, viewer.userId, mode);
       }
     }
   }
 
-  return NextResponse.json({ open: storefrontOpen(), live, charge: canStartRender(viewer) && !viewer.isAdmin, identityRequired, identity, signedIn, interest, selfie, subscription, subscriptionEligible, subscriptionUsePercent, subscriptionUseByResolution, editing, editFields, premiumEditBudget, recipe, ...(askAdult ? { adultConfirmed } : {}) }, { headers: HEADERS });
+  return NextResponse.json({ open: storefrontOpen(), live, charge: canStartRender(viewer) && !staff, identityRequired, identity, signedIn, interest, selfie, subscription, subscriptionEligible, subscriptionUsePercent, subscriptionUseByResolution, editing, editFields, premiumEditBudget, recipe, ...(askAdult ? { adultConfirmed } : {}) }, { headers: HEADERS });
 }
