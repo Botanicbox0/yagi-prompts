@@ -216,6 +216,7 @@ async function uploadWorkspaceAttachment(projectId: string, file: File): Promise
 
 export function ProjectIntakeWizard({
   copy,
+  locale = 'ko',
   organizations,
   initialTrack,
   selfStudioClosed = false,
@@ -227,6 +228,7 @@ export function ProjectIntakeWizard({
   opsV2Copy,
 }: {
   copy: IntakeBriefCopy;
+  locale?: 'ko' | 'en';
   organizations: Array<{ id: string; name: string }>;
   initialTrack?: string;
   /** True for non-subscribing commissioned clients (`self_studio` denied): hides `template_build`. */
@@ -581,13 +583,14 @@ export function ProjectIntakeWizard({
               formatStyle: draft.formatStyle,
               participantScale: draft.participantScale,
               payoutModel: draft.payoutModel,
-              ...(baseFeeInt !== null && Number.isFinite(baseFeeInt) && baseFeeInt >= 0
+              ...(draft.payoutModel !== 'per_view' && baseFeeInt !== null && Number.isFinite(baseFeeInt) && baseFeeInt >= 0
                 ? { baseFeeHintKrw: baseFeeInt }
                 : {}),
-              ...(bonusCapInt !== null && Number.isFinite(bonusCapInt) && bonusCapInt >= 0
+              ...(draft.payoutModel !== 'flat' && bonusCapInt !== null && Number.isFinite(bonusCapInt) && bonusCapInt >= 0
                 ? { viewBonusCapKrw: bonusCapInt }
                 : {}),
-              settlementWindowDays: Math.min(14, Math.max(7, draft.settlementWindowDays || 7)),
+              settlementWindowDays:
+                draft.payoutModel === 'flat' ? 7 : Math.min(14, Math.max(7, draft.settlementWindowDays || 7)),
               reviewTiming: draft.reviewTiming,
               ...(freestyleGuidelines.length > 0 ? { freestyleGuidelines } : {}),
             },
@@ -933,39 +936,45 @@ export function ProjectIntakeWizard({
                   </fieldset>
 
                   <div className="bw-grid">
-                    <label>
-                      {opsV2Copy.intake.baseFeeLabel}
-                      <input
-                        type="number"
-                        min={0}
-                        step={1000}
-                        value={draft.baseFeeHintKrw}
-                        onChange={(e) => update('baseFeeHintKrw', e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      {opsV2Copy.intake.viewBonusCapLabel}
-                      <input
-                        type="number"
-                        min={0}
-                        step={1000}
-                        value={draft.viewBonusCapKrw}
-                        onChange={(e) => update('viewBonusCapKrw', e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      {opsV2Copy.intake.settlementWindowLabel}
-                      <select
-                        value={draft.settlementWindowDays}
-                        onChange={(e) => update('settlementWindowDays', Number.parseInt(e.target.value, 10) || 7)}
-                      >
-                        {[7, 10, 14].map((days) => (
-                          <option key={days} value={days}>
-                            {interpolate(opsV2Copy.intake.settlementWindowOption, { days })}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {draft.payoutModel !== 'per_view' ? (
+                      <label data-intake-payout-base="">
+                        {opsV2Copy.intake.baseFeeLabel}
+                        <input
+                          type="number"
+                          min={0}
+                          step={1000}
+                          value={draft.baseFeeHintKrw}
+                          onChange={(e) => update('baseFeeHintKrw', e.target.value)}
+                        />
+                      </label>
+                    ) : null}
+                    {draft.payoutModel !== 'flat' ? (
+                      <label data-intake-payout-cap="">
+                        {opsV2Copy.intake.viewBonusCapLabel}
+                        <input
+                          type="number"
+                          min={0}
+                          step={1000}
+                          value={draft.viewBonusCapKrw}
+                          onChange={(e) => update('viewBonusCapKrw', e.target.value)}
+                        />
+                      </label>
+                    ) : null}
+                    {draft.payoutModel !== 'flat' ? (
+                      <label data-intake-payout-window="">
+                        {opsV2Copy.intake.settlementWindowLabel}
+                        <select
+                          value={draft.settlementWindowDays}
+                          onChange={(e) => update('settlementWindowDays', Number.parseInt(e.target.value, 10) || 7)}
+                        >
+                          {[7, 10, 14].map((days) => (
+                            <option key={days} value={days}>
+                              {interpolate(opsV2Copy.intake.settlementWindowOption, { days })}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
                   </div>
 
                   <fieldset className="bw-fieldset" data-intake-review-timing="">
@@ -1257,19 +1266,37 @@ export function ProjectIntakeWizard({
             {studioAssets.length === 0 ? (
               <p className="bw-muted">{copy.fields.studioAssetsEmpty}</p>
             ) : (
-              <div className={styles.chipGroup} role="group" aria-label={copy.fields.studioAssets}>
+              <div className={styles.assetPickGrid} role="group" aria-label={copy.fields.studioAssets}>
                 {studioAssets.slice(0, 24).map((asset) => {
                   const selected = draft.studioAssetIds.includes(asset.id);
+                  const previewSrc = asset.thumbUrl || (asset.kind === 'image' ? asset.url : null);
                   return (
                     <button
                       key={asset.id}
                       type="button"
-                      className={`${styles.chip}${selected ? ` ${styles.chipSelected}` : ''}`}
+                      className={`${styles.assetPickCard}${selected ? ` ${styles.assetPickCardSelected}` : ''}`}
                       aria-pressed={selected}
                       onClick={() => toggleAsset(asset.id)}
                       data-intake-asset-pick={asset.id}
+                      title={asset.name}
                     >
-                      {asset.name}
+                      {previewSrc ? (
+                        <img
+                          src={previewSrc}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          className={styles.assetPickThumb}
+                        />
+                      ) : (
+                        <span className={styles.assetPickFallback} aria-hidden="true">
+                          {asset.kind === 'video' ? 'VID' : asset.kind === 'audio' ? 'AUD' : 'IMG'}
+                        </span>
+                      )}
+                      <span className={styles.assetPickMeta}>
+                        <span className={styles.assetPickName}>{asset.name}</span>
+                        <span className={styles.assetPickKind}>{asset.kind}</span>
+                      </span>
                     </button>
                   );
                 })}
@@ -1487,9 +1514,10 @@ export function ProjectIntakeWizard({
                 <strong className={styles.campaignBoxTitle}>{opsV2Copy.intake.meetingStepTitle}</strong>
                 <p className={styles.campaignBoxNote}>{opsV2Copy.intake.meetingStepBody}</p>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', flexDirection: 'row' }}>
+              <label className={styles.checkboxRow}>
                 <input
                   type="checkbox"
+                  className={styles.checkboxInput}
                   checked={bookMeeting}
                   onChange={(e) => setBookMeeting(e.target.checked)}
                   data-intake-book-meeting-toggle
@@ -1500,6 +1528,7 @@ export function ProjectIntakeWizard({
                 <MeetingScheduler
                   organizationId={organizationId}
                   copy={opsV2Copy.meetings}
+                  locale={locale}
                   mode="embedded"
                   prefillContact={{
                     name: draft.contactName,

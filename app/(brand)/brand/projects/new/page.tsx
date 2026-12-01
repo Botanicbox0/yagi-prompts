@@ -134,7 +134,7 @@ export default async function NewBrandProject({
           organizations={organizations.map(({ id, name }) => ({ id, name }))}
           initialTrack={opsOpen ? (validatedTrack ?? undefined) : (typeof track === "string" ? track : undefined)}
           selfStudioClosed={selfStudioClosed}
-          {...(opsStart ? { opsStart: true, opsV2Copy: { intake: dict.campaignOpsV2.intake, meetings: dict.campaignOpsV2.meetings } } : {})}
+          {...(opsStart ? { opsStart: true, locale: locale === "en" ? "en" : "ko", opsV2Copy: { intake: dict.campaignOpsV2.intake, meetings: dict.campaignOpsV2.meetings } } : {})}
           {...(opsOpen && parsedPreset ? { initialPreset: parsedPreset } : {})}
           {...(opsOpen && parsedMix ? { initialMix: parsedMix } : {})}
           {...(opsOpen && parsedMode ? { initialMode: parsedMode } : {})}

@@ -23,9 +23,26 @@ export interface PendingMeetingSelection {
   budgetHint: string;
 }
 
+const KO_DAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
+const EN_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+export function formatDatePillLabel(kstDate: string, locale: 'ko' | 'en' = 'ko'): string {
+  const parsed = new Date(`${kstDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return kstDate.slice(5);
+  const month = parsed.getUTCMonth() + 1;
+  const day = parsed.getUTCDate();
+  const dow = parsed.getUTCDay();
+  if (locale === 'en') {
+    return `${EN_MONTHS[month - 1]} ${day} (${EN_DAYS[dow]})`;
+  }
+  return `${month}/${day} (${KO_DAYS[dow]})`;
+}
+
 export function MeetingScheduler({
   organizationId,
   copy,
+  locale = 'ko',
   initialSlots,
   mode = 'standalone',
   prefillContact,
@@ -34,6 +51,7 @@ export function MeetingScheduler({
 }: {
   organizationId: string;
   copy: CampaignOpsV2Copy['meetings'];
+  locale?: 'ko' | 'en';
   initialSlots?: MeetingSlot[];
   /** `standalone`: submits booking immediately via `/api/brand-meetings`; `embedded`: exposes selection for Intake Wizard. */
   mode?: 'standalone' | 'embedded';
@@ -255,7 +273,7 @@ export function MeetingScheduler({
                     setSelectedStart('');
                   }}
                 >
-                  {d.slice(5)}
+                  {formatDatePillLabel(d, locale)}
                 </button>
               );
             })}

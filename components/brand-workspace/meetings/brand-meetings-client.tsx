@@ -58,6 +58,7 @@ export function BrandMeetingsClient({
           <MeetingScheduler
             organizationId={organizationId}
             copy={copy}
+            locale={locale}
             initialSlots={initialSlots}
             mode="standalone"
             onBooked={(booking) => setMeetings((prev) => [booking, ...prev])}
