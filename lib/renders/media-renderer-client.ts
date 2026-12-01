@@ -54,9 +54,10 @@ export interface MotionRenderRequest {
   clips: MotionRenderClipInput[];
   overlays?: MotionRenderOverlayInput[];
   subtitles?: MotionRenderSubtitleInput[];
-  bgm?: { url: string; volume: number } | null;
+  bgm?: { url: string; volume: number; startSec?: number } | null;
   letterboxBlack?: boolean;
   audioLoudness?: 'keep' | 'reels_music_9lufs' | 'dialogue_14lufs';
+  outputResolution?: '720p' | '1080p';
   htmlComposition?: string | null;
 }
 

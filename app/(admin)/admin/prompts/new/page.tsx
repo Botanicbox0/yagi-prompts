@@ -12,6 +12,7 @@ import { PromptFields } from '@/components/admin/prompt-fields';
 import { TemplateCopilotSidebar } from '@/components/admin/template-copilot-sidebar';
 import { getSqlRunner } from '@/lib/db/connect';
 import { promptLookSchemaReady, promptPostProcessSchemaReady } from '@/lib/prompts/repo';
+import { listCompanyMakers } from '@/lib/makers/company';
 import { personalMagi2Open } from '@/lib/flags';
 import { listReusableStudioReferences, studioReferencesSchemaReady } from '@/lib/renders/studio-references';
 import { PromptCreateFeedback } from '@/components/admin/prompt-create-feedback';
@@ -51,10 +52,11 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
   await requireAdmin();
   const [locale, params, sql] = await Promise.all([getLocaleFromHeaders(), searchParams, getSqlRunner()]);
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied; a new template starts "for anyone".
-  const [lookReady, referencesSchemaReady, postProcessSchemaReady] = await Promise.all([
+  const [lookReady, referencesSchemaReady, postProcessSchemaReady, companyMakers] = await Promise.all([
     sql !== null ? promptLookSchemaReady(sql).catch(() => false) : false,
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
+    sql !== null ? listCompanyMakers(sql).catch(() => []) : [],
   ]);
   const reusableReferences =
     sql !== null && referencesSchemaReady ? await listReusableStudioReferences(sql).catch(() => []) : [];
@@ -148,6 +150,7 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
             reusableReferences={reusableReferences}
             referencesSchemaReady={referencesSchemaReady}
             postProcessSchemaReady={postProcessSchemaReady}
+            companyMakers={companyMakers}
           />
           <div>
             <button type="submit" data-template-publish className={BUTTON_PRIMARY}>

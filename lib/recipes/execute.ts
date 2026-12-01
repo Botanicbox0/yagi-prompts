@@ -5,7 +5,7 @@ import { CUSTOM_REF_SLOTS, type CustomRefSlot } from '@/lib/renders/cast-inputs'
 import type { PersonalAudioMode } from '@/lib/template-director/schema';
 import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import { assetReference } from '@/lib/identity/service';
-import { engineStepPrompt, identityPath, isMakerEngine, isStudioRecipeEngine, outputSteps, partnerInputs, personInputs, SELFIE_SLOT, type Recipe, type RecipeStep } from './schema';
+import { engineStepPrompt, identityPath, isMakerEngine, isStudioRecipeEngine, outputSteps, partnerInputs, personInputs, recipeOutputAudioSlot, SELFIE_SLOT, type Recipe, type RecipeStep, type VideoRecipeStep } from './schema';
 import type { RecipeState, StepRecord } from './repo';
 
 /**
@@ -56,6 +56,8 @@ export interface RecipeRunContext {
   stepPromptOverride?: (args: StepPromptOverrideArgs) => Promise<string> | string;
   /** A maker file by its `ast_…` handle (private bucket), or null when it is gone. */
   makerFile(handle: string): Promise<MakerFile | null>;
+  /** Lightweight maker asset metadata without downloading bytes (used for video/audio URLs). */
+  makerFileMeta?(handle: string): Promise<{ key: string; mime: string; kind: 'image' | 'video' | 'audio' } | null>;
   /** The customer's face (selfie or a result made from it) as a verified-library asset. Throws RenderFailure on refusal. */
   person(photo: { bytes: Uint8Array; key: string }): Promise<PersonReference>;
   saveStep(stepId: string, record: StepRecord): Promise<void>;
@@ -87,6 +89,27 @@ function addUsd(a: number | null, b: number | null): number | null {
 /** Sum of the recorded steps' provider cost (the pass adds the film's when the poll finishes it). */
 export function recordedUsd(state: RecipeState): number | null {
   return Object.values(state.steps ?? {}).reduce<number | null>((sum, record) => addUsd(sum, record.usd), null);
+}
+
+/** Next pending video step in execution order, or null when all video steps are recorded. */
+export function nextPendingVideoStep(recipe: Recipe, state: RecipeState): VideoRecipeStep | null {
+  const done = state.steps ?? {};
+  for (const step of recipe.steps) {
+    if (step.kind === 'video' && !done[step.id]) return step;
+  }
+  return null;
+}
+
+/** Reference video duration sum for a video step's creator video inputs. */
+export function stepReferenceVideoSeconds(recipe: Recipe, step: VideoRecipeStep): number {
+  let total = 0;
+  for (const inputName of step.inputs) {
+    const slot = recipe.slots[inputName];
+    if (slot?.source === 'creator' && slot.kind === 'video') {
+      total += slot.durationSeconds ?? step.params.duration;
+    }
+  }
+  return total;
 }
 
 function tagged(error: unknown, step: string): RenderFailure {
@@ -192,9 +215,14 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
         } else references.push({ type: 'image', url: url ?? dataUrl(input.bytes, input.mime) });
       }
       const aspect: VideoAspect = shown.has(step.id) && isVideoAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
+      const referenceVideoSeconds = stepReferenceVideoSeconds(recipe, step);
+      const generateAudio = recipeOutputAudioSlot(recipe) === null;
       const started = await startVideoRender({
         engine: step.engine, prompt, aspect, seconds: step.params.duration, photo: null, assetId: null,
-        references, resolution: step.params.resolution, ...(ctx.callbackUrl ? { callbackUrl: ctx.callbackUrl } : {}),
+        references, resolution: step.params.resolution,
+        ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
+        ...(generateAudio ? {} : { generateAudio: false }),
+        ...(ctx.callbackUrl ? { callbackUrl: ctx.callbackUrl } : {}),
       }, ctx.engines);
       return { kind: 'handed', step: step.id, taskId: started.taskId, provider: started.provider, seconds: started.seconds, usd, assets };
     } catch (error) {
@@ -228,6 +256,12 @@ async function gather(ctx: RecipeRunContext, step: RecipeStep, records: Record<s
       continue;
     }
     if (slot?.source === 'creator') {
+      if ((slot.kind === 'video' || slot.kind === 'audio') && ctx.makerFileMeta) {
+        const meta = await ctx.makerFileMeta(slot.asset);
+        if (!meta || meta.kind !== slot.kind) throw new RenderFailure('engine_error', `maker file ${slot.asset} is missing`, false);
+        inputs.push({ name, key: meta.key, mime: meta.mime, kind: meta.kind, bytes: new Uint8Array(0) });
+        continue;
+      }
       const file = await ctx.makerFile(slot.asset);
       if (!file || file.kind !== slot.kind) throw new RenderFailure('engine_error', `maker file ${slot.asset} is missing`, false);
       inputs.push({ name, key: file.key, mime: file.mime, kind: file.kind, bytes: file.bytes });

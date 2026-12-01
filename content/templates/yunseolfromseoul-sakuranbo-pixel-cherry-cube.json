@@ -1,0 +1,150 @@
+{
+  "slug": "sakuranbo-pixel-cherry-cube",
+  "title_en": "Sakuranbo Pixel Cherry Cube MV",
+  "title_ko": "사쿠란보 픽셀 체리 큐브 댄스 MV",
+  "handle": "yunseolfromseoul",
+  "price_krw": 11400,
+  "price_1080_krw": 27900,
+  "royalty_krw": 0,
+  "use_case": [
+    "mv",
+    "ugc"
+  ],
+  "presentation": "make-first",
+  "disclosure": {
+    "prompts": false,
+    "assets": false
+  },
+  "example_url": null,
+  "assets": {
+    "outfit": {
+      "kind": "image",
+      "role": "look",
+      "source_path": "D:/dev/Video-Creator/projects/2026-11-18-sakuranbo-seochon-remake/assets/01_outfit_mamc_clean.jpg"
+    },
+    "rabbit": {
+      "kind": "image",
+      "role": "product",
+      "source_path": "D:/dev/Video-Creator/projects/2026-11-18-sakuranbo-seochon-remake/assets/02c_rabbit_red_apron_sheet.png"
+    },
+    "room": {
+      "kind": "image",
+      "role": "scene",
+      "source_path": "D:/dev/Video-Creator/projects/2026-11-18-sakuranbo-seochon-remake/assets/03e_white_pixel_cherry_room_v2_16x9.png"
+    },
+    "guide1": {
+      "kind": "video",
+      "source_path": "D:/dev/Video-Creator/projects/2026-11-18-sakuranbo-seochon-remake/normal_compare/motion_guide_10s_hybrid_detail_fusion.mp4",
+      "duration_seconds": 10
+    },
+    "guide2": {
+      "kind": "video",
+      "source_path": "D:/dev/Video-Creator/projects/2026-11-18-sakuranbo-seochon-remake/motion_guide_part2_14s_dsine_clay.mp4",
+      "duration_seconds": 14.125
+    },
+    "master_audio": {
+      "kind": "audio",
+      "source_path": "D:/dev/Video-Creator/projects/2026-11-18-sakuranbo-seochon-remake/source_full_22s_audio.mp3",
+      "duration_seconds": 22.477
+    }
+  },
+  "recipe": {
+    "version": 2,
+    "slots": {
+      "selfie": {
+        "kind": "image",
+        "source": "user",
+        "required": true
+      },
+      "outfit": {
+        "kind": "image",
+        "source": "creator",
+        "asset": "$asset:outfit",
+        "role": "look"
+      },
+      "rabbit": {
+        "kind": "image",
+        "source": "creator",
+        "asset": "$asset:rabbit",
+        "role": "product"
+      },
+      "room": {
+        "kind": "image",
+        "source": "creator",
+        "asset": "$asset:room",
+        "role": "scene"
+      },
+      "guide1": {
+        "kind": "video",
+        "source": "creator",
+        "asset": "$asset:guide1",
+        "durationSeconds": 10
+      },
+      "guide2": {
+        "kind": "video",
+        "source": "creator",
+        "asset": "$asset:guide2",
+        "durationSeconds": 14.125
+      },
+      "master_audio": {
+        "kind": "audio",
+        "source": "creator",
+        "asset": "$asset:master_audio",
+        "durationSeconds": 22.477
+      }
+    },
+    "steps": [
+      {
+        "id": "part1",
+        "kind": "video",
+        "engine": "seedance-2.5",
+        "inputs": [
+          "selfie",
+          "outfit",
+          "rabbit",
+          "room",
+          "guide1"
+        ],
+        "prompt": "Reference authority:\n- {{selfie}} supplies ONLY the center lead woman's exact facial identity, eye/nose/lip proportions, natural complexion and authentic skin texture, and exact hairstyle, hair length, hair color, parting, and forehead/bangs appearance faithful to {{selfie}} across EVERY shot (keep her forehead open and bangs-free if {{selfie}} has no bangs, or keep bangs if {{selfie}} has bangs; do NOT invent bangs, alter hair color/length, or add/invent facial moles or marks not pictured in {{selfie}}; zero plastic beauty-filter glare; completely discard {{selfie}}'s own clothing such as any off-shoulder knit, black off-shoulder crop top, blue jeans, white grommet belt, dusty-pink lace slip top, shirt, or skirt, and discard {{selfie}}'s original background, behind-head arm pose, and camera angle). Cast her with a natural, slender, balanced fashion-model physique.\n- {{outfit}} supplies ONLY the complete outfit worn by {{selfie}} in every shot: the crisp white fitted ruched camisole tank with thin straps and tiny red ribbon bows layered over a deep cherry-red scalloped lace bralette trim, the bright red micro-polka-dot ruffled mini bloomer-skirt with white waistband edge and double cream scalloped lace hem, the white floral lace tights, and the mid-calf espresso-brown lace-up boots (no handbag, no necklaces, no arm-warmers, no chest logo text).\n- {{rabbit}} supplies ONLY the cute anthropomorphic white velvet-flocked miniature rabbit mascots (chocolate-tipped inner-pink upright ears, glossy black bead eyes, tiny pink nose, wearing the cream puff-sleeve blouse and crisp red scalloped-lace apron with embroidered twin-cherry front pocket and crimson back bow tie, white socks, red Mary Jane shoes; zero handbag) replacing all 7 grey clay backup dancers in playful chest-to-shoulder-height mascot scale flanking {{selfie}}.\n- {{room}} supplies ONLY the seamless enclosed luminous white graphic cube room (flat unribbed 90-degree rectilinear left/back/right walls, flat horizontal ceiling, and flat matte floor—zero arched ceiling ribs, zero diagonal perspective stripes, zero vertical pillars, no visible panel bezels, no black grid lines, no stage trusses, no spotlights): clean warm-bone white walls (#F7F6F4 / #EFEFED), soft subtle architectural wall-to-floor corners, semi-matte luminous white floor (#ECEAE6), and sparse bespoke geometric pixel-mosaic cherry illustrations with checkerboard crimson-rose-blush dithering (#D91E36, #EE4E64, #F7A8B4, #41984E sage-green leaves, plus scattered tiny single pink/crimson square pixel dots). Animate the room graphics so these geometric pixel-mosaic cherries float, drift gently, and glide smoothly across the flat white walls, corners, and shallow spatial depth layers in sync with the upbeat pop rhythm—feeling unmistakably like {{room}}'s living graphic white box room.\n- {{guide1}} supplies ONLY the dancers' body choreography, camera framing, cut rhythm, 8-dancer formation, dance steps, hand gestures, wink, and frame-by-frame mouth lip-sync timing. COMPLETELY ERASE {{guide1}}'s arched ribbed corridor, vertical tunnel pillars, diagonal wall slats, curved ceiling ribs, grey clay skin, grey clay hair, and any beret or hat silhouette—even painted white, NEVER retain {{guide1}}'s striped tunnel architecture or vertical columns; replace 100% of {{guide1}}'s environment with {{room}}'s flat rectilinear matte white cube walls and floating crimson-and-green pixel-mosaic cherries. NEVER copy {{guide1}}'s sculpted hat, beret, facial features, narrow chin contour, or sculpted forehead bangs onto the lead dancer—strictly preserve {{selfie}}'s exact natural hairline, parting, forehead visibility, and facial identity as shown in {{selfie}}. Replace the center lead figure (bare-headed in {{selfie}}'s exact natural hairstyle and hair flow, NO hat) with {{selfie}} wearing {{outfit}}, and replace all 7 side clay figures with the red-apron flocked rabbit mascots from {{rabbit}}.\n\nVisual style:\nStrictly shot in native 16:9 horizontal widescreen cinema aspect ratio matching {{guide1}} and {{room}} wide rectilinear room (NEVER 9:16 vertical portrait). High-fashion modern indie pop dance video shot on a 24mm-to-35mm cinema lens inside an enclosed luminous flat-walled white graphic cube room ({{room}}). Bright, soft 360-degree omnidirectional white cube bounce light combines with clean frontal soft-box beauty key lighting on {{selfie}}'s face across every wide and close-up cut so her eyes, nose, lips, natural skin tone, and exact hairstyle from {{selfie}} remain crisp, luminous, and evenly lit with zero dark backlit silhouettes. Keep {{selfie}}'s eyes naturally open, bright, clear, and steady with minimal natural blinking across all wide and medium shots—never rapid fluttering blinks or involuntary squinting. Crisp edge separation keeps her white camisole ({{outfit}}), natural hair matching {{selfie}}, cherry-red skirt and bralette, and the 7 red-apron flocked rabbits ({{rabbit}}) vibrant and grounded with gentle soft contact shadows on the semi-matte white floor.\n\nTimeline:\n0.0-2.1s (Close-up opening): Following {{guide1}}'s opening close-up framing inside {{room}}'s flat-walled white pixel-cherry cube room, {{selfie}} (wearing {{outfit}}, bare-headed with {{selfie}}'s exact natural hairstyle, parting, and forehead/bangs visibility, front-lit cleanly with zero shadow across her face) dances energetically toward camera, giving one brief playful single-eye wink (keeping the other eye wide and clear; no repeated rapid blinking) and framing her face with both open hands while lip-syncing joyfully to {{guide1}}'s mouth timing; behind her across the flat white walls, crisp pixel-mosaic cherries drift and float smoothly while the 7 red-apron flocked rabbit mascots ({{rabbit}}) bounce in V-formation behind her. Hard cut at 2.1s.\n2.1-5.9s (Wide symmetrical flat-wall pixel-cherry cube choreography — zero tunnel ribs): Hard cut to a wide centered formation view inside {{room}}'s flat rectilinear matte white cube room (completely erasing {{guide1}}'s curved ceiling arches, diagonal striped slats, and vertical tunnel pillars—keep perfectly flat smooth white left/back/right walls and flat white ceiling decorated with vibrant red-and-green pixel-mosaic cherries floating across the walls and corners). {{selfie}} in {{outfit}} (brown lace-up boots grounded on the semi-matte white floor with soft contact shadows, keeping calm, open, bright eyes with zero excessive blinking or squinting) leads center stage flanked symmetrically left and right by all 7 red-apron white flocked rabbit mascots ({{rabbit}}), dancing in crisp upbeat unison. Hard cut at 5.9s.\n5.9-7.8s (Bright front-lit medium push-in with side rabbit mascot): Hard cut to a dynamic pushing-in medium close-up inside {{room}}'s flat white pixel-cherry box room (flat smooth bone-white walls with crisp pixel-mosaic cherries behind, never striped tunnel walls)—clean frontal white fill illuminates {{selfie}}'s face brightly and evenly (zero silhouette or dim shadow, calm steady bright eyes without rapid blinking) as she lip-syncs and beams toward camera alongside a red-apron flocked rabbit mascot ({{rabbit}}) bobbing in sync beside her shoulder. Hard cut at 7.8s.\n7.8-9.0s (Wide group arms-raised jump): Hard cut to wide flat-wall cube-room framing inside {{room}} as {{selfie}} in the center (open, bright, steady eyes with zero squinting or rapid blinking) and the 7 red-apron rabbit mascots ({{rabbit}}) on both sides raise both arms overhead in joyful unison inside {{room}}'s flat white cube room, crisp crimson-and-blush pixel-mosaic cherries floating across the upper flat walls and corners. Hard cut at 9.0s.\n9.0-10.0s (Bright medium close-up three-quarter turn): Hard cut to {{guide1}}'s close-up framing as {{selfie}}—brightly front-lit against {{room}}'s clean flat bone-white wall with a crisp pixel-mosaic cherry drifting softly in the corner—turns gracefully in three-quarter profile, raising one hand near her hair (preserving {{selfie}}'s exact hairline and hair flow) while smiling naturally with calm open eyes and continuing her lip-sync beside a red-apron rabbit mascot ({{rabbit}}).\n\n[Exclusions]\nNo white or grey curved tunnel arches, no ribbed tunnel ceiling, no radial diagonal corridor stripes, no vertical tunnel pillars or perspective slats from {{guide1}}, no blank cherry-free white tunnel walls, no excessive rapid blinking, no repeated fluttering eyelids, no squeezed-shut or squinting eyes in wide shots, no ivory off-shoulder knit sweater, no cream knit top, no dusty-pink lace slip top, no pink camisole, no plain white skirt, no forced bangs if absent from {{selfie}}, no invented facial moles or marks absent from {{selfie}}, no copied {{guide1}} clay forehead bangs or beret, no dark backlit face silhouettes, no dim shadows obscuring eyes or facial features, no visible LED panel bezels, no black grid lines, no concert stage trusses, no overhead spotlights, no dark glossy mirror floor, no grey clay texture, no clay mannequin skin, no grey striped tunnel, no beret or hat on the lead woman, no human backup dancers, no yellow shoulder bag on the rabbits, no brown fringe bag, no necklaces, no arm-warmers, no chest logo text, no blurry 3D fruit, no neon grids, no text, no subtitles, no watermarks.\n\nTemplate styling:\n- Taken from the photo: the hairstyle.\n- Taken from the photo: the makeup.",
+        "params": {
+          "aspect": "16:9",
+          "duration": 10,
+          "resolution": "720p"
+        }
+      },
+      {
+        "id": "part2",
+        "kind": "video",
+        "engine": "seedance-2.5",
+        "inputs": [
+          "selfie",
+          "outfit",
+          "rabbit",
+          "room",
+          "guide2"
+        ],
+        "prompt": "Reference authority:\n- {{selfie}} supplies ONLY the center lead woman's exact facial identity, eye/nose/lip proportions, natural complexion and authentic skin texture, and exact hairstyle, hair length, hair color, parting, and forehead/bangs appearance faithful to {{selfie}} across EVERY cut (keep her forehead open and bangs-free if {{selfie}} has no bangs, or keep bangs if {{selfie}} has bangs; do NOT invent bangs, alter hair color/length, or add/invent facial moles or marks not pictured in {{selfie}}; zero plastic beauty-filter glare; completely discard {{selfie}}'s own clothing such as any off-shoulder knit, black off-shoulder crop top, blue jeans, white grommet belt, dusty-pink lace slip top, shirt, or plain white skirt—she NEVER wears {{selfie}}'s original outfit—and discard {{selfie}}'s background and behind-head arm pose completely). Cast her with a natural, slender, balanced fashion-model physique.\n- {{outfit}} supplies ONLY the non-negotiable complete outfit worn by {{selfie}} in EVERY shot: the crisp white fitted ruched camisole tank with thin straps and tiny red ribbon bows layered over a vivid cherry-red scalloped lace bralette trim, the bright red micro-polka-dot ruffled mini bloomer-skirt with white waistband edge and double cream scalloped lace hem, the white floral lace tights, and the mid-calf espresso-brown lace-up boots (no pink top, no ivory knit top, no plain white skirt, no handbag, no necklaces, no arm-warmers, no chest logo).\n- {{rabbit}} supplies ONLY the cute anthropomorphic white velvet-flocked miniature rabbit mascots (chocolate-tipped inner-pink upright ears, glossy black bead eyes, tiny pink nose, wearing the cream puff-sleeve blouse and crisp red scalloped-lace apron with embroidered twin-cherry front pocket and crimson back bow tie, white socks, red Mary Jane shoes; zero handbag) in replacing all 7 grey clay backup dancers flanking {{selfie}}.\n- {{room}} supplies ONLY the seamless enclosed luminous white graphic cube room (no bezels, no black grid lines, no camera tripods, no studio light trusses): clean warm-bone white walls (#F7F6F4 / #EFEFED), soft subtle architectural corners, semi-matte luminous white floor (#ECEAE6), and sparse bespoke geometric pixel-mosaic cherry illustrations with checkerboard crimson-rose-blush dithering (#D91E36, #EE4E64, #F7A8B4, #41984E green stems, plus isolated tiny square red pixel dots). Keep the geometric pixel-mosaic cherries drifting and floating buoyantly across the white walls, corners, and air space.\n- {{guide2}} supplies ONLY the grey 3D sculptural clay camera framing, cut timing, 8-dancer choreography, winking, lip-sync mouth movements, and ending silver service bell shot (13.00-14.00s). NEVER render grey clay texture, grey tunnel walls, left/right camera tripods or studio light trusses (especially 3.46-5.58s), any beret or hat silhouette, or any alternate interior/outfit from {{guide2}}, and NEVER copy {{guide2}}'s sculpted hat, beret, facial features, narrow chin contour, or sculpted forehead bangs onto the lead dancer—strictly preserve {{selfie}}'s exact natural hairline, parting, forehead visibility, and facial identity as shown in {{selfie}}. NEVER copy {{guide2}}'s extreme distant pullback scale or miniature figures (especially 3.46-5.58s); start every wide cut immediately at locked hero medium-wide framing where dancers fill 55-65% of frame height with zero shrink-then-enlarge scaling.\n\nVisual style:\nStrictly shot in native 16:9 horizontal widescreen cinema aspect ratio matching {{guide2}} and {{room}} wide rectilinear room (NEVER 9:16 vertical portrait). Bright, crisp high-fashion pop dance film inside {{room}}'s luminous white graphic cube room with 360-degree omnidirectional soft white fill plus clean frontal beauty key light on {{selfie}}'s face across every shot—zero dark backlit shadows or silhouettes. Keep {{selfie}}'s eyes naturally open, bright, clear, and steady with minimal natural blinking across all wide and medium shots—never rapid fluttering blinks or involuntary squinting. Crisp visual separation keeps {{outfit}}'s white camisole, cherry-red lace bralette, red polka-dot skirt, white lace tights, natural hair faithful to {{selfie}}, and the 7 {{rabbit}} red-apron rabbits grounded cleanly on the white floor.\n\nTimeline:\n0.00-3.46s (Front-lit close-up turn & hands framing cheeks — bright solid white wall): Following {{guide2}} inside {{room}}'s bright luminous pure-white #F7F6F4 pixel-cherry room against a brightly illuminated, solid luminous pure-white #F7F6F4 wall with crisp red pixel-mosaic cherries directly behind {{selfie}} and the rabbit (NEVER a black, dark, or shadowed background behind {{selfie}} or the rabbit in 0.00-3.46s), {{selfie}} (wearing {{outfit}}'s white camisole with vivid red lace bralette trim, bare-headed with {{selfie}}'s exact natural hairstyle, parting, and forehead/bangs visibility, brightly front-lit) turns smoothly in three-quarter profile, raises both hands lightly near her temple/hairline, then opens both palms framing her cheeks while smiling and giving one brief clean single-eye wink (keeping both eyes bright and open before and after; no repeated blinking) beside a {{rabbit}} red-apron rabbit behind her shoulder. Hard cut at 3.46s.\n3.46-5.58s (Clean medium-wide white cube group choreography — zero camera rigs): Hard cut to a bright medium-wide view inside {{room}}'s seamless white pixel-cherry room (completely omit all camera tripods and overhead lighting trusses seen in {{guide2}}; NEVER start tiny in the far background or shrink-then-enlarge inside a frozen room—start the very first frame at 3.46s immediately at locked 55-65% hero medium-wide performer height on clean graphic white walls and semi-matte white floor). {{selfie}} center wearing {{outfit}} (white camisole + bright red polka-dot mini skirt + white lace tights + brown boots, keeping calm, open, bright eyes with zero excessive blinking or squinting) dances centered alongside all 7 {{rabbit}} red-apron rabbits while pixel-mosaic cherries float across the walls. Hard cut at 5.58s.\n5.58-8.12s (Medium-wide upbeat bounce & hip sway): Hard cut to medium-wide choreography in {{room}}'s luminous white room as {{selfie}} wearing {{outfit}} (white camisole + red polka-dot mini skirt + lace tights + brown boots, calm open bright eyes with zero rapid blinking) leads all 7 {{rabbit}} red-apron rabbits through crisp hip sways and rhythmic steps. Hard cut at 8.12s.\n8.12-9.96s (Dynamic high-angle orbital push-in): Hard cut to an energetic pushing-in camera gliding past the flanking {{rabbit}} red-apron rabbits straight toward {{selfie}}—explicitly wearing {{outfit}}'s white ruched camisole tank with thin straps and vivid red scalloped lace trim (NEVER pink, NEVER {{selfie}}'s original top!)—brightly front-lit with clear, steady open eyes and singing cheerfully toward camera with floating pixel cherries drifting behind. Hard cut at 9.96s.\n9.96-11.50s (Wide joyful dip & arms-raised jump): Hard cut to medium-wide symmetrical room framing (~55-65% dancer height) as {{selfie}} wearing {{outfit}} (white camisole + red polka-dot mini skirt + white lace tights + brown boots, calm open bright eyes with zero squinting or rapid blinking) and all 7 {{rabbit}} red-apron rabbits dip playfully and jump throwing both arms overhead inside {{room}}'s pixel-cherry cube. Hard cut at 11.50s.\n11.50-13.00s (Consistent bright ending close-up wink): Hard cut to a crisp front-lit close-up of {{selfie}} (exact facial identity, natural skin texture, and exact hairstyle/parting/forehead visibility faithful to {{selfie}}, wearing {{outfit}}'s white camisole with red lace trim) against {{room}}'s bone-white wall with a floating pixel-mosaic cherry behind her as she sings, points playfully, smiles, and gives one brief clean single-eye wink (no repeated blinking). Hard cut at 13.00s.\n13.00-14.00s (Clean white matte tabletop silver service bell finale): Hard cut to a crisp macro close-up of a polished metallic silver desk service bell resting cleanly on a bright white matte tabletop inside {{room}}'s white pixel-cherry aesthetic as a gentle hand enters from top right to tap the silver button with soft-focus crimson pixel cherries drifting in the luminous white background.\n\n[Exclusions]\nNo black background, no pitch-black backdrop, no dark shadowed wall, no dim dark room in 0.00-3.46s, no horror shadow, No miniature rabbit figurine perched on {{selfie}}'s shoulder or collar, no excessive rapid blinking, no repeated fluttering eyelids, no squeezed-shut or squinting eyes in wide shots, no ivory off-shoulder knit sweater, no cream knit top, no dusty-pink lace slip top, no pink camisole, no plain white long skirt, no forced bangs if absent from {{selfie}}, no invented facial moles or marks absent from {{selfie}}, no copied {{guide2}} clay forehead bangs or beret, no tiny distant ant-sized figures, no shrinking to distant background followed by figure enlargement, no frozen-wall zoom-in scale pop, no dark backlit face silhouettes, no visible LED panel bezels, no black grid lines, no camera tripods, no film crew gear, no overhead stage trusses, no studio spotlights, no grey clay texture, no clay mannequin skin, no grey striped tunnel, no beret or hat on the lead woman, no human backup dancers, no yellow shoulder bag on the rabbits, no brown fringe bag, no necklaces, no arm-warmers, no chest logo text, no blurry 3D fruit, no text, no subtitles, no watermarks.\n\nTemplate styling:\n- Taken from the photo: the hairstyle.\n- Taken from the photo: the makeup.",
+        "params": {
+          "aspect": "16:9",
+          "duration": 14,
+          "resolution": "720p"
+        }
+      }
+    ],
+    "output": {
+      "segments": [
+        {
+          "from": "part1",
+          "startSeconds": 0,
+          "endSeconds": 8.96
+        },
+        {
+          "from": "part2",
+          "startSeconds": 0,
+          "endSeconds": 13.48
+        }
+      ],
+      "audio": "master_audio"
+    }
+  }
+}

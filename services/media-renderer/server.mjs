@@ -174,7 +174,8 @@ async function handleMotionRender(body, workDir) {
   }
 
   const aspect = body.aspect || '9:16';
-  const { width, height } = targetDimensionsForAspect(aspect);
+  const outputResolution = body.outputResolution === '720p' ? '720p' : '1080p';
+  const { width, height } = targetDimensionsForAspect(aspect, outputResolution);
   let motionOverlayPath = null;
   let rendererUsed = 'cloud_run';
   if (body.htmlComposition && String(body.htmlComposition).trim()) {
@@ -199,9 +200,11 @@ async function handleMotionRender(body, workDir) {
     overlayEntries,
     bgmPath,
     bgmVolume: Number(body.bgm?.volume ?? 0.35),
+    bgmStartSec: Number(body.bgm?.startSec ?? 0),
     motionOverlayPath,
     subtitleFiles,
     aspect,
+    outputResolution,
     fps: body.fps === 24 ? 24 : 30,
     letterboxBlack: body.letterboxBlack !== false,
     audioLoudness: body.audioLoudness || 'reels_music_9lufs',

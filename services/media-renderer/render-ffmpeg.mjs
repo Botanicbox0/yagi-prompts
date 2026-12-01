@@ -19,15 +19,23 @@ const execFileAsync = promisify(execFile);
 export const FFMPEG_BIN = process.env.FFMPEG_BIN || 'ffmpeg';
 export const FFPROBE_BIN = process.env.FFPROBE_BIN || 'ffprobe';
 
-const ASPECT_DIMENSIONS = {
+const ASPECT_DIMENSIONS_1080 = {
   '9:16': { width: 1080, height: 1920 },
   '16:9': { width: 1920, height: 1080 },
   '4:5': { width: 1080, height: 1350 },
   '1:1': { width: 1080, height: 1080 },
 };
 
-export function targetDimensionsForAspect(aspect = '9:16') {
-  return ASPECT_DIMENSIONS[aspect] ?? ASPECT_DIMENSIONS['9:16'];
+const ASPECT_DIMENSIONS_720 = {
+  '9:16': { width: 720, height: 1280 },
+  '16:9': { width: 1280, height: 720 },
+  '4:5': { width: 720, height: 900 },
+  '1:1': { width: 720, height: 720 },
+};
+
+export function targetDimensionsForAspect(aspect = '9:16', outputResolution = '1080p') {
+  const table = outputResolution === '720p' ? ASPECT_DIMENSIONS_720 : ASPECT_DIMENSIONS_1080;
+  return table[aspect] ?? table['9:16'];
 }
 
 export function computeSafeZone(width, height) {
@@ -273,16 +281,18 @@ export function buildMotionTimelineFfmpegArgs(options) {
     overlayEntries = [],
     bgmPath = null,
     bgmVolume = 0.35,
+    bgmStartSec = 0,
     motionOverlayPath = null,
     subtitleFiles = [],
     aspect = '9:16',
+    outputResolution = '1080p',
     fps = 30,
     letterboxBlack = true,
     audioLoudness = 'reels_music_9lufs',
     outputPath,
   } = options;
 
-  const { width, height } = targetDimensionsForAspect(aspect);
+  const { width, height } = targetDimensionsForAspect(aspect, outputResolution);
   const args = ['-y'];
   let idx = 0;
   for (const clip of clipEntries) {
@@ -319,6 +329,10 @@ export function buildMotionTimelineFfmpegArgs(options) {
 
   let bgmIdx = null;
   if (bgmPath) {
+    const startSec = Number.isFinite(Number(bgmStartSec)) && Number(bgmStartSec) > 0 ? Number(bgmStartSec) : 0;
+    if (startSec > 0) {
+      args.push('-ss', String(startSec));
+    }
     args.push('-stream_loop', '-1', '-t', String(totalSec), '-i', bgmPath);
     bgmIdx = idx++;
   }
@@ -327,10 +341,14 @@ export function buildMotionTimelineFfmpegArgs(options) {
   const bgColor = letterboxBlack !== false ? '#000000' : '#0B0C0E';
   const vLabels = [];
   const aLabels = [];
+  const hasAudibleClip = clipEntries.some((clip) => clip.hasAudio && !clip.muted && clip.volume > 0);
+  const buildClipAudio = hasAudibleClip || bgmIdx === null;
 
   if (clipEntries.length === 0) {
     chains.push(`color=c=${bgColor}:s=${width}x${height}:r=${fps}:d=${totalSec.toFixed(3)},setsar=1[v_concat]`);
-    chains.push(`anullsrc=r=48000:cl=stereo,atrim=0:${totalSec.toFixed(3)}[a_clips]`);
+    if (buildClipAudio) {
+      chains.push(`anullsrc=r=48000:cl=stereo,atrim=0:${totalSec.toFixed(3)}[a_clips]`);
+    }
   } else {
     for (let i = 0; i < clipEntries.length; i += 1) {
       const clip = clipEntries[i];
@@ -339,20 +357,24 @@ export function buildMotionTimelineFfmpegArgs(options) {
         `[${clip.inputIdx}:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=${bgColor},setsar=1[${vl}]`,
       );
       vLabels.push(`[${vl}]`);
-      const dur = Math.max(0.1, clip.trimEndSec - clip.trimStartSec);
-      if (clip.hasAudio && !clip.muted && clip.volume > 0) {
-        const al = `ac${i}`;
-        chains.push(`[${clip.inputIdx}:a]aresample=48000,volume=${clip.volume.toFixed(2)},apad,atrim=0:${dur.toFixed(3)}[${al}]`);
-        aLabels.push(`[${al}]`);
-      } else {
-        const al = `as${i}`;
-        chains.push(`anullsrc=r=48000:cl=stereo,atrim=0:${dur.toFixed(3)}[${al}]`);
-        aLabels.push(`[${al}]`);
+      if (buildClipAudio) {
+        const dur = Math.max(0.1, clip.trimEndSec - clip.trimStartSec);
+        if (clip.hasAudio && !clip.muted && clip.volume > 0) {
+          const al = `ac${i}`;
+          chains.push(`[${clip.inputIdx}:a]aresample=48000,volume=${clip.volume.toFixed(2)},apad,atrim=0:${dur.toFixed(3)}[${al}]`);
+          aLabels.push(`[${al}]`);
+        } else {
+          const al = `as${i}`;
+          chains.push(`anullsrc=r=48000:cl=stereo,atrim=0:${dur.toFixed(3)}[${al}]`);
+          aLabels.push(`[${al}]`);
+        }
       }
     }
 
     chains.push(`${vLabels.join('')}concat=n=${clipEntries.length}:v=1:a=0[v_concat]`);
-  chains.push(`${aLabels.join('')}concat=n=${clipEntries.length}:v=0:a=1[a_clips]`);
+    if (buildClipAudio) {
+      chains.push(`${aLabels.join('')}concat=n=${clipEntries.length}:v=0:a=1[a_clips]`);
+    }
   }
   let currentV = 'v_concat';
 
@@ -389,11 +411,14 @@ export function buildMotionTimelineFfmpegArgs(options) {
   let currentA = 'a_clips';
   if (bgmIdx !== null) {
     chains.push(`[${bgmIdx}:a]aresample=48000,volume=${Math.max(0, Math.min(1, bgmVolume)).toFixed(2)}[a_bgm]`);
-    chains.push(`[${currentA}][a_bgm]amix=inputs=2:duration=first:dropout_transition=2[a_mix]`);
-    currentA = 'a_mix';
+    if (buildClipAudio) {
+      chains.push(`[${currentA}][a_bgm]amix=inputs=2:duration=first:dropout_transition=2[a_mix]`);
+      currentA = 'a_mix';
+    } else {
+      currentA = 'a_bgm';
+    }
   }
-  const hasRealAudio =
-    bgmIdx !== null || clipEntries.some((clip) => clip.hasAudio && !clip.muted && clip.volume > 0);
+  const hasRealAudio = bgmIdx !== null || hasAudibleClip;
   const loud = hasRealAudio ? buildLoudnessFilter(audioLoudness) : null;
   if (loud) {
     chains.push(`[${currentA}]${loud}[a_out]`);

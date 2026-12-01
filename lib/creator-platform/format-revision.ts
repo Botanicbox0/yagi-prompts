@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { toTemplateCast } from '@/lib/prompts/schemas';
 import { RecipePricingError, quoteRecipeBase, quoteRecipeByResolution } from '@/lib/recipes/pricing';
-import { MAX_STEP_PROMPT_CHARS, legacyPromptText, parseRecipe, type Recipe } from '@/lib/recipes/schema';
+import { MAX_STEP_PROMPT_CHARS, legacyPromptText, outputSteps, parseRecipe, type Recipe } from '@/lib/recipes/schema';
 import { templateCardStyling, templateCompileSource } from '@/lib/template-director/compile-prompts';
 import { checkLockBlock, lockBlockRefusalDetail } from '@/lib/template-director/locks';
 import { checkStylingBlock, stylingBlockRefusalDetail } from '@/lib/template-director/styling';
@@ -465,7 +465,7 @@ export async function loadFormatRevisionView(sql: SqlRunner, templateId: string)
   if (!row || row.status !== 'accepted' || row.payout !== 'company' || !isPlainObject(row.recipe)) return null;
   const checked = parseRecipe(row.recipe, { studio: true });
   if (!checked.ok) return null;
-  const outputs = new Set('from' in checked.recipe.output ? [checked.recipe.output.from] : checked.recipe.output.frames);
+  const outputs = new Set(outputSteps(checked.recipe));
   const rawSteps = Array.isArray(row.recipe.steps) ? row.recipe.steps : [];
   const steps = rawSteps.flatMap((step) =>
     isPlainObject(step) && typeof step.id === 'string' && outputs.has(step.id) && typeof step.prompt === 'string'

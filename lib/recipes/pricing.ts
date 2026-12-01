@@ -61,7 +61,20 @@ export function stepCosts(recipe: Recipe): StepCost[] {
     if (step.kind === 'video') {
       if (!isVideoEngine(step.engine)) throw new RecipePricingError('unknown_engine', step.id, step.engine);
       const { model, seconds } = videoModelForEngine(step.engine, step.params.duration);
-      const quote = quoteVideo({ model, resolution: step.params.resolution, seconds, aspect: step.params.aspect });
+      const referenceVideoSeconds = step.inputs.reduce((sum, inputName) => {
+        const slot = recipe.slots[inputName];
+        if (slot?.source === 'creator' && slot.kind === 'video') {
+          return sum + (slot.durationSeconds ?? step.params.duration);
+        }
+        return sum;
+      }, 0);
+      const quote = quoteVideo({
+        model,
+        resolution: step.params.resolution,
+        seconds,
+        aspect: step.params.aspect,
+        ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
+      });
       if (quote === null) throw new RecipePricingError('unquotable_step', step.id, step.engine);
       return { step: step.id, providerUsd: quote.providerUsd };
     }

@@ -308,6 +308,28 @@ export async function markRenderRunningWithTask(sql: SqlRunner, id: string, args
   await sql.query(`update render_jobs set provider = $2, provider_task_id = $3 where id = $1`, [id, args.provider, args.taskId]);
 }
 
+/**
+ * Multi-step video recipes: atomically returns a finished step's running job back to the queue
+ * without spending an attempt, so only the winning poll dispatches the next video step.
+ */
+export async function advanceRenderVideoStep(sql: SqlRunner, id: string, finishedTaskId: string): Promise<boolean> {
+  const { rows } = await sql.query<{ id: string }>(
+    `update render_jobs
+        set status = 'queued',
+            claimed_at = null,
+            provider_task_id = null,
+            attempts = greatest(attempts - 1, 0),
+            error_code = null,
+            error_message = null
+      where id = $1
+        and status = 'running'
+        and provider_task_id = $2
+      returning id`,
+    [id, finishedTaskId],
+  );
+  return rows.length > 0;
+}
+
 export interface MarkSucceededArgs {
   resultKey: string;
   resultMime: string;
