@@ -875,6 +875,7 @@ function sanitizeOverlayFrameV2(raw: unknown): Record<string, unknown> | undefin
     fps: block.fps,
     trackIndex: block.trackIndex,
     ...(typeof block.trackId === 'string' && block.trackId !== '' ? { trackId: block.trackId } : {}),
+    ...(block.trackMuted === true ? { trackMuted: true } : {}),
     startFrame: block.startFrame,
     link,
     inFrame: block.inFrame,
@@ -932,15 +933,94 @@ export function normalizeOverlayClip(overlay: ComposeOverlayClip): ComposeOverla
   return base;
 }
 
+function sanitizeAudioFrameV2(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const block = raw as Record<string, unknown>;
+  const isInt = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min;
+  const isFin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  if (
+    !isInt(block.fps, 1) ||
+    !isInt(block.trackIndex, 0) ||
+    !isInt(block.startFrame, 0) ||
+    !isInt(block.inFrame, 0) ||
+    !isInt(block.phase, 0) ||
+    !isInt(block.frames, 1) ||
+    !isInt(block.speedNum, 1) ||
+    !isInt(block.speedDen, 1) ||
+    block.phase >= block.speedDen ||
+    !isFin(block.sourceFps) ||
+    block.sourceFps <= 0 ||
+    !isInt(block.sourceFrames, 1) ||
+    typeof block.srcUrl !== 'string' ||
+    !isFin(block.durationSec) ||
+    block.durationSec <= 0 ||
+    !isFin(block.volume) ||
+    block.volume < 0 ||
+    block.volume > 1 ||
+    typeof block.muted !== 'boolean' ||
+    (block.origin !== 'audio' && block.origin !== 'extracted')
+  ) {
+    return undefined;
+  }
+  const mirror = block.mirror as Record<string, unknown> | undefined;
+  if (!mirror || typeof mirror !== 'object' || !isFin(mirror.startSec) || !isFin(mirror.durationSec)) return undefined;
+  let link: { clipId: string; sourceFrame: number } | null = null;
+  if (block.link !== null && block.link !== undefined) {
+    if (typeof block.link !== 'object' || Array.isArray(block.link)) return undefined;
+    const rawLink = block.link as Record<string, unknown>;
+    if (typeof rawLink.clipId !== 'string' || rawLink.clipId === '' || !isInt(rawLink.sourceFrame, 0)) return undefined;
+    link = { clipId: rawLink.clipId, sourceFrame: rawLink.sourceFrame };
+  }
+  const out: Record<string, unknown> = {
+    fps: block.fps,
+    trackIndex: block.trackIndex,
+    ...(typeof block.trackId === 'string' && block.trackId !== '' ? { trackId: block.trackId } : {}),
+    ...(block.trackMuted === true ? { trackMuted: true } : {}),
+    startFrame: block.startFrame,
+    link,
+    inFrame: block.inFrame,
+    phase: block.phase,
+    frames: block.frames,
+    speedNum: block.speedNum,
+    speedDen: block.speedDen,
+    sourceFps: block.sourceFps,
+    sourceFrames: block.sourceFrames,
+    srcUrl: block.srcUrl,
+    durationSec: block.durationSec,
+    volume: block.volume,
+    muted: block.muted,
+    origin: block.origin,
+    ...(typeof block.outputId === 'string' && block.outputId !== '' ? { outputId: block.outputId } : {}),
+    mirror: { startSec: mirror.startSec, durationSec: mirror.durationSec },
+  };
+  if (block.mediaSpan && typeof block.mediaSpan === 'object' && !Array.isArray(block.mediaSpan)) {
+    const ms = block.mediaSpan as Record<string, unknown>;
+    if (isInt(ms.num, 1) && isInt(ms.den, 1)) out.mediaSpan = { num: ms.num, den: ms.den };
+  }
+  if (block.speedCurve !== undefined && isValidSpeedCurve(block.speedCurve)) {
+    out.speedCurve = cloneValidOverlaySpeedCurve(block.speedCurve);
+  }
+  return out;
+}
+
 /** Clamps one sound effect's timing and volume (shared by patches, local storage and server saves). */
 export function normalizeSfxClip(sfx: ComposeSfxClip): ComposeSfxClip {
-  return {
+  const rawWithBlock = sfx as ComposeSfxClip & { frameV2?: unknown };
+  const hasBlockKey = 'frameV2' in rawWithBlock;
+  const cleanBlock = hasBlockKey ? sanitizeAudioFrameV2(rawWithBlock.frameV2) : undefined;
+  const maxDurationSec = cleanBlock ? COMPOSE_SOURCE_MAX_SEC : 60;
+  const base: ComposeSfxClip & { frameV2?: unknown } = {
     ...sfx,
     label: sfx.label.trim().slice(0, 80) || 'SFX',
     startSec: clamp(roundTenths(sfx.startSec), 0, 3600),
-    durationSec: clamp(roundTenths(sfx.durationSec), 0.2, 60),
+    durationSec: clamp(roundTenths(sfx.durationSec), 0.2, maxDurationSec),
     volume: clamp(roundHundredths(sfx.volume), 0, 1),
   };
+  if (hasBlockKey) {
+    if (cleanBlock) base.frameV2 = cleanBlock;
+    else delete base.frameV2;
+  }
+  return base;
 }
 
 export function applyTimelinePatches(

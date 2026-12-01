@@ -10,6 +10,7 @@
  */
 import type { ComposeAspect } from '@/lib/brand-studio/compose/timeline';
 import { filmFrames, frameStateAt, type FrameCaption, type FrameSequence } from './frames';
+import { allAudioClips } from './audio-tracks';
 import { allOverlayClips, reconcileLinkedOverlays } from './tracks';
 
 export const EDITOR_WORKSPACES = ['cut', 'color', 'sound', 'captions'] as const;
@@ -201,6 +202,7 @@ export function settleScope(
   const validIds = new Set<string>([
     ...sequence.clips.map((clip) => clip.id),
     ...allOverlayClips(sequence).map((clip) => clip.id),
+    ...allAudioClips(sequence).map((clip) => clip.id),
   ]);
   const alive = selection.filter((id) => validIds.has(id));
   return { mode: mode === 'selected' && alive.length === 0 ? 'all' : mode, selection: alive };

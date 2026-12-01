@@ -11,11 +11,12 @@
  */
 import type { ComposeCaption, ComposeClip, ComposeOverlayClip, ComposerProject } from '@/lib/brand-studio/compose/timeline';
 import type { TimingAnswer } from './container';
+import { audioTracksOf } from './audio-tracks';
 import { filmFrames, frameStateAt, spansOf, totalFrames, type FrameClip, type FrameSequence } from './frames';
 import { overlayFrames, type CutAnchor } from './cut-anchor';
 import { isNeutral, type EditorDoc } from './model';
 import { cloneSpeedCurve, curveAverageSpeed, curveStartMedia } from './speed-curve';
-import { lineageOf } from './stored';
+import { audioFrameBlockOf, lineageOf } from './stored';
 
 /** Sound is mixed and written at this rate. */
 export const EXPORT_SAMPLE_RATE = 48_000;
@@ -198,7 +199,7 @@ export function audioPlan(sequence: FrameSequence, sampleRate = EXPORT_SAMPLE_RA
       sampleCount: next - starts[index]!,
       sourceOffsetSec: clip.speedCurve ? curveStartMedia(clip.speedCurve) / sequence.fps : (clip.inFrame + clip.phase / clip.speedDen) / sequence.fps,
       rate: clip.speedCurve ? curveAverageSpeed(clip.speedCurve) : clip.speedNum / clip.speedDen,
-      gain: clip.muted ? 0 : clip.volume,
+      gain: sequence.mainMuted || clip.muted ? 0 : clip.volume,
     };
     if (clip.speedCurve) {
       base.curve = cloneSpeedCurve(clip.speedCurve);
@@ -207,6 +208,39 @@ export function audioPlan(sequence: FrameSequence, sampleRate = EXPORT_SAMPLE_RA
     }
     return base;
   });
+  return { sampleRate, totalSamples, segments };
+}
+
+/** Separate audio tracks below main: sample-exact segments clamped to the exported video length. */
+export function audioTrackPlan(sequence: FrameSequence, sampleRate = EXPORT_SAMPLE_RATE): AudioPlan {
+  const totalSamples = filmSampleCount(sequence, sampleRate);
+  const totalFilmFrames = filmFrames(sequence);
+  const segments: AudioSegment[] = [];
+  for (const track of audioTracksOf(sequence)) {
+    for (const clip of track.clips) {
+      if (clip.startFrame >= totalFilmFrames) continue;
+      const startSample = Math.min(totalSamples, Math.round((clip.startFrame * sampleRate) / sequence.fps));
+      const endFrame = Math.min(totalFilmFrames, clip.startFrame + clip.frames);
+      const endSample = Math.min(totalSamples, Math.round((endFrame * sampleRate) / sequence.fps));
+      const sampleCount = endSample - startSample;
+      if (sampleCount <= 0) continue;
+      const segment: AudioSegment = {
+        clipId: clip.id,
+        srcUrl: clip.srcUrl,
+        startSample,
+        sampleCount,
+        sourceOffsetSec: clip.speedCurve ? curveStartMedia(clip.speedCurve) / sequence.fps : (clip.inFrame + clip.phase / clip.speedDen) / sequence.fps,
+        rate: clip.speedCurve ? curveAverageSpeed(clip.speedCurve) : clip.speedNum / clip.speedDen,
+        gain: track.muted || clip.muted ? 0 : clip.volume,
+      };
+      if (clip.speedCurve) {
+        segment.curve = cloneSpeedCurve(clip.speedCurve);
+        segment.fps = sequence.fps;
+        segment.frameCount = clip.frames;
+      }
+      segments.push(segment);
+    }
+  }
   return { sampleRate, totalSamples, segments };
 }
 
@@ -394,9 +428,18 @@ export function soundReads(sequence: FrameSequence, extras?: ComposerProject | n
   const add = (url: string | null | undefined) => {
     if (url && !urls.includes(url)) urls.push(url);
   };
-  for (const clip of sequence.clips) if (!clip.muted && clip.volume > 0 && !noSoundTrack.has(clip.srcUrl)) add(clip.srcUrl);
+  if (!sequence.mainMuted) {
+    for (const clip of sequence.clips) if (!clip.muted && clip.volume > 0 && !noSoundTrack.has(clip.srcUrl)) add(clip.srcUrl);
+  }
+  const totalFilmFrames = filmFrames(sequence);
+  for (const track of audioTracksOf(sequence)) {
+    if (track.muted) continue;
+    for (const clip of track.clips) {
+      if (!clip.muted && clip.volume > 0 && clip.startFrame < totalFilmFrames && !noSoundTrack.has(clip.srcUrl)) add(clip.srcUrl);
+    }
+  }
   if (extras?.bgm && extras.bgm.volume > 0) add(extras.bgm.srcUrl);
-  for (const sfx of extras?.sfxClips ?? []) if (sfx.volume > 0) add(sfx.srcUrl);
+  for (const sfx of extras?.sfxClips ?? []) if (audioFrameBlockOf(sfx) === null && sfx.volume > 0) add(sfx.srcUrl);
   return urls;
 }
 

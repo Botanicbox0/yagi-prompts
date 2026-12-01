@@ -4,8 +4,8 @@ import { filmFrames, frameStateAt, spansOf, totalFrames, type FrameSequence } fr
 import { frameGaps, previewSound, soundLeftSec, soundMarginSec, type PreviewSound } from '@/lib/brand-studio/editor-v2/preview-sound';
 import { curveSpeedAt, curveStartMedia, curveTimeAt, curveTotalSpanMedia } from '@/lib/brand-studio/editor-v2/speed-curve';
 
-export function disablePitchPreservation(video: HTMLVideoElement): void {
-  const media = video as HTMLVideoElement & {
+export function disablePitchPreservation(video: HTMLMediaElement): void {
+  const media = video as HTMLMediaElement & {
     preservesPitch?: boolean;
     mozPreservesPitch?: boolean;
     webkitPreservesPitch?: boolean;
@@ -146,7 +146,7 @@ export function playForward(video: HTMLVideoElement, latest: { readonly current:
           replay: hold !== null,
           cutChange: soundLeftSec(current.clips, active.index, video.currentTime * current.fps + 1e-6, current.fps, rate, shift) < soundMarginSec(gaps.longestSec()),
           volume: playing.volume,
-          muted: playing.muted,
+          muted: Boolean(current.mainMuted) || playing.muted,
           shifted: Math.abs(shift(playing.id)) > 1e-9,
           rate: video.playbackRate,
           soundTrack: latest.current.soundTrack(playing.srcUrl),

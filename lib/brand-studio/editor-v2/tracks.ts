@@ -14,6 +14,7 @@
  * Pure: no DOM, no network, no storage.
  */
 import { MAX_COMPOSE_OVERLAYS } from '@/lib/brand-studio/compose/timeline';
+import { audioSnapEdges } from './audio-tracks';
 import {
   clipFrameAt,
   clipMaxFrames,
@@ -107,6 +108,8 @@ export interface OverlayTrack {
   id: string;
   /** Sorted by `startFrame`, strictly non-overlapping half-open intervals `[startFrame, startFrame + frames)`. */
   clips: OverlayClip[];
+  /** Whole-track mute toggle (omitted when unmuted). */
+  muted?: boolean;
 }
 
 export interface ActiveOverlayLayer {
@@ -259,7 +262,9 @@ export function p5ResolveOccupiedOverlayDrop(
 // observed (A5, A11, C11)
 /** P6. An empty overlay track disappears at once after every command. */
 export function p6PruneEmptyOverlayTracks(tracks: readonly OverlayTrack[]): OverlayTrack[] {
-  return tracks.filter((track) => track.clips.length > 0);
+  return tracks
+    .filter((track) => track.clips.length > 0)
+    .map((track) => (track.muted ? { id: track.id, clips: track.clips, muted: true } : { id: track.id, clips: track.clips }));
 }
 
 // observed (B3, B4, B6, C10)
@@ -545,6 +550,9 @@ export function collectSnapTargets(
       targets.add(clip.startFrame + clip.frames);
     }
   }
+  for (const edge of audioSnapEdges(seq)) {
+    targets.add(edge);
+  }
   return [...targets].sort((a, b) => a - b);
 }
 
@@ -660,7 +668,11 @@ export function reconcileLinkedOverlays(
   let deletedCount = 0;
   let anyChanged = false;
 
-  const placedTracks: OverlayTrack[] = sourceTracks.map((t) => ({ id: t.id, clips: [] }));
+  const placedTracks: OverlayTrack[] = sourceTracks.map((t) => ({
+    id: t.id,
+    clips: [],
+    ...(t.muted ? { muted: true } : {}),
+  }));
   const deferredCollisions: Array<{ preferredTrackIndex: number; clip: OverlayClip }> = [];
 
   for (let t = 0; t < sourceTracks.length; t += 1) {

@@ -21,6 +21,7 @@ import { resolveChatFilmId } from './chat-store';
 import type { ChatUploadClient, ChatUploadErrorCopy } from './chat-upload';
 import type { MeasuredMedia } from '@/components/brand-studio/api';
 import type { StudioAssetKind } from '@/lib/brand-studio/contracts';
+import type { EditorAudioSource } from '@/lib/brand-studio/editor-v2/sources';
 import { ExportShareHost, shareWindowOpen, type ExportKeepCopy } from './export-keep';
 import { ExportSheet } from './export-sheet';
 import { EditorIcon } from './icons';
@@ -108,6 +109,12 @@ export interface EditorV2Props {
   tracksOpen?: boolean;
   /** Dedicated parallel tracks draft dictionary (slice E-T). Passed only when `tracksOpen` is true. */
   tracksCopy?: StudioEditorTracksCopy | null;
+  /** Organization audio assets for separate audio tracks (passed only when `tracksOpen` is true). */
+  audioSources?: readonly EditorAudioSource[];
+  /** Studio upload error dictionary for local audio upload (passed only when `tracksOpen` is true). */
+  audioUploadCopy?: ChatUploadErrorCopy | null;
+  audioUploadClient?: ChatUploadClient;
+  audioUploadMeasure?: (file: Blob, kind: StudioAssetKind) => Promise<MeasuredMedia>;
 }
 
 /**
@@ -121,7 +128,7 @@ export interface EditorV2Props {
  * the cuts back (V1). Only cutting is real there; colour, sound and captions are locked and say so.
  * Without it, it runs the sample film and keeps everything in memory.
  */
-export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath = null, autoDownload = true, real, keep = null, spine = null, nonce, realChat = null, chatCopy = null, tracksOpen = false, tracksCopy = null }: EditorV2Props) {
+export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath = null, autoDownload = true, real, keep = null, spine = null, nonce, realChat = null, chatCopy = null, tracksOpen = false, tracksCopy = null, audioSources, audioUploadCopy = null, audioUploadClient, audioUploadMeasure }: EditorV2Props) {
   const spineCtx = useProjectSpine();
   const spineOpen = real ? (spineCtx?.open ?? spine?.open ?? undefined) : undefined;
   const spineActive = Boolean(spineOpen);
@@ -134,7 +141,17 @@ export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath
     initialWorkspace,
     defaultAssistDock: chatOpen ? 'side' : 'bar',
     locale,
-    ...(tracksActive ? { tracksOpen: true, tracksCopy } : {}),
+    ...(tracksActive
+      ? {
+          tracksOpen: true,
+          tracksCopy,
+          audioSources,
+          audioUploadCopy: audioUploadCopy ?? realChat?.uploadCopy ?? null,
+          audioUploadClient: audioUploadClient ?? realChat?.uploadClient,
+          audioUploadMeasure: audioUploadMeasure ?? realChat?.uploadMeasure,
+          brandProjectId: openBrandProjectId ?? null,
+        }
+      : {}),
   });
   const playheadBusRef = useRef<PlayheadBus | null>(null);
   if (!playheadBusRef.current) playheadBusRef.current = createPlayheadBus(api.playhead);

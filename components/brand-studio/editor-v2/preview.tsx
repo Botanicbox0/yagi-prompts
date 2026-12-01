@@ -7,7 +7,15 @@ import { cssFilterForColorGrade } from '@/lib/brand-studio/compose/color-grade';
 import { COMPOSE_DIMENSIONS, activeColorGradeForFrame, toColorGradeSpec } from '@/lib/brand-studio/compose/timeline';
 import { imageOverlaysAt, soundShiftSec, storedCutFor } from '@/lib/brand-studio/editor-v2/export-plan';
 import { CURRENT_EXPORT_BACKGROUND, currentExportFrame } from '@/lib/brand-studio/editor-v2/framing';
-import { clipFrameAt, clipSpeedAt, formatTimecode } from '@/lib/brand-studio/editor-v2/frames';
+import { clipFrameAt, clipMediaPosAt, clipSpeedAt, formatTimecode, type FrameClip } from '@/lib/brand-studio/editor-v2/frames';
+import {
+  EMPTY_AUDIO_TRACKS,
+  activeAudioClipsAt,
+  audioTrackNearFrame,
+  audioTracksOf,
+  type ActiveAudioClip,
+  type AudioTrackClip,
+} from '@/lib/brand-studio/editor-v2/audio-tracks';
 import { DEFAULT_REFRAME, gradeMatrix, isNeutral } from '@/lib/brand-studio/editor-v2/model';
 import { previewSound } from '@/lib/brand-studio/editor-v2/preview-sound';
 import { formatBinding } from '@/lib/brand-studio/editor-v2/shortcuts';
@@ -68,9 +76,206 @@ const EMPTY_ACTIVE_OVERLAYS: readonly ActiveOverlayLayer[] = [];
 const EMPTY_MOUNTED_OVERLAYS: ReadonlyArray<{
   trackId: string;
   trackIndex: number;
+  trackMuted: boolean;
   nearClip: OverlayClip;
   activeLayer: ActiveOverlayLayer | null;
 }> = [];
+const EMPTY_ACTIVE_AUDIO: readonly ActiveAudioClip[] = [];
+const EMPTY_MOUNTED_AUDIO: ReadonlyArray<{
+  trackId: string;
+  trackIndex: number;
+  trackMuted: boolean;
+  nearClip: AudioTrackClip;
+  activeLayer: ActiveAudioClip | null;
+}> = [];
+
+function releaseAudioElement(audio: HTMLAudioElement): void {
+  audio.muted = true;
+  audio.pause?.();
+  audio.removeAttribute('src');
+  delete audio.dataset.src;
+  if (typeof audio.load === 'function') audio.load();
+}
+
+/**
+ * Synchronized `<audio>` playback element for one separate audio track below main.
+ */
+function AudioTrackLayer({
+  trackId,
+  trackIndex,
+  trackMuted,
+  nearClip,
+  activeLayer,
+  fps,
+  rate,
+  unmuteHandlersRef,
+  onSoundBlocked,
+}: {
+  trackId: string;
+  trackIndex: number;
+  trackMuted: boolean;
+  nearClip: AudioTrackClip;
+  activeLayer: ActiveAudioClip | null;
+  fps: number;
+  rate: number;
+  unmuteHandlersRef: MutableRefObject<Map<string, () => void>>;
+  onSoundBlocked: (key: string, blocked: boolean) => void;
+}) {
+  const ref = useRef<HTMLAudioElement | null>(null);
+  const soundRefusedRef = useRef(false);
+  const prevClipIdRef = useRef<string | null>(null);
+  const activeClip = activeLayer?.clip ?? null;
+  const activeClipId = activeClip?.id ?? null;
+  const activeSrc = activeClip?.srcUrl ?? null;
+  const activeSeekSec = activeLayer?.seekSec ?? 0;
+  const activeOffset = activeLayer?.offset ?? 0;
+  const activeVolume = activeClip?.volume ?? 1;
+  const activeMuted = Boolean(trackMuted) || Boolean(activeClip?.muted);
+  const activeClipRef = useRef(activeClip);
+  activeClipRef.current = activeClip;
+  const trackMutedRef = useRef(trackMuted);
+  trackMutedRef.current = trackMuted;
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+
+  const blockKey = `audio:${trackId}`;
+  const nearSrc = nearClip.srcUrl;
+  const nearEntrySec = clipMediaPosAt(nearClip as unknown as FrameClip, 0) / fps;
+  const src = activeSrc ?? nearSrc;
+  const seekSec = activeLayer ? activeSeekSec : nearEntrySec;
+
+  const ensureSrc = (audio: HTMLAudioElement, nextSrc: string) => {
+    if (audio.dataset.src === nextSrc) return;
+    if (audio.dataset.src) releaseAudioElement(audio);
+    audio.dataset.src = nextSrc;
+    audio.src = nextSrc;
+  };
+
+  useEffect(() => {
+    const handlers = unmuteHandlersRef.current;
+    handlers.set(blockKey, () => {
+      soundRefusedRef.current = false;
+      onSoundBlocked(blockKey, false);
+      const audio = ref.current;
+      const clipNow = activeClipRef.current;
+      if (!audio || rateRef.current <= 0 || !clipNow || trackMutedRef.current || clipNow.muted || clipNow.volume <= 0) return;
+      audio.muted = false;
+      audio.volume = Math.max(0, Math.min(1, clipNow.volume));
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') {
+        void p.catch(() => {
+          soundRefusedRef.current = true;
+          audio.muted = true;
+          onSoundBlocked(blockKey, true);
+        });
+      }
+    });
+    return () => {
+      handlers.delete(blockKey);
+    };
+  }, [blockKey, unmuteHandlersRef, onSoundBlocked]);
+
+  useEffect(() => {
+    if (rate > 0) return;
+    soundRefusedRef.current = false;
+    const audio = ref.current;
+    if (!audio) return;
+    ensureSrc(audio, src);
+    audio.muted = true;
+    audio.pause?.();
+    onSoundBlocked(blockKey, false);
+    if (!activeLayer) return;
+    const apply = () => {
+      if (Math.abs(audio.currentTime - seekSec) > 0.01) audio.currentTime = seekSec;
+    };
+    if (audio.readyState >= 1) apply();
+    else audio.addEventListener('loadedmetadata', apply, { once: true });
+    return () => {
+      audio.removeEventListener('loadedmetadata', apply);
+    };
+  }, [rate, src, seekSec, activeLayer, blockKey, onSoundBlocked]);
+
+  useEffect(() => {
+    if (rate <= 0) {
+      prevClipIdRef.current = null;
+      return;
+    }
+    const audio = ref.current;
+    if (!audio) return;
+    const clipNow = activeClipRef.current;
+    if (!clipNow || !activeSrc) {
+      prevClipIdRef.current = null;
+      ensureSrc(audio, nearSrc);
+      audio.muted = true;
+      if (!audio.paused) audio.pause?.();
+      if (audio.readyState >= 1 && Math.abs(audio.currentTime - nearEntrySec) > 0.02) {
+        audio.currentTime = nearEntrySec;
+      }
+      onSoundBlocked(blockKey, false);
+      return;
+    }
+    const switchedClip = prevClipIdRef.current !== activeClipId;
+    prevClipIdRef.current = activeClipId;
+    ensureSrc(audio, activeSrc);
+    const clipRate = clipSpeedAt(clipNow as unknown as FrameClip, activeOffset);
+    disablePitchPreservation(audio);
+    audio.playbackRate = Math.max(0.0625, Math.min(16, clipRate * rate));
+    const driftLimit = overlayDriftLimitSec(rate);
+    if (audio.readyState >= 1 && (switchedClip ? Math.abs(audio.currentTime - activeSeekSec) > 0.02 : Math.abs(audio.currentTime - activeSeekSec) > driftLimit)) {
+      audio.currentTime = activeSeekSec;
+    }
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    setElementSound(
+      audio,
+      previewSound({
+        playing: true,
+        gesture: true,
+        refused: soundRefusedRef.current,
+        hidden,
+        seeking: audio.seeking,
+        replay: false,
+        cutChange: false,
+        volume: activeVolume,
+        muted: activeMuted,
+        shifted: false,
+        rate: audio.playbackRate,
+        soundTrack: null,
+      }),
+    );
+    if (!activeMuted && activeVolume > 0 && audio.paused) {
+      const wantedSound = !audio.muted;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        void playPromise.catch(() => {
+          if (wantedSound) {
+            soundRefusedRef.current = true;
+            onSoundBlocked(blockKey, true);
+          }
+          audio.muted = true;
+        });
+      }
+    }
+  }, [rate, activeClipId, activeSrc, activeSeekSec, activeOffset, activeVolume, activeMuted, nearSrc, nearEntrySec, blockKey, onSoundBlocked]);
+
+  useEffect(() => {
+    const audio = ref.current;
+    return () => {
+      soundRefusedRef.current = false;
+      if (audio) releaseAudioElement(audio);
+      onSoundBlocked(blockKey, false);
+    };
+  }, [blockKey, onSoundBlocked]);
+
+  return (
+    <audio
+      ref={ref}
+      muted
+      preload="auto"
+      data-audio-track-player={trackIndex}
+      data-audio-clip-id={activeLayer?.clip.id ?? undefined}
+    />
+  );
+}
 
 /**
  * One stacked `<video>` element for an overlay track with a clip at or near the playhead (C7, S4, S3).
@@ -81,6 +286,7 @@ const EMPTY_MOUNTED_OVERLAYS: ReadonlyArray<{
 function OverlayVideoLayer({
   trackId,
   trackIndex,
+  trackMuted,
   nearClip,
   activeLayer,
   fps,
@@ -91,6 +297,7 @@ function OverlayVideoLayer({
 }: {
   trackId: string;
   trackIndex: number;
+  trackMuted: boolean;
   nearClip: OverlayClip;
   activeLayer: ActiveOverlayLayer | null;
   fps: number;
@@ -108,9 +315,11 @@ function OverlayVideoLayer({
   const activeSeekSec = activeLayer?.seekSec ?? 0;
   const activeOffset = activeLayer?.offset ?? 0;
   const activeVolume = activeClip?.volume ?? 1;
-  const activeMuted = activeClip?.muted ?? false;
+  const activeMuted = Boolean(trackMuted) || Boolean(activeClip?.muted);
   const activeClipRef = useRef(activeClip);
   activeClipRef.current = activeClip;
+  const trackMutedRef = useRef(trackMuted);
+  trackMutedRef.current = trackMuted;
   const rateRef = useRef(rate);
   rateRef.current = rate;
 
@@ -138,7 +347,7 @@ function OverlayVideoLayer({
       onSoundBlocked(trackId, false);
       const video = ref.current;
       const clipNow = activeClipRef.current;
-      if (!video || rateRef.current <= 0 || !clipNow || clipNow.muted || clipNow.volume <= 0) return;
+      if (!video || rateRef.current <= 0 || !clipNow || trackMutedRef.current || clipNow.muted || clipNow.volume <= 0) return;
       video.muted = false;
       video.volume = Math.max(0, Math.min(1, clipNow.volume));
       const p = video.play();
@@ -499,14 +708,33 @@ export function Preview({ api }: { api: EditorApi }) {
     if (!hasAnyOverlays) return EMPTY_MOUNTED_OVERLAYS;
     const byTrack = new Map(activeOverlays.map((layer) => [layer.trackId, layer]));
     const margin = Math.max(1, Math.round(fps * 1.5));
-    const list: Array<{ trackId: string; trackIndex: number; nearClip: OverlayClip; activeLayer: ActiveOverlayLayer | null }> = [];
+    const list: Array<{ trackId: string; trackIndex: number; trackMuted: boolean; nearClip: OverlayClip; activeLayer: ActiveOverlayLayer | null }> = [];
     overlayTracks.forEach((track, trackIndex) => {
       const activeLayer = byTrack.get(track.id) ?? null;
       const nearClip = activeLayer?.clip ?? overlayTrackNearFrame(track, playhead, margin);
-      if (nearClip) list.push({ trackId: track.id, trackIndex, nearClip, activeLayer });
+      if (nearClip) list.push({ trackId: track.id, trackIndex, trackMuted: Boolean(track.muted), nearClip, activeLayer });
     });
     return list;
   }, [hasAnyOverlays, overlayTracks, activeOverlays, playhead, fps]);
+
+  const audioTracks = api.tracksOpen ? audioTracksOf(sequence) : EMPTY_AUDIO_TRACKS;
+  const hasAnyAudioTracks = audioTracks.length > 0;
+  const activeAudioClips = useMemo(
+    () => (hasAnyAudioTracks ? activeAudioClipsAt(sequence, playhead) : EMPTY_ACTIVE_AUDIO),
+    [hasAnyAudioTracks, sequence, playhead],
+  );
+  const mountedAudioTracks = useMemo(() => {
+    if (!hasAnyAudioTracks) return EMPTY_MOUNTED_AUDIO;
+    const byTrack = new Map(activeAudioClips.map((layer) => [layer.trackId, layer]));
+    const margin = Math.max(1, Math.round(fps * 1.5));
+    const list: Array<{ trackId: string; trackIndex: number; trackMuted: boolean; nearClip: AudioTrackClip; activeLayer: ActiveAudioClip | null }> = [];
+    audioTracks.forEach((track, trackIndex) => {
+      const activeLayer = byTrack.get(track.id) ?? null;
+      const nearClip = activeLayer?.clip ?? audioTrackNearFrame(track, playhead, margin);
+      if (nearClip) list.push({ trackId: track.id, trackIndex, trackMuted: Boolean(track.muted), nearClip, activeLayer });
+    });
+    return list;
+  }, [hasAnyAudioTracks, audioTracks, activeAudioClips, playhead, fps]);
 
   // W1: closed switch or zero active overlays uses exact `main` (`7165e399`) settle condition.
   const settledOnFrame =
@@ -516,7 +744,10 @@ export function Preview({ api }: { api: EditorApi }) {
         (!src || (!!shown && shown.src === src && shown.sourceFrame === sourceFrame)) &&
         activeOverlays.every((layer) => overlaySettled[layer.trackId] === overlaySettleKey(layer.clip.srcUrl, layer.seekSec));
   const anyOverlaySoundBlocked =
-    api.tracksOpen && rate > 0 && activeOverlays.some((layer) => Boolean(overlaySoundBlocked[layer.trackId]));
+    api.tracksOpen &&
+    rate > 0 &&
+    (activeOverlays.some((layer) => Boolean(overlaySoundBlocked[layer.trackId])) ||
+      activeAudioClips.some((layer) => Boolean(overlaySoundBlocked[`audio:${layer.trackId}`])));
   // A real film is framed exactly as the current editor's file frames it (and v2's export does): cover,
   // or fit inside on the exporter's background when the shapes are far apart (review round 1, item 5).
   const dims = COMPOSE_DIMENSIONS[sequence.aspect];
@@ -586,12 +817,27 @@ export function Preview({ api }: { api: EditorApi }) {
               key={entry.trackId}
               trackId={entry.trackId}
               trackIndex={entry.trackIndex}
+              trackMuted={entry.trackMuted}
               nearClip={entry.nearClip}
               activeLayer={entry.activeLayer}
               fps={fps}
               rate={rate}
               unmuteHandlersRef={overlayUnmuteHandlersRef}
               onSettled={handleOverlaySettled}
+              onSoundBlocked={handleOverlaySoundBlocked}
+            />
+          ))}
+          {mountedAudioTracks.map((entry) => (
+            <AudioTrackLayer
+              key={entry.trackId}
+              trackId={entry.trackId}
+              trackIndex={entry.trackIndex}
+              trackMuted={entry.trackMuted}
+              nearClip={entry.nearClip}
+              activeLayer={entry.activeLayer}
+              fps={fps}
+              rate={rate}
+              unmuteHandlersRef={overlayUnmuteHandlersRef}
               onSoundBlocked={handleOverlaySoundBlocked}
             />
           ))}
