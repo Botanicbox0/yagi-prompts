@@ -102,6 +102,7 @@ export async function insertJob(
   projectId: string | null = null,
   brandProjectId: string | null = null,
 ) {
+  const now = deps.now?.() ?? new Date();
   // A free lane now means the job starts `queued`; `held` only while every lane is full.
   const lane = await routeJob(sql, {
     organizationId,
@@ -109,21 +110,22 @@ export async function insertJob(
     defaultLane: deps.env.defaultLane,
     caps: deps.env.caps,
     apiUp: deps.env.apiConfigured && deps.provider !== null,
-    now: deps.now?.() ?? new Date(),
+    now,
     stick: plan.kind === 'video_final' ? (plan.stickLane ?? 'sunra_api') : null,
     place: null,
   });
   const job = (
     await sql.query<JobRow>(
       `insert into brand_studio_jobs (organization_id, created_by, request_id, kind, status, lane, model, prompt, enhance, params, refs,
-          parent_output_id, estimate_usd, estimate_krw, work)
-        values ($1, $2, $3, $4, $14, $15, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13::jsonb) returning *`,
+          parent_output_id, estimate_usd, estimate_krw, work, created_at)
+        values ($1, $2, $3, $4, $14, $15, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13::jsonb, $16::timestamptz) returning *`,
       [
         organizationId, userId, requestId, plan.kind, plan.model.id, plan.prompt, plan.enhance,
         JSON.stringify(plan.params), JSON.stringify(plan.refs), plan.parentOutputId,
         Math.round(plan.estimateUsd * 10_000) / 10_000, plan.estimateKrw,
         JSON.stringify(plan.stickLane ? { stickLane: plan.stickLane } : {}),
         lane ? 'queued' : 'held', lane,
+        now.toISOString(),
       ],
     )
   ).rows[0]!;

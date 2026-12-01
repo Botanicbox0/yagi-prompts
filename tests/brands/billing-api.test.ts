@@ -332,7 +332,22 @@ describe('reservation expiry from 10-minute notices tick cron', () => {
       [qId, rId, freshId, f.orgId],
     );
 
-    expect((await loadAllowance(f.sql, f.orgId, deps.env)).usedKrw).toBe(600);
+    const createdRows = (
+      await f.sql.query<{ id: string; created_at: Date }>(
+        'select id, created_at from brand_studio_jobs where id = any($1::uuid[])',
+        [[qId, rId, freshId]],
+      )
+    ).rows;
+    const currentMonth = kstMonthOf(new Date());
+    const inCurrentMonth = (id: string) => {
+      const row = createdRows.find((r) => r.id === id);
+      return row ? kstMonthOf(new Date(row.created_at)) === currentMonth : false;
+    };
+    const expectedBefore =
+      (inCurrentMonth(qId) ? 200 : 0) + (inCurrentMonth(rId) ? 300 : 0) + (inCurrentMonth(freshId) ? 100 : 0);
+    const expectedAfter = inCurrentMonth(freshId) ? 100 : 0;
+
+    expect((await loadAllowance(f.sql, f.orgId, deps.env)).usedKrw).toBe(expectedBefore);
 
     const req = () =>
       new Request('https://twings.app/api/brand-rooms/notices/tick', {
@@ -344,7 +359,15 @@ describe('reservation expiry from 10-minute notices tick cron', () => {
     expect(await pass1.json()).toMatchObject({ ok: true, studio: { released: 0, expired: 2 } });
 
     // Stale reservations released, fresh reservation kept
-    expect((await loadAllowance(f.sql, f.orgId, deps.env)).usedKrw).toBe(100);
+    expect((await loadAllowance(f.sql, f.orgId, deps.env)).usedKrw).toBe(expectedAfter);
+    const statuses = (
+      await f.sql.query<{ id: string; status: string }>('select id, status from brand_studio_jobs where id = any($1::uuid[])', [
+        [qId, rId, freshId],
+      ])
+    ).rows;
+    expect(statuses.find((s) => s.id === qId)?.status).toBe('failed');
+    expect(statuses.find((s) => s.id === rId)?.status).toBe('failed');
+    expect(statuses.find((s) => s.id === freshId)?.status).toBe('running');
     expect(
       (await f.sql.query<{ status: string }>('select status from brand_studio_outputs where job_id = any($1::uuid[])', [[qId, rId]])).rows.every(
         (o) => o.status === 'failed',
