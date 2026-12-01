@@ -2,13 +2,29 @@
  * Copy and small pure helpers for the library rail. The rail's strings live in `messages/studio-library.ts`
  * (`dict.studioLibrary`); nothing here invents text.
  */
-import { STUDIO_LIMITS, type StudioAssetRole, type StudioAssetView, type StudioErrorCode, type StudioOutputView } from "@/lib/brand-studio/contracts";
+import { STUDIO_LIMITS, type BrandMaterialRole, type StudioAssetRole, type StudioAssetView, type StudioErrorCode, type StudioOutputView } from "@/lib/brand-studio/contracts";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import type { LibraryItemView } from "../seams";
 
 export type LibraryCopy = Dictionary["studioLibrary"];
-export type RailTab = "folders" | "liked" | "uploads";
+export type RailTab = "brand_assets" | "folders" | "liked" | "uploads";
 export const RAIL_TABS: readonly RailTab[] = ["folders", "liked", "uploads"];
+export const RAIL_TABS_WITH_BRAND: readonly RailTab[] = ["brand_assets", "folders", "liked", "uploads"];
+export const BRAND_ASSET_ROLE_ORDER: readonly BrandMaterialRole[] = ["logo", "person", "product", "style", "place"];
+const BRAND_ASSET_ROLE_PRIORITY = new Map<StudioAssetRole, number>(BRAND_ASSET_ROLE_ORDER.map((role, index) => [role, index]));
+
+export function tabLabel(copy: LibraryCopy, tab: RailTab): string {
+  switch (tab) {
+    case "brand_assets":
+      return copy.tabs.brandAssets;
+    case "folders":
+      return copy.tabs.folders;
+    case "liked":
+      return copy.tabs.liked;
+    case "uploads":
+      return copy.tabs.uploads;
+  }
+}
 
 /** `{name}` placeholders, left as written when a value is missing. */
 export function fill(template: string, values: Record<string, string | number>): string {
@@ -87,6 +103,35 @@ export function filterUploads(assets: readonly StudioAssetView[], query: string,
   );
 }
 
+/**
+ * Official recurring brand assets (org-wide unfiled assets with a brand-material role),
+ * ordered logo -> person -> product -> style -> place, newest first within each role.
+ */
+export function filterBrandAssets(
+  assets: readonly StudioAssetView[],
+  query: string,
+  role: BrandMaterialRole | "all",
+): StudioAssetView[] {
+  const needle = query.trim().toLowerCase();
+  return assets
+    .filter((asset) => {
+      if (typeof asset.brandProjectId === "string" && asset.brandProjectId.length > 0) return false;
+      if (!asset.role || !BRAND_ASSET_ROLE_PRIORITY.has(asset.role)) return false;
+      if (role !== "all" && asset.role !== role) return false;
+      if (!needle) return true;
+      return (
+        asset.name.toLowerCase().includes(needle) ||
+        asset.tags.some((tag) => tag.toLowerCase().includes(needle))
+      );
+    })
+    .sort((a, b) => {
+      const rankA = BRAND_ASSET_ROLE_PRIORITY.get(a.role!) ?? 99;
+      const rankB = BRAND_ASSET_ROLE_PRIORITY.get(b.role!) ?? 99;
+      if (rankA !== rankB) return rankA - rankB;
+      return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
+    });
+}
+
 /** "봄, 신제품 ,  " -> ["봄", "신제품"], each within the contract's length, at most `tagsMax`. */
 export function tagsFrom(raw: string): string[] {
   const seen = new Set<string>();
@@ -104,13 +149,16 @@ export interface RailPrefs {
   tab: RailTab;
 }
 
-export function readRailPrefs(raw: string | null | undefined): RailPrefs | null {
+export function readRailPrefs(
+  raw: string | null | undefined,
+  allowedTabs: readonly RailTab[] = RAIL_TABS,
+): RailPrefs | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Partial<RailPrefs>;
     return {
       collapsed: value.collapsed === true,
-      tab: RAIL_TABS.includes(value.tab as RailTab) ? (value.tab as RailTab) : "uploads",
+      tab: allowedTabs.includes(value.tab as RailTab) ? (value.tab as RailTab) : "uploads",
     };
   } catch {
     return null;

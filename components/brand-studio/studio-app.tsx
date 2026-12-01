@@ -9,7 +9,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { extractClipboardImages, isEditableTextTarget, prepareClipboardUploadFiles } from "@/lib/brand-studio/clipboard-image";
-import type { StudioAssetView, StudioJobView, StudioOutputView, StudioState } from "@/lib/brand-studio/contracts";
+import type { BrandMaterialRole, StudioAssetView, StudioJobView, StudioOutputView, StudioState } from "@/lib/brand-studio/contracts";
 import { brandProjectIdOf, type StudioSpineProps } from "@/lib/brand-studio/open-project";
 import { REGION_V2_MODEL, regionV2Models, type StudioMedium } from "@/lib/brand-studio/models";
 import type { BillingPlanCatalogueItem } from "@/lib/brands/billing-ui";
@@ -619,6 +619,21 @@ export function StudioApp({ organizationId, organizationName, locale, copy, bill
     [copy, dock, studio],
   );
 
+  async function uploadBrandAssetFiles(files: File[], role: BrandMaterialRole) {
+    setPanelNotice(null);
+    await Promise.all(
+      files.map(async (file) => {
+        const problem = uploadProblem(file);
+        if (problem) return setPanelNotice(studioUploadErrorLine(copy, problem));
+        const result = await studio.upload(file, { unfiled: true, role });
+        if (isFailure(result)) {
+          if ((result as { projectGone?: boolean }).projectGone) return;
+          setPanelNotice(studioUploadErrorLine(copy, result.code, result.reason));
+        }
+      }),
+    );
+  }
+
   // Allow Ctrl+V / Cmd+V anywhere on the Studio canvas (when no modal/editor consumed it) to attach copied images into Dock's tray.
   useEffect(() => {
     if (!dockOpen || editorState || viewer.open || handoff || shareTarget || typeof window === "undefined") return;
@@ -1055,6 +1070,8 @@ export function StudioApp({ organizationId, organizationName, locale, copy, bill
             }}
             onView={(source) => viewer.show("assetId" in source ? { list: "assets", key: `a:${source.assetId}` } : { list: "outputs", key: `o:${source.outputId}` })}
             onFiles={(files) => void uploadFiles(files, false)}
+            showBrandAssetsTab
+            onBrandAssetFiles={(files, role) => void uploadBrandAssetFiles(files, role)}
             onUpdate={(assetId, patch) => studio.updateAsset({ assetId, ...patch })}
             onDelete={studio.deleteAsset}
             onRegionEdit={dockOpen && mode === "image" ? (src) => void openLayerEditor(src, { tool: "marquee" }) : undefined}

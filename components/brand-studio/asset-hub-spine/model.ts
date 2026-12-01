@@ -96,15 +96,17 @@ export function buildSpineTabs(
   ];
 }
 
-/** Opens on 프로젝트별 whenever there is at least one visible/finished project or 브랜드 자료 (including `orgLogo`), else 모든 파일 (§5.2, Batch D, R-A). */
+/** Opens on 프로젝트별 when projects exist (or finished/archived totals exist), else 브랜드 에셋 if official assets/orgLogo exist, else 모든 파일 (§5.2, Batch D, R-A). */
 export function initialSpineTab(overview: StudioBrandProjectOverview, hasOrgLogo = false): SpineHubTab {
   if (
     overview.projects.length > 0 ||
-    brandMaterialsCountsWithLogo(overview.brandMaterials, hasOrgLogo).count > 0 ||
     (overview.totals !== undefined && overview.totals.all > 0) ||
     (overview.finished !== undefined && sumProjectCounts(overview.finished.counts) > 0)
   ) {
     return "by_project";
+  }
+  if (brandMaterialsCountsWithLogo(overview.brandMaterials, hasOrgLogo).count > 0) {
+    return "brand_materials";
   }
   return "all";
 }
@@ -237,7 +239,7 @@ export function deliverableCountsByProject(
   return map;
 }
 
-export type ScopeKindFilter = "all" | BrandProjectFileKind;
+export type ScopeKindFilter = "all" | "image" | "video" | "audio" | BrandProjectFileKind;
 export type ScopeRoleFilter = "all" | BrandMaterialRole;
 
 export interface KindChipLabels {
@@ -247,6 +249,22 @@ export interface KindChipLabels {
   sound: string;
   upload: string;
   film: string;
+}
+
+export interface MediaKindChipLabels {
+  all: string;
+  image: string;
+  video: string;
+  audio: string;
+  film: string;
+}
+
+export interface ScopeMediaCounts {
+  total: number;
+  image: number;
+  video: number;
+  audio: number;
+  film: number;
 }
 
 export interface KindChip {
@@ -263,26 +281,66 @@ export function scopeMarker(scope: BrandProjectFilesScope): string {
 }
 
 /**
- * Kind filter chips in fixed order (`모두 · 이미지 · 영상 · 사운드 · 올린 파일 · 편집본`, §5.4).
- * Hides zero-count kinds (unless currently active) and returns an empty list when total is 0.
+ * Computes combined media-type counts (`이미지 · 영상 · 오디오`) for a project or unfiled scope,
+ * adding non-shadowed uploaded library assets from `stateAssets` into their media bucket when available.
  */
-export function buildKindChips(
+export function computeScopeMediaCounts(
   counts: StudioBrandProjectCounts,
-  labels: KindChipLabels,
+  stateAssets: readonly StudioAssetView[] | null | undefined,
+  scope: BrandProjectFilesScope,
+): ScopeMediaCounts {
+  const total = sumProjectCounts(counts);
+  let uploadImage = 0;
+  let uploadVideo = 0;
+  let uploadAudio = 0;
+  if (stateAssets?.length && counts.upload > 0 && scope.kind !== "brand_materials") {
+    const targetProjectId = scope.kind === "project" ? scope.brandProjectId.toLowerCase() : null;
+    for (const asset of stateAssets) {
+      if (asset.source === "generation" && asset.sourceOutputId) continue;
+      const matches =
+        targetProjectId !== null
+          ? typeof asset.brandProjectId === "string" && asset.brandProjectId.toLowerCase() === targetProjectId
+          : asset.brandProjectId === null && !isBrandMaterialRole(asset.role);
+      if (!matches) continue;
+      if (asset.kind === "image") uploadImage += 1;
+      else if (asset.kind === "video") uploadVideo += 1;
+      else if (asset.kind === "audio") uploadAudio += 1;
+    }
+  }
+  return {
+    total,
+    image: counts.image + uploadImage,
+    video: counts.video + uploadVideo,
+    audio: counts.sound + uploadAudio,
+    film: counts.film,
+  };
+}
+
+/**
+ * Media-type filter chips for an opened project or unfiled scope (`전체 · 이미지 · 영상 · 오디오`, plus `편집본` when present).
+ */
+export function buildMediaKindChips(
+  counts: ScopeMediaCounts,
+  labels: MediaKindChipLabels,
   activeKind: ScopeKindFilter = "all",
 ): KindChip[] {
-  const total = sumProjectCounts(counts);
-  if (total === 0 && activeKind === "all") return [];
-  const chips: KindChip[] = [{ id: "all", label: labels.all, count: total }];
-  for (const kind of SCOPE_KIND_ORDER) {
-    const count = counts[kind];
-    if (count > 0 || kind === activeKind) {
-      chips.push({ id: kind, label: labels[kind], count });
-    }
+  if (counts.total === 0 && activeKind === "all") return [];
+  const chips: KindChip[] = [
+    { id: "all", label: labels.all, count: counts.total },
+    { id: "image", label: labels.image, count: counts.image },
+    { id: "video", label: labels.video, count: counts.video },
+    { id: "audio", label: labels.audio, count: counts.audio },
+  ];
+  if (counts.film > 0 || activeKind === "film") {
+    chips.push({ id: "film", label: labels.film, count: counts.film });
   }
   return chips;
 }
 
+/**
+ * Kind filter chips in fixed order (`모두 · 이미지 · 영상 · 사운드 · 올린 파일 · 편집본`, §5.4).
+ * Hides zero-count kinds (unless currently active) and returns an empty list when total is 0.
+ */
 export type RoleChipLabels = { all: string } & Record<BrandMaterialRole, string>;
 
 export interface RoleChip {
@@ -439,14 +497,23 @@ export function mergeScopeTiles(
     liked: ReadonlySet<string>;
     query: string;
     role: ScopeRoleFilter;
+    mediaKind?: ScopeKindFilter;
   },
 ): ScopeTile[] {
-  const allEntries = buildHubEntries(state.assets, state.jobs, opts.sourceGeneratedLabel);
+  const activeKind = opts.mediaKind ?? "all";
+  const allEntries =
+    activeKind === "film" ? [] : buildHubEntries(state.assets, state.jobs, opts.sourceGeneratedLabel);
+  const entryKindFilter =
+    activeKind === "image" || activeKind === "video" || activeKind === "audio"
+      ? activeKind
+      : activeKind === "sound"
+        ? "audio"
+        : "all";
   const visibleEntries = filterHubEntries(allEntries, {
-    section: "all",
+    section: activeKind === "upload" ? "uploads" : "all",
     liked: opts.liked,
     query: opts.query,
-    kind: "all",
+    kind: entryKindFilter,
     role: opts.role,
     similarTo: null,
   });
@@ -464,7 +531,7 @@ export function mergeScopeTiles(
 
   const needle = opts.query.trim().toLowerCase();
   const visibleFilms =
-    opts.role !== "all"
+    opts.role !== "all" || (activeKind !== "all" && activeKind !== "film")
       ? []
       : state.films.filter((film) => !needle || film.title.toLowerCase().includes(needle));
   const filmById = new Map<string, VideoProjectSummary>(visibleFilms.map((film) => [film.id, film]));
@@ -584,6 +651,83 @@ export function collectScopeMoveInput(
     totalTargets,
     overLimit: totalTargets > limit,
   };
+}
+
+export interface ScopeDeleteTargetAsset {
+  kind: "asset";
+  tileKey: string;
+  assetId: string;
+}
+
+export interface ScopeDeleteTargetOutput {
+  kind: "output";
+  tileKey: string;
+  outputId: string;
+  withSavedCopy: boolean;
+}
+
+export interface ScopeDeleteTargets {
+  assets: ScopeDeleteTargetAsset[];
+  outputs: ScopeDeleteTargetOutput[];
+  skippedFilmCount: number;
+  hasSavedCopy: boolean;
+  total: number;
+}
+
+/**
+ * Translates selected tile keys into individual delete operations (`asset.delete` for uploads,
+ * `output.delete` for generated results with `planResultDelete` saved-copy handling), ignoring edits (`film`).
+ */
+export function collectScopeDeleteTargets(
+  tiles: readonly ScopeTile[],
+  selectedKeys: ReadonlySet<string>,
+  stateAssets?: readonly Pick<StudioAssetView, "id" | "sourceOutputId">[] | null,
+): ScopeDeleteTargets {
+  const assets: ScopeDeleteTargetAsset[] = [];
+  const outputs: ScopeDeleteTargetOutput[] = [];
+  const seenAssetIds = new Set<string>();
+  const seenOutputIds = new Set<string>();
+  let skippedFilmCount = 0;
+  let hasSavedCopy = false;
+
+  for (const tile of tiles) {
+    if (!selectedKeys.has(tile.key)) continue;
+    if (tile.kind === "film") {
+      skippedFilmCount += 1;
+      continue;
+    }
+    const { entry } = tile;
+    if (entry.origin === "upload" && entry.asset) {
+      if (!seenAssetIds.has(entry.asset.id)) {
+        seenAssetIds.add(entry.asset.id);
+        assets.push({ kind: "asset", tileKey: tile.key, assetId: entry.asset.id });
+      }
+    } else if (entry.origin === "generated" && entry.output) {
+      if (!seenOutputIds.has(entry.output.id)) {
+        seenOutputIds.add(entry.output.id);
+        const plan = planResultDelete(entry.output, stateAssets);
+        if (plan.withSavedCopy) hasSavedCopy = true;
+        outputs.push({ kind: "output", tileKey: tile.key, outputId: plan.outputId, withSavedCopy: plan.withSavedCopy });
+      }
+    }
+  }
+
+  return {
+    assets,
+    outputs,
+    skippedFilmCount,
+    hasSavedCopy,
+    total: assets.length + outputs.length,
+  };
+}
+
+/** Picks the first project in overview order so `프로젝트별` opens ready without an extra click. */
+export function defaultSelectedProjectId(
+  overview: Pick<StudioBrandProjectOverview, "projects">,
+  filter: BrandProjectViewFilter = "active",
+): string | null {
+  const ordered = orderOverviewProjects(overview.projects, filter);
+  return ordered[0]?.project.id ?? null;
 }
 
 export type SpineMutationKind = "move" | "upload" | "delete" | "role" | "result_delete";

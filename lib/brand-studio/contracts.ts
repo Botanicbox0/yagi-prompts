@@ -804,6 +804,10 @@ export type BrandMaterialRole = (typeof BRAND_MATERIAL_ROLES)[number];
 export const BRAND_PROJECT_FILE_KINDS = ['image', 'video', 'sound', 'upload', 'film'] as const;
 export type BrandProjectFileKind = (typeof BRAND_PROJECT_FILE_KINDS)[number];
 
+/** Media-type grouping across both generated runs and uploaded files in `project.files`. */
+export const BRAND_PROJECT_MEDIA_KINDS = ['image', 'video', 'audio'] as const;
+export type BrandProjectMediaKind = (typeof BRAND_PROJECT_MEDIA_KINDS)[number];
+
 /** `project.files`' scope: one selectable project, 미분류, or 브랜드 자료. */
 export type BrandProjectFilesScope = { kind: 'project'; brandProjectId: string } | { kind: 'unfiled' } | { kind: 'brand_materials' };
 
@@ -839,6 +843,7 @@ export const BrandProjectFilesSchema = z.object({
     z.object({ kind: z.literal('brand_materials') }),
   ]),
   kind: z.enum(BRAND_PROJECT_FILE_KINDS).optional(),
+  mediaKind: z.enum(BRAND_PROJECT_MEDIA_KINDS).optional(),
   cursor: z.string().min(1).max(BRAND_PROJECT_LIMITS.cursorMax).optional(),
 });
 export type BrandProjectFilesInput = z.input<typeof BrandProjectFilesSchema>;

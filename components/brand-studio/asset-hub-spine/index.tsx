@@ -5,6 +5,7 @@
  * opened scopes via `ScopeView` (§5.4, §5.5), post-mutation refresh plan (§5.6), and `"보기"` switching inside
  * `모든 파일` (§5.7).
  */
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   BrandProjectFilesScope,
@@ -21,15 +22,23 @@ import type { HubDeliverable, HubEntry, HubSection } from "../asset-hub-model";
 import s from "../asset-hub.module.css";
 import type { StudioCopy, StudioLocale } from "../copy";
 import { MoveToProjectDialog } from "../project-chip";
+import { fill } from "../rail/text";
 import { ArchiveView } from "./archive-view";
 import sp from "./asset-hub-spine.module.css";
-import { ByProjectView } from "./by-project-view";
 import {
   IDLE_OVERVIEW_RELOAD,
+  brandArchiveHref,
+  brandMaterialsCountsWithLogo,
   buildAllViewOptions,
   buildSpineTabs,
+  defaultSelectedProjectId,
+  deliverableCountsByProject,
+  filterOverviewProjects,
+  finishedFilesSummary,
   initialSpineTab,
+  isFinishedProjectGroup,
   libraryProjectsSwitch,
+  orderOverviewProjects,
   parseLibraryProjectsFilter,
   planSpineRefresh,
   requestOverviewReload,
@@ -39,6 +48,8 @@ import {
   settleOverviewReload,
   singleEntryMoveInput,
   singleMoveReturnSelectors,
+  sumProjectCounts,
+  unlistedProjectCount,
   type OverviewReloadState,
   type ScopeControls,
   type ScopeKindFilter,
@@ -105,6 +116,7 @@ export interface AssetHubSpineViewProps {
   onAllViewChange?(next: HubSection): void;
   mutationSignal?: { seq: number; kind: SpineMutationKind } | null;
   onReloadStudioState?(): void;
+  onMaterialsRoleChange?(role: ScopeRoleFilter): void;
   emptyActions?: ReactNode;
   forceAllNonce?: number;
   filmHref?(filmId: string): string | null;
@@ -146,6 +158,7 @@ export function AssetHubSpine({
   onAllViewChange,
   mutationSignal = null,
   onReloadStudioState,
+  onMaterialsRoleChange,
   emptyActions,
   forceAllNonce = 0,
   filmHref,
@@ -224,6 +237,56 @@ export function AssetHubSpine({
   const [unfiledSelecting, setUnfiledSelecting] = useState(false);
   const [scopeRefreshNonce, setScopeRefreshNonce] = useState(0);
 
+  const orderedProjects = useMemo(
+    () => orderOverviewProjects(overview.projects, activeFilter),
+    [activeFilter, overview.projects],
+  );
+  const filteredProjects = useMemo(
+    () => filterOverviewProjects(orderedProjects, query),
+    [orderedProjects, query],
+  );
+  const deliverableCounts = useMemo(
+    () => deliverableCountsByProject(deliverables),
+    [deliverables],
+  );
+  const finishedSummary = useMemo(
+    () => finishedFilesSummary(overview, activeFilter, organizationId),
+    [activeFilter, organizationId, overview],
+  );
+  const archiveCount = useMemo(
+    () => unlistedProjectCount(overview, activeFilter),
+    [activeFilter, overview],
+  );
+  const materialsCounts = useMemo(
+    () => brandMaterialsCountsWithLogo(overview.brandMaterials, hasOrgLogo),
+    [hasOrgLogo, overview.brandMaterials],
+  );
+  const unfiledTotal = useMemo(
+    () => sumProjectCounts(overview.unfiled.counts),
+    [overview.unfiled.counts],
+  );
+
+  const activeProjectId =
+    openedScope?.kind === "project"
+      ? openedScope.brandProjectId
+      : defaultSelectedProjectId(overview, activeFilter);
+  const selectedProjectScope: BrandProjectFilesScope | null = useMemo(
+    () => (activeProjectId ? { kind: "project", brandProjectId: activeProjectId } : null),
+    [activeProjectId],
+  );
+  const pickerProjects = useMemo(() => {
+    if (
+      activeProjectId &&
+      initialProjectGroup &&
+      initialProjectGroup.project.id.toLowerCase() === activeProjectId.toLowerCase() &&
+      !filteredProjects.some((g) => g.project.id.toLowerCase() === activeProjectId.toLowerCase()) &&
+      (!query.trim() || initialProjectGroup.project.title.toLowerCase().includes(query.trim().toLowerCase()))
+    ) {
+      return [initialProjectGroup, ...filteredProjects];
+    }
+    return filteredProjects;
+  }, [activeProjectId, filteredProjects, initialProjectGroup, query]);
+
   const overviewReloadRef = useRef<OverviewReloadState>({ ...IDLE_OVERVIEW_RELOAD });
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -234,8 +297,13 @@ export function AssetHubSpine({
   }, []);
   const lastMutationSeqRef = useRef(0);
 
+  const effectiveByProjectScope = activeTab === "by_project" && !showArchive ? selectedProjectScope : null;
   const hasOpenScope =
-    Boolean(openedScope) || activeTab === "brand_materials" || activeTab === "unfiled";
+    Boolean(effectiveByProjectScope) ||
+    openedScope?.kind === "brand_materials" ||
+    openedScope?.kind === "unfiled" ||
+    activeTab === "brand_materials" ||
+    activeTab === "unfiled";
 
   const kickOverviewRead = useCallback(() => {
     void api
@@ -282,7 +350,8 @@ export function AssetHubSpine({
     setActiveTab("all");
     setOpenedScope(null);
     setUnfiledSelecting(false);
-  }, [forceAllNonce]);
+    onMaterialsRoleChange?.("all");
+  }, [forceAllNonce, onMaterialsRoleChange]);
 
   const tabs = useMemo(
     () =>
@@ -343,6 +412,14 @@ export function AssetHubSpine({
     [onNotice, runRefreshPlan],
   );
 
+  const handleDeleted = useCallback(
+    (toast: string) => {
+      onNotice(toast);
+      runRefreshPlan("result_delete");
+    },
+    [onNotice, runRefreshPlan],
+  );
+
   const openProjectScope = (projectId: string) => {
     onNotice(null);
     setSeedConsumed(true);
@@ -350,6 +427,7 @@ export function AssetHubSpine({
     setOpenedScope({ kind: "project", brandProjectId: projectId });
     setScopeQuery("");
     setUnfiledSelecting(false);
+    onMaterialsRoleChange?.("all");
   };
 
   const selectTab = (tabId: SpineHubTab) => {
@@ -359,12 +437,12 @@ export function AssetHubSpine({
     setOpenedScope(null);
     setScopeQuery("");
     setUnfiledSelecting(false);
+    if (tabId !== "brand_materials") onMaterialsRoleChange?.("all");
   };
 
-  const openedProjectDeliverables =
-    openedScope?.kind === "project"
-      ? deliverables.filter((d) => d.projectId === openedScope.brandProjectId).length
-      : 0;
+  const openedProjectDeliverables = selectedProjectScope
+    ? deliverables.filter((d) => d.projectId === selectedProjectScope.brandProjectId).length
+    : 0;
 
   const viewControl = (
     <span className={s.selectWrap} data-active={allView !== "all" ? "" : undefined}>
@@ -387,7 +465,7 @@ export function AssetHubSpine({
   const seedPropsFor = (scope: BrandProjectFilesScope): SpineScopeSeed | undefined =>
     !seedConsumed && initialScopeSeed && seedScopeId === scopeMarker(scope) ? initialScopeSeed : undefined;
 
-  const projectSeed = openedScope?.kind === "project" ? seedPropsFor(openedScope) : undefined;
+  const projectSeed = selectedProjectScope ? seedPropsFor(selectedProjectScope) : undefined;
   const materialsSeed = seedPropsFor(BRAND_MATERIALS_SCOPE);
   const unfiledSeed = seedPropsFor(UNFILED_SCOPE);
   const projectList = useMemo(() => selectableMoveProjects(overview.projects), [overview.projects]);
@@ -399,6 +477,7 @@ export function AssetHubSpine({
       }),
     [activeFilter, organizationId, overview, spineCopy.viewActive, spineCopy.viewAll],
   );
+  const effectiveOpenedScope = activeTab === "by_project" && !showArchive ? selectedProjectScope : openedScope;
   const singleMoveInput = useMemo(
     () =>
       canMove && singleMove
@@ -406,15 +485,17 @@ export function AssetHubSpine({
             singleMove.entry,
             resolveSingleMoveProjectId(singleMove.entry, singleMove.projectId, {
               activeTab,
-              openedScope,
+              openedScope: effectiveOpenedScope,
               overview,
               initialProjectGroup,
             }),
             activeTab === "brand_materials",
           )
         : null,
-    [canMove, singleMove, activeTab, openedScope, overview, initialProjectGroup],
+    [canMove, singleMove, activeTab, effectiveOpenedScope, overview, initialProjectGroup],
   );
+
+  const hasDeleteCap = canCreate ?? canMove;
 
   return (
     <>
@@ -436,7 +517,7 @@ export function AssetHubSpine({
           ))}
         </div>
 
-        {activeTab === "by_project" && !openedScope && !showArchive ? (
+        {activeTab === "by_project" && !showArchive ? (
           <div className={s.filters}>
             {projectsSwitch && (
               <div className={sp.switchTrack} role="group" aria-label={spineCopy.tabByProject} data-asset-hub-projects-switch="">
@@ -458,12 +539,12 @@ export function AssetHubSpine({
               <input
                 type="search"
                 className={s.searchInput}
-                aria-label={h.searchLabel}
-                placeholder={h.searchLabel}
-                title={h.searchPlaceholder}
+                aria-label={spineCopy.projectPickerSearch}
+                placeholder={spineCopy.projectPickerSearch}
+                title={spineCopy.projectPickerSearch}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                data-asset-hub-search
+                data-asset-hub-project-search=""
               />
               {query && (
                 <button
@@ -498,51 +579,14 @@ export function AssetHubSpine({
       )}
 
       {activeTab === "by_project" ? (
-        openedScope?.kind === "project" ? (
-          <ScopeView
-            key={`project:${openedScope.brandProjectId}`}
-            organizationId={organizationId}
-            locale={viewLocale}
-            scope={openedScope}
-            overview={overview}
-            libraryCopy={libraryCopy}
-            projectSpineCopy={projectSpineCopy}
-            studioCopy={studioCopy}
-            filmMeta={filmMeta}
-            canOpenStudio={canOpenStudio}
-            canMove={canMove}
-            api={api}
-            query={scopeQuery}
-            onQueryChange={setScopeQuery}
-            likedKeys={likedKeys}
-            deliverableCount={openedProjectDeliverables}
-            deliverables={deliverables}
-            refreshNonce={scopeRefreshNonce}
-            onBack={() => {
-              setSeedConsumed(true);
-              setOpenedScope(null);
-              setScopeQuery("");
-            }}
-            onScopeGone={handleScopeGone}
-            onMoved={handleMoved}
-            filmHref={filmHref}
-            renderTile={renderScopeTile}
-            fallbackProjectGroup={initialProjectGroup}
-            initialPage={projectSeed?.page}
-            initialState={projectSeed?.state}
-            initialKind={projectSeed?.kind}
-            initialRole={projectSeed?.role}
-            initialSelecting={projectSeed?.selecting}
-            initialSelectedKeys={projectSeed?.selectedKeys}
-          />
-        ) : showArchive ? (
+        showArchive ? (
           <ArchiveView
             organizationId={organizationId}
             locale={viewLocale}
             libraryCopy={libraryCopy}
             projectSpineCopy={projectSpineCopy}
             canOpenStudio={canOpenStudio}
-            canCreate={canCreate ?? canMove}
+            canCreate={hasDeleteCap}
             deliverables={deliverables}
             api={api}
             refreshNonce={scopeRefreshNonce}
@@ -550,30 +594,133 @@ export function AssetHubSpine({
             initialQuery={initialQuery}
           />
         ) : (
-          <ByProjectView
-            organizationId={organizationId}
-            filter={activeFilter}
-            overview={overview}
-            libraryCopy={libraryCopy}
-            projectSpineCopy={projectSpineCopy}
-            editedMark={studioCopy.gallery.editedMark}
-            state={state}
-            deliverables={deliverables}
-            canMove={canMove}
-            orgLogo={orgLogo}
-            query={query}
-            emptyActions={emptyActions}
-            onOpenMaterials={() => selectTab("brand_materials")}
-            onOpenProject={openProjectScope}
-            onOpenUnfiled={() => selectTab("unfiled")}
-            onMoveUnfiled={() => {
-              onNotice(null);
-              setActiveTab("unfiled");
-              setOpenedScope(null);
-              setScopeQuery("");
-              setUnfiledSelecting(true);
-            }}
-          />
+          <div className={sp.spine} data-asset-hub-spine="">
+            {(pickerProjects.length > 0 || query.trim()) && (
+              <section className={sp.projectPicker} data-asset-hub-project-picker="">
+                {pickerProjects.length > 0 ? (
+                  <div className={sp.projectPillList} role="group" aria-label={spineCopy.projectPickerLabel}>
+                    {pickerProjects.map((group) => {
+                      const isSelected =
+                        selectedProjectScope?.brandProjectId.toLowerCase() === group.project.id.toLowerCase();
+                      const count =
+                        sumProjectCounts(group.counts) +
+                        (group.project.origin === "team" ? (deliverableCounts.get(group.project.id) ?? 0) : 0);
+                      const finished = isFinishedProjectGroup(group);
+                      return (
+                        <button
+                          key={group.project.id}
+                          type="button"
+                          className={sp.projectPill}
+                          aria-pressed={isSelected}
+                          data-asset-hub-project-pick={group.project.id}
+                          data-origin={group.project.origin}
+                          data-finished={finished ? "" : undefined}
+                          onClick={() => openProjectScope(group.project.id)}
+                        >
+                          <span className={sp.projectPillName}>{group.project.title}</span>
+                          {group.project.origin === "team" && (
+                            <span className={sp.projectPillTag}>{h.projects.team}</span>
+                          )}
+                          {finished && <span className={sp.projectPillTag}>{spineCopy.finishedMark}</span>}
+                          {count > 0 && <span className={sp.projectPillNum}>{count}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className={sp.groupEmpty} data-asset-hub-project-no-match="">
+                    {spineCopy.projectPickerNoMatch}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {selectedProjectScope ? (
+              <ScopeView
+                key={`project:${selectedProjectScope.brandProjectId}`}
+                organizationId={organizationId}
+                locale={viewLocale}
+                scope={selectedProjectScope}
+                overview={overview}
+                libraryCopy={libraryCopy}
+                projectSpineCopy={projectSpineCopy}
+                studioCopy={studioCopy}
+                filmMeta={filmMeta}
+                canOpenStudio={canOpenStudio}
+                canMove={canMove}
+                canDelete={hasDeleteCap}
+                hideBackButton={true}
+                stateAssets={state?.assets}
+                api={api}
+                query={scopeQuery}
+                onQueryChange={setScopeQuery}
+                likedKeys={likedKeys}
+                deliverableCount={openedProjectDeliverables}
+                deliverables={deliverables}
+                refreshNonce={scopeRefreshNonce}
+                onScopeGone={handleScopeGone}
+                onMoved={handleMoved}
+                onDeleted={handleDeleted}
+                filmHref={filmHref}
+                renderTile={renderScopeTile}
+                fallbackProjectGroup={initialProjectGroup}
+                initialPage={projectSeed?.page}
+                initialState={projectSeed?.state}
+                initialKind={projectSeed?.kind}
+                initialRole={projectSeed?.role}
+                initialSelecting={projectSeed?.selecting}
+                initialSelectedKeys={projectSeed?.selectedKeys}
+              />
+            ) : !query.trim() ? (
+              <section className={s.empty} data-asset-hub-empty="by_project">
+                <p>{spineCopy.projectPickerEmpty}</p>
+                {emptyActions}
+                {(materialsCounts.count > 0 || unfiledTotal > 0) && (
+                  <div className={sp.projectEmptyQuick}>
+                    {materialsCounts.count > 0 && (
+                      <button
+                        type="button"
+                        className={s.ghostBtn}
+                        onClick={() => selectTab("brand_materials")}
+                        data-asset-hub-quick-materials=""
+                      >
+                        {`${spineCopy.tabMaterials} (${materialsCounts.count})`}
+                      </button>
+                    )}
+                    {unfiledTotal > 0 && (
+                      <button
+                        type="button"
+                        className={s.ghostBtn}
+                        onClick={() => selectTab("unfiled")}
+                        data-asset-hub-quick-unfiled=""
+                      >
+                        {`${projectSpineCopy.unfiled} (${unfiledTotal})`}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {(finishedSummary || (archiveCount > 0 && organizationId)) && (
+              <div className={sp.pickerLinksRow}>
+                {finishedSummary && (
+                  <div className={sp.finishedFooter} data-asset-hub-finished-files={finishedSummary.count}>
+                    <a className={sp.finishedLink} href={finishedSummary.href} data-asset-hub-finished-link="">
+                      {fill(spineCopy.finishedFiles, { n: finishedSummary.count })}
+                    </a>
+                  </div>
+                )}
+                {archiveCount > 0 && organizationId && (
+                  <div className={sp.finishedFooter} data-asset-hub-archive-count={archiveCount}>
+                    <Link className={sp.finishedLink} href={brandArchiveHref(organizationId)} data-asset-hub-archive-link="">
+                      {fill(spineCopy.archiveLink, { n: archiveCount })}
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )
       ) : activeTab === "brand_materials" ? (
         <ScopeView
@@ -588,6 +735,8 @@ export function AssetHubSpine({
           filmMeta={filmMeta}
           canOpenStudio={canOpenStudio}
           canMove={canMove}
+          canDelete={hasDeleteCap}
+          stateAssets={state?.assets}
           orgLogo={orgLogo}
           api={api}
           query={scopeQuery}
@@ -596,6 +745,8 @@ export function AssetHubSpine({
           refreshNonce={scopeRefreshNonce}
           onScopeGone={handleScopeGone}
           onMoved={handleMoved}
+          onDeleted={handleDeleted}
+          onRoleFilterChange={onMaterialsRoleChange}
           filmHref={filmHref}
           renderTile={renderScopeTile}
           initialPage={materialsSeed?.page}
@@ -618,6 +769,8 @@ export function AssetHubSpine({
           filmMeta={filmMeta}
           canOpenStudio={canOpenStudio}
           canMove={canMove}
+          canDelete={hasDeleteCap}
+          stateAssets={state?.assets}
           api={api}
           query={scopeQuery}
           onQueryChange={setScopeQuery}
@@ -626,6 +779,7 @@ export function AssetHubSpine({
           refreshNonce={scopeRefreshNonce}
           onScopeGone={handleScopeGone}
           onMoved={handleMoved}
+          onDeleted={handleDeleted}
           onStopSelecting={() => setUnfiledSelecting(false)}
           filmHref={filmHref}
           renderTile={renderScopeTile}

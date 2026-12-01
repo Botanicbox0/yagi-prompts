@@ -232,13 +232,15 @@ export function filterHubEntries(
     .map((item) => item.entry);
 }
 
-export type HubActionKey = "useImage" | "decorate" | "makeVideo" | "compose" | "reverse" | "share" | "similar" | "project" | "projectMove" | "edit";
+export type HubActionKey = "useImage" | "decorate" | "makeVideo" | "compose" | "reverse" | "share" | "similar" | "project" | "projectMove" | "edit" | "delete";
 
 export interface HubAction {
   key: HubActionKey;
   label: string;
   /** Where the action goes; the ones without an address change something on this page. */
   href?: string;
+  /** Semantic emphasis for destructive actions (`지우기`). */
+  tone?: "danger";
   /** The `data-*` marker tests and scripts find the control by. */
   marker: `data-asset-hub-${string}` | "data-project-move";
 }
@@ -269,6 +271,8 @@ export function hubActions(
     projectLabel?: ((entry: HubEntry) => string) | null;
     /** Spine move label (`프로젝트로 옮기기`) replacing `projectLabel` on runs & library uploads when `canMove` is true. */
     moveProjectLabel?: string | null;
+    /** Spine delete label (`지우기`) added for individual uploads and outputs when permitted. */
+    deleteLabel?: string | null;
     /** When 보내기 is active in asset detail, renames existing share/review actions to 외부 링크 만들기 without adding new ones. */
     externalLinkLabel?: string;
   },
@@ -300,6 +304,9 @@ export function hubActions(
     more.push({ key: "project", label: opts.projectLabel(entry), marker: "data-asset-hub-project-assign" });
   }
   if (canCreate && entry.asset) more.push({ key: "edit", label: copy.edit, marker: "data-asset-hub-edit" });
+  if (opts.deleteLabel && canCreate && (entry.asset || entry.output)) {
+    more.push({ key: "delete", label: opts.deleteLabel, tone: "danger", marker: "data-asset-hub-delete" });
+  }
   return { main, more };
 }
 

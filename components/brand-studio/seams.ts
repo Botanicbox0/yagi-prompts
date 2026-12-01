@@ -6,6 +6,7 @@
  * Change a shape here first and tell the other owner.
  */
 import type {
+  BrandMaterialRole,
   RegionBox,
   StudioAssetView,
   StudioErrorCode,
@@ -116,6 +117,10 @@ export interface LibraryRailProps {
   onDelete(assetId: string): Promise<unknown>;
   onRegionEdit?(ref: RefSource): void;
   onDecorate?(ref: RefSource): void;
+  /** Reveals the dedicated `브랜드 에셋` tab in Studio's right rail. */
+  showBrandAssetsTab?: boolean;
+  /** Uploads directly as an org-wide unfiled asset tagged with the selected brand-material role. */
+  onBrandAssetFiles?(files: File[], role: BrandMaterialRole): void;
 }
 
 /* ------------------------------------------------------------------ layers */

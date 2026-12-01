@@ -3,6 +3,7 @@ import { pickSendCopy, type ViewerSendProp } from "@/components/brand-send/model
 import { BrandAssetHub } from "@/components/brand-studio/asset-hub";
 import { parseLibraryView } from "@/components/brand-studio/asset-hub-spine/archive-model";
 import {
+  defaultSelectedProjectId,
   parseLibraryProjectsFilter,
   projectGroupFromSummary,
 } from "@/components/brand-studio/asset-hub-spine/model";
@@ -17,7 +18,8 @@ import { brandSendInviteOpenFor } from "@/lib/brand-rooms/send-invite";
 import { loadAssetProjectLinks } from "@/lib/brand-studio/asset-projects";
 import { brandProjectSpineOpen, memberSeesBrandProjects } from "@/lib/brand-studio/brand-projects";
 import { studioRuntimeDeps } from "@/lib/brand-studio/runtime";
-import { loadStudioState, runStudioOperation } from "@/lib/brand-studio/service";
+import type { StudioBrandProjectFiles } from "@/lib/brand-studio/contracts";
+import { loadStudioState, runStudioOperation, type StudioOperationResult } from "@/lib/brand-studio/service";
 import { assetHubVisible, studioV2Visible } from "@/lib/brand-studio/visibility";
 import { scopedHref, sectionVisibility } from "@/lib/brands/workspace/selection";
 import { brandStudioV2Open } from "@/lib/flags";
@@ -36,11 +38,24 @@ export async function generateMetadata({
 }
 
 const PROJECT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SPINE_TABS = ["by_project", "brand_materials", "unfiled", "all"] as const;
+type LibrarySpineTab = (typeof SPINE_TABS)[number];
 
 function parseProjectParam(raw: string | string[] | undefined): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   const clean = value?.trim().toLowerCase();
   return clean && PROJECT_UUID_RE.test(clean) ? clean : null;
+}
+
+function parseTabParam(raw: string | string[] | undefined): LibrarySpineTab | null {
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+  return value && (SPINE_TABS as readonly string[]).includes(value) ? (value as LibrarySpineTab) : null;
+}
+
+function asProjectFilesPage(result: StudioOperationResult | null): StudioBrandProjectFiles | null {
+  return result && result.ok && "items" in result && "jobs" in result && "assets" in result && "films" in result
+    ? (result as StudioBrandProjectFiles)
+    : null;
 }
 
 export default async function ContentLibrary({
@@ -51,9 +66,10 @@ export default async function ContentLibrary({
     projects?: string | string[];
     project?: string | string[];
     view?: string | string[];
+    tab?: string | string[];
   }>;
 }) {
-  const [{ organizationId, projects, project, view }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([
+  const [{ organizationId, projects, project, view, tab }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([
     searchParams,
     brandContext(),
   ]);
@@ -92,7 +108,6 @@ export default async function ContentLibrary({
     const canTransact = typeof (sql as { transaction?: unknown }).transaction === "function";
     const projectsFilter = parseLibraryProjectsFilter(projects);
     const requestedProjectId = spineOpen ? parseProjectParam(project) : null;
-    const viewArchive = spineOpen && !requestedProjectId && parseLibraryView(view) === "archive";
     // The studio state, project links and (when spine is open) project overview are read side by side;
     // all pass the same seat check (membership, the sandbox hardline, the feature policy).
     const deps = canTransact ? await studioRuntimeDeps(sql) : null;
@@ -117,18 +132,27 @@ export default async function ContentLibrary({
       spineOpen && overviewResult && overviewResult.ok && "brandMaterials" in overviewResult
         ? overviewResult
         : null;
-    const initialProjectPage =
-      spineOpen &&
-      overview &&
-      projectFilesResult &&
-      projectFilesResult.ok &&
-      "items" in projectFilesResult &&
-      "films" in projectFilesResult
-        ? projectFilesResult
+    const requestedPage = spineOpen && overview ? asProjectFilesPage(projectFilesResult) : null;
+    const effectiveRequestedProjectId = requestedPage ? requestedProjectId : null;
+    const viewArchive = spineOpen && !effectiveRequestedProjectId && parseLibraryView(view) === "archive";
+    const requestedTab = spineOpen && !effectiveRequestedProjectId && !viewArchive ? parseTabParam(tab) : null;
+    const defaultProjectId =
+      !effectiveRequestedProjectId && overview && !viewArchive && (!requestedTab || requestedTab === "by_project")
+        ? defaultSelectedProjectId(overview, projectsFilter)
         : null;
+    const fallbackProjectFilesResult: StudioOperationResult | null =
+      !requestedPage && canTransact && deps && defaultProjectId
+        ? await runStudioOperation(deps, viewer, "project.files", {
+            organizationId: choice.id,
+            scope: { kind: "project", brandProjectId: defaultProjectId },
+          }).catch(() => null)
+        : null;
+    const activeScopeProjectId = effectiveRequestedProjectId ?? defaultProjectId;
+    const initialProjectPage =
+      requestedPage ?? (spineOpen && overview ? asProjectFilesPage(fallbackProjectFilesResult) : null);
     const initialProjectGroup =
-      initialProjectPage && requestedProjectId && overview
-        ? overview.projects.find((g) => g.project.id.toLowerCase() === requestedProjectId) ??
+      initialProjectPage && activeScopeProjectId && overview
+        ? overview.projects.find((g) => g.project.id.toLowerCase() === activeScopeProjectId.toLowerCase()) ??
           (initialProjectPage.project ? projectGroupFromSummary(initialProjectPage.project) : null)
         : null;
     const orgLogo = choice.logoUrl
@@ -149,10 +173,10 @@ export default async function ContentLibrary({
         }
       : undefined;
     const initialSpine =
-      spine && initialProjectPage && requestedProjectId
+      spine && initialProjectPage && activeScopeProjectId
         ? {
             tab: "by_project" as const,
-            openedScope: { kind: "project" as const, brandProjectId: requestedProjectId },
+            openedScope: { kind: "project" as const, brandProjectId: activeScopeProjectId },
             page: initialProjectPage,
           }
         : spine && viewArchive
@@ -160,7 +184,11 @@ export default async function ContentLibrary({
               tab: "by_project" as const,
               archive: true,
             }
-          : undefined;
+          : spine && requestedTab
+            ? {
+                tab: requestedTab,
+              }
+            : undefined;
     const deliverables = contents.map(({ p, c }) => ({
       id: c.id,
       projectId: p.id,
@@ -191,7 +219,7 @@ export default async function ContentLibrary({
       <>
         {choice.role === "studio" && <StaffNotice b={b} />}
         <BrandAssetHub
-          key={`${choice.id}:${projectsFilter}:${requestedProjectId ?? ""}:${viewArchive ? "archive" : ""}`}
+          key={`${choice.id}:${projectsFilter}:${effectiveRequestedProjectId ?? ""}:${viewArchive ? "archive" : (requestedTab ?? "")}`}
           organizationId={choice.id}
           studioCopy={dict.brandStudio}
           libraryCopy={dict.studioLibrary}

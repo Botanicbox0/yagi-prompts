@@ -22,7 +22,7 @@ import {
   IDLE_OVERVIEW_RELOAD,
   brandMaterialsCountsWithLogo,
   buildAllViewOptions,
-  buildKindChips,
+  buildMediaKindChips,
   buildRoleChips,
   buildSpineTabs,
   classifyLibraryEntry,
@@ -122,13 +122,13 @@ describe("asset-hub-spine/model pure decisions (§5.2, §5.3, §6)", () => {
       }),
     ).toEqual([
       { id: "by_project", label: "프로젝트별", count: 2 },
-      { id: "brand_materials", label: "브랜드 자료", count: 9 },
+      { id: "brand_materials", label: "브랜드 에셋", count: 9 },
       { id: "unfiled", label: "미분류", count: 14 },
       { id: "all", label: "모든 파일" },
     ]);
   });
 
-  it("initialSpineTab opens on by_project when projects or brandMaterials exist, else all", () => {
+  it("initialSpineTab opens on by_project when projects exist, brand_materials when only official materials exist, else all", () => {
     expect(initialSpineTab(makeOverview({ projects: [projectGroup(P1, "Spring")] }))).toBe("by_project");
     expect(
       initialSpineTab(
@@ -137,7 +137,7 @@ describe("asset-hub-spine/model pure decisions (§5.2, §5.3, §6)", () => {
           brandMaterials: { count: 1, byRole: { product: 1, person: 0, logo: 0, style: 0, place: 0 }, covers: [] },
         }),
       ),
-    ).toBe("by_project");
+    ).toBe("brand_materials");
     // Even with unfiled items, zero projects + zero brand materials opens on all.
     expect(
       initialSpineTab(
@@ -255,26 +255,26 @@ describe("asset-hub-spine/model pure decisions (§5.2, §5.3, §6)", () => {
     expect(scopeMarker({ kind: "brand_materials" })).toBe("brand_materials");
   });
 
-  it("buildKindChips lists exact six kinds in order and hides zero-count options", () => {
+  it("buildMediaKindChips lists media kinds in exact order and hides zero-count options", () => {
     const ko = getDictionary("ko");
     const labels = {
       all: ko.studioLibrary.hub.spine.kindAll,
       image: ko.studioLibrary.hub.kinds.image,
       video: ko.studioLibrary.hub.kinds.video,
-      sound: ko.studioLibrary.hub.spine.kindSound,
-      upload: ko.studioLibrary.hub.spine.kindUploads,
+      audio: ko.studioLibrary.hub.kinds.audio,
       film: ko.projectSpine.film,
     };
 
-    expect(buildKindChips(emptyCounts(), labels)).toEqual([]);
+    expect(buildMediaKindChips({ total: 0, image: 0, video: 0, audio: 0, film: 0 }, labels)).toEqual([]);
     expect(
-      buildKindChips(emptyCounts({ image: 3, sound: 1, film: 2 }), labels).map((c) => c.id),
-    ).toEqual(["all", "image", "sound", "film"]);
+      buildMediaKindChips({ total: 6, image: 3, video: 0, audio: 1, film: 2 }, labels).map((c) => c.id),
+    ).toEqual(["all", "image", "video", "audio", "film"]);
     // Active filter stays visible even if its count dropped to 0.
-    expect(buildKindChips(emptyCounts({ image: 2 }), labels, "sound").map((c) => c.id)).toEqual([
+    expect(buildMediaKindChips({ total: 2, image: 2, video: 0, audio: 0, film: 0 }, labels, "audio").map((c) => c.id)).toEqual([
       "all",
       "image",
-      "sound",
+      "video",
+      "audio",
     ]);
   });
 
@@ -650,7 +650,7 @@ describe("asset-hub-spine/model pure decisions (§5.2, §5.3, §6)", () => {
 
     const emptyOverview = makeOverview();
     expect(initialSpineTab(emptyOverview, false)).toBe("all");
-    expect(initialSpineTab(emptyOverview, true)).toBe("by_project");
+    expect(initialSpineTab(emptyOverview, true)).toBe("brand_materials");
 
     expect(
       buildSpineTabs(

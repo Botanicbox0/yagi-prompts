@@ -733,10 +733,10 @@ describe('Spine rules R-B DOM harness (<StrictMode>)', () => {
       />
     );
 
-    // 1. Start at ByProjectView, open a project in-memory (via group button)
+    // 1. Start on by_project with direct project picker, open/select a project
     mounted = await mountDom(renderWithInitial(undefined));
     await flush();
-    await mounted.click('[data-asset-hub-group-see-all]');
+    await mounted.click(`[data-asset-hub-project-pick="${P_OPEN}"]`);
     await flush();
     expect(mounted.query(`[data-asset-hub-scope="project:${P_OPEN}"]`)).not.toBeNull();
 

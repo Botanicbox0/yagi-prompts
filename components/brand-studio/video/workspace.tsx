@@ -28,7 +28,7 @@ import { exportCompositionMp4 } from "@/lib/brand-studio/compose/export-client";
 import { exportProjectNleBundleZip } from "@/lib/brand-studio/compose/nle-export";
 import type { ContinuityPlan } from "@/lib/brand-studio/continuity/contracts";
 import { extractContinuityFramesInBrowser } from "@/lib/brand-studio/continuity/frame-picker";
-import type { StudioAllowanceView, StudioAssetView, StudioJobView, StudioOutputView, StudioState } from "@/lib/brand-studio/contracts";
+import type { BrandMaterialRole, StudioAllowanceView, StudioAssetView, StudioJobView, StudioOutputView, StudioState } from "@/lib/brand-studio/contracts";
 import {
   belongsToOpenProject,
   brandProjectIdOf,
@@ -1490,6 +1490,21 @@ export function VideoStudioWorkspace({
     [attachItem, copy, dock, studio],
   );
 
+  async function uploadBrandAssetFiles(files: File[], role: BrandMaterialRole) {
+    setPanelNotice(null);
+    await Promise.all(
+      files.map(async (file) => {
+        const problem = uploadProblem(file);
+        if (problem) return setPanelNotice(studioUploadErrorLine(copy, problem));
+        const result = await studio.upload(file, { unfiled: true, role });
+        if (isFailure(result)) {
+          if ((result as { projectGone?: boolean }).projectGone) return;
+          setPanelNotice(studioUploadErrorLine(copy, result.code, result.reason));
+        }
+      }),
+    );
+  }
+
   const handleLocalSequenceFiles = useCallback(
     async (files: File[]) => {
       // The scope on screen at the drop: the film is filed there, whatever is open when the upload answers.
@@ -2380,9 +2395,15 @@ export function VideoStudioWorkspace({
                 viewer.show("assetId" in source ? { list: "assets", key: `a:${source.assetId}` } : { list: "outputs", key: `o:${source.outputId}` })
               }
               onFiles={(files) => void uploadFiles(files, false)}
+              {...(videoModesOn
+                ? {
+                    showBrandAssetsTab: true,
+                    onBrandAssetFiles: (files, role) => void uploadBrandAssetFiles(files, role),
+                    openSignal: videoModesState.libraryOpenSignal,
+                  }
+                : {})}
               onUpdate={(assetId, patch) => studio.updateAsset({ assetId, ...patch })}
               onDelete={studio.deleteAsset}
-              {...(videoModesOn ? { openSignal: videoModesState.libraryOpenSignal } : {})}
               copy={libraryCopy}
             />
           </>

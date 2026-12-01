@@ -32,9 +32,11 @@ export interface ThumbProps {
   menu?: ReactNode;
   /** One short label over the bottom-right corner (an upload's role), shown with the actions. */
   label?: string | null;
+  /** Prevent rectangular/wide logos from cropping inside square rail thumbnails. */
+  contain?: boolean;
 }
 
-export function Thumb({ item, copy, draggable, attachOnPress, onAttach, onView, actions = [], menu, label }: ThumbProps) {
+export function Thumb({ item, copy, draggable, attachOnPress, onAttach, onView, actions = [], menu, label, contain = false }: ThumbProps) {
   const name = itemName(item, copy);
   const still = item.thumbUrl ?? (item.kind === "image" ? item.url : null);
   return (
@@ -47,6 +49,7 @@ export function Thumb({ item, copy, draggable, attachOnPress, onAttach, onView, 
         onClick={() => (attachOnPress ? onAttach(item.ref) : onView(item.ref))}
         aria-label={fill(attachOnPress ? copy.item.attach : copy.item.view, { name })}
         title={attachOnPress ? copy.item.dragHint : undefined}
+        data-contain={contain && item.kind === "image" ? "" : undefined}
       >
         {item.kind === "audio" ? (
           <span className="bsr-audio" aria-hidden="true">

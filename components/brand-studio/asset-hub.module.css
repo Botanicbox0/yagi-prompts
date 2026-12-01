@@ -428,6 +428,12 @@
   transition: transform 280ms var(--ys-ease);
 }
 
+.tileOpen[data-contain] img {
+  padding: 12%;
+  object-fit: contain;
+  background: var(--ys-card-media);
+}
+
 .tileFilm {
   position: absolute;
   inset: 0;

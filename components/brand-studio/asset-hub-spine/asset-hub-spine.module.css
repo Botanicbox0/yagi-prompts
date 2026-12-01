@@ -524,6 +524,152 @@
   opacity: 0.62;
 }
 
+/* ------------------------------------------------------------------ direct project selector & bulk delete */
+
+.projectPicker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ys-hairline);
+  border-radius: 14px;
+  background: var(--ys-surface);
+}
+
+.projectPillList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.projectPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--ys-line);
+  border-radius: var(--ys-r-pill);
+  background: transparent;
+  color: var(--ys-ink-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ys-dur) var(--ys-ease), color var(--ys-dur) var(--ys-ease), border-color var(--ys-dur) var(--ys-ease);
+}
+
+.projectPill:hover {
+  border-color: var(--ys-line-strong);
+  color: var(--ys-ink);
+}
+
+.projectPill[aria-pressed="true"] {
+  border-color: var(--ys-active-bg);
+  background: var(--ys-active-bg);
+  color: var(--ys-active-fg);
+  font-weight: 600;
+}
+
+.projectPill:focus-visible,
+.bulkDeleteBtn:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
+}
+
+.projectPillName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.projectPillTag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  color: var(--ys-ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.projectPill[aria-pressed="true"] .projectPillTag {
+  background: color-mix(in srgb, var(--ys-active-fg) 14%, transparent);
+  color: inherit;
+}
+
+.projectPillNum {
+  flex: none;
+  color: inherit;
+  opacity: 0.65;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.projectEmptyQuick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.bulkDeleteBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--ys-line);
+  border-radius: var(--ys-r-pill);
+  background: transparent;
+  color: var(--ys-danger);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ys-dur) var(--ys-ease), border-color var(--ys-dur) var(--ys-ease);
+}
+
+.bulkDeleteBtn:hover:not(:disabled) {
+  border-color: var(--ys-danger);
+  background: var(--ys-danger-soft);
+}
+
+.bulkDeleteBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bulkDeleteConfirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ys-line);
+  border-radius: 12px;
+  background: var(--ys-surface);
+}
+
+.bulkDeleteCopy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pickerLinksRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+
 .statusMark {
   flex: none;
   padding: 2px 8px;
@@ -789,6 +935,8 @@
   .chip,
   .groupMoreBtn,
   .switchLink,
+  .projectPill,
+  .bulkDeleteBtn,
   .resultDeleteBtn {
     transition: none;
   }

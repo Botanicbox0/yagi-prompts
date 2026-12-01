@@ -225,6 +225,7 @@ describe("rail helpers", () => {
     expect(filterUploads([asset(1), asset(2, { role: "logo" })], "", "product").map((a) => a.id)).toEqual([uuid(1)]);
     expect(readRailPrefs('{"collapsed":true,"tab":"liked"}')).toEqual({ collapsed: true, tab: "liked" });
     expect(readRailPrefs('{"tab":"elsewhere"}')).toEqual({ collapsed: false, tab: "uploads" });
+    expect(readRailPrefs('{"tab":"brand_assets"}')).toEqual({ collapsed: false, tab: "uploads" });
     expect(readRailPrefs("not json")).toBeNull();
     expect(writeError(copy, "asset_limit", "create")).toBe(copy.errors.folderLimit);
     expect(writeError(copy, "asset_limit", "add")).toBe(copy.errors.folderFull);

@@ -49,9 +49,9 @@ import {
   type HubSection,
 } from "./asset-hub-model";
 import { AssetHubSpine, type AssetHubSpineProps, type SingleMoveRequest, type SpineScopeSeed } from "./asset-hub-spine";
-import type { ScopeControls, SpineHubTab, SpineMutationKind } from "./asset-hub-spine/model";
+import type { ScopeControls, ScopeRoleFilter, SpineHubTab, SpineMutationKind } from "./asset-hub-spine/model";
 import { applyScopeControlsToActions, finishedScopeControlsForKey } from "./asset-hub-spine/scope-actions";
-import { SpineResultDelete } from "./asset-hub-spine/result-delete";
+import { SpineAssetDelete, SpineResultDelete, SpineSingleDeleteDialog } from "./asset-hub-spine/result-delete";
 import type { ScopeTileSelectOpts } from "./asset-hub-spine/scope-view";
 import { ProjectPickDialog } from "./asset-hub-project";
 import { HubDetail, HubLinkTile, HubTile } from "./asset-hub-tile";
@@ -240,10 +240,10 @@ export function BrandAssetHub({
   const [singleMove, setSingleMove] = useState<SingleMoveRequest | null>(null);
   const [forceAllNonce, setForceAllNonce] = useState(0);
   const [mutationSignal, setMutationSignal] = useState<{ seq: number; kind: SpineMutationKind } | null>(null);
-  const [editing, setEditing] = useState<StudioAssetView | null>(null);
+  const [assetModal, setAssetModal] = useState<{ kind: "edit"; asset: StudioAssetView } | { kind: "delete"; entry: HubEntry } | null>(null);
   const [picking, setPicking] = useState<HubEntry | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [dropActive, setDropActive] = useState(false);
+  const [hubUi, setHubUi] = useState<{ dropActive: boolean; materialsRole: ScopeRoleFilter }>({ dropActive: false, materialsRole: "all" });
   const [shareTarget, setShareTarget] = useState<ShareReviewTarget | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -336,6 +336,7 @@ export function BrandAssetHub({
           ? (item) => (movesWith(item) > 1 ? fill(libraryCopy.projects.assignMany, { n: movesWith(item) }) : libraryCopy.projects.assign)
           : null,
       moveProjectLabel: spine?.canMove ? spine.copy.move : null,
+      deleteLabel: spine && canCreate ? libraryCopy.uploads.delete : null,
     });
 
   const projectIdForScope = (entry: HubEntry, scopeKey?: string): string | null | undefined => {
@@ -366,23 +367,31 @@ export function BrandAssetHub({
         return;
       }
       let uploadedCount = 0;
+      let assignedRole = false;
+      const roleToAssign = spine && hubUi.materialsRole !== "all" ? hubUi.materialsRole : null;
       for (const file of files) {
         const problem = uploadProblem(file);
         if (problem) {
           setNotice(studioUploadErrorLine(studioCopy, problem));
           continue;
         }
-        const res = await studio.upload(file);
+        const res = await studio.upload(file, roleToAssign ? { role: roleToAssign, unfiled: true } : {});
         if (isFailure(res)) setNotice(studioUploadErrorLine(studioCopy, res.code, res.reason));
-        else uploadedCount += 1;
+        else {
+          uploadedCount += 1;
+          if (roleToAssign) assignedRole = true;
+        }
       }
-      if (uploadedCount > 0) triggerSpineMutation("upload");
+      if (uploadedCount > 0) {
+        if (assignedRole) triggerSpineMutation("role");
+        else triggerSpineMutation("upload");
+      }
     },
-    [state?.storage?.uploadApproved, studio, studioCopy, triggerSpineMutation, uploadBlocked],
+    [hubUi.materialsRole, spine, state?.storage?.uploadApproved, studio, studioCopy, triggerSpineMutation, uploadBlocked],
   );
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    setDropActive(false);
+    setHubUi((cur) => (cur.dropActive ? { ...cur, dropActive: false } : cur));
     if (!canCreate || !event.dataTransfer.files.length) return;
     event.preventDefault();
     void handleFiles(Array.from(event.dataTransfer.files));
@@ -403,7 +412,9 @@ export function BrandAssetHub({
       }
       setSimilarEntry((cur) => (cur?.key === entry.key ? null : entry));
     } else if (action.key === "edit" && entry.asset) {
-      setEditing(entry.asset);
+      setAssetModal({ kind: "edit", asset: entry.asset });
+    } else if (action.key === "delete" && spine && canCreate) {
+      setAssetModal({ kind: "delete", entry });
     } else if (action.key === "projectMove" && spine) {
       setSingleMove({ entry, projectId: projectIdForScope(entry, scopeKey) });
     } else if (action.key === "project" && entry.jobId) {
@@ -483,7 +494,7 @@ export function BrandAssetHub({
   const projectHref = (group: HubProjectGroup): string | null =>
     assetHubProjectHref(organizationId, group, canOpenStudio, useFilmParam);
   /** `scope` keeps one open menu when the same file is drawn in two places (two projects, or a project and the strip). */
-  const tile = (entry: HubEntry, scope: string, compact = false, opts?: { soundMarker?: boolean; select?: ScopeTileSelectOpts; controls?: ScopeControls }) => {
+  const tile = (entry: HubEntry, scope: string, compact = false, opts?: { soundMarker?: boolean; containMedia?: boolean; select?: ScopeTileSelectOpts; controls?: ScopeControls }) => {
     const name = nameOf(entry);
     const { main, more } = applyScopeControlsToActions(actionsOf(entry, send?.copy.externalLink), opts?.controls);
     const menuKey = `${scope}|${entry.key}`;
@@ -499,6 +510,7 @@ export function BrandAssetHub({
         more={more}
         moreLabel={fill(libraryCopy.uploads.more, { name })}
         compact={compact}
+        containMedia={opts?.containMedia ?? Boolean(spine && entry.role === "logo")}
         soundMarker={opts?.soundMarker}
         selecting={opts?.select?.selecting}
         selected={opts?.select?.selected}
@@ -735,7 +747,21 @@ export function BrandAssetHub({
     </>
   );
 
-  const detailNode = detail ? (
+  const detailScopeControls =
+    spine && detailScopeKey
+      ? finishedScopeControlsForKey(detailScopeKey, spine.overview, spine.initialProjectGroup)
+      : null;
+
+  const detailActions = (() => {
+    if (!detail) return null;
+    const raw =
+      spine && detailScopeControls
+        ? applyScopeControlsToActions(actionsOf(detail, send?.copy.externalLink), detailScopeControls)
+        : actionsOf(detail, send?.copy.externalLink);
+    return spine ? { main: raw.main, more: raw.more.filter((action) => action.key !== "delete") } : raw;
+  })();
+
+  const detailNode = detail && detailActions ? (
     <HubDetail
       key={detail.key}
       entry={detail}
@@ -743,9 +769,8 @@ export function BrandAssetHub({
       editedMark={studioCopy.gallery.editedMark}
       name={nameOf(detail)}
       liked={library.liked.has(detail.key)}
-      {...(spine && detailScopeKey
-        ? applyScopeControlsToActions(actionsOf(detail, send?.copy.externalLink), finishedScopeControlsForKey(detailScopeKey, spine.overview, spine.initialProjectGroup))
-        : actionsOf(detail, send?.copy.externalLink))}
+      main={detailActions.main}
+      more={detailActions.more}
       onLike={() => void library.toggleLike(detail.source)}
       onAction={(action) => runAction(detail, action, detailScopeKey)}
       onClose={() => {
@@ -776,23 +801,43 @@ export function BrandAssetHub({
               />
             ),
           }
-        : {})}
+        : spine && canCreate && !detail.output && detail.asset && (detailScopeControls?.canAddWork ?? true)
+          ? {
+              resultDelete: (
+                <SpineAssetDelete
+                  asset={detail.asset}
+                  libraryCopy={libraryCopy}
+                  spineCopy={libraryCopy.hub.spine}
+                  onDeleteAsset={studio.deleteAsset}
+                  onDeleted={() => {
+                    setDetailEntry(null);
+                    setDetailScopeKey(undefined);
+                    setSimilarEntry((cur) => (cur?.key === detail.key ? null : cur));
+                    setNotice(libraryCopy.hub.spine.deleteOneDone);
+                    triggerSpineMutation("delete");
+                  }}
+                />
+              ),
+            }
+          : {})}
     />
   ) : null;
 
   return (
     <div
-      className={`${s.hub} ${dropActive ? s.dropActive : ""}`}
+      className={`${s.hub} ${hubUi.dropActive ? s.dropActive : ""}`}
       data-brand-library
       data-brand-asset-hub
       onDragOver={(e) => {
         if (canCreate && Array.from(e.dataTransfer.types).includes("Files")) {
           e.preventDefault();
-          setDropActive(true);
+          setHubUi((cur) => (cur.dropActive ? cur : { ...cur, dropActive: true }));
         }
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropActive(false);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setHubUi((cur) => (cur.dropActive ? { ...cur, dropActive: false } : cur));
+        }
       }}
       onDrop={onDrop}
     >
@@ -866,12 +911,16 @@ export function BrandAssetHub({
           }}
           mutationSignal={mutationSignal}
           onReloadStudioState={() => void studio.load()}
+          onMaterialsRoleChange={(materialsRole) =>
+            setHubUi((cur) => (cur.materialsRole === materialsRole ? cur : { ...cur, materialsRole }))
+          }
           emptyActions={emptyActionsFor(canCreate)}
           forceAllNonce={forceAllNonce}
           filmHref={(filmId) => assetHubProjectHref(organizationId, { id: filmId, origin: "self" }, canOpenStudio, true)}
           renderScopeTile={(entry, scopeKey, selectOpts, controls) =>
             tile(entry, scopeKey, false, {
               soundMarker: entry.kind === "audio" && entry.origin === "generated",
+              containMedia: entry.role === "logo",
               select: selectOpts,
               controls,
             })
@@ -915,10 +964,32 @@ export function BrandAssetHub({
       )}
 
       {send ? <SendPageScope>{detailNode}</SendPageScope> : detailNode}
-      {editing && (
+      {spine && canCreate && assetModal?.kind === "delete" && (
+        <SpineSingleDeleteDialog
+          key={assetModal.entry.key}
+          entry={assetModal.entry}
+          assets={state ? assets : initialSpine?.state?.assets}
+          api={studioApi}
+          studioCopy={studioCopy}
+          libraryCopy={libraryCopy}
+          spineCopy={libraryCopy.hub.spine}
+          onDeleteAsset={studio.deleteAsset}
+          onDeleted={(kind) => {
+            const key = assetModal.entry.key;
+            setAssetModal(null);
+            setDetailEntry((cur) => (cur?.key === key ? null : cur));
+            setSimilarEntry((cur) => (cur?.key === key ? null : cur));
+            setNotice(libraryCopy.hub.spine.deleteOneDone);
+            triggerSpineMutation(kind);
+          }}
+          onClose={() => setAssetModal(null)}
+          returnFocus={() => document.querySelector<HTMLElement>(`[data-asset-hub-card="${assetModal.entry.key}"] [data-asset-hub-open]`)}
+        />
+      )}
+      {assetModal?.kind === "edit" && (
         <AssetDialog
-          key={editing.id}
-          asset={editing}
+          key={assetModal.asset.id}
+          asset={assetModal.asset}
           copy={libraryCopy}
           onUpdate={async (assetId, patch) => {
             const res = await studio.updateAsset({ assetId, ...patch });
@@ -934,8 +1005,8 @@ export function BrandAssetHub({
             }
             return res;
           }}
-          onClose={() => setEditing(null)}
-          returnFocus={() => document.querySelector<HTMLElement>(`[data-asset-hub-card="a:${editing.id}"] [data-asset-hub-open]`)}
+          onClose={() => setAssetModal(null)}
+          returnFocus={() => document.querySelector<HTMLElement>(`[data-asset-hub-card="a:${assetModal.asset.id}"] [data-asset-hub-open]`)}
         />
       )}
       {picking && picking.jobId && studioProjects && (
