@@ -567,7 +567,11 @@ describe('migration safety & deploy-order resilience', () => {
       }),
     ).toMatchObject({ ok: false, code: 'forbidden' });
     expect(
-      await grantExtraAllowance({ sql: f.sql }, forgedOwner, { organizationId: f.orgId, amountKrw: 1000, validMonth: '2026-11' }),
+      await grantExtraAllowance({ sql: f.sql, now: () => new Date('2026-11-15T03:00:00Z') }, forgedOwner, {
+        organizationId: f.orgId,
+        amountKrw: 1000,
+        validMonth: '2026-11',
+      }),
     ).toMatchObject({ ok: false, code: 'forbidden' });
 
     const h = await adminHarness();
