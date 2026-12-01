@@ -1,4 +1,4 @@
-import type { Viewer } from '@/lib/auth/identity';
+import { isStaffViewer, type Viewer } from '@/lib/auth/identity';
 import { RENDER_PIPELINE_MODE, type RenderPipelineMode } from '@/lib/flags';
 
 /**
@@ -18,7 +18,7 @@ export function purchaseOpenFor(
   mode: RenderPipelineMode = RENDER_PIPELINE_MODE,
 ): boolean {
   if (viewer.userId === null) return false;
-  if (viewer.isAdmin) return true;
+  if (isStaffViewer(viewer)) return true;
   if (mode === 'on') return true;
   return mode === 'review' && viewer.review === true;
 }

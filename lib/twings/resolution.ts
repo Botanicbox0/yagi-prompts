@@ -31,7 +31,7 @@ export function isCreatorResolution(value: unknown): value is CreatorResolution 
 
 type ResolutionTemplate = Pick<PromptCard, 'medium' | 'engine' | 'runtimeSeconds'>;
 
-function supportedCreatorResolutions(template: ResolutionTemplate): CreatorResolution[] {
+export function supportedCreatorResolutions(template: ResolutionTemplate): CreatorResolution[] {
   if (template.medium !== 'video') return [];
   const engine = template.engine && isVideoEngine(template.engine) ? template.engine : null;
   const { model } = videoModelForEngine(engine, template.runtimeSeconds ?? 5);

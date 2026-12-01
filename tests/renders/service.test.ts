@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -154,9 +155,33 @@ describe('the render queue', () => {
     expect(await store.read(job.inputKey!)).toEqual(PHOTO.bytes);
   });
 
-  it('caps a reader at the daily number', async () => {
-    for (let i = 0; i < RENDER_JOBS_PER_DAY; i += 1) expect((await enqueue()).ok).toBe(true);
-    expect(await enqueue()).toEqual({ ok: false, code: 'rate_limited' });
+  it('caps a reader at the daily number while leaving internal staff tests uncapped', async () => {
+    const buyer = viewerOf('free');
+    const tpl = (await h.sql.query<{ id: string }>('select id from prompt_items where slug = $1', [IMAGE_TEMPLATE])).rows[0]!;
+    const payOrder = async () => {
+      const orderId = randomUUID();
+      const renderRef = randomUUID();
+      await h.sql.query(
+        `insert into billing_payments (
+           id, user_id, environment, payment_type, amount_krw, status, payment_key,
+           template_id, template_slug, order_name, aspect, locale, render_ref,
+           input_key, input_mime, consent_at, approved_at, expires_at
+         )
+         values ($1, $2, 'test', 'NORMAL', 2900, 'paid', $3, $4, $5, 'Daily cap check', '4:5', 'ko', $6, $7, 'image/jpeg', now(), now(), now() + interval '1 day')`,
+        [orderId, buyer.userId, `pk-${orderId}`, tpl.id, IMAGE_TEMPLATE, renderRef, `${renderRef}/input.jpg`],
+      );
+      return createRenderJob({ sql: h.sql, store, mode: 'liveness' }, buyer, {
+        templateSlug: IMAGE_TEMPLATE,
+        aspect: '4:5',
+        photo: PHOTO,
+        locale: 'ko',
+        paymentOrderId: orderId,
+      });
+    };
+    for (let i = 0; i < RENDER_JOBS_PER_DAY; i += 1) expect((await payOrder()).ok).toBe(true);
+    expect(await payOrder()).toEqual({ ok: false, code: 'rate_limited' });
+
+    for (let i = 0; i < RENDER_JOBS_PER_DAY + 2; i += 1) expect((await enqueue()).ok).toBe(true);
   });
 
   it('renders an image through the engine, stores the result, mints the 3-day link and sends the email once', async () => {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Viewer } from '@/lib/auth/identity';
+import { isStaffViewer, type Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { purchaseOpenFor } from '@/lib/auth/purchase-gate';
 import { isLocale } from '@/lib/i18n/config';
@@ -181,7 +181,7 @@ export async function createTossOrder(
 > {
   if (!viewer.userId) return fail('sign_in_required');
   if (!purchaseOpenFor(viewer)) return fail('not_open');
-  if (viewer.isAdmin) return fail('admin_free');
+  if (isStaffViewer(viewer)) return fail('admin_free');
   const t = await loadPromptBySlug(deps.sql, input.templateSlug);
   if (!t || t.status !== 'published' || t.audience === 'brand') return fail('not_found');
   // Charge the stored KRW price for the chosen resolution, never a browser amount or an

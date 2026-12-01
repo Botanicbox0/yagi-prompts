@@ -669,3 +669,13 @@ export function brandStudioVideoModesOpenFor(
   if (!organizationId?.trim()) return false;
   return orgListSwitchOpen(env.BRAND_STUDIO_VIDEO_MODES, env.BRAND_STUDIO_VIDEO_MODES_ORGS, organizationId);
 }
+
+/**
+ * Verified `@yagiworkshop.xyz` staff template test lane on Sunra credits. Default open whenever
+ * `SUNRA_API_KEY` is configured unless explicitly closed (`TWINGS_STAFF_SUNRA_TEST=off`).
+ */
+export function staffSunraTestOpen(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.TWINGS_STAFF_SUNRA_TEST?.trim().toLowerCase() !== 'off';
+}

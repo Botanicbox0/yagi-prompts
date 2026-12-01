@@ -1,5 +1,6 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { isEntitled } from '@/lib/billing/entitlement';
+import { isStaffEmail } from '@/lib/brands/workspace/staff';
 import type { Tier } from '@/lib/content/visibility';
 import type { Locale } from '@/lib/i18n/config';
 
@@ -17,11 +18,18 @@ import type { Locale } from '@/lib/i18n/config';
  * `profiles.plan` is never read here — it is a display mirror.
  */
 
+export const YAGI_STAFF_EMAIL_DOMAIN = '@yagiworkshop.xyz';
+
+export function isYagiStaffEmail(email: string | null | undefined): boolean {
+  return isStaffEmail(email);
+}
+
 export interface Viewer {
   tier: Tier;
   userId: string | null;
   email: string | null;
   isAdmin: boolean;
+  isStaff?: boolean;
   locale: Locale | null;
   /**
    * The PG 심사 계정, and ONLY from the auth server's own `app_metadata.purpose` — never a profile
@@ -38,6 +46,7 @@ export const ANON_VIEWER: Viewer = {
   userId: null,
   email: null,
   isAdmin: false,
+  isStaff: false,
   locale: null,
 };
 
@@ -54,14 +63,21 @@ export interface IdentitySource {
   load(userId: string): Promise<Identity | null>;
 }
 
+/** True for an operator admin OR an auth-verified `@yagiworkshop.xyz` staff session (never widens `isAdmin`). */
+export function isStaffViewer(viewer: Viewer): boolean {
+  return viewer.userId !== null && (viewer.isAdmin === true || viewer.isStaff === true);
+}
+
 /** The one rule: admin wins, then entitlement, then free. Anon is the absence of a user. */
 export function resolveViewer(
   user: { id: string; email?: string | null } | null,
   identity: Identity | null,
-  options: { review?: boolean } = {},
+  options: { review?: boolean; emailVerified?: boolean } = {},
 ): Viewer {
   if (user === null) return ANON_VIEWER;
   const isAdmin = identity?.isAdmin === true;
+  const verifiedEmail = options.emailVerified === true ? (user.email ?? null) : null;
+  const isStaff = isAdmin || isYagiStaffEmail(verifiedEmail);
   const tier: Tier = isAdmin
     ? 'admin'
     : isEntitled(identity?.subscriptionStatus)
@@ -72,6 +88,7 @@ export function resolveViewer(
     userId: user.id,
     email: identity?.email ?? user.email ?? null,
     isAdmin,
+    isStaff,
     locale: identity?.locale ?? null,
     // An admin is never the review account; the marker only ever widens the narrow review path.
     review: isAdmin ? false : options.review === true,

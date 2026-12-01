@@ -37,7 +37,7 @@ import { SUNRA_TOPUP_FEE_MULTIPLIER, SunraError, fromSunraTaskId, sunraConfigFro
 import { Magi2RequestError, estimateMagi2Usd, magi2ReferenceRequest } from '@/lib/sunra/magi2';
 import { SeedanceRequestError, estimateSeedanceUsd, seedanceReferenceRequest, toSunraReferenceSyntax, unattachedReferences } from '@/lib/sunra/seedance';
 import { downloadResult } from '@/lib/brand-studio/provider/download';
-import { personalMagi2Open, personalSunraFacesOpen } from '@/lib/flags';
+import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen } from '@/lib/flags';
 import { UnknownVideoEngineError, videoModelForEngine, type VideoModelKey } from '@/lib/video/models';
 import { evaluateSunraPriceGuardrail, type CircuitBreakerState } from './provider-router';
 import { RenderFailure, VIDEO_RESOLUTION, looksLikeFaceRefusal, type RenderEngineDeps, type StartedVideo, type VideoPoll, type VideoRenderInput } from './engines';
@@ -174,7 +174,14 @@ export async function startSunraRender(
   deps: SunraRenderDeps,
   env: Record<string, string | undefined> = process.env,
 ): Promise<StartedVideo> {
-  if (!personalSunraFacesOpen(env)) throw refuse('the personal Sunra lane is closed (TWINGS_PERSONAL_SUNRA_FACES is not on)');
+  const laneOpen = input.staffTest === true ? staffSunraTestOpen(env) : personalSunraFacesOpen(env);
+  if (!laneOpen) {
+    throw refuse(
+      input.staffTest === true
+        ? 'the staff Sunra test lane is closed (TWINGS_STAFF_SUNRA_TEST=off)'
+        : 'the personal Sunra lane is closed (TWINGS_PERSONAL_SUNRA_FACES is not on)',
+    );
+  }
   if (input.engine === 'magi-2' && !personalMagi2Open(env)) {
     throw refuse('MAGI-2 on the personal Sunra lane is closed (TWINGS_PERSONAL_MAGI2 is not on)');
   }
@@ -190,6 +197,9 @@ export async function startSunraRender(
   } catch (error) {
     if (error instanceof UnknownVideoEngineError) throw refuse(error.message);
     throw error;
+  }
+  if (input.staffTest === true && model === 'seedance-2.0') {
+    model = SUNRA_LANE_MODEL;
   }
   if (model !== SUNRA_LANE_MODEL && model !== 'magi-2') {
     throw refuse(`${input.engine} renders on ${model}; the Sunra lane renders ${SUNRA_LANE_MODEL} or magi-2 only`);

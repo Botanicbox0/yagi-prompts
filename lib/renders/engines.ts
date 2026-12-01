@@ -324,6 +324,8 @@ export interface VideoRenderInput {
   references?: ReadonlyArray<{ type: 'image' | 'video' | 'audio'; url: string }>;
   /** `'sunra'`: the personal Sunra lane (./engines-sunra.ts). Absent: the engine's own provider, as always. */
   lane?: 'sunra';
+  /** Internal `@yagiworkshop.xyz` staff template test lane (server-only). */
+  staffTest?: boolean;
 }
 
 /**
