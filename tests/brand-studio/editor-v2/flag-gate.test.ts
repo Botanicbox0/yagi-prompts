@@ -376,6 +376,9 @@ describe('where the editor keeps anything', () => {
     'export-keep.tsx': ['createStudioApi', 'export-asset', 'share-review-dialog'],
     'assist-client.ts': ['fetch(', '/api/'],
     'chat-upload.ts': ['createStudioApi'],
+    'project-sync.ts': ['fetch(', '/api/'],
+    'sound-preview.ts': ['fetch('],
+    'transcribe-client.ts': ['fetch(', '/api/'],
   };
   const NETWORK = [
     'fetch(',

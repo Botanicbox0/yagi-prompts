@@ -13,15 +13,27 @@ import { DEFAULT_FILM_FPS } from './fps';
 import type { FrameSequence } from './frames';
 import type { AssistIntent, EditorDoc, EditorWorkspace } from './model';
 
-/** The workspaces a real film can use in V1. */
-export const REAL_OPEN_WORKSPACES: readonly EditorWorkspace[] = ['cut'];
+/** The workspaces a real film can use: all 4 workspaces are unlocked. */
+export const REAL_OPEN_WORKSPACES: readonly EditorWorkspace[] = ['cut', 'color', 'sound', 'captions'];
 
 export function workspaceLocked(real: boolean, workspace: EditorWorkspace): boolean {
   return real && !REAL_OPEN_WORKSPACES.includes(workspace);
 }
 
-/** The sentences "말로 편집" follows on a real film: the cut ones. */
-export const REAL_ASSIST_KINDS: ReadonlyArray<AssistIntent['kind']> = ['aspect', 'trim', 'remove_last'];
+/** The sentences "말로 편집" follows on a real film across all 4 workspaces. */
+export const REAL_ASSIST_KINDS: ReadonlyArray<AssistIntent['kind']> = [
+  'aspect',
+  'canvas',
+  'trim',
+  'remove_last',
+  'auto_balance',
+  'match_first',
+  'duck',
+  'loudness',
+  'speech_clear',
+  'make_captions',
+  'lift_captions',
+];
 
 export function realAssistAllowed(intent: AssistIntent): boolean {
   return REAL_ASSIST_KINDS.includes(intent.kind);

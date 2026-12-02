@@ -34,6 +34,8 @@ import {
   type ComposeSfxClip,
   type TimelineClipTake,
 } from '@/lib/brand-studio/compose/timeline';
+import { frameBlockOf, overlayFrameBlockOf, MAX_LINEAGE, type StoredClip, type StoredOverlayClip } from '@/lib/brand-studio/editor-v2/stored';
+import { normalizeEditorV2State } from '@/lib/brand-studio/editor-v2/state-schema';
 import type { StudioMediaStore } from '@/lib/brand-studio/media-store';
 import { readyAsset } from '@/lib/brand-studio/repo';
 import { placeBgm, placeSfx, type SoundSendTrack } from '@/lib/brand-studio/sound/send';
@@ -224,33 +226,48 @@ export function normalizeStoredTimeline(raw: unknown, fallbackAspect: ComposeAsp
     const transitionIn =
       c.transitionIn === 'cross_dissolve' || c.transitionIn === 'dip_to_black' ? c.transitionIn : undefined;
     const transitionDurationSec = transitionIn ? finiteNumber(c.transitionDurationSec) : undefined;
+    const normalizedClip = normalizeClipBounds({
+      id: c.id.trim(),
+      label: typeof c.label === 'string' && c.label.trim() ? c.label.trim().slice(0, 120) : 'Clip',
+      sourceKind: c.sourceKind === 'output' || c.sourceKind === 'asset' ? c.sourceKind : hasOutput ? 'output' : 'asset',
+      ...(hasAsset ? { assetId: c.assetId!.trim() } : {}),
+      ...(hasOutput ? { outputId: c.outputId!.trim() } : {}),
+      srcUrl: rawSrc,
+      thumbUrl: typeof c.thumbUrl === 'string' && !c.thumbUrl.startsWith('blob:') ? c.thumbUrl : null,
+      durationSec,
+      trimStartSec: typeof c.trimStartSec === 'number' && Number.isFinite(c.trimStartSec) ? c.trimStartSec : 0,
+      trimEndSec: typeof c.trimEndSec === 'number' && Number.isFinite(c.trimEndSec) ? c.trimEndSec : durationSec,
+      volume: typeof c.volume === 'number' && Number.isFinite(c.volume) ? c.volume : 1,
+      muted: Boolean(c.muted),
+      ...(playbackRate !== undefined ? { playbackRate } : {}),
+      ...(audioOffsetSec !== undefined ? { audioOffsetSec } : {}),
+      ...(transitionIn
+        ? { transitionIn, ...(transitionDurationSec !== undefined ? { transitionDurationSec } : {}) }
+        : {}),
+      ...(Array.isArray(c.cutMarkers) ? { cutMarkers: c.cutMarkers } : {}),
+      ...(takes.length > 0
+        ? {
+            takes,
+            activeTakeIndex: typeof c.activeTakeIndex === 'number' ? c.activeTakeIndex : takes.length - 1,
+          }
+        : {}),
+    });
+    const rawFrameV2 = (c as Partial<StoredClip>).frameV2;
+    const validFrameV2 = frameBlockOf({ ...normalizedClip, ...(rawFrameV2 ? { frameV2: rawFrameV2 } : {}) } as StoredClip);
+    const lineageOnly =
+      !validFrameV2 && rawFrameV2 && typeof rawFrameV2 === 'object' && Array.isArray((rawFrameV2 as { from?: unknown }).from)
+        ? {
+            from: (rawFrameV2 as { from: unknown[] }).from
+              .filter((id): id is string => typeof id === 'string' && id !== '')
+              .slice(0, MAX_LINEAGE),
+          }
+        : null;
     clips.push(
-      normalizeClipBounds({
-        id: c.id.trim(),
-        label: typeof c.label === 'string' && c.label.trim() ? c.label.trim().slice(0, 120) : 'Clip',
-        sourceKind: c.sourceKind === 'output' || c.sourceKind === 'asset' ? c.sourceKind : hasOutput ? 'output' : 'asset',
-        ...(hasAsset ? { assetId: c.assetId!.trim() } : {}),
-        ...(hasOutput ? { outputId: c.outputId!.trim() } : {}),
-        srcUrl: rawSrc,
-        thumbUrl: typeof c.thumbUrl === 'string' && !c.thumbUrl.startsWith('blob:') ? c.thumbUrl : null,
-        durationSec,
-        trimStartSec: typeof c.trimStartSec === 'number' && Number.isFinite(c.trimStartSec) ? c.trimStartSec : 0,
-        trimEndSec: typeof c.trimEndSec === 'number' && Number.isFinite(c.trimEndSec) ? c.trimEndSec : durationSec,
-        volume: typeof c.volume === 'number' && Number.isFinite(c.volume) ? c.volume : 1,
-        muted: Boolean(c.muted),
-        ...(playbackRate !== undefined ? { playbackRate } : {}),
-        ...(audioOffsetSec !== undefined ? { audioOffsetSec } : {}),
-        ...(transitionIn
-          ? { transitionIn, ...(transitionDurationSec !== undefined ? { transitionDurationSec } : {}) }
-          : {}),
-        ...(Array.isArray(c.cutMarkers) ? { cutMarkers: c.cutMarkers } : {}),
-        ...(takes.length > 0
-          ? {
-              takes,
-              activeTakeIndex: typeof c.activeTakeIndex === 'number' ? c.activeTakeIndex : takes.length - 1,
-            }
-          : {}),
-      }),
+      validFrameV2
+        ? ({ ...normalizedClip, frameV2: validFrameV2 } as StoredClip)
+        : lineageOnly && lineageOnly.from.length > 0
+          ? ({ ...normalizedClip, frameV2: lineageOnly } as StoredClip)
+          : normalizedClip,
     );
   }
 
@@ -327,24 +344,28 @@ export function normalizeStoredTimeline(raw: unknown, fallbackAspect: ComposeAsp
     const hasOutput = typeof o.outputId === 'string' && UUID.test(o.outputId);
     const rawSrc = typeof o.srcUrl === 'string' && !o.srcUrl.startsWith('blob:') ? o.srcUrl : '';
     if (!hasAsset && !hasOutput && !rawSrc) continue;
-    overlays.push(
-      normalizeOverlayClip({
-        id: o.id.trim(),
-        label: typeof o.label === 'string' ? o.label : '',
-        sourceKind: o.sourceKind === 'output' || o.sourceKind === 'asset' ? o.sourceKind : hasOutput ? 'output' : 'asset',
-        ...(hasAsset ? { assetId: o.assetId!.trim() } : {}),
-        ...(hasOutput ? { outputId: o.outputId!.trim() } : {}),
-        srcUrl: rawSrc,
-        thumbUrl: typeof o.thumbUrl === 'string' && !o.thumbUrl.startsWith('blob:') ? o.thumbUrl : null,
-        mediaKind: o.mediaKind,
-        startSec,
-        endSec,
-        x: finiteNumber(o.x) ?? 0.5,
-        y: finiteNumber(o.y) ?? 0.5,
-        scale: finiteNumber(o.scale) ?? 0.45,
-        opacity: finiteNumber(o.opacity) ?? 1,
-      }),
-    );
+    const normalizedOverlay = normalizeOverlayClip({
+      id: o.id.trim(),
+      label: typeof o.label === 'string' ? o.label : '',
+      sourceKind: o.sourceKind === 'output' || o.sourceKind === 'asset' ? o.sourceKind : hasOutput ? 'output' : 'asset',
+      ...(hasAsset ? { assetId: o.assetId!.trim() } : {}),
+      ...(hasOutput ? { outputId: o.outputId!.trim() } : {}),
+      srcUrl: rawSrc,
+      thumbUrl: typeof o.thumbUrl === 'string' && !o.thumbUrl.startsWith('blob:') ? o.thumbUrl : null,
+      mediaKind: o.mediaKind,
+      startSec,
+      endSec,
+      x: finiteNumber(o.x) ?? 0.5,
+      y: finiteNumber(o.y) ?? 0.5,
+      scale: finiteNumber(o.scale) ?? 0.45,
+      opacity: finiteNumber(o.opacity) ?? 1,
+    });
+    const rawOverlayFrameV2 = (o as Partial<StoredOverlayClip>).frameV2;
+    const validOverlayBlock = overlayFrameBlockOf({
+      ...normalizedOverlay,
+      ...(rawOverlayFrameV2 ? { frameV2: rawOverlayFrameV2 } : {}),
+    } as StoredOverlayClip);
+    overlays.push(validOverlayBlock ? ({ ...normalizedOverlay, frameV2: validOverlayBlock } as StoredOverlayClip) : normalizedOverlay);
   }
 
   // Sound-effect (A2) track: same source rule as BGM — stored as `asset`, needs an asset id or a non-blob URL.
@@ -378,6 +399,7 @@ export function normalizeStoredTimeline(raw: unknown, fallbackAspect: ComposeAsp
   const referenceAssetIds = Array.isArray(parsed.referenceAssetIds)
     ? [...new Set(parsed.referenceAssetIds.filter((id): id is string => typeof id === 'string' && UUID.test(id.trim())).map((id) => id.trim()))]
     : [];
+  const editorV2 = normalizeEditorV2State(parsed.editorV2);
 
   return {
     version: 1,
@@ -389,6 +411,7 @@ export function normalizeStoredTimeline(raw: unknown, fallbackAspect: ComposeAsp
     ...(overlays.length > 0 ? { overlays } : {}),
     ...(sfxClips.length > 0 ? { sfxClips } : {}),
     ...(referenceAssetIds.length > 0 ? { referenceAssetIds } : {}),
+    ...(editorV2 ? { editorV2 } : {}),
   };
 }
 
@@ -519,16 +542,20 @@ function hydrateTimelineWithMaps(
       ? resolveRef(activeTake.assetId, activeTake.outputId)
       : resolveRef(clip.assetId, clip.outputId);
 
-    return normalizeClipBounds({
+    const hydratedClip = normalizeClipBounds({
       ...clip,
-      srcUrl: resolvedClip?.srcUrl ?? activeTake?.srcUrl ?? clip.srcUrl,
+      srcUrl: clip.srcUrl.startsWith('/api/brand-studio/compose?')
+        ? clip.srcUrl
+        : resolvedClip?.srcUrl ?? activeTake?.srcUrl ?? clip.srcUrl,
       thumbUrl: resolvedClip?.thumbUrl ?? activeTake?.thumbUrl ?? clip.thumbUrl ?? null,
       ...(hydratedTakes ? { takes: hydratedTakes } : {}),
     });
+    const prevBlock = (clip as StoredClip).frameV2;
+    return prevBlock ? ({ ...hydratedClip, frameV2: prevBlock } as StoredClip) : hydratedClip;
   });
 
   let bgm = timeline.bgm;
-  if (bgm?.assetId && maps.assets.has(bgm.assetId)) {
+  if (bgm?.assetId && maps.assets.has(bgm.assetId) && !bgm.srcUrl.startsWith('/api/brand-studio/compose?')) {
     const resolvedBgm = maps.assets.get(bgm.assetId)!;
     bgm = {
       ...bgm,
@@ -553,15 +580,19 @@ function hydrateTimelineWithMaps(
   const overlays = timeline.overlays?.map((overlay) => {
     const resolved = resolveRef(overlay.assetId, overlay.outputId);
     if (!resolved) return overlay;
-    return {
+    const prevBlock = (overlay as StoredOverlayClip).frameV2;
+    const hydrated = {
       ...overlay,
-      srcUrl: resolved.srcUrl,
+      srcUrl: overlay.srcUrl.startsWith('/api/brand-studio/compose?') ? overlay.srcUrl : resolved.srcUrl,
       thumbUrl: resolved.thumbUrl ?? overlay.thumbUrl ?? null,
     };
+    return prevBlock ? ({ ...hydrated, frameV2: prevBlock } as StoredOverlayClip) : hydrated;
   });
 
   const sfxClips = timeline.sfxClips?.map((sfx) => {
-    if (!sfx.assetId || !maps.assets.has(sfx.assetId)) return sfx;
+    if (!sfx.assetId || !maps.assets.has(sfx.assetId) || sfx.srcUrl.startsWith('/api/brand-studio/compose?')) {
+      return sfx;
+    }
     return { ...sfx, srcUrl: maps.assets.get(sfx.assetId)!.srcUrl };
   });
 

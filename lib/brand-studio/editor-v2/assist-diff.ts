@@ -14,8 +14,10 @@ import type { AskAbout, AskChoice } from '@/lib/brand-studio/edit-assist/plan';
 import type { StudioEditorCopy } from '@/messages/studio-editor';
 import type { StudioEditorChatCopy } from '@/messages/studio-editor-chat';
 import type { StudioEditorTracksCopy } from '@/messages/studio-editor-tracks';
-import type { AssistInheritPair, AssistMapFailureReason } from './assist-apply';
+import type { AssistDocPatch, AssistInheritPair, AssistMapFailureReason } from './assist-apply';
+import { canvasButtonLabel } from './canvas';
 import { filmFrames, formatTimecode, totalFrames, type FrameClip, type FrameSequence } from './frames';
+import { PLATFORM_LUFS, REELS_MUSIC_LUFS } from './model';
 import { allOverlayClips } from './tracks';
 
 const ASPECT_COPY_KEYS = {
@@ -322,6 +324,70 @@ export function diffFrameSequences(
     }
   }
 
+  // Summarize caption additions / edits / removals cleanly when `captions` array changed.
+  if (JSON.stringify(before.captions) !== JSON.stringify(after.captions)) {
+    if (after.captions.length > before.captions.length) {
+      lines.push(fill(copy.assist.lines.makeCaptions, { count: after.captions.length - before.captions.length }));
+    } else if (after.captions.length < before.captions.length) {
+      lines.push(copy.captions.materials.remove);
+    } else {
+      lines.push(fill(copy.assist.lines.makeCaptions, { count: after.captions.length }));
+    }
+  }
+
+  return lines;
+}
+
+/** Summarizes non-sequence `EditorDoc` updates (`looks`, `sound`, `captionSettings`, `canvas`) from `AssistDocPatch`. */
+export function summarizeDocPatch(patch: AssistDocPatch | undefined, copy: StudioEditorCopy): string[] {
+  if (!patch) return [];
+  const lines: string[] = [];
+  if (patch.canvas !== undefined) {
+    lines.push(
+      fill(copy.assist.lines.aspect, {
+        aspect: canvasButtonLabel('9:16', patch.canvas),
+      }),
+    );
+  }
+  if (patch.clearLooks) {
+    lines.push(copy.color.applied.reset);
+  } else if (patch.looks) {
+    const firstLook = Object.values(patch.looks)[0];
+    if (firstLook?.lookId) {
+      lines.push(copy.color.looks[firstLook.lookId]);
+    } else {
+      lines.push(fill(copy.assist.lines.autoBalance, { count: Object.keys(patch.looks).length }));
+    }
+  }
+  if (patch.autoColor) {
+    lines.push(fill(copy.assist.lines.autoBalance, { count: 1 }));
+  }
+  if (patch.matchFirstColor) {
+    lines.push(copy.color.actions.match);
+  }
+  if (patch.removeMusic) {
+    lines.push(copy.sound.materials.remove);
+  }
+  if (patch.sound) {
+    if (patch.sound.speechClear) lines.push(copy.assist.lines.speech);
+    if (patch.sound.duck) lines.push(copy.sound.actions.duck);
+    if (patch.sound.loudness) {
+      lines.push(
+        fill(copy.assist.lines.loudness, {
+          target: patch.sound.loudnessTier === 'music' ? REELS_MUSIC_LUFS : PLATFORM_LUFS,
+        }),
+      );
+    }
+    if (patch.sound.musicVolume !== undefined) {
+      lines.push(`${copy.sound.detail.musicVolume} ${Math.round(patch.sound.musicVolume * 100)}%`);
+    }
+  }
+  if (patch.makeAiCaptions) {
+    lines.push(copy.captions.findings.make);
+  }
+  if (patch.captionSettings?.lift) {
+    lines.push(copy.assist.lines.lift);
+  }
   return lines;
 }
 

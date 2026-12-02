@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { fill } from '@/components/brand-studio/copy';
 import { unevenWarning, type ExportPath, type ExportPathOverride } from '@/lib/brand-studio/editor-v2/decode-plan';
 import { LAST_FRAME_QUIET_MAX, SOUND_BYTES_LIMIT, burnsCaptions, formatBytes, notIncluded, writesCaptionFile } from '@/lib/brand-studio/editor-v2/export-plan';
+import { resolveCanvasDimensions } from '@/lib/brand-studio/editor-v2/canvas';
 import { filmFrames, formatTimecode, type FrameClip, type FrameSequence } from '@/lib/brand-studio/editor-v2/frames';
 import { hasOwnedOverlays } from '@/lib/brand-studio/editor-v2/tracks';
 import { studioEditorTracksEn, studioEditorTracksKo, type StudioEditorTracksCopy } from '@/messages/studio-editor-tracks';
@@ -94,16 +95,16 @@ export function ExportSheet({
     };
   }, [real, sequence, variableRates, exportPath]);
 
-  // The sample film's document (looks, titles, music, sound fixes, caption output) says nothing about a real film.
-  const sampleDoc = real ? null : doc;
+  // All 4 workspaces are active on both real and sample films.
   const open = real ? [] : (Object.keys(api.openCount) as EditorWorkspace[]).filter((workspace) => api.openCount[workspace] > 0);
   const openTotal = open.reduce((sum, workspace) => sum + api.openCount[workspace], 0);
   const frames = filmFrames(sequence);
   const empty = frames === 0;
   const missing = useMemo(
-    () => notIncluded({ sequence, doc: sampleDoc, extras: real ? (view?.film ?? null) : null }),
-    [sequence, sampleDoc, real, view],
+    () => notIncluded({ sequence, doc, extras: real ? (view?.film ?? null) : null }),
+    [sequence, doc, real, view],
   );
+  const canvasDims = resolveCanvasDimensions(sequence.aspect, doc.canvas, api.naturalFirst);
   const running = job.status === 'running';
   const uneven = real ? unevenClipOnSeek(sequence, variableRates, paths) : undefined;
   const storedHasOwnedOverlays = useMemo(
@@ -131,16 +132,22 @@ export function ExportSheet({
     // The stored film as it is the moment export starts, with whatever waited to be saved written first.
     // Its captions are the ones burned in: exactly what is stored, each at its offset into its cut.
     const film = real ? filmForExport() : null;
+    const exportSeq = film ? film.sequence : sequence;
     startExport(
       exportStartRequest(
         {
-          sequence: film ? film.sequence : sequence,
+          sequence: exportSeq,
           reframe: doc.reframe,
-          // A real film is framed like the current editor's file (and v2's preview of it): no control of its own yet.
-          framing: real ? 'current' : 'reframe',
+          canvas: doc.canvas,
+          naturalFirst: api.naturalFirst,
+          looks: doc.looks,
+          sound: doc.sound,
+          speechRegions: api.speechRegions,
+          captionSettings: doc.captionSettings,
+          framing: real && Object.keys(doc.reframe).length === 0 ? 'current' : 'reframe',
           extras: film ? film.film : null,
-          burnCaptions: burnsCaptions(sampleDoc),
-          captionText: writesCaptionFile(sampleDoc, sequence) ? captionsToSrt(sequence.captions, sequence.fps) : null,
+          burnCaptions: burnsCaptions(doc),
+          captionText: writesCaptionFile(doc, exportSeq) ? captionsToSrt(exportSeq.captions, exportSeq.fps) : null,
           notify: (outcome) => api.say(outcome === 'done' ? e.toastDone : e.toastFailed),
           path: exportPath,
           download: autoDownload,
@@ -188,7 +195,7 @@ export function ExportSheet({
       <dl className={styles.exportFacts}>
         <div>
           <dt>{copy.cut.film.shape}</dt>
-          <dd>{sequence.aspect} · {sequence.fps} fps · {e.file}</dd>
+          <dd>{canvasDims.width} × {canvasDims.height} · {sequence.fps} fps · {e.file}</dd>
         </div>
         <div>
           <dt>{e.length}</dt>
@@ -196,7 +203,7 @@ export function ExportSheet({
         </div>
         <div>
           <dt>{e.captions}</dt>
-          <dd>{sequence.captions.length > 0 ? copy.captions.output[sampleDoc ? sampleDoc.captionSettings.output : 'burn'] : e.captionsNone}</dd>
+          <dd>{sequence.captions.length > 0 ? copy.captions.output[doc.captionSettings.output] : e.captionsNone}</dd>
         </div>
       </dl>
       {viewContents && (

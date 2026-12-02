@@ -49,10 +49,10 @@ describe('the current exporter’s framing rule, mirrored', () => {
   });
 
   it('the background is the exporter’s, and the rule is read from the exporter itself', () => {
-    expect(CURRENT_EXPORT_BACKGROUND).toBe('#0B0C0E');
+    expect(CURRENT_EXPORT_BACKGROUND).toBe('#000000');
     const exporter = readFileSync(join(process.cwd(), 'lib/brand-studio/compose/export-client.ts'), 'utf8');
     const draw = exporter.slice(exporter.indexOf('function drawVideoCover('), exporter.indexOf('function wrapCaptionLines('));
-    expect(draw).toContain("ctx.fillStyle = '#0B0C0E';");
+    expect(draw).toContain("ctx.fillStyle = '#000000';");
     expect(draw).toContain('const ratioDiff = Math.abs(Math.log(videoRatio / frameRatio));');
     expect(draw).toContain('if (ratioDiff > 0.35) {');
     expect(draw).toContain('const vw = video.videoWidth || canvasWidth;');
@@ -65,6 +65,6 @@ describe('v2 uses it for the real film in the preview and the export', () => {
   it('the preview and the export both call the one function on a real film', () => {
     expect(read('components/brand-studio/editor-v2/preview.tsx')).toContain('currentExportFrame(');
     expect(read('components/brand-studio/editor-v2/export-film.ts')).toContain('currentExportFrame(');
-    expect(read('components/brand-studio/editor-v2/export-sheet.tsx')).toMatch(/framing: real \? 'current' : 'reframe'/);
+    expect(read('components/brand-studio/editor-v2/export-sheet.tsx')).toMatch(/framing:\s*real\s*&&\s*Object\.keys\(doc\.reframe\)\.length\s*===\s*0\s*\?\s*'current'\s*:\s*'reframe'/);
   });
 });

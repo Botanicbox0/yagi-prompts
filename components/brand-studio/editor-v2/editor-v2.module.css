@@ -712,10 +712,12 @@
 .caption[data-position='top'] { top: 8%; }
 .caption[data-position='tile'] { bottom: 9%; font-size: 9.5px; }
 .caption[data-style='box'] { padding: 0.28em 0.7em; border-radius: 0.35em; background: rgba(0, 0, 0, 0.74); text-shadow: none; }
-.caption[data-style='bold'] { font-weight: 800; font-size: 5.6cqh; -webkit-text-stroke: 0.09em #000; paint-order: stroke fill; text-shadow: none; }
+.caption[data-style='bold'] { font-weight: 800; font-size: 5.6cqh; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.88), 0 0 18px rgba(0, 0, 0, 0.65); }
 .frame[data-aspect='9:16'] .caption[data-style='bold'] { font-size: 3.8cqh; }
 .caption[data-style='bold'][data-position='tile'] { font-size: 11px; }
 .caption[data-style='brand'] { padding: 0.3em 0.85em; border-radius: 999px; background: #fff; color: #09090b; font-weight: 700; text-shadow: none; }
+.caption[data-size='sm'] { font-size: 0.82em; }
+.caption[data-size='lg'] { font-size: 1.2em; }
 
 .title { position: absolute; margin: 0; color: #fff; font-weight: 800; letter-spacing: -0.03em; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.5); pointer-events: none; }
 .title[data-preset='big'] { inset: 0; display: grid; place-items: center; text-align: center; font-size: 10cqh; }
@@ -945,10 +947,18 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  padding: 0 7px;
-  border: 0;
+  display: flex;
+  align-items: stretch;
   border-radius: 6px;
   background: var(--ys-hover);
+  overflow: hidden;
+}
+.captionBtn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 7px;
+  border: 0;
+  background: transparent;
   font-size: 11px;
   font-weight: 500;
   color: var(--ys-ink);
@@ -956,6 +966,21 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
+}
+.captionHandle {
+  flex: none;
+  width: 6px;
+  cursor: ew-resize;
+  touch-action: none;
+  background: transparent;
+  transition: background-color var(--ys-dur) var(--ys-ease);
+}
+.textItem:hover .captionHandle {
+  background: rgba(244, 244, 246, 0.25);
+}
+.captionHandle:hover {
+  background: var(--ys-accent) !important;
 }
 .textItem[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--ys-ink); }
 
@@ -1921,4 +1946,201 @@
 }
 .overlayUnmuteBtn:hover {
   background: rgba(11, 12, 14, 0.96);
+}
+
+/* ── Top bar project switcher, back button, save status pill ── */
+.backBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--ys-r-control);
+  color: var(--ys-ink);
+  text-decoration: none;
+  background: transparent;
+  transition: background-color var(--ys-dur) var(--ys-ease);
+}
+.backBtn:hover {
+  background: var(--ys-hover);
+}
+.projectMenuWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.projectTitleInput {
+  min-width: 110px;
+  max-width: 220px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ys-r-control);
+  background: transparent;
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  outline: none;
+}
+.projectTitleInput:hover,
+.projectTitleInput:focus {
+  background: var(--ys-surface);
+  box-shadow: inset 0 0 0 1px var(--ys-line-strong);
+}
+.projectDropdown {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 50;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: var(--ys-r-panel);
+  background: var(--ys-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), inset 0 0 0 1px var(--ys-line-strong);
+  display: grid;
+  gap: 2px;
+}
+.savePill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--ys-r-pill);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ys-ink-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+.savePill[data-state='saving'],
+.savePill[data-state='dirty'] {
+  color: #93c5fd;
+  background: rgba(56, 117, 197, 0.16);
+}
+.savePill[data-state='offline'],
+.savePill[data-state='conflict'] {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+/* ── Ratio popover next to Split button ── */
+.ratioWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.ratioPopover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 45;
+  width: 210px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: var(--ys-r-panel);
+  background: #181a1f;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  display: grid;
+  gap: 2px;
+}
+.ratioItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--ys-r-sm);
+  background: transparent;
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.ratioItem:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.ratioItem[data-active] {
+  color: #60a5fa;
+}
+.ratioCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: #3875c5;
+}
+.ratioRect {
+  margin-left: auto;
+  display: inline-block;
+  height: 12px;
+  max-width: 20px;
+  min-width: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.78;
+  flex: none;
+}
+.ratioDivider {
+  margin: 4px 2px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ratioCustomForm {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 6px;
+}
+.ratioCustomForm input {
+  width: 56px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--ys-r-sm);
+  background: #0b0c0e;
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* ── Captions & sound helpers ── */
+.captionTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.confirmBox,
+.scriptPasteBox,
+.emptyBox {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: var(--ys-r-control);
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: inset 0 0 0 1px var(--ys-line);
+}
+.scriptPasteBox textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 8px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: var(--ys-r-sm);
+  background: #0b0c0e;
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
 }

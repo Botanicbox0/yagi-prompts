@@ -68,15 +68,28 @@ describe('clip= links', () => {
   });
 });
 
-describe('what a real film offers in V1', () => {
-  it('opens only the cut workspace', () => {
-    expect(workspaceLocked(true, 'cut')).toBe(false);
-    for (const ws of ['color', 'sound', 'captions'] as const) expect(workspaceLocked(true, ws)).toBe(true);
-    for (const ws of ['cut', 'color', 'sound', 'captions'] as const) expect(workspaceLocked(false, ws)).toBe(false);
+describe('what a real film offers across all unlocked workspaces', () => {
+  it('opens all four workspaces (cut, color, sound, captions)', () => {
+    for (const ws of ['cut', 'color', 'sound', 'captions'] as const) {
+      expect(workspaceLocked(true, ws)).toBe(false);
+      expect(workspaceLocked(false, ws)).toBe(false);
+    }
   });
 
-  it('follows only the cut sentences', () => {
-    expect([...REAL_ASSIST_KINDS].sort()).toEqual(['aspect', 'remove_last', 'trim']);
+  it('follows assist intents across all four workspaces', () => {
+    expect([...REAL_ASSIST_KINDS].sort()).toEqual([
+      'aspect',
+      'auto_balance',
+      'canvas',
+      'duck',
+      'lift_captions',
+      'loudness',
+      'make_captions',
+      'match_first',
+      'remove_last',
+      'speech_clear',
+      'trim',
+    ]);
     const allowed = (text: string) => {
       const intent = interpretUtterance(text);
       return intent ? realAssistAllowed(intent) : null;
@@ -84,9 +97,9 @@ describe('what a real film offers in V1', () => {
     expect(allowed('세로 영상으로 바꿔 줘')).toBe(true);
     expect(allowed('두 번째 컷을 2초로 줄여 줘')).toBe(true);
     expect(allowed('마지막 컷 지워 줘')).toBe(true);
-    expect(allowed('영상 전체 색을 균형 있게 맞춰 줘')).toBe(false);
-    expect(allowed('말할 때는 음악을 줄여 줘')).toBe(false);
-    expect(allowed('자막 만들어 줘')).toBe(false);
+    expect(allowed('영상 전체 색을 균형 있게 맞춰 줘')).toBe(true);
+    expect(allowed('말할 때는 음악을 줄여 줘')).toBe(true);
+    expect(allowed('자막 만들어 줘')).toBe(true);
   });
 
   it('starts from a neutral document: no look, no music, no safe-area guide, no titles', () => {
