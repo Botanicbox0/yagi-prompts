@@ -11,6 +11,7 @@ import { openMakerEnabled } from '@/lib/makers/self-activate';
 import { loadCreatorWorkspace } from '@/lib/creator-platform/onboarding';
 import { CREATOR_APPLY_PATH, CREATOR_WORKSPACE_PATH, creatorProgramHref } from '@/lib/creator-platform/links';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FormatSubmitForm } from '@/components/creators/format-form';
 import { OpenMakerCard } from '@/components/creators/open-maker-card';
 import { EarningsTable, FormatList, formatDate, recipeEditorHref } from '@/components/creators/workspace';
@@ -51,7 +52,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
   // docs/PLATFORM-2.0.md §7.4: with 0059 the submission is the recipe editor; before it, the older form.
   // A failed probe means the older form, never a broken page.
   const recipeEditor = !!sql && !!data && await recipeSchemaReady(sql).catch(() => false);
-  const shell = (state: string, children: React.ReactNode) => <div data-section data-theme="light" className="section min-h-screen">
+  const shell = (state: string, children: React.ReactNode) => <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
     <AppHeader locale={locale} dict={dict} rest={CREATOR_WORKSPACE_PATH} />
     <main id="main" data-creator-workspace data-creator-state={state} className="band py-12 lg:py-16">
       <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">{t.workspaceTitle}</h1>
@@ -59,7 +60,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
       {query.ok === 'applied' || query.ok === 'format' ? <p role="status" className="mt-8 max-w-2xl rounded-xl border border-hairline p-4 text-sm">{query.ok === 'applied' ? t.applied : t.formatSent}</p> : null}
       <div className="mt-10 max-w-3xl space-y-8">{children}</div>
     </main>
-  </div>;
+  </div></PersonalIdentity>;
   if (!data || !access) return shell('unavailable', <p role="status">{t.unavailable}</p>);
 
   const { application, creator } = data;

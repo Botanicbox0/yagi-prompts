@@ -65,6 +65,9 @@ export interface RecipeStepsWorkbenchProps {
   onUpdateStep: (index: number, patch: Partial<StepItemState>) => void;
   onRemoveStep: (index: number) => void;
   onAddImageStep: () => void;
+  onAddVideoStep?: () => void;
+  canAddVideoStep?: boolean;
+  addVideoStepLabel?: string;
   onAddFrame: () => void;
   onInsertStepToken: (index: number, token: string) => void;
   onChangeGuideCards: (next: GuideCardDraft[]) => void;
@@ -90,6 +93,9 @@ export function RecipeStepsWorkbench({
   onUpdateStep,
   onRemoveStep,
   onAddImageStep,
+  onAddVideoStep,
+  canAddVideoStep = false,
+  addVideoStepLabel,
   onAddFrame,
   onInsertStepToken,
   onChangeGuideCards,
@@ -386,6 +392,21 @@ export function RecipeStepsWorkbench({
                     {copy.addImageStep}
                   </button>
                 ) : null}
+                {medium === 'video' && canAddVideoStep && onAddVideoStep ? (
+                  <button
+                    type="button"
+                    data-recipe-add-video-step
+                    disabled={disabled}
+                    onClick={() => {
+                      const nextIndex = steps.length;
+                      onAddVideoStep();
+                      setSelected({ type: 'step', index: nextIndex });
+                    }}
+                    className={SMALL_PILL}
+                  >
+                    + {addVideoStepLabel ?? copy.studio.addVideoStep}
+                  </button>
+                ) : null}
                 {medium === 'carousel' && steps.length < MAX_RECIPE_STEPS ? (
                   <button
                     type="button"
@@ -494,8 +515,10 @@ export function RecipeStepsWorkbench({
                   { length: (engine.maxDuration ?? 15) - (engine.minDuration ?? 4) + 1 },
                   (_, i) => (engine.minDuration ?? 4) + i,
                 );
+                const videoCount = steps.filter((s) => s.kind === 'video').length;
                 const removable =
-                  (medium === 'carousel' && steps.length > 1) || (medium === 'video' && step.kind === 'image');
+                  (medium === 'carousel' && steps.length > 1) ||
+                  (medium === 'video' && (step.kind === 'image' || (step.kind === 'video' && videoCount > 1)));
                 const limit = promptCharLimit(step.engine);
                 const written = stepSentLength(index);
                 const over = written > limit;

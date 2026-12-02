@@ -5,11 +5,13 @@ import type { RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import { demand } from '@/lib/creator-platform/contract';
 import { lockUser } from '@/lib/creator-platform/service';
-import { catalogListedReady, insertPrompt } from '@/lib/prompts/repo';
+import { catalogListedReady, insertPrompt, savePromptPostProcessSpec, setPromptLook } from '@/lib/prompts/repo';
 import { probeVideoDurationSeconds, promptStagingKey, publishPromptMedia, sha256Hex } from '@/lib/prompts/media';
+import { toTemplateAudience } from '@/lib/template-look/look';
 import { AssetRefSchema } from '@/lib/content/schemas';
 import { centsForKrw, isRoyalty, price1080KrwFor, quoteRecipeBase } from './pricing';
 import { parseDisclosure, parsePresentation } from './repo';
+import { sanitizeMakerPostProcessSpec } from './post-process';
 import { legacyPromptText, primaryStep, recipeCast, recipeRuntimeSeconds, type Recipe } from './schema';
 import { defaultTimelineKeyframes, parseVideoKeyframes } from '@/lib/prompts/keyframes';
 import { imageTestRecipe } from './test-render';
@@ -44,8 +46,41 @@ export function selfPublishSlug(title: string, id: string): string {
   return `${base || 'template'}-${id.replace(/-/g, '').slice(0, 6)}`;
 }
 
-export interface SelfPublishRow { id: string; user_id: string; status: string; title: string; title_ko: string | null; recipe_v2: unknown; disclosure: unknown; presentation: string; royalty_krw: number | null }
+export interface SelfPublishRow {
+  id: string;
+  user_id: string;
+  status: string;
+  title: string;
+  title_ko: string | null;
+  recipe_v2: unknown;
+  disclosure: unknown;
+  presentation: string;
+  royalty_krw: number | null;
+  look?: string | null;
+  post_process_spec?: unknown;
+}
 export interface SelfPublished { id: string; templateId: string; slug: string; priceKrw: number }
+
+export async function publishExampleAsset(
+  store: RenderStore,
+  storage: StorageDriver,
+  templateId: string,
+  example: { storage_key: string; mime: string; kind: 'image' | 'video' },
+) {
+  const bytes = await store.read(example.storage_key);
+  const ext = example.mime === 'image/png' ? 'png' : example.mime === 'image/webp' ? 'webp' : example.mime === 'video/quicktime' ? 'mov' : example.kind === 'video' ? 'mp4' : 'jpg';
+  const stagingKey = promptStagingKey(templateId, ext);
+  await storage.putStaging(stagingKey, bytes, example.mime);
+  let ref;
+  if (example.kind === 'image') {
+    const meta = await sharp(bytes).metadata().catch(() => null);
+    ref = AssetRefSchema.parse({ staging_key: stagingKey, sha256: sha256Hex(bytes), mime: example.mime, ...(meta?.width && meta.height ? { w: meta.width, h: meta.height } : {}) });
+  } else {
+    const seconds = probeVideoDurationSeconds(bytes, example.mime);
+    ref = AssetRefSchema.parse({ staging_key: stagingKey, sha256: sha256Hex(bytes), mime: example.mime, ...(seconds ? { duration_s: Math.round(seconds * 100) / 100 } : {}) });
+  }
+  return publishPromptMedia(storage, example.kind === 'image' ? { poster: ref } : { video: ref });
+}
 
 /**
  * Runs inside the caller's transaction, after the caller has authorised the creative and locked
@@ -89,19 +124,7 @@ export async function selfPublishFormat(
 
   // The example file becomes the card's media through the same staging → public copy the studio uses.
   const templateId = randomUUID();
-  const bytes = await deps.store.read(example.storage_key);
-  const ext = example.mime === 'image/png' ? 'png' : example.mime === 'image/webp' ? 'webp' : example.mime === 'video/quicktime' ? 'mov' : example.kind === 'video' ? 'mp4' : 'jpg';
-  const stagingKey = promptStagingKey(templateId, ext);
-  await deps.storage.putStaging(stagingKey, bytes, example.mime);
-  let ref;
-  if (example.kind === 'image') {
-    const meta = await sharp(bytes).metadata().catch(() => null);
-    ref = AssetRefSchema.parse({ staging_key: stagingKey, sha256: sha256Hex(bytes), mime: example.mime, ...(meta?.width && meta.height ? { w: meta.width, h: meta.height } : {}) });
-  } else {
-    const seconds = probeVideoDurationSeconds(bytes, example.mime);
-    ref = AssetRefSchema.parse({ staging_key: stagingKey, sha256: sha256Hex(bytes), mime: example.mime, ...(seconds ? { duration_s: Math.round(seconds * 100) / 100 } : {}) });
-  }
-  const { media } = await publishPromptMedia(deps.storage, example.kind === 'image' ? { poster: ref } : { video: ref });
+  const { media } = await publishExampleAsset(deps.store, deps.storage, templateId, example);
 
   const primary = primaryStep(recipe);
   const runtimeSeconds = recipeRuntimeSeconds(recipe);
@@ -121,6 +144,14 @@ export async function selfPublishFormat(
   // Written before the format links to the row, so 0059's guard freezes it from then on (as at acceptance).
   await tx.query('update prompt_items set recipe=$2::jsonb,disclosure=$3::jsonb,presentation=$4 where id=$1',
     [templateId, JSON.stringify(recipe), JSON.stringify(parseDisclosure(row.disclosure)), parsePresentation(row.presentation)]);
+  const audienceLook = toTemplateAudience(row.look);
+  if (audienceLook !== 'any') {
+    await setPromptLook(tx, templateId, audienceLook);
+  }
+  const postProcessSpec = sanitizeMakerPostProcessSpec(row.post_process_spec);
+  if (postProcessSpec) {
+    await savePromptPostProcessSpec(tx, templateId, postProcessSpec);
+  }
   if (unlist) {
     await tx.query('update prompt_items set catalog_listed = false where id = $1', [templateId]);
   }
