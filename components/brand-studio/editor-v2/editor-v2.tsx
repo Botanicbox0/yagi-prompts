@@ -75,6 +75,7 @@ const DRAFT_ALLOWED_ACTIONS: ReadonlySet<import('@/lib/brand-studio/editor-v2/sh
 export interface EditorV2Props {
   copy: StudioEditorCopy;
   currentEditorHref: string;
+  homeHref?: string;
   initialWorkspace?: EditorWorkspace;
   /** The export's picture path forced for the checks (`?exportPath=`); `null` normally. */
   exportPath?: ExportPathOverride;
@@ -121,7 +122,7 @@ export interface EditorV2Props {
  * the cuts back (V1). Only cutting is real there; colour, sound and captions are locked and say so.
  * Without it, it runs the sample film and keeps everything in memory.
  */
-export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath = null, autoDownload = true, real, keep = null, spine = null, nonce, realChat = null, chatCopy = null, tracksOpen = false, tracksCopy = null }: EditorV2Props) {
+export function EditorV2({ copy, currentEditorHref, homeHref = '/brand/home', initialWorkspace, exportPath = null, autoDownload = true, real, keep = null, spine = null, nonce, realChat = null, chatCopy = null, tracksOpen = false, tracksCopy = null }: EditorV2Props) {
   const spineCtx = useProjectSpine();
   const spineOpen = real ? (spineCtx?.open ?? spine?.open ?? undefined) : undefined;
   const spineActive = Boolean(spineOpen);
@@ -136,6 +137,9 @@ export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath
     locale,
     ...(tracksActive ? { tracksOpen: true, tracksCopy } : {}),
   });
+  const [titleDraft, setTitleDraft] = useState(api.activeProjectTitle);
+  const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
+  useEffect(() => setTitleDraft(api.activeProjectTitle), [api.activeProjectTitle]);
   const playheadBusRef = useRef<PlayheadBus | null>(null);
   if (!playheadBusRef.current) playheadBusRef.current = createPlayheadBus(api.playhead);
   useEffect(() => {
@@ -145,8 +149,8 @@ export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const pendingChatFocusRef = useRef(false);
   const chatExamples = useMemo(
-    () => (chatOpen && chatCopy ? validChatExamples(api.doc.sequence, copy, chatCopy) : EMPTY_CHAT_EXAMPLES),
-    [chatOpen, chatCopy, api.doc.sequence, copy],
+    () => (chatOpen && chatCopy ? validChatExamples(api.doc.sequence, copy, chatCopy, api.workspace) : EMPTY_CHAT_EXAMPLES),
+    [chatOpen, chatCopy, api.doc.sequence, copy, api.workspace],
   );
   const filmIdPending = Boolean(chatOpen && realChat && realChat.filmId === null && !real?.filmId && !openBrandProjectId);
   const chatFilmId = filmIdPending
@@ -177,6 +181,7 @@ export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath
     chatCopy: chatOpen ? chatCopy : null,
     playheadBus: playheadBusRef.current,
     edit: api.commitChatEdit,
+    commitDocPatch: api.applyDocPatch,
     undo: api.undo,
     brandProjectId: openBrandProjectId ?? null,
     sources: api.sources,
@@ -625,33 +630,112 @@ export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath
       {emitPrepaintScript && <script data-ev-prepaint="" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: prepaintScript }} />}
       <header ref={topRef} className={styles.top}>
         <div className={styles.topLeft}>
-          <OldEditorLink
-            copy={copy}
-            href={currentEditorHref}
-            speedDiffers={api.real && filmHasSpeedTheOldEditorChanges(api.sequence)}
-            overlaysNote={
-              api.real && (hasOwnedOverlays(api.sequence) || api.storedHasOwnedOverlays)
-                ? (tracksCopy?.classic.overlaysNote ??
-                    (locale === 'ko'
-                      ? studioEditorTracksKo.classic.overlaysNote
-                      : studioEditorTracksEn.classic.overlaysNote))
-                : null
-            }
-          />
           {real ? (
             <>
-              <h1>{fill(copy.real.filmName, { name: real.organizationName })}</h1>
+              <a
+                className={styles.backBtn}
+                href={homeHref}
+                aria-label={copy.real.backHome}
+                title={copy.real.backHome}
+                data-editor-home-back
+              >
+                <EditorIcon name="back" />
+              </a>
+              <div className={styles.projectMenuWrap}>
+                <input
+                  type="text"
+                  className={styles.projectTitleInput}
+                  value={titleDraft}
+                  placeholder={copy.real.untitledFilm}
+                  aria-label={copy.real.projects}
+                  readOnly={api.readOnly}
+                  maxLength={80}
+                  onChange={(event) => setTitleDraft(event.target.value)}
+                  onBlur={() => {
+                    if (titleDraft.trim() && titleDraft.trim() !== api.activeProjectTitle) {
+                      api.renameFilm(titleDraft);
+                    } else {
+                      setTitleDraft(api.activeProjectTitle);
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  data-editor-film-title
+                />
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  aria-expanded={projectsMenuOpen}
+                  aria-label={copy.real.projects}
+                  title={copy.real.projects}
+                  onClick={() => setProjectsMenuOpen((open) => !open)}
+                  data-editor-project-switcher
+                >
+                  <EditorIcon name="chevron" />
+                </button>
+                {projectsMenuOpen && (
+                  <div className={styles.projectDropdown} role="menu" data-editor-project-menu>
+                    {api.serverProjects.map((project) => (
+                      <button
+                        key={project.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={project.id === api.activeProjectId}
+                        className={styles.ratioItem}
+                        data-active={project.id === api.activeProjectId || undefined}
+                        onClick={() => {
+                          setProjectsMenuOpen(false);
+                          void api.selectServerProject(project.id);
+                        }}
+                      >
+                        <span className={styles.ratioCheck}>
+                          {project.id === api.activeProjectId ? <EditorIcon name="check" /> : null}
+                        </span>
+                        <span>{project.title}</span>
+                      </button>
+                    ))}
+                    {!api.readOnly && (
+                      <>
+                        {api.serverProjects.length > 0 && <hr className={styles.ratioDivider} />}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={styles.ratioItem}
+                          onClick={() => {
+                            setProjectsMenuOpen(false);
+                            void api.createNewFilm();
+                          }}
+                          data-editor-new-film
+                        >
+                          <EditorIcon name="plus" />
+                          <span>{copy.real.newFilm}</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
               {spineActive ? <ProjectChip /> : null}
-              {api.readOnly ? (
-                <HeaderNotice state="read-only" full={copy.real.readOnly} short={copy.real.readOnlyShort} />
-              ) : api.storageOk ? (
-                <HeaderNotice state="saved" full={copy.real.notice} short={copy.real.noticeShort} />
-              ) : (
-                <HeaderNotice state="no-storage" full={copy.real.noStorage} short={copy.real.noStorageShort} />
-              )}
+              <span
+                className={styles.savePill}
+                data-editor-save-state={api.readOnly ? 'read-only' : api.saveState}
+                data-state={api.readOnly ? 'read-only' : api.saveState}
+              >
+                {api.readOnly ? copy.real.readOnly : copy.real.saveStates[api.saveState]}
+              </span>
             </>
           ) : (
             <>
+              <OldEditorLink
+                copy={copy}
+                href={currentEditorHref}
+                speedDiffers={false}
+                overlaysNote={null}
+              />
               <h1>{copy.filmName}</h1>
               <span className={styles.noticeBadge} title={copy.notice.body} data-editor-notice>{copy.notice.badge}</span>
               <HeaderNotice state="sample" full={copy.notice.body} short="" />
@@ -666,7 +750,6 @@ export function EditorV2({ copy, currentEditorHref, initialWorkspace, exportPath
               aria-pressed={api.workspace === workspace}
               onClick={() => api.setWorkspace(workspace)}
               data-editor-workspace={workspace}
-              data-locked={api.real && workspace !== 'cut' ? '' : undefined}
               title={api.openCount[workspace] > 0 ? `${copy.panel.found} ${api.openCount[workspace]}` : undefined}
             >
               {copy.workspaces[workspace]}

@@ -80,7 +80,7 @@ describe('the one rule that decides the warning next to the old-editor link', ()
   });
 });
 
-describe('the locked workspace’s old-editor card says it once, only when it is true', () => {
+describe('unlocked real workspaces do not render legacy old-editor cards', () => {
   const ORG = '00000000-0000-4000-8000-0000000000aa';
   const real: RealFilmOptions = { organizationId: ORG, canEdit: true, sources: [], sampleBase: `/brand/studio/editor?sample=1&organizationId=${ORG}` };
   const CLASSIC = `/brand/studio/compose?classic=1&organizationId=${ORG}`;
@@ -96,24 +96,15 @@ describe('the locked workspace’s old-editor card says it once, only when it is
     return renderToStaticMarkup(h(ActionPanel, { api: sequence ? { ...seen, sequence } : seen, classicHref: CLASSIC }));
   }
 
-  const count = (html: string, text: string) => html.split(text).length - 1;
-
   for (const copy of [studioEditorKo, studioEditorEn]) {
     for (const workspace of ['color', 'sound', 'captions'] as const) {
-      it(`${copy === studioEditorKo ? 'ko' : 'en'} · ${workspace}: a 0.1× cut or a curve shows the line beside the link`, () => {
-        for (const clips of [[cut(), cut({ speedNum: 1, speedDen: 10 })], [curved()]]) {
+      it(`${copy === studioEditorKo ? 'ko' : 'en'} · ${workspace}: renders real controls without locked classic links`, () => {
+        for (const clips of [[cut(), cut({ speedNum: 1, speedDen: 10 })], [curved()], [cut(), cut({ speedNum: 4, speedDen: 1 })]]) {
           const html = panel(copy, workspace, film(clips));
-          expect(html).toContain(`data-editor-classic-link="${workspace}"`);
-          expect(count(html, 'data-editor-classic-speed')).toBe(1);
-          expect(count(html, copy.real.locked.classicSpeed)).toBe(1);
+          expect(html).not.toContain(`data-editor-classic-link="${workspace}"`);
+          expect(html).not.toContain(`data-editor-locked="${workspace}"`);
+          expect(html).not.toContain('data-editor-classic-speed');
         }
-      });
-
-      it(`${copy === studioEditorKo ? 'ko' : 'en'} · ${workspace}: speeds inside 0.25–4 show no such line`, () => {
-        const html = panel(copy, workspace, film([cut(), cut({ speedNum: 4, speedDen: 1 }), cut({ speedNum: 1, speedDen: 4 })]));
-        expect(html).toContain(`data-editor-classic-link="${workspace}"`);
-        expect(html).not.toContain('data-editor-classic-speed');
-        expect(html).not.toContain(copy.real.locked.classicSpeed);
       });
     }
   }

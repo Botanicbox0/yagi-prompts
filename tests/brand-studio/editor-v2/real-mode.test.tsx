@@ -88,17 +88,11 @@ function fixtureStrings(copy: StudioEditorCopy): string[] {
 const SAMPLE_MARKERS = [
   'data-editor-finding',
   'data-editor-open=',
-  'data-editor-meter',
   'data-editor-track',
-  'data-editor-look',
   'data-editor-reference',
-  'data-editor-caption-style',
   'data-editor-material=',
   'data-editor-notice',
-  'data-lane="voice"',
-  'data-lane="music"',
   'data-lane="titles"',
-  'data-editor-action=',
 ];
 
 describe('a real film shows nothing that comes from the sample data', () => {
@@ -121,22 +115,22 @@ describe('a real film shows nothing that comes from the sample data', () => {
     expect(html).not.toMatch(/data-editor-clip="/);
   });
 
-  it('names the film as the organization’s own and keeps the way back to the current editor', () => {
+  it('names the film as the organization’s own, links back to home cleanly, and omits legacy copy', () => {
     const html = render(studioEditorKo, 'cut');
     expect(html).toContain('Sample Brand 영상');
-    expect(html).toContain(studioEditorKo.real.notice);
-    expect(html).toContain(`href="/brand/studio/compose?organizationId=${ORG}"`);
+    expect(html).toContain('data-editor-home-back');
+    expect(html).toContain('href="/brand/home"');
+    expect(html).not.toContain('예전 편집기');
+    expect(html).not.toContain('이 브라우저에 저장');
   });
 
-  it('the ways between the two editors open in the same tab, so the ordinary path never leaves two live editors (review round 1, item 7)', () => {
+  it('the home link and compose entry open in the same tab without target attributes', () => {
     const anchors = (html: string, marker: string) => [...html.matchAll(new RegExp(`<a [^>]*${marker}[^>]*>`, 'g'))].map((m) => m[0]);
-    const header = anchors(render(studioEditorKo, 'cut'), 'data-editor-current');
-    const locked = anchors(render(studioEditorKo, 'color'), 'data-editor-classic-link');
+    const header = anchors(render(studioEditorKo, 'cut'), 'data-editor-home-back');
     expect(header).toHaveLength(1);
-    expect(locked).toHaveLength(1);
-    for (const anchor of [...header, ...locked]) {
+    for (const anchor of header) {
       expect(anchor).not.toMatch(/\btarget=/);
-      expect(anchor).toContain('/brand/studio/compose');
+      expect(anchor).toContain('/brand/home');
     }
     // The current editor's link to v2 (compose-entry.test.ts pins its whole markup) has no target either.
     const composer = readFileSync(join(process.cwd(), 'components/brand-studio/compose/video-composer.tsx'), 'utf8');
@@ -154,51 +148,19 @@ describe('a real film shows nothing that comes from the sample data', () => {
     }
   });
 
-  it('with the sample film offered (BRAND_WORKSPACE_PROTOTYPE_LAYER=on), locks colour, sound and captions with a way to the sample film in that workspace', () => {
-    for (const workspace of ['color', 'sound', 'captions'] as const) {
-      const html = render(studioEditorKo, workspace);
-      expect(html).toContain(`data-editor-locked="${workspace}"`);
-      expect(html).toContain(`href="/brand/studio/editor?sample=1&amp;organizationId=${ORG}&amp;ws=${workspace}"`);
-      expect(html).toContain(`data-editor-sample-link="${workspace}"`);
-      expect(html).toContain(studioEditorKo.real.locked.open);
-      expect(lockedCard(html)).toContain(studioEditorKo.real.locked.body);
-      expect(html).toContain(`data-editor-locked-classic="${workspace}"`);
-      // No scope switch, no actions, no fine-tuning: the locked panel has nothing to press but the link.
-      expect(html).not.toContain('data-editor-scope');
-      expect(html).not.toContain(`>${studioEditorKo.panel.fineTune}<`);
-    }
-    expect(render(studioEditorKo, 'captions')).toContain(studioEditorKo.real.locked.captionsKept);
-    expect(render(studioEditorKo, 'cut')).not.toContain('data-editor-locked=');
-  });
-
-  it('without the sample film (BRAND_WORKSPACE_PROTOTYPE_LAYER off, the default): no link to it, a body line true without it, and the way to the earlier editor stays', () => {
+  it('unlocks cut, color, sound and captions on a real film with real tools and zero locked cards or legacy copy', () => {
     for (const [locale, copy] of [['ko', studioEditorKo], ['en', studioEditorEn]] as const) {
-      for (const workspace of ['color', 'sound', 'captions'] as const) {
-        const html = render(copy, workspace, { ...real(), sampleBase: null });
-        const card = lockedCard(html);
-        expect(html).toContain(`data-editor-locked="${workspace}"`);
-        expect(html, `${locale} ${workspace}`).not.toContain('data-editor-sample-link');
-        expect(html).not.toContain('sample=1');
-        expect(card).toContain(fill(copy.real.locked.heading, { workspace: copy.workspaces[workspace] }));
-        expect(card).toContain(copy.real.locked.bodyNoSample);
-        expect(card).not.toContain(copy.real.locked.body);
-        expect(card).not.toContain(copy.real.locked.open);
-        expect(card, `${locale} ${workspace}`).not.toMatch(locale === 'ko' ? /예시|시안/ : /sample|prototype|preview/i);
-        // The second card is there as before: what the earlier editor has, and the way there.
-        expect(html).toContain(`data-editor-locked-classic="${workspace}"`);
-        expect(html).toMatch(new RegExp(`<a [^>]*href="/brand/studio/compose\\?organizationId=${ORG}"[^>]*data-editor-classic-link="${workspace}"`));
+      for (const workspace of EDITOR_WORKSPACES) {
+        const html = render(copy, workspace);
+        expect(html, `${locale} ${workspace}`).not.toContain(`data-editor-locked="${workspace}"`);
+        expect(html, `${locale} ${workspace}`).not.toContain(`data-editor-classic-link="${workspace}"`);
+        expect(html, `${locale} ${workspace}`).not.toContain('예전 편집기');
       }
     }
-    expect(render(studioEditorKo, 'captions', { ...real(), sampleBase: null })).toContain(studioEditorKo.real.locked.captionsKept);
-  });
-
-  it('the body line without the sample film says only that the workspace cannot be used yet (on any film), in both languages', () => {
-    for (const copy of [studioEditorKo, studioEditorEn]) {
-      expect(copy.real.locked.bodyNoSample.length).toBeGreaterThan(5);
-      expect(copy.real.locked.bodyNoSample).not.toBe(copy.real.locked.body);
-    }
-    expect(studioEditorKo.real.locked.bodyNoSample).not.toMatch(/예시|시안|플래그|prototype|sample/i);
-    expect(studioEditorEn.real.locked.bodyNoSample).not.toMatch(/sample|prototype|preview|flag/i);
+    expect(render(studioEditorKo, 'cut')).toContain('data-editor-ratio-button');
+    expect(render(studioEditorKo, 'color')).toContain('data-editor-look');
+    expect(render(studioEditorKo, 'sound')).toContain('data-editor-meter');
+    expect(render(studioEditorKo, 'captions')).toContain('data-editor-caption-style');
   });
 
   it('offers the organization’s clips, not the sample materials, and no titles', () => {
@@ -233,7 +195,7 @@ describe('a real film shows nothing that comes from the sample data', () => {
     renderToStaticMarkup(h(Probe));
     const api = seen as unknown as ReturnType<typeof useEditor>;
     expect(api.real).toBe(true);
-    expect(api.locked).toBe(true);
+    expect(api.locked).toBe(false);
     expect(api.findings).toEqual({ color: [], sound: [], captions: [], croppedIds: [] });
     expect(api.openCount).toEqual({ cut: 0, color: 0, sound: 0, captions: 0 });
     expect(api.stats).toEqual({});

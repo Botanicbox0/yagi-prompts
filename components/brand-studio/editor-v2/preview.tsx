@@ -4,7 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { fill } from '@/components/brand-studio/copy';
 import { materialBySrc } from '@/lib/brand-studio/editor-v2/fixture';
 import { cssFilterForColorGrade } from '@/lib/brand-studio/compose/color-grade';
-import { COMPOSE_DIMENSIONS, activeColorGradeForFrame, toColorGradeSpec } from '@/lib/brand-studio/compose/timeline';
+import { activeColorGradeForFrame, toColorGradeSpec } from '@/lib/brand-studio/compose/timeline';
+import {
+  CANVAS_LANDSCAPE_PRESETS,
+  CANVAS_MAX_DIM,
+  CANVAS_MIN_DIM,
+  CANVAS_PORTRAIT_PRESETS,
+  CANVAS_PRESET_DIMENSIONS,
+  canvasButtonLabel,
+  canvasPresetLabel,
+  evenDim,
+  resolveCanvasDimensions,
+} from '@/lib/brand-studio/editor-v2/canvas';
+import { SOTA_SAFE_ZONES, captionBottomPercent } from '@/lib/brand-studio/editor-v2/caption-layout';
 import { imageOverlaysAt, soundShiftSec, storedCutFor } from '@/lib/brand-studio/editor-v2/export-plan';
 import { CURRENT_EXPORT_BACKGROUND, currentExportFrame } from '@/lib/brand-studio/editor-v2/framing';
 import { clipFrameAt, clipSpeedAt, formatTimecode } from '@/lib/brand-studio/editor-v2/frames';
@@ -28,20 +40,10 @@ import styles from './editor-v2.module.css';
 
 export { disablePitchPreservation } from './play-forward';
 
-const ASPECT_CSS = { '16:9': '16 / 9', '9:16': '9 / 16', '1:1': '1 / 1', '4:5': '4 / 5' } as const;
-const ASPECT_RATIO = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5 } as const;
-
 /** A cut's sound track: not known for a real film's files (heard if they have one). */
 const unknownTrack = (): boolean | null => null;
 /** The sample film's footage has none (tests/brand-studio/editor-v2/preview-sound.test.ts reads each file). */
 const sampleTrack = (): boolean | null => false;
-
-/** How far the platform's own interface reaches into a vertical frame (percent of the frame). */
-const SAFE_ZONES = {
-  reels: { top: 11, bottom: 21, side: 14 },
-  shorts: { top: 9, bottom: 19, side: 15 },
-  tiktok: { top: 10, bottom: 23, side: 15 },
-} as const;
 
 /** Maximum inter-layer drift (seconds) at 1× before a playing overlay `<video>` re-seeks to match the main clock (C7). */
 export const OVERLAY_PLAY_DRIFT_SEC = 0.08;
@@ -342,6 +344,33 @@ export function Preview({ api }: { api: EditorApi }) {
   const matrix = useMemo(() => (look ? gradeMatrix(look.detail, look.strength) : null), [look]);
   const reframe = (clip && doc.reframe[clip.id]) || DEFAULT_REFRAME;
   const comparing = api.compare && graded && workspace === 'color';
+  const [ratioOpen, setRatioOpen] = useState(false);
+  const [customExpanded, setCustomExpanded] = useState(false);
+  const dims = resolveCanvasDimensions(sequence.aspect, doc.canvas, api.naturalFirst);
+  const [customWidth, setCustomWidth] = useState(() => String(dims.width));
+  const [customHeight, setCustomHeight] = useState(() => String(dims.height));
+  const ratioRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!ratioOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (ratioRef.current && !ratioRef.current.contains(event.target as Node)) {
+        setRatioOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setRatioOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ratioOpen]);
 
   // Stopped (or shuttling backwards): show exactly the frame the playhead is on. The seek aims at the
   // middle of the source frame, so the browser cannot round onto a neighbour.
@@ -381,7 +410,13 @@ export function Preview({ api }: { api: EditorApi }) {
     const video = videoRef.current;
     if (!video) return;
     const read = () => {
-      if (video.videoWidth > 0 && video.videoHeight > 0) setNatural({ src: video.dataset.src ?? '', width: video.videoWidth, height: video.videoHeight });
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        const nextSrc = video.dataset.src ?? '';
+        setNatural({ src: nextSrc, width: video.videoWidth, height: video.videoHeight });
+        if (sequence.clips[0] && sequence.clips[0].srcUrl === nextSrc) {
+          api.reportNaturalFirst?.(video.videoWidth, video.videoHeight);
+        }
+      }
     };
     video.addEventListener('loadedmetadata', read);
     video.addEventListener('resize', read);
@@ -390,7 +425,7 @@ export function Preview({ api }: { api: EditorApi }) {
       video.removeEventListener('loadedmetadata', read);
       video.removeEventListener('resize', read);
     };
-  }, []);
+  }, [sequence.clips, api]);
 
   // Playing forward (1×, or 2× and 4× on the shuttle): the video element is the clock and the playhead
   // follows it, one whole frame at a time, cut by cut; the cut on screen is heard (play-forward.ts).
@@ -443,21 +478,21 @@ export function Preview({ api }: { api: EditorApi }) {
             context.drawImage(video, (vw - sw) * (reframe.x / 100), 0, sw, vh, 0, 0, width, height);
           } else {
             const sh = vw / frameRatio;
-            context.drawImage(video, 0, (vh - sh) / 2, vw, sh, 0, 0, width, height);
+            context.drawImage(video, 0, (vh - sh) * ((reframe.y ?? 50) / 100), vw, sh, 0, 0, width, height);
           }
         } else if (videoRatio > frameRatio) {
           const dh = width / videoRatio;
-          context.drawImage(video, 0, 0, vw, vh, 0, (height - dh) / 2, width, dh);
+          context.drawImage(video, 0, 0, vw, vh, 0, (height - dh) * 0.5, width, dh);
         } else {
           const dw = height * videoRatio;
-          context.drawImage(video, 0, 0, vw, vh, (width - dw) / 2, 0, dw, height);
+          context.drawImage(video, 0, 0, vw, vh, (width - dw) * 0.5, 0, dw, height);
         }
       }
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [comparing, reframe.fit, reframe.x]);
+  }, [comparing, reframe.fit, reframe.x, reframe.y]);
 
   const dragSplit = (event: React.PointerEvent<HTMLDivElement>) => {
     const box = frameRef.current;
@@ -479,10 +514,10 @@ export function Preview({ api }: { api: EditorApi }) {
   };
 
   const settings = doc.captionSettings;
-  const vertical = sequence.aspect === '9:16';
-  const zone = settings.safeArea !== 'none' ? SAFE_ZONES[settings.safeArea] : null;
+  const vertical = dims.isVertical;
+  const zone = settings.safeArea !== 'none' ? SOTA_SAFE_ZONES[settings.safeArea] : null;
   const showZones = workspace === 'captions' && vertical && !!zone;
-  const lifted = vertical && settings.lift && zone ? zone.bottom + 2 : 6;
+  const lifted = captionBottomPercent(settings, vertical);
   const activeTitles = doc.titles.filter((title) => playhead >= title.start && playhead < title.end);
   const material = clip ? materialBySrc(clip.srcUrl) : undefined;
   const key = (action: 'split' | 'play') => {
@@ -517,15 +552,10 @@ export function Preview({ api }: { api: EditorApi }) {
         activeOverlays.every((layer) => overlaySettled[layer.trackId] === overlaySettleKey(layer.clip.srcUrl, layer.seekSec));
   const anyOverlaySoundBlocked =
     api.tracksOpen && rate > 0 && activeOverlays.some((layer) => Boolean(overlaySoundBlocked[layer.trackId]));
-  // A real film is framed exactly as the current editor's file frames it (and v2's export does): cover,
-  // or fit inside on the exporter's background when the shapes are far apart (review round 1, item 5).
-  const dims = COMPOSE_DIMENSIONS[sequence.aspect];
-  const framed = api.real
+  const hasCustomReframe = Boolean(clip && doc.reframe[clip.id]);
+  const framed = api.real && !hasCustomReframe
     ? currentExportFrame(natural && natural.src === src ? natural.width : 0, natural && natural.src === src ? natural.height : 0, dims.width, dims.height)
     : null;
-  // The stored film's colour grade, the way the current editor's own preview shows it (its exported CSS
-  // approximation, cssFilterForColorGrade): on the picture, or over its region. Still images over the
-  // picture where the export draws them (review round 1, item 6). Music and effects are not played here.
   const storedFilm = api.real ? api.storedFilm : null;
   const activeCut = activeClip?.clip ?? null;
   const activeIndex = activeClip?.index ?? 0;
@@ -537,14 +567,20 @@ export function Preview({ api }: { api: EditorApi }) {
   const gradeOnPicture = !!storedGrade && storedGrade.scope !== 'region' && gradeFilter !== 'none';
   const gradeRegion = !!storedGrade && storedGrade.scope === 'region' && gradeFilter !== 'none' ? storedGrade.region : null;
   const stills = api.real && api.filmView ? imageOverlaysAt(api.filmView.film, playhead, api.filmView.anchor) : [];
+  const activeFilter = graded ? 'url(#ev2-grade)' : gradeOnPicture ? gradeFilter : undefined;
   const videoStyle: React.CSSProperties = framed
     ? {
         objectFit: framed.fit === 'fit' ? 'contain' : 'cover',
         objectPosition: '50% 50%',
         backgroundColor: CURRENT_EXPORT_BACKGROUND,
-        filter: gradeOnPicture ? gradeFilter : undefined,
+        filter: activeFilter,
       }
-    : { objectFit: reframe.fit === 'fill' ? 'cover' : 'contain', objectPosition: `${reframe.x}% 50%`, filter: graded ? 'url(#ev2-grade)' : undefined };
+    : {
+        objectFit: reframe.fit === 'fill' ? 'cover' : 'contain',
+        objectPosition: `${reframe.x}% ${reframe.y ?? 50}%`,
+        backgroundColor: CURRENT_EXPORT_BACKGROUND,
+        filter: activeFilter,
+      };
 
   return (
     <section
@@ -565,7 +601,7 @@ export function Preview({ api }: { api: EditorApi }) {
         <div
           ref={frameRef}
           className={styles.frame}
-          style={{ aspectRatio: ASPECT_CSS[sequence.aspect], '--ev-ratio': ASPECT_RATIO[sequence.aspect] } as React.CSSProperties}
+          style={{ aspectRatio: `${dims.width} / ${dims.height}`, '--ev-ratio': dims.ratio } as React.CSSProperties}
           data-aspect={sequence.aspect}
           data-editor-frame
         >
@@ -664,7 +700,8 @@ export function Preview({ api }: { api: EditorApi }) {
             <div className={styles.zones} aria-hidden="true" data-editor-safe-area>
               <span style={{ top: 0, left: 0, right: 0, height: `${zone.top}%` }} />
               <span style={{ bottom: 0, left: 0, right: 0, height: `${zone.bottom}%` }} />
-              <span style={{ right: 0, width: `${zone.side}%`, top: '44%', bottom: `${zone.bottom}%` }} />
+              <span style={{ left: 0, width: `${zone.left}%`, top: `${zone.top}%`, bottom: `${zone.bottom}%` }} />
+              <span style={{ right: 0, width: `${zone.right}%`, top: `${zone.top}%`, bottom: `${zone.bottom}%` }} />
             </div>
           )}
           {activeTitles.map((title) => (
@@ -675,6 +712,7 @@ export function Preview({ api }: { api: EditorApi }) {
               key={caption.id}
               className={styles.caption}
               data-style={settings.styleId}
+              data-size={settings.size ?? caption.size}
               data-position={caption.position}
               style={caption.position === 'bottom' ? { bottom: `${lifted}%` } : undefined}
               data-editor-caption
@@ -722,7 +760,7 @@ export function Preview({ api }: { api: EditorApi }) {
           {rate !== 0 && rate !== 1 && <em data-editor-shuttle>{rate > 0 ? `${rate}×` : `−${Math.abs(rate)}×`}</em>}
         </span>
         <span className={styles.transportSpace} />
-        {workspace === 'color' && !api.real && (
+        {workspace === 'color' && (
           <button
             type="button"
             className={styles.chipBtn}
@@ -735,6 +773,159 @@ export function Preview({ api }: { api: EditorApi }) {
             {copy.color.applied.compare}
           </button>
         )}
+        <div className={styles.ratioWrap} ref={ratioRef}>
+          <button
+            type="button"
+            className={styles.chipBtn}
+            aria-expanded={ratioOpen}
+            aria-haspopup="menu"
+            disabled={api.readOnly}
+            onClick={() => {
+              setCustomWidth(String(dims.width));
+              setCustomHeight(String(dims.height));
+              setRatioOpen((open) => !open);
+            }}
+            data-editor-ratio-button
+          >
+            <span className={styles.ratioRect} style={{ aspectRatio: `${dims.width} / ${dims.height}` }} aria-hidden="true" />
+            {canvasButtonLabel(sequence.aspect, doc.canvas, {
+              original: copy.cut.film.ratioOriginal,
+              custom: copy.cut.film.ratioCustom,
+              inch58: copy.cut.film.ratio58Inch,
+            })}
+          </button>
+          {ratioOpen && (
+            <div className={styles.ratioPopover} role="menu" aria-label={copy.cut.film.shape} data-editor-ratio-menu>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={doc.canvas?.mode === 'original'}
+                className={styles.ratioItem}
+                data-active={doc.canvas?.mode === 'original' || undefined}
+                onClick={() => {
+                  api.setCanvas({ mode: 'original' });
+                  setCustomExpanded(false);
+                  setRatioOpen(false);
+                }}
+              >
+                <span className={styles.ratioCheck}>{doc.canvas?.mode === 'original' ? <EditorIcon name="check" /> : null}</span>
+                <span>{copy.cut.film.ratioOriginal}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={doc.canvas?.mode === 'custom'}
+                className={styles.ratioItem}
+                data-active={doc.canvas?.mode === 'custom' || undefined}
+                onClick={() => {
+                  setCustomWidth(String(dims.width));
+                  setCustomHeight(String(dims.height));
+                  setCustomExpanded((cur) => !cur);
+                }}
+              >
+                <span className={styles.ratioCheck}>{doc.canvas?.mode === 'custom' ? <EditorIcon name="check" /> : null}</span>
+                <span>{copy.cut.film.ratioCustom}</span>
+              </button>
+              {customExpanded && (
+                <form
+                  className={styles.ratioCustomForm}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const w = evenDim(Number(customWidth));
+                    const h = evenDim(Number(customHeight));
+                    api.setCanvas({ mode: 'custom', width: w, height: h });
+                    setRatioOpen(false);
+                  }}
+                >
+                  <input
+                    type="number"
+                    min={CANVAS_MIN_DIM}
+                    max={CANVAS_MAX_DIM}
+                    step={2}
+                    value={customWidth}
+                    onChange={(event) => setCustomWidth(event.target.value)}
+                    aria-label="Width"
+                  />
+                  <span>×</span>
+                  <input
+                    type="number"
+                    min={CANVAS_MIN_DIM}
+                    max={CANVAS_MAX_DIM}
+                    step={2}
+                    value={customHeight}
+                    onChange={(event) => setCustomHeight(event.target.value)}
+                    aria-label="Height"
+                  />
+                  <button type="submit" className={styles.fixBtn}>
+                    {copy.cut.film.ratioApply}
+                  </button>
+                </form>
+              )}
+              <hr className={styles.ratioDivider} />
+              {CANVAS_LANDSCAPE_PRESETS.map((preset) => {
+                const presetDims = CANVAS_PRESET_DIMENSIONS[preset];
+                const active =
+                  (doc.canvas?.mode === 'preset' && doc.canvas.presetId === preset) ||
+                  (!doc.canvas && sequence.aspect === preset);
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={styles.ratioItem}
+                    data-active={active || undefined}
+                    data-editor-aspect={preset}
+                    onClick={() => {
+                      api.setCanvas({ mode: 'preset', presetId: preset });
+                      setCustomExpanded(false);
+                      setRatioOpen(false);
+                    }}
+                  >
+                    <span className={styles.ratioCheck}>{active ? <EditorIcon name="check" /> : null}</span>
+                    <span>{canvasPresetLabel(preset, copy.cut.film.ratio58Inch)}</span>
+                    <span
+                      className={styles.ratioRect}
+                      style={{ aspectRatio: `${presetDims.width} / ${presetDims.height}` }}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+              <hr className={styles.ratioDivider} />
+              {CANVAS_PORTRAIT_PRESETS.map((preset) => {
+                const presetDims = CANVAS_PRESET_DIMENSIONS[preset];
+                const active =
+                  (doc.canvas?.mode === 'preset' && doc.canvas.presetId === preset) ||
+                  (!doc.canvas && sequence.aspect === preset);
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={styles.ratioItem}
+                    data-active={active || undefined}
+                    data-editor-aspect={preset}
+                    onClick={() => {
+                      api.setCanvas({ mode: 'preset', presetId: preset });
+                      setCustomExpanded(false);
+                      setRatioOpen(false);
+                    }}
+                  >
+                    <span className={styles.ratioCheck}>{active ? <EditorIcon name="check" /> : null}</span>
+                    <span>{canvasPresetLabel(preset, copy.cut.film.ratio58Inch)}</span>
+                    <span
+                      className={styles.ratioRect}
+                      style={{ aspectRatio: `${presetDims.width} / ${presetDims.height}` }}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         <button type="button" className={styles.chipBtn} onClick={api.splitAtPlayhead} disabled={api.readOnly || sequence.clips.length === 0} data-editor-split-button>
           <EditorIcon name="split" />
           {copy.timeline.split}

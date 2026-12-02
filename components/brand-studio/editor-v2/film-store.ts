@@ -3,36 +3,39 @@
 import { composeStorageKey } from '@/lib/brand-studio/compose/timeline';
 
 /**
- * Where the organization's film lives while V1 runs: this browser, under the same key the current
- * editor uses (docs/BRAND-EDITING-STUDIO-V2.md §11: the current editor stays until V8 and both share the
- * key until the server project in V3). The sound studio writes the same key.
+ * Local browser mirror for the organization's film (`composeStorageKey(organizationId)` for the legacy/default
+ * slot, or `<composeStorageKey(organizationId)>:<scopeId>` per server video project / brand project).
  *
- * Browser storage can be missing, full or blocked, so every access is guarded: the editor then keeps
- * the film in memory for this visit and says so once. Only this file and the shortcut store touch
- * browser storage (tests/brand-studio/editor-v2/flag-gate.test.ts).
+ * Browser storage can be missing, full, or blocked, so every access is guarded inside try/catch
+ * (tests/brand-studio/editor-v2/flag-gate.test.ts).
  */
 export type FilmRead = { ok: true; text: string | null } | { ok: false };
 
-export function readFilmText(organizationId: string): FilmRead {
+export function filmStorageKey(organizationId: string, scopeId?: string | null): string {
+  const base = composeStorageKey(organizationId);
+  return scopeId && scopeId !== 'own' ? `${base}:${scopeId}` : base;
+}
+
+export function readFilmText(organizationId: string, scopeId?: string | null): FilmRead {
   try {
-    return { ok: true, text: window.localStorage.getItem(composeStorageKey(organizationId)) };
+    return { ok: true, text: window.localStorage.getItem(filmStorageKey(organizationId, scopeId)) };
   } catch {
     return { ok: false };
   }
 }
 
-export function writeFilmText(organizationId: string, text: string): boolean {
+export function writeFilmText(organizationId: string, text: string, scopeId?: string | null): boolean {
   try {
-    window.localStorage.setItem(composeStorageKey(organizationId), text);
+    window.localStorage.setItem(filmStorageKey(organizationId, scopeId), text);
     return true;
   } catch {
     return false;
   }
 }
 
-/** Calls `onChange` with the new text when another tab writes this organization's film. */
-export function watchFilmText(organizationId: string, onChange: (text: string | null) => void): () => void {
-  const key = composeStorageKey(organizationId);
+/** Calls `onChange` with the new text when another tab writes this film slot. */
+export function watchFilmText(organizationId: string, onChange: (text: string | null) => void, scopeId?: string | null): () => void {
+  const key = filmStorageKey(organizationId, scopeId);
   const listener = (event: StorageEvent) => {
     try {
       if (event.key !== key || event.storageArea !== window.localStorage) return;

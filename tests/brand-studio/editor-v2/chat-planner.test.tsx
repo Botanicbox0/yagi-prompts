@@ -416,7 +416,8 @@ describe('editor-v2 real planner behind chat (Batch 2)', () => {
     await m.dom.submit('[data-editor-chat="side"] form');
     expect(m.fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Timeline changes by hand while waiting -> late answer arrives as `stale`, never opens preview!
+    // Timeline changes by hand via Ratio popover while waiting -> late answer arrives as `stale`, never opens preview!
+    await m.dom.click('[data-editor-ratio-button]');
     await m.dom.click('[data-editor-aspect="9:16"]');
     resolveFirst(
       jsonResponse({
@@ -517,15 +518,12 @@ describe('editor-v2 real planner behind chat (Batch 2)', () => {
       { name: 'malformed plan missing clip (S1)', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [{ do: 'trim', keep: 'start', seconds: 2 }] }), expectContains: studioEditorChatKo.noteCouldNotPlan },
       { name: 'empty steps shows no change (S2)', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [] }), expectContains: studioEditorChatKo.noteNoChange },
       { name: 'well-formed unknown kind shows generic not-available note (B1)', reply: async () => jsonResponse({ ok: true, kind: 'bogus' }), expectContains: studioEditorChatKo.noteUnmapped },
-      { name: 'music remove:true shows unsupported_music (B1)', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [{ do: 'sound', target: 'music', remove: true }] }), expectContains: studioEditorChatKo.noteUnsupportedMusic },
+      { name: 'unsupported sfx volume', reply: async () => jsonResponse({ ok: true, kind: 'patches', patches: [{ op: 'set_sfx_volume', sfxIndex: 0, volume: 0.4 }] }), expectContains: studioEditorChatKo.noteUnsupportedMusic },
       { name: 'set_clip_cuts shows unsupported_scene_split (B1)', reply: async () => jsonResponse({ ok: true, kind: 'patches', patches: [{ op: 'set_clip_cuts', clipIndex: 0, cutMarkers: [1.5] }] }), expectContains: studioEditorChatKo.noteUnsupportedSceneSplit },
       { name: 'cannot not_timeline_edit', reply: async () => jsonResponse({ ok: true, kind: 'cannot', reason: 'not_timeline_edit' }), expectContains: studioEditorChatKo.noteNotTimelineEdit },
       { name: 'cannot nothing_to_edit', reply: async () => jsonResponse({ ok: true, kind: 'cannot', reason: 'nothing_to_edit' }), expectContains: studioEditorChatKo.noteNothingToEdit },
       { name: 'cannot not_possible', reply: async () => jsonResponse({ ok: true, kind: 'cannot', reason: 'not_possible' }), expectContains: studioEditorChatKo.noteNotPossible },
       { name: 'cannot could_not_plan', reply: async () => jsonResponse({ ok: true, kind: 'cannot', reason: 'could_not_plan' }), expectContains: studioEditorChatKo.noteCouldNotPlan },
-      { name: 'mixed plan trim + look refuses all (W3)', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [{ do: 'trim', clip: { clipId: 'cut-1' }, keep: 'start', seconds: 2 }, { do: 'look', preset: 'kodak-2383-warm' }] }), expectContains: '아무것도 적용하지 않았어요' },
-      { name: 'unsupported music', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [{ do: 'sound', target: 'music', muted: true }] }), expectContains: '아무것도 적용하지 않았어요' },
-      { name: 'unsupported captions', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [{ do: 'caption_add', text: 'hi', where: 'start' }] }), expectContains: '아무것도 적용하지 않았어요' },
       { name: 'unsupported scene split', reply: async () => jsonResponse({ ok: true, kind: 'patches', patches: [{ op: 'split_clip_cuts', clipIndex: 0, cutMediaSecs: [1.5] }] }), expectContains: '아무것도 적용하지 않았어요' },
       { name: 'missing target cut', reply: async () => jsonResponse({ ok: true, kind: 'plan', steps: [{ do: 'remove', clip: { clipId: 'ghost-cut' } }] }), expectContains: studioEditorChatKo.noteTargetMissing },
     ];

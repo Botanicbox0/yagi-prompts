@@ -60,7 +60,7 @@ describe('editor-v2 layout-model', () => {
 
   it('preserves exact per-workspace default lane heights when untouched, and lets customer overrides apply across workspaces', () => {
     expect(visibleLanes(false)).toEqual(['titles', 'video', 'captions', 'voice', 'music']);
-    expect(visibleLanes(true)).toEqual(['video', 'captions']);
+    expect(visibleLanes(true)).toEqual(['video', 'captions', 'voice', 'music']);
 
     expect(Object.fromEntries(LANE_KINDS.map((k) => [k, defaultLaneHeight(k, 'cut', false)]))).toEqual({
       titles: 22,
@@ -93,6 +93,8 @@ describe('editor-v2 layout-model', () => {
     for (const ws of EDITOR_WORKSPACES) {
       expect(defaultLaneHeight('video', ws, true)).toBe(64);
       expect(defaultLaneHeight('captions', ws, true)).toBe(24);
+      expect(defaultLaneHeight('voice', ws, true)).toBe(28);
+      expect(defaultLaneHeight('music', ws, true)).toBe(28);
     }
 
     const custom = withLaneHeight(DEFAULT_EDITOR_LAYOUT, 'video', 110);
@@ -216,7 +218,7 @@ describe('editor-v2 layout-model', () => {
     expect(isLayoutSized(withLaneHeight(DEFAULT_EDITOR_LAYOUT, 'video', 100))).toBe(true);
 
     expect(defaultTimelineHeight(DEFAULT_EDITOR_LAYOUT, 'cut', false)).toBe(244);
-    expect(defaultTimelineHeight(DEFAULT_EDITOR_LAYOUT, 'cut', true)).toBe(166);
+    expect(defaultTimelineHeight(DEFAULT_EDITOR_LAYOUT, 'cut', true)).toBe(230);
 
     // Untouched video lane keeps main's exact 96px tiles and 72px decode height across aspect ratios
     expect(filmstripTileWidth(undefined, 16 / 9)).toBe(MIN_TILE_PX);

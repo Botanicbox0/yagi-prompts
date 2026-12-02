@@ -270,13 +270,13 @@ describe('Rule 1 parity & hydration safety', () => {
     }
 
     expect(realMarkup).toContain('--ev-timeline-h:auto');
-    expect(realMarkup).toContain('--h-video:64px;--h-captions:24px');
+    expect(realMarkup).toContain('--h-video:64px;--h-captions:24px;--h-voice:28px;--h-music:28px');
     expect(realMarkup).toContain('data-editor-timeline-resize=""');
     expect(realMarkup).toContain('data-editor-lane-resize="video"');
     expect(realMarkup).toContain('data-editor-lane-resize="captions"');
+    expect(realMarkup).toContain('data-editor-lane-resize="voice"');
+    expect(realMarkup).toContain('data-editor-lane-resize="music"');
     expect(realMarkup).not.toContain('data-editor-lane-resize="titles"');
-    expect(realMarkup).not.toContain('data-editor-lane-resize="voice"');
-    expect(realMarkup).not.toContain('data-editor-lane-resize="music"');
 
     // Also verify English accessible names exist.
     const enMarkup = renderToStaticMarkup(
