@@ -33,6 +33,7 @@ import { adminConsoleKo } from './admin-console';
 import { campaignHubKo } from './campaign-hub';
 import { brandHomeKo } from './brand-home';
 import { supportConciergeKo } from './support-concierge';
+import { makerRecipeStudioKo } from './maker-recipe-studio';
 import { brandBillingKo } from './brand-billing';
 
 /**
@@ -1367,6 +1368,13 @@ export const ko: Dictionary = {
   makerRecipe: {
     metaTitle: '새 템플릿 등록',
     editTitle: '템플릿 편집',
+    editPublishedTitle: '공개 템플릿 수정',
+    editPublishedCta: '수정하기',
+    editPublishedHint: '공개된 템플릿의 제목, 타겟 성별, 프롬프트, 참조 자산, 영상 마무리 보정을 바로 수정할 수 있어요. 이미 진행 중인 고객 주문에는 영향을 주지 않습니다.',
+    updatePublished: '수정 내용 반영하기',
+    updatingPublished: '반영하는 중…',
+    updatedPublished: '공개 템플릿에 수정 내용을 반영했어요.',
+    studio: makerRecipeStudioKo,
     lede: '단계마다 엔진과 프롬프트를 정하고, 내 사진으로 테스트한 뒤 바로 공개하세요. 고객은 셀카 한 장만 넣습니다.',
     back: '작업공간으로',
     newCta: '새 템플릿 등록',

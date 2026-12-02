@@ -58,9 +58,12 @@ describe('TWINGS design identity', () => {
     for (const page of ['page.tsx', 'video/page.tsx', 'image/page.tsx', 'pricing/page.tsx', 'direct/page.tsx', 't/[slug]/page.tsx', 'faq/page.tsx', 'creators/page.tsx', 'makers/[handle]/page.tsx', 'campaigns/page.tsx', 'campaigns/[slug]/page.tsx']) {
       expect(readFileSync(join(process.cwd(), 'app', '(marketing)', '[locale]', page), 'utf8'), page).toContain('<PersonalIdentity>');
     }
+    for (const appPage of ['creators/workspace/page.tsx', 'creators/workspace/formats/[id]/page.tsx']) {
+      expect(readFileSync(join(process.cwd(), 'app', '(app)', appPage), 'utf8'), appPage).toContain('<PersonalIdentity>');
+    }
   });
 
-  it('keeps components/audience and components/campaigns free of legacy blue tokens', () => {
+  it('keeps components/audience, components/campaigns, and creator format studio free of legacy blue tokens and YAGI red', () => {
     for (const dirName of ['audience', 'campaigns']) {
       const dir = join(process.cwd(), 'components', dirName);
       const files = readdirSync(dir).filter((f) => /\.(ts|tsx)$/.test(f));
@@ -68,6 +71,16 @@ describe('TWINGS design identity', () => {
         const src = readFileSync(join(dir, file), 'utf8');
         expect(src, `${dirName}/${file}`).not.toMatch(/#3875c5|#3063a7|#0033ff|#f3f7fa|#e8eff7/i);
       }
+    }
+    for (const studioFile of [
+      'components/app/app-header.tsx',
+      'components/app/app-account-menu.tsx',
+      'components/recipes/format-copilot-panel.tsx',
+      'components/recipes/format-post-process-card.tsx',
+      'components/recipes/recipe-editor.tsx',
+    ]) {
+      const src = readFileSync(join(process.cwd(), studioFile), 'utf8');
+      expect(src, studioFile).not.toMatch(/#3875c5|#3063a7|#0033ff|#f3f7fa|#e8eff7|#ed1e1e/i);
     }
   });
 

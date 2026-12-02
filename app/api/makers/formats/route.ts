@@ -1,3 +1,4 @@
+import { revalidatePath } from 'next/cache';
 import { after, NextResponse } from 'next/server';
 import { getViewer } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
@@ -23,7 +24,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers });
-const STATUS: Record<string, number> = { sign_in_required: 401, forbidden: 403, not_open: 403, not_found: 404, rate_limited: 429, test_limit: 429, too_large: 413 };
+const STATUS: Record<string, number> = { sign_in_required: 401, forbidden: 403, not_open: 403, not_found: 404, conflict: 409, rate_limited: 429, test_limit: 429, too_large: 413 };
 
 /** `GET ?id=` — the editor's poll: the draft's status and its test renders, nothing else. */
 export async function GET(request: Request) {
@@ -55,10 +56,14 @@ export async function POST(request: Request) {
     if (!sql) return json({ code: 'unavailable' }, 503);
     const [access, openMaker] = await Promise.all([platformAccess(sql), openMakerEnabled(sql)]);
     const result = await makerAction({ sql, store: await getRenderStore(), storage: await getStorage() }, viewer, raw, { creators: access.creators || openMaker });
-    // §20.6: a self-published template is live now — the catalogue, the rails and the creative page move with it.
+    // §20.6: a published or updated template is live now — the catalogue, the rails, the detail page, and the creative page move with it.
     if (result.templateId) {
       const handle = (await loadMakerSettings(sql, viewer.userId).catch(() => null))?.handle;
       revalidateMakerProfile(handle ? [handle] : []);
+      if (result.slug) {
+        revalidatePath(`/en/t/${result.slug}`);
+        revalidatePath(`/ko/t/${result.slug}`);
+      }
     }
     if (result.renderId) {
       const renderId = result.renderId;
