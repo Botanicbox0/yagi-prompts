@@ -155,7 +155,11 @@ describe('editor-v2 chat-model', () => {
     }
 
     const color = evaluateBatch1Utterance('영상 전체 색을 균형 있게 맞춰 줘', seq, noCtx, studioEditorKo, studioEditorChatKo);
-    expect(color).toEqual({ kind: 'note', text: studioEditorKo.real.assistNotReady, showExamples: true });
+    expect(color.kind).toBe('proposal');
+    if (color.kind === 'proposal') {
+      expect(color.docPatch?.autoColor).toBe(true);
+      expect(color.lines[0]).toContain('균형');
+    }
 
     const unknown = evaluateBatch1Utterance('비트 맞춰서 멋지게 편집해 줘', seq, noCtx, studioEditorKo, studioEditorChatKo);
     expect(unknown).toEqual({ kind: 'note', text: studioEditorKo.real.assistUnknown, showExamples: true });

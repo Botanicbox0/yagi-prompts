@@ -368,7 +368,7 @@ describe('captions, overlays and what is not included', () => {
       sound: { ...doc.sound, loudness: true },
     };
     const captioned = addCaption(seq, { id: 'c', text: '자막', start: 0, end: 10, position: 'bottom', size: 'md' });
-    expect(notIncluded({ sequence: captioned, doc: busy })).toEqual(['looks', 'titles', 'music', 'soundFixes', 'captionLook']);
+    expect(notIncluded({ sequence: captioned, doc: busy })).toEqual(['titles']);
     expect(notIncluded({ sequence: captioned, doc: { ...doc, captionSettings: { ...doc.captionSettings, output: 'file' } } })).toEqual([]);
     const stored = extras({
       overlays: [overlay('v', 'video', 0, 1)],

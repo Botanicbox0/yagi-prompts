@@ -89,7 +89,7 @@ export const REAL_BASE_LANES: Readonly<Record<LaneKind, number>> = {
 };
 
 const SAMPLE_LANES: readonly LaneKind[] = ['titles', 'video', 'captions', 'voice', 'music'];
-const REAL_LANES: readonly LaneKind[] = ['video', 'captions'];
+const REAL_LANES: readonly LaneKind[] = ['video', 'captions', 'voice', 'music'];
 
 export function visibleLanes(isReal: boolean): readonly LaneKind[] {
   return isReal ? REAL_LANES : SAMPLE_LANES;

@@ -5,11 +5,13 @@
  */
 import { fill } from '@/components/brand-studio/copy';
 import type { AskAbout, AskChoice } from '@/lib/brand-studio/edit-assist/plan';
+import type { AssistDocPatch } from '@/lib/brand-studio/editor-v2/assist-apply';
 import {
   ASSIST_MESSAGE_MAX_CHARS,
   ASSIST_RECENT_TURNS,
   type AssistRecentTurn,
 } from '@/lib/brand-studio/editor-v2/assist-project';
+import { canvasButtonLabel, nearestComposeAspect, resolveCanvasDimensions } from '@/lib/brand-studio/editor-v2/canvas';
 import {
   filmFrames,
   formatTimecode,
@@ -20,7 +22,7 @@ import {
   trimClipEdge,
   type FrameSequence,
 } from '@/lib/brand-studio/editor-v2/frames';
-import { interpretUtterance, type AssistIntent } from '@/lib/brand-studio/editor-v2/model';
+import { interpretUtterance, PLATFORM_LUFS, type AssistIntent, type EditorWorkspace } from '@/lib/brand-studio/editor-v2/model';
 import { realAssistAllowed } from '@/lib/brand-studio/editor-v2/real';
 import type { StudioEditorCopy } from '@/messages/studio-editor';
 import type { StudioEditorChatCopy } from '@/messages/studio-editor-chat';
@@ -52,6 +54,7 @@ export type ChatEntry =
       status: 'open' | 'applied' | 'dismissed' | 'stale';
       baseSequence?: FrameSequence;
       nextSequence?: FrameSequence;
+      docPatch?: AssistDocPatch;
       /** In-memory `[newPieceId, parentId]` split lineage pairs for `use-editor`'s `remember()` (never persisted). */
       inherit?: ReadonlyArray<readonly [string, string]>;
       historySequence?: FrameSequence;
@@ -100,7 +103,7 @@ export function buildChatRecentTurns(
 }
 
 export interface ChatExampleChip {
-  key: 'aspect' | 'trim' | 'removeLast';
+  key: string;
   text: string;
 }
 
@@ -128,7 +131,27 @@ export function validChatExamples(
   sequence: FrameSequence,
   copy: StudioEditorCopy,
   chatCopy: StudioEditorChatCopy,
+  workspace: EditorWorkspace = 'cut',
 ): ChatExampleChip[] {
+  if (workspace === 'color') {
+    return [
+      { key: 'colorAuto', text: copy.assist.examples.color1 },
+      ...(sequence.clips.length >= 2 ? [{ key: 'colorMatch', text: copy.assist.examples.color2 }] : []),
+    ];
+  }
+  if (workspace === 'sound') {
+    return [
+      { key: 'soundDuck', text: copy.assist.examples.sound1 },
+      { key: 'soundLoudness', text: copy.assist.examples.sound2 },
+      { key: 'soundSpeech', text: copy.assist.examples.sound3 },
+    ];
+  }
+  if (workspace === 'captions') {
+    return [
+      { key: 'captionsMake', text: copy.assist.examples.captions1 },
+      ...(sequence.captions.length > 0 ? [{ key: 'captionsLift', text: copy.assist.examples.captions2 }] : []),
+    ];
+  }
   const out: ChatExampleChip[] = [];
   out.push({
     key: 'aspect',
@@ -363,7 +386,7 @@ export function syncEntriesWithSequence(
 }
 
 export type Batch1SampleResult =
-  | { kind: 'proposal'; lines: string[]; baseSequence: FrameSequence; nextSequence: FrameSequence }
+  | { kind: 'proposal'; lines: string[]; baseSequence: FrameSequence; nextSequence: FrameSequence; docPatch?: AssistDocPatch }
   | { kind: 'note'; text: string; showExamples?: boolean };
 
 function resolveChipTargetIndices(sequence: FrameSequence, context: ChatContextPayload): number[] {
@@ -445,15 +468,34 @@ export function evaluateBatch1Utterance(
     if (!realAssistAllowed(intent)) {
       return { kind: 'note', text: copy.real.assistNotReady, showExamples: true };
     }
+    const withDocPatch = (
+      outLines: string[],
+      nextSeq: FrameSequence,
+      docPatch: AssistDocPatch,
+    ): Batch1SampleResult => {
+      const base = withOverlaySummary(outLines, nextSeq);
+      return base.kind === 'proposal' ? { ...base, docPatch } : base;
+    };
     switch (intent.kind) {
       case 'aspect': {
         if (intent.aspect === sequence.aspect) {
           return { kind: 'note', text: copy.assist.nothing };
         }
         const nextSequence = setSequenceAspect(sequence, intent.aspect);
-        return withOverlaySummary(
+        return withDocPatch(
           [fill(lines.aspect, { aspect: copy.aspectNames[ASPECT_COPY_KEYS[intent.aspect]] })],
           nextSequence,
+          { canvas: { mode: 'preset', presetId: intent.aspect } },
+        );
+      }
+      case 'canvas': {
+        const dims = resolveCanvasDimensions(sequence.aspect, intent.canvas, null);
+        const mappedAspect = nearestComposeAspect(dims.width, dims.height);
+        const nextSequence = setSequenceAspect(sequence, mappedAspect);
+        return withDocPatch(
+          [fill(lines.aspect, { aspect: canvasButtonLabel(mappedAspect, intent.canvas) })],
+          nextSequence,
+          { canvas: intent.canvas },
         );
       }
       case 'trim': {
@@ -475,6 +517,33 @@ export function evaluateBatch1Utterance(
         const last = sequence.clips[sequence.clips.length - 1]!;
         const nextSequence = removeClipsFromSequence(sequence, [last.id]);
         return withOverlaySummary([fill(lines.removeLast, { number: sequence.clips.length })], nextSequence);
+      }
+      case 'auto_balance': {
+        if (sequence.clips.length === 0) return { kind: 'note', text: copy.assist.nothing };
+        return withDocPatch([fill(lines.autoBalance, { count: sequence.clips.length })], sequence, { autoColor: true });
+      }
+      case 'match_first': {
+        if (sequence.clips.length < 2) return { kind: 'note', text: copy.assist.nothing };
+        return withDocPatch([fill(lines.matchFirst, { count: sequence.clips.length - 1 })], sequence, { matchFirstColor: true });
+      }
+      case 'duck': {
+        return withDocPatch([fill(lines.duck, { count: Math.max(1, sequence.clips.length) })], sequence, {
+          sound: { duck: 'medium' },
+        });
+      }
+      case 'loudness': {
+        return withDocPatch([fill(lines.loudness, { target: PLATFORM_LUFS })], sequence, {
+          sound: { loudness: true, loudnessTier: 'speech' },
+        });
+      }
+      case 'speech_clear': {
+        return withDocPatch([lines.speech], sequence, { sound: { speechClear: true } });
+      }
+      case 'make_captions': {
+        return withDocPatch([copy.captions.findings.make], sequence, { makeAiCaptions: true });
+      }
+      case 'lift_captions': {
+        return withDocPatch([lines.lift], sequence, { captionSettings: { lift: true, safeArea: 'reels' } });
       }
       default:
         return { kind: 'note', text: copy.real.assistNotReady, showExamples: true };

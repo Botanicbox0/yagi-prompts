@@ -304,7 +304,9 @@ export function Timeline({ api }: { api: EditorApi }) {
     };
     const syncScrollMetrics = () => {
       const nextWidth = element.clientWidth;
-      if (nextWidth !== widthRef.current) setWidth(nextWidth);
+      if (typeof nextWidth === 'number' && Number.isFinite(nextWidth) && nextWidth !== widthRef.current) {
+        setWidth(nextWidth);
+      }
       if (!sizedNow() || timelineRef.current?.hasAttribute('data-lane-dragging')) return;
       if (names) {
         const hBar = Math.max(0, (element.offsetHeight ?? 0) - (element.clientHeight ?? 0));
@@ -324,7 +326,7 @@ export function Timeline({ api }: { api: EditorApi }) {
       queued = true;
       requestAnimationFrame(() => {
         queued = false;
-        setScrollLeft(element.scrollLeft);
+        setScrollLeft(Number.isFinite(element.scrollLeft) ? element.scrollLeft : 0);
       });
     };
     const onNamesWheel = (event: WheelEvent) => {
@@ -1149,6 +1151,29 @@ export function Timeline({ api }: { api: EditorApi }) {
     captureEl.addEventListener('lostpointercapture', onLostCapture);
   };
 
+  const startCaptionTrim = (
+    event: React.PointerEvent<HTMLSpanElement>,
+    captionId: string,
+    initialStart: number,
+    initialEnd: number,
+    edge: 'start' | 'end',
+  ) => {
+    event.stopPropagation();
+    if (event.button !== 0 || api.readOnly) return;
+    const startX = event.clientX;
+    const baseFrame = edge === 'start' ? initialStart : initialEnd;
+    const onMove = (e: PointerEvent) => {
+      const delta = Math.round((e.clientX - startX) / ppf);
+      api.trimCaptionEdge(captionId, edge, baseFrame + delta);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const startTrim = (event: React.PointerEvent<HTMLSpanElement>, index: number, edge: 'start' | 'end') => {
     event.stopPropagation();
     if (event.button !== 0 || api.readOnly) return;
@@ -1356,18 +1381,35 @@ export function Timeline({ api }: { api: EditorApi }) {
   }, [wantedKey]);
 
   const totalBars = Math.max(8, Math.floor((total * ppf) / BAR_PX));
-  const voiceBars = useMemo(() => waveform(7, Math.min(totalBars, 12000)), [totalBars]);
-  const musicBars = useMemo(() => waveform(doc.music ? doc.music.id.charCodeAt(1) * 31 : 3, Math.min(totalBars, 12000)), [totalBars, doc.music]);
+  const barCount = Math.min(totalBars, 12000);
+  const voiceBars = useMemo(() => {
+    if (api.real) {
+      if (api.voiceWaveform.length === 0) return [];
+      return Array.from({ length: barCount }, (_, i) => api.voiceWaveform[Math.min(api.voiceWaveform.length - 1, Math.floor((i * api.voiceWaveform.length) / barCount))] ?? 0.08);
+    }
+    return waveform(7, barCount);
+  }, [api.real, api.voiceWaveform, barCount]);
+  const musicBars = useMemo(() => {
+    if (api.real) {
+      if (!doc.music) return [];
+      if (api.musicWaveform.length > 0) {
+        return Array.from({ length: barCount }, (_, i) => api.musicWaveform[Math.min(api.musicWaveform.length - 1, Math.floor((i * api.musicWaveform.length) / barCount))] ?? 0.15);
+      }
+      return waveform(doc.music.id.charCodeAt(0) * 31, barCount);
+    }
+    return waveform(doc.music ? doc.music.id.charCodeAt(1) * 31 : 3, barCount);
+  }, [api.real, api.musicWaveform, barCount, doc.music]);
   const firstBar = Math.max(0, Math.floor((scrollLeft - 200) / BAR_PX));
   const lastBar = Math.min(totalBars, Math.ceil((scrollLeft + width + 200) / BAR_PX));
   const barSec = (index: number) => (index * BAR_PX) / ppf / fps;
-  const envelope = useMemo(() => duckEnvelope(FIXTURE_SPEECH, api.durationSec, doc.sound.duck), [api.durationSec, doc.sound.duck]);
+  const activeSpeechRegions = api.real ? api.speechRegions : FIXTURE_SPEECH;
+  const envelope = useMemo(() => duckEnvelope(activeSpeechRegions, api.durationSec, doc.sound.duck), [activeSpeechRegions, api.durationSec, doc.sound.duck]);
   const musicGain = (sec: number) => {
     let gain = envelopeGainAt(envelope, sec) * doc.sound.musicVolume;
     if (doc.sound.fades) gain *= Math.min(1, sec / 0.5, Math.max(0, api.durationSec - sec) / 1.5);
     return gain;
   };
-  const inSpeech = (sec: number) => FIXTURE_SPEECH.some((region) => sec >= region.startSec && sec <= region.endSec);
+  const inSpeech = (sec: number) => activeSpeechRegions.some((region) => sec >= region.startSec && sec <= region.endSec);
   const barIndexes = Array.from({ length: Math.max(0, lastBar - firstBar) }, (_, i) => firstBar + i);
   const waveLeft = firstBar * BAR_PX;
   const waveWidth = Math.max(1, (lastBar - firstBar) * BAR_PX);
@@ -1406,6 +1448,8 @@ export function Timeline({ api }: { api: EditorApi }) {
             ...overlayRowsDisplay.map(() => `${OVERLAY_ROW_HEIGHT}px`),
             'var(--ev-h-video, var(--h-video))',
             'var(--ev-h-captions, var(--h-captions))',
+            'var(--ev-h-voice, var(--h-voice))',
+            'var(--ev-h-music, var(--h-music))',
           ].join(' '),
         }
       : undefined;
@@ -1742,8 +1786,8 @@ export function Timeline({ api }: { api: EditorApi }) {
         {!api.real && <span data-lane="titles">{lanes.titles}{renderLaneHandle('titles')}</span>}
         <span data-lane="video">{lanes.video}{renderLaneHandle('video')}</span>
         <span data-lane="captions">{lanes.captions}{renderLaneHandle('captions')}</span>
-        {!api.real && <span data-lane="voice">{lanes.voice}{renderLaneHandle('voice')}</span>}
-        {!api.real && <span data-lane="music">{lanes.music}{renderLaneHandle('music')}</span>}
+        <span data-lane="voice">{lanes.voice}{renderLaneHandle('voice')}</span>
+        <span data-lane="music">{lanes.music}{renderLaneHandle('music')}</span>
       </div>
       <div className={styles.laneScroll} ref={scrollRef}>
         <div className={styles.laneContent} ref={contentRef} style={{ width: contentWidth, ...gridRowsStyle }} onPointerDown={blank}>
@@ -1983,22 +2027,38 @@ export function Timeline({ api }: { api: EditorApi }) {
 
           <div className={styles.lane} data-lane="captions" onPointerDown={blank}>
             {visibleCaptions(sequence).map((caption) => (
-              <button
+              <div
                 key={caption.id}
-                type="button"
                 className={styles.textItem}
-                data-editor-caption-item={caption.id}
                 style={{ left: caption.start * ppf, width: Math.max(18, (caption.end - caption.start) * ppf - 2) }}
-                onClick={() => { api.setWorkspace('captions'); api.seek(caption.start); }}
               >
-                {caption.text}
-              </button>
+                <span
+                  className={styles.captionHandle}
+                  data-edge="start"
+                  onPointerDown={(event) => startCaptionTrim(event, caption.id, caption.start, caption.end, 'start')}
+                  title={copy.timeline.trimStart}
+                />
+                <button
+                  type="button"
+                  className={styles.captionBtn}
+                  data-editor-caption-item={caption.id}
+                  onClick={() => { api.setWorkspace('captions'); api.seek(caption.start); }}
+                >
+                  {caption.text}
+                </button>
+                <span
+                  className={styles.captionHandle}
+                  data-edge="end"
+                  onPointerDown={(event) => startCaptionTrim(event, caption.id, caption.start, caption.end, 'end')}
+                  title={copy.timeline.trimEnd}
+                />
+              </div>
             ))}
           </div>
 
-          {!api.real && (
-            <div className={styles.lane} data-lane="voice">
-              <span className={styles.laneTag} style={{ left: Math.max(6, scrollLeft + 6) }}>{copy.timeline.narration}</span>
+          <div className={styles.lane} data-lane="voice">
+            <span className={styles.laneTag} style={{ left: Math.max(6, scrollLeft + 6) }}>{copy.timeline.narration}</span>
+            {voiceBars.length > 0 && (
               <svg className={styles.wave} style={{ left: waveLeft }} width={waveWidth} height="100%" viewBox={`0 0 ${waveWidth} 40`} preserveAspectRatio="none" aria-hidden="true">
                 {barIndexes.map((index) => {
                   const sec = barSec(index);
@@ -2007,34 +2067,32 @@ export function Timeline({ api }: { api: EditorApi }) {
                   return <rect key={index} x={(index - firstBar) * BAR_PX} y={20 - height / 2} width={BAR_PX - 1.5} height={height} rx="1" />;
                 })}
               </svg>
-            </div>
-          )}
+            )}
+          </div>
 
-          {!api.real && (
-            <div className={styles.lane} data-lane="music" data-empty={doc.music ? undefined : ''}>
-              {doc.music ? (
-                <>
-                  <span className={styles.laneTag} style={{ left: Math.max(6, scrollLeft + 6) }}>{doc.music.label}</span>
-                  <svg className={styles.wave} style={{ left: waveLeft }} width={waveWidth} height="100%" viewBox={`0 0 ${waveWidth} 40`} preserveAspectRatio="none" aria-hidden="true" data-editor-music-wave>
-                    {barIndexes.map((index) => {
-                      const level = musicBars[index % musicBars.length] ?? 0.5;
-                      const height = Math.max(1.5, level * 34 * musicGain(barSec(index)));
-                      return <rect key={index} x={(index - firstBar) * BAR_PX} y={20 - height / 2} width={BAR_PX - 1.5} height={height} rx="1" />;
-                    })}
-                    {doc.sound.duck && (
-                      <polyline
-                        className={styles.envelope}
-                        points={envelope.map((point) => `${point.sec * fps * ppf - waveLeft},${36 - point.gain * 32}`).join(' ')}
-                        data-editor-envelope
-                      />
-                    )}
-                  </svg>
-                </>
-              ) : (
-                <span className={styles.laneEmpty} style={{ left: scrollLeft }}>{copy.timeline.noMusic}</span>
-              )}
-            </div>
-          )}
+          <div className={styles.lane} data-lane="music" data-empty={doc.music ? undefined : ''}>
+            {doc.music ? (
+              <>
+                <span className={styles.laneTag} style={{ left: Math.max(6, scrollLeft + 6) }}>{doc.music.label}</span>
+                <svg className={styles.wave} style={{ left: waveLeft }} width={waveWidth} height="100%" viewBox={`0 0 ${waveWidth} 40`} preserveAspectRatio="none" aria-hidden="true" data-editor-music-wave>
+                  {barIndexes.map((index) => {
+                    const level = musicBars[index % musicBars.length] ?? 0.5;
+                    const height = Math.max(1.5, level * 34 * musicGain(barSec(index)));
+                    return <rect key={index} x={(index - firstBar) * BAR_PX} y={20 - height / 2} width={BAR_PX - 1.5} height={height} rx="1" />;
+                  })}
+                  {doc.sound.duck && (
+                    <polyline
+                      className={styles.envelope}
+                      points={envelope.map((point) => `${point.sec * fps * ppf - waveLeft},${36 - point.gain * 32}`).join(' ')}
+                      data-editor-envelope
+                    />
+                  )}
+                </svg>
+              </>
+            ) : (
+              <span className={styles.laneEmpty} style={{ left: scrollLeft }}>{copy.timeline.noMusic}</span>
+            )}
+          </div>
 
           {dragClipGhost && (
             <div

@@ -3,22 +3,21 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { fill } from '@/components/brand-studio/copy';
 import { startRefDrag } from '@/components/brand-studio/refs';
-import { COMPOSE_ASPECTS, COMPOSE_DIMENSIONS, type CaptionPosition } from '@/lib/brand-studio/compose/timeline';
+import { type CaptionPosition } from '@/lib/brand-studio/compose/timeline';
 import {
   FIXTURE_MATERIALS,
-  FIXTURE_MEASURED_LUFS,
   FIXTURE_REFERENCES,
   FIXTURE_TRACK_IDS,
   fixtureTrack,
   materialBySrc,
   materialSeconds,
 } from '@/lib/brand-studio/editor-v2/fixture';
+import { resolveCanvasDimensions } from '@/lib/brand-studio/editor-v2/canvas';
 import { filmContents } from '@/lib/brand-studio/editor-v2/film-contents';
 import { clipFrameAt, formatTimecode, type FrameCaption } from '@/lib/brand-studio/editor-v2/frames';
 import { canMoveClipUpOneTrack, findOverlayClip, hasOwnedOverlays } from '@/lib/brand-studio/editor-v2/tracks';
 import { studioEditorTracksEn, studioEditorTracksKo } from '@/messages/studio-editor-tracks';
-import { sourceSeconds } from '@/lib/brand-studio/editor-v2/sources';
-import { everyCutMissing } from '@/lib/brand-studio/editor-v2/sources';
+import { everyCutMissing, sourceSeconds } from '@/lib/brand-studio/editor-v2/sources';
 import { filmHasSpeedTheOldEditorChanges } from '@/lib/brand-studio/editor-v2/stored';
 import { formatBinding, type ShortcutAction } from '@/lib/brand-studio/editor-v2/shortcuts';
 import {
@@ -29,17 +28,20 @@ import {
   LOOK_DETAILS,
   LOOK_IDS,
   PLATFORM_LUFS,
+  REELS_MUSIC_LUFS,
   SAFE_AREAS,
   TITLE_PRESETS,
   formatClock,
   gradeMatrix,
   loudnessReadout,
+  targetLufsOf,
   type GradeDetail,
+  type LoudnessTier,
   type ScopeMode,
 } from '@/lib/brand-studio/editor-v2/model';
 import { EditorIcon } from './icons';
 import { FilmContentsList } from './film-contents-list';
-import { ASPECT_KEYS, type EditorApi } from './use-editor';
+import { type EditorApi } from './use-editor';
 import { SpeedPanel } from './speed-panel';
 import styles from './editor-v2.module.css';
 
@@ -374,7 +376,7 @@ function ColorMaterials({ api }: { api: EditorApi }) {
             {LOOK_IDS.map((id) => (
               <li key={id}>
                 <button type="button" className={styles.lookTile} aria-pressed={uniformLook === id && lookOn(id)} onClick={() => api.applyLook(id)} data-editor-look={id}>
-                  <span style={{ backgroundImage: `url(${poster})`, filter: `url(#ev2-look-${id})` }} />
+                  <span style={poster ? { backgroundImage: `url(${poster})`, filter: `url(#ev2-look-${id})` } : { filter: `url(#ev2-look-${id})` }} />
                   <strong>{c.looks[id]}</strong>
                 </button>
               </li>
@@ -390,24 +392,41 @@ function ColorMaterials({ api }: { api: EditorApi }) {
               return (
                 <li key={clip.id}>
                   <button type="button" className={styles.lookTile} onClick={() => api.applyMatch(clip.srcUrl, label, api.targetIds.filter((id) => id !== clip.id))} data-editor-reference={`cut-${index + 1}`}>
-                    <span style={{ backgroundImage: `url(${clip.thumbUrl ?? ''})` }} />
+                    <span style={clip.thumbUrl ? { backgroundImage: `url(${clip.thumbUrl})` } : undefined} />
                     <strong>{label}</strong>
                   </button>
                 </li>
               );
             })}
-            {FIXTURE_REFERENCES.map((reference, index) => {
-              const label = fill(c.materials.brandImage, { number: index + 1 });
-              return (
-                <li key={reference.id}>
-                  <button type="button" className={styles.lookTile} onClick={() => api.applyMatch(reference.src, label)} data-editor-reference={reference.id}>
-                    <span style={{ backgroundImage: `url(${reference.src})` }} />
-                    <strong>{label}</strong>
-                  </button>
-                </li>
-              );
-            })}
+            {api.real
+              ? api.referenceImages.map((reference) => (
+                  <li key={reference.key}>
+                    <button
+                      type="button"
+                      className={styles.lookTile}
+                      onClick={() => api.applyMatch(reference.url, reference.label)}
+                      data-editor-reference={reference.key}
+                    >
+                      <span style={{ backgroundImage: `url(${reference.thumbUrl ?? reference.url})` }} />
+                      <strong>{reference.label}</strong>
+                    </button>
+                  </li>
+                ))
+              : FIXTURE_REFERENCES.map((reference, index) => {
+                  const label = fill(c.materials.brandImage, { number: index + 1 });
+                  return (
+                    <li key={reference.id}>
+                      <button type="button" className={styles.lookTile} onClick={() => api.applyMatch(reference.src, label)} data-editor-reference={reference.id}>
+                        <span style={{ backgroundImage: `url(${reference.src})` }} />
+                        <strong>{label}</strong>
+                      </button>
+                    </li>
+                  );
+                })}
           </ul>
+          {api.real && api.referenceImages.length === 0 && sequence.clips.length === 0 && (
+            <p className={styles.note}>{c.materials.emptyReferences}</p>
+          )}
         </>
       )}
     </>
@@ -417,6 +436,60 @@ function ColorMaterials({ api }: { api: EditorApi }) {
 function SoundMaterials({ api }: { api: EditorApi }) {
   const { copy, doc } = api;
   const m = copy.sound.materials;
+  if (api.real) {
+    return (
+      <>
+        <div className={styles.tabs} role="presentation">
+          <span className={styles.tabStatic}>{m.music}</span>
+        </div>
+        <p className={styles.note}>{m.note}</p>
+        {api.audioTracks.length === 0 ? (
+          <div className={styles.emptyBox}>
+            <p className={styles.note}>{m.empty}</p>
+            {api.organizationId && (
+              <a className={styles.fixBtn} href={`/brand/studio/sound?organizationId=${encodeURIComponent(api.organizationId)}`}>
+                {m.openSoundStudio}
+              </a>
+            )}
+          </div>
+        ) : (
+          <ul className={styles.trackList}>
+            {api.audioTracks.map((track) => {
+              const using = doc.music?.id === track.id || doc.music?.srcUrl === track.srcUrl;
+              const selectedTrack = {
+                id: track.id,
+                label: track.label,
+                mood: track.mood,
+                durationSec: track.seconds ?? 15,
+                srcUrl: track.srcUrl,
+                ...(track.assetId ? { assetId: track.assetId } : {}),
+              };
+              return (
+                <li key={track.key} data-on={using ? '' : undefined}>
+                  <span className={styles.trackMeta}>
+                    <strong title={track.label}>{track.label}</strong>
+                    <small>
+                      {track.mood ? `${track.mood} · ` : ''}
+                      {track.seconds !== null ? formatClock(track.seconds) : '–:––'}
+                    </small>
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.fixBtn}
+                    disabled={api.readOnly}
+                    onClick={() => api.setMusic(using ? null : selectedTrack)}
+                    data-editor-track={track.key}
+                  >
+                    {using ? m.remove : m.use}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </>
+    );
+  }
   const tracks = FIXTURE_TRACK_IDS.map((id) => fixtureTrack(id, m[id], m[`${id}Mood`]));
   return (
     <>
@@ -484,14 +557,101 @@ function CaptionLine({ api, caption, number }: { api: EditorApi; caption: FrameC
 
 function CaptionMaterials({ api }: { api: EditorApi }) {
   const { copy, sequence } = api;
+  const c = copy.captions;
   const order = [...sequence.captions].sort((a, b) => a.start - b.start);
+  const [confirmAi, setConfirmAi] = useState(false);
+  const [scriptOpen, setScriptOpen] = useState(false);
+  const [scriptText, setScriptText] = useState('');
+  const disabled = api.readOnly || api.captionsBusy || sequence.clips.length === 0;
   return (
     <>
       <div className={styles.tabs} role="presentation">
-        <span className={styles.tabStatic}>{copy.captions.materials.script}</span>
+        <span className={styles.tabStatic}>{c.materials.script}</span>
       </div>
+      <div className={styles.captionTools}>
+        <button
+          type="button"
+          className={styles.fixBtn}
+          disabled={disabled}
+          onClick={() => {
+            if (api.real) setConfirmAi((cur) => !cur);
+            else api.makeCaptions();
+          }}
+          data-editor-ai-captions
+        >
+          <EditorIcon name="spark" />
+          {c.materials.aiMake}
+        </button>
+        <button
+          type="button"
+          className={styles.fixBtn}
+          disabled={api.readOnly || sequence.clips.length === 0}
+          aria-expanded={scriptOpen}
+          onClick={() => setScriptOpen((cur) => !cur)}
+          data-editor-script-toggle
+        >
+          {c.materials.scriptPaste}
+        </button>
+        <button
+          type="button"
+          className={styles.fixBtn}
+          disabled={api.readOnly || sequence.clips.length === 0}
+          onClick={() => api.addCaptionAtPlayhead()}
+          data-editor-add-caption
+        >
+          <EditorIcon name="plus" />
+          {c.materials.addLine}
+        </button>
+      </div>
+      {confirmAi && api.real && (
+        <div className={styles.confirmBox} data-editor-ai-confirm>
+          <p className={styles.note}>{c.materials.aiConfirm}</p>
+          <div className={styles.quickRow}>
+            <button
+              type="button"
+              className={styles.fixBtn}
+              disabled={disabled}
+              onClick={() => {
+                setConfirmAi(false);
+                void api.makeAiCaptions();
+              }}
+              data-editor-ai-start
+            >
+              {c.materials.aiStart}
+            </button>
+            <button type="button" className={styles.quietBtn} onClick={() => setConfirmAi(false)}>
+              {copy.assist.dismiss}
+            </button>
+          </div>
+        </div>
+      )}
+      {scriptOpen && (
+        <div className={styles.scriptPasteBox} data-editor-script-box>
+          <textarea
+            rows={4}
+            value={scriptText}
+            placeholder={c.materials.scriptPlaceholder}
+            onChange={(event) => setScriptText(event.target.value)}
+            onKeyDown={(event) => event.stopPropagation()}
+          />
+          <button
+            type="button"
+            className={styles.fixBtn}
+            disabled={!scriptText.trim() || api.readOnly}
+            onClick={() => {
+              api.applyScriptPaste(scriptText);
+              setScriptText('');
+              setScriptOpen(false);
+            }}
+            data-editor-script-apply
+          >
+            {c.materials.scriptApply}
+          </button>
+        </div>
+      )}
+      {api.transcribeError && <p className={styles.note}>{api.transcribeError}</p>}
       {order.length === 0 ? (
-        <p className={styles.note}>{copy.captions.materials.empty}</p>
+        <p className={styles.note}>{c.materials.empty}</p>
       ) : (
         <ul className={styles.script}>
           {order.map((caption, index) => (
@@ -617,7 +777,7 @@ function CutPanel({ api }: { api: EditorApi }) {
       const clip = span.clip;
       const reframe = doc.reframe[clip.id] ?? DEFAULT_REFRAME;
       const material = materialBySrc(clip.srcUrl);
-      const dims = COMPOSE_DIMENSIONS[sequence.aspect];
+      const dims = resolveCanvasDimensions(sequence.aspect, doc.canvas);
       const outFrame = clipFrameAt(clip, clip.frames - 1, fps).mediaFrame + 1;
       const canSlide = !!material && material.ratio > dims.width / dims.height + 0.01 && reframe.fit === 'fill';
       // A file confirmed missing (a 404 the organization's record confirms) says so, before (and instead of) "the rate
@@ -661,20 +821,36 @@ function CutPanel({ api }: { api: EditorApi }) {
               onReset={api.resetSpeed}
             />
           </Section>
-          {/* Framing is not stored or exported yet, so a real film does not offer it (V7). */}
-          {!api.real && (
-            <Section title={c.clip.framing}>
-              <Seg
-                label={c.clip.framing}
-                value={reframe.fit}
-                options={[{ value: 'fill', label: c.clip.fill }, { value: 'fit', label: c.clip.fit }]}
-                onChange={(fit) => api.setReframe([clip.id], { fit })}
-              />
-              {canSlide && (
-                <Range label={c.clip.position} value={reframe.x} min={0} max={100} display={`${Math.round(reframe.x)}`} onChange={(x) => api.setReframe([clip.id], { x })} />
-              )}
-            </Section>
-          )}
+          <Section title={c.clip.framing}>
+            <Seg
+              label={c.clip.framing}
+              value={reframe.fit}
+              options={[{ value: 'fill', label: c.clip.fill }, { value: 'fit', label: c.clip.fit }]}
+              onChange={(fit) => api.setReframe([clip.id], { fit })}
+            />
+            {reframe.fit === 'fill' && (
+              <>
+                <Range
+                  label={c.clip.position}
+                  value={reframe.x}
+                  min={0}
+                  max={100}
+                  display={`${Math.round(reframe.x)}%`}
+                  disabled={api.readOnly}
+                  onChange={(x) => api.setReframe([clip.id], { x })}
+                />
+                <Range
+                  label={c.clip.positionY}
+                  value={reframe.y ?? 50}
+                  min={0}
+                  max={100}
+                  display={`${Math.round(reframe.y ?? 50)}%`}
+                  disabled={api.readOnly}
+                  onChange={(y) => api.setReframe([clip.id], { y })}
+                />
+              </>
+            )}
+          </Section>
           <Section title={c.clip.sound}>
             <Range
               label={c.clip.volume}
@@ -822,20 +998,6 @@ function CutPanel({ api }: { api: EditorApi }) {
         <p className={styles.note} data-editor-rate-tentative>{fill(copy.real.rateTentative, { fps })}</p>
       ))}
       {api.real && <StoredContents api={api} />}
-      <Section title={c.film.shape}>
-        <div className={styles.shapeGrid} role="group" aria-label={c.film.shape}>
-          {COMPOSE_ASPECTS.map((aspect) => {
-            const dims = COMPOSE_DIMENSIONS[aspect];
-            return (
-              <button key={aspect} type="button" aria-pressed={sequence.aspect === aspect} onClick={() => api.setAspect(aspect)} disabled={api.readOnly} data-editor-aspect={aspect}>
-                <i style={{ aspectRatio: `${dims.width} / ${dims.height}` }} aria-hidden="true" />
-                <strong>{aspect}</strong>
-                <small>{copy.aspectNames[ASPECT_KEYS[aspect]]}</small>
-              </button>
-            );
-          })}
-        </div>
-      </Section>
       {api.findings.croppedIds.length > 0 && (
         <Section title={copy.panel.found}>
           <ul className={styles.findings}>
@@ -923,7 +1085,7 @@ function ColorPanel({ api }: { api: EditorApi }) {
             <strong>{c.actions.match}</strong>
             <small>{api.tabs.color === 'references' ? c.actions.matchPick : c.actions.matchNote}</small>
           </button>
-          <button type="button" className={styles.actionBtn} onClick={() => api.applyLook('brand')} data-editor-action="brand">
+          <button type="button" className={styles.actionBtn} onClick={() => api.applyBrandLook()} data-editor-action="brand">
             <strong>{c.actions.brand}</strong>
             <small>{c.actions.brandNote}</small>
           </button>
@@ -941,10 +1103,21 @@ function ColorPanel({ api }: { api: EditorApi }) {
               display={`${Math.round((first?.strength ?? 1) * 100)}`}
               onChange={(value) => api.adjustLook({ strength: value / 100 })}
             />
+            <Range
+              label={c.applied.skinProtect}
+              value={Math.round((first?.skinProtect ?? 0.75) * 100)}
+              min={0}
+              max={100}
+              display={`${Math.round((first?.skinProtect ?? 0.75) * 100)}%`}
+              onChange={(value) => api.setSkinProtect(value / 100)}
+            />
             <div className={styles.quickRow}>
               <button type="button" className={styles.fixBtn} aria-pressed={api.compare} onClick={() => api.setCompare(!api.compare)}>
                 <EditorIcon name="compare" />
                 {c.applied.compare}
+              </button>
+              <button type="button" className={styles.fixBtn} onClick={api.saveBrandLook} data-editor-save-brand-look>
+                {c.applied.saveBrand}
               </button>
               <button type="button" className={styles.fixBtn} onClick={api.resetLook}>{c.applied.reset}</button>
             </div>
@@ -972,20 +1145,31 @@ function ColorPanel({ api }: { api: EditorApi }) {
 function SoundPanel({ api }: { api: EditorApi }) {
   const { copy, doc, spans } = api;
   const s = copy.sound;
-  const meter = loudnessReadout(FIXTURE_MEASURED_LUFS, doc.sound);
+  const targetLufs = targetLufsOf(doc.sound);
+  const measured = api.measuredLufs;
+  const meter = measured !== null ? loudnessReadout(measured, doc.sound) : null;
   const selected = api.selection.length === 1 ? spans.find((span) => span.clip.id === api.selection[0]) : undefined;
   const lufs = (value: number) => value.toFixed(1).replace('-', '−');
   return (
     <>
       <PanelHead title={copy.workspaces.sound} meta={copy.panel.film} />
-      <div className={styles.meter} data-on={meter.onTarget ? '' : undefined} data-editor-meter>
-        <span>{s.meter.heading}<em className={styles.sampleTag}>{copy.panel.sample}</em></span>
-        <strong>{lufs(meter.lufs)}<small>LUFS</small></strong>
-        <span className={styles.meterBar} aria-hidden="true">
-          <i style={{ width: `${Math.min(100, Math.max(6, ((meter.lufs + 30) / 20) * 100))}%` }} />
-          <b style={{ left: `${((PLATFORM_LUFS + 30) / 20) * 100}%` }} />
+      <div className={styles.meter} data-on={meter?.onTarget ? '' : undefined} data-editor-meter>
+        <span>
+          {s.meter.heading}
+          {!api.real && <em className={styles.sampleTag}>{copy.panel.sample}</em>}
         </span>
-        <small>{meter.onTarget ? s.meter.onTarget : s.meter.off} · {s.meter.target} {lufs(PLATFORM_LUFS)}</small>
+        {meter ? (
+          <>
+            <strong>{lufs(meter.lufs)}<small>LUFS</small></strong>
+            <span className={styles.meterBar} aria-hidden="true">
+              <i style={{ width: `${Math.min(100, Math.max(6, ((meter.lufs + 30) / 20) * 100))}%` }} />
+              <b style={{ left: `${((targetLufs + 30) / 20) * 100}%` }} />
+            </span>
+            <small>{meter.onTarget ? s.meter.onTarget : s.meter.off} · {s.meter.target} {lufs(targetLufs)}</small>
+          </>
+        ) : (
+          <small className={styles.note}>{api.sequence.clips.length === 0 ? copy.real.empty : s.meter.analyzing}</small>
+        )}
       </div>
       <Section title={copy.panel.found}>
         {api.findings.sound.length === 0 ? (
@@ -1015,16 +1199,44 @@ function SoundPanel({ api }: { api: EditorApi }) {
               onChange={(level) => api.setSound({ duck: level })}
             />
           </Toggle>
-          <Toggle label={s.actions.loudness} note={fill(s.actions.loudnessNote, { target: lufs(PLATFORM_LUFS) })} on={doc.sound.loudness} onChange={(on) => api.setSound({ loudness: on })} />
+          <Toggle label={s.actions.loudness} note={fill(s.actions.loudnessNote, { target: lufs(targetLufs) })} on={doc.sound.loudness} onChange={(on) => api.setSound({ loudness: on })}>
+            <Seg
+              label={s.meter.target}
+              value={doc.sound.loudnessTier ?? 'speech'}
+              options={[
+                { value: 'speech' as LoudnessTier, label: s.actions.tierSpeech },
+                { value: 'music' as LoudnessTier, label: s.actions.tierMusic },
+              ]}
+              onChange={(tier) => api.setLoudnessTier(tier)}
+            />
+          </Toggle>
           <Toggle label={s.actions.fades} note={s.actions.fadesNote} on={doc.sound.fades} onChange={(on) => api.setSound({ fades: on })} />
         </div>
       </Section>
       <div className={styles.listen}>
         <div className={styles.quickRow}>
-          <button type="button" className={styles.fixBtn} disabled>{s.listen.before}</button>
-          <button type="button" className={styles.fixBtn} disabled>{s.listen.after}</button>
+          <button
+            type="button"
+            className={styles.fixBtn}
+            aria-pressed={api.real ? api.soundBypass : undefined}
+            disabled={!api.real}
+            onClick={() => api.setSoundBypass(true)}
+            data-editor-sound-before
+          >
+            {s.listen.before}
+          </button>
+          <button
+            type="button"
+            className={styles.fixBtn}
+            aria-pressed={api.real ? !api.soundBypass : undefined}
+            disabled={!api.real}
+            onClick={() => api.setSoundBypass(false)}
+            data-editor-sound-after
+          >
+            {s.listen.after}
+          </button>
         </div>
-        <p className={styles.note}>{s.listen.unavailable}</p>
+        {!api.real && <p className={styles.note}>{s.listen.unavailable}</p>}
       </div>
       <details className={styles.fine}>
         <summary>{copy.panel.fineTune}<EditorIcon name="chevron" /></summary>
@@ -1050,6 +1262,7 @@ function CaptionsPanel({ api }: { api: EditorApi }) {
   const settings = doc.captionSettings;
   const has = sequence.captions.length > 0;
   const position: CaptionPosition | null = has && sequence.captions.every((caption) => caption.position === sequence.captions[0]!.position) ? sequence.captions[0]!.position : null;
+  const vertical = resolveCanvasDimensions(sequence.aspect, doc.canvas, api.naturalFirst).isVertical;
   const poster = api.activeClip?.clip.thumbUrl ?? '';
   const platform = (id: 'reels' | 'shorts' | 'tiktok') => c.safe[id];
   return (
@@ -1080,7 +1293,7 @@ function CaptionsPanel({ api }: { api: EditorApi }) {
           {CAPTION_STYLE_IDS.map((id) => (
             <li key={id}>
               <button type="button" className={styles.styleTile} aria-pressed={settings.styleId === id} onClick={() => api.setCaptionSettings({ styleId: id })} data-editor-caption-style={id}>
-                <span style={{ backgroundImage: `url(${poster})` }}>
+                <span style={poster ? { backgroundImage: `url(${poster})` } : undefined}>
                   <em className={styles.caption} data-style={id} data-position="tile">{c.style.sample}</em>
                 </span>
                 <strong>{c.style[id]}</strong>
@@ -1088,6 +1301,14 @@ function CaptionsPanel({ api }: { api: EditorApi }) {
             </li>
           ))}
         </ul>
+      </Section>
+      <Section title={c.size.heading}>
+        <Seg
+          label={c.size.heading}
+          value={settings.size ?? 'md'}
+          options={(['sm', 'md', 'lg'] as const).map((value) => ({ value, label: c.size[value] }))}
+          onChange={(size) => api.setCaptionSettings({ size })}
+        />
       </Section>
       <Section title={c.position.heading}>
         <Seg
@@ -1099,7 +1320,10 @@ function CaptionsPanel({ api }: { api: EditorApi }) {
       </Section>
       <Section title={c.safe.heading}>
         <Seg label={c.safe.heading} value={settings.safeArea} options={SAFE_AREAS.map((value) => ({ value, label: c.safe[value] }))} onChange={(safeArea) => api.setCaptionSettings({ safeArea, ...(safeArea === 'none' ? { lift: false } : {}) })} />
-        <p className={styles.note}>{sequence.aspect === '9:16' ? c.safe.note : c.safe.verticalOnly}</p>
+        {vertical && settings.safeArea !== 'none' && (
+          <Toggle label={c.findings.lift} note={c.safe.note} on={settings.lift} onChange={(lift) => api.setCaptionSettings({ lift })} />
+        )}
+        <p className={styles.note}>{vertical ? c.safe.note : c.safe.verticalOnly}</p>
       </Section>
       <Section title={c.output.heading}>
         <Seg label={c.output.heading} value={settings.output} options={CAPTION_OUTPUTS.map((value) => ({ value, label: c.output[value] }))} onChange={(output) => api.setCaptionSettings({ output })} />

@@ -23,6 +23,7 @@
  */
 import {
   COMPOSE_ASPECTS,
+  MAX_COMPOSE_CAPTIONS,
   MAX_COMPOSE_CLIPS,
   MAX_COMPOSE_OVERLAYS,
   clipPlaybackRate,
@@ -32,10 +33,14 @@ import {
   parseStoredProject,
   serializeProjectForStorage,
   type ComposeAspect,
+  type ComposeBgm,
+  type ComposeCaption,
   type ComposeClip,
   type ComposeOverlayClip,
   type ComposerProject,
 } from '@/lib/brand-studio/compose/timeline';
+import type { EditorDoc, MusicTrack } from './model';
+import type { EditorV2ProjectState } from './state-schema';
 import { captionsOnFrames, cutAnchor, storedOverlaySeconds, storedSecToFrame, type CutAnchor } from './cut-anchor';
 import { DEFAULT_FILM_FPS, snapFilmFps, sourceFramesOf } from './fps';
 
@@ -652,6 +657,14 @@ export interface ToStoredOptions {
   tentative?: boolean;
   /** When `false` (tracks switch closed), leave `previous.overlays` completely untouched. Defaults to `true`. */
   writeOverlays?: boolean;
+  /** When `true`, persist `sequence.captions` onto `ComposerProject.captions`. Defaults to `false`. */
+  writeCaptions?: boolean;
+  /** When explicitly provided (including `null`), sync `ComposerProject.bgm` with the selected music track. */
+  music?: MusicTrack | null;
+  /** Explicit BGM volume override `[0, 1]` when persisting to `ComposerProject.bgm.volume`. */
+  musicVolume?: number;
+  /** Extra editor-v2 document state (canvas presets/custom, looks, reframe, sound DSP, caption settings, titles). */
+  editorV2?: EditorV2ProjectState | null;
 }
 
 /**
@@ -912,6 +925,119 @@ function storedOverlayOf(
   return { ...written, frameV2: block };
 }
 
+function storedCaptionsOf(sequence: FrameSequence, previous: ComposerProject, writeCaptions?: boolean): ComposeCaption[] {
+  if (!writeCaptions) return previous.captions;
+  const fps = Math.max(1, sequence.fps);
+  return sequence.captions.slice(0, MAX_COMPOSE_CAPTIONS).map((caption) => ({
+    id: caption.id,
+    text: caption.text.slice(0, 120),
+    startSec: Math.max(0, caption.start / fps),
+    endSec: Math.max((caption.start + 1) / fps, caption.end / fps),
+    position: caption.position,
+    size: caption.size,
+  }));
+}
+
+function storedBgmOf(music: MusicTrack | null | undefined, previous: ComposerProject, volume: number): ComposeBgm | null {
+  if (music === undefined) return previous.bgm;
+  if (music === null || !music.srcUrl) return null;
+  return {
+    label: music.label.slice(0, 120),
+    sourceKind: 'asset',
+    ...(music.assetId ? { assetId: music.assetId } : {}),
+    srcUrl: music.srcUrl,
+    durationSec: Math.max(0.5, music.durationSec || 15),
+    trimStartSec: previous.bgm?.srcUrl === music.srcUrl ? previous.bgm.trimStartSec : 0,
+    volume: clamp(volume, 0, 1),
+  };
+}
+
+export function editorV2StateOf(doc: Pick<EditorDoc, 'canvas' | 'looks' | 'brandLook' | 'reframe' | 'sound' | 'captionSettings' | 'titles'>): EditorV2ProjectState | null {
+  const hasLooks = Object.keys(doc.looks).length > 0;
+  const hasReframe = Object.keys(doc.reframe).length > 0;
+  const hasSound =
+    doc.sound.speechClear ||
+    doc.sound.duck !== null ||
+    doc.sound.loudness ||
+    doc.sound.fades ||
+    doc.sound.musicVolume !== 1 ||
+    doc.sound.loudnessTier === 'music';
+  const hasCaptions =
+    doc.captionSettings.styleId !== 'clean' ||
+    doc.captionSettings.safeArea !== 'none' ||
+    doc.captionSettings.lift ||
+    doc.captionSettings.output !== 'burn' ||
+    (doc.captionSettings.size && doc.captionSettings.size !== 'md');
+  const hasTitles = doc.titles.length > 0;
+  if (!doc.canvas && !doc.brandLook && !hasLooks && !hasReframe && !hasSound && !hasCaptions && !hasTitles) {
+    return null;
+  }
+  return {
+    version: 2,
+    ...(doc.canvas ? { canvas: doc.canvas } : {}),
+    ...(hasLooks ? { looks: doc.looks } : {}),
+    ...(doc.brandLook ? { brandLook: doc.brandLook } : {}),
+    ...(hasReframe ? { reframe: doc.reframe } : {}),
+    sound: doc.sound,
+    captionSettings: doc.captionSettings,
+    ...(hasTitles ? { titles: doc.titles } : {}),
+  };
+}
+
+function musicKeyFromBgm(bgm: ComposeBgm): string {
+  if (bgm.assetId) return `a:${bgm.assetId}`;
+  if (bgm.srcUrl.startsWith('/api/brand-studio/compose?')) {
+    const query = new URLSearchParams(bgm.srcUrl.slice(bgm.srcUrl.indexOf('?') + 1));
+    const source = query.get('source');
+    const id = query.get('id');
+    if (id && (source === 'asset' || source === 'output')) {
+      return `${source === 'output' ? 'o' : 'a'}:${id.toLowerCase()}`;
+    }
+  }
+  return bgm.srcUrl;
+}
+
+export function docStateFromStored(project: ComposerProject): {
+  canvas: EditorDoc['canvas'];
+  looks: EditorDoc['looks'];
+  brandLook: EditorDoc['brandLook'];
+  reframe: EditorDoc['reframe'];
+  sound: EditorDoc['sound'];
+  music: MusicTrack | null;
+  captionSettings: EditorDoc['captionSettings'];
+  titles: EditorDoc['titles'];
+} {
+  const v2 = project.editorV2 ?? null;
+  const bgm = project.bgm;
+  const music: MusicTrack | null =
+    bgm && bgm.srcUrl
+      ? {
+          id: musicKeyFromBgm(bgm),
+          label: bgm.label,
+          mood: '',
+          durationSec: bgm.durationSec,
+          srcUrl: bgm.srcUrl,
+          ...(bgm.assetId ? { assetId: bgm.assetId } : {}),
+        }
+      : null;
+  return {
+    canvas: v2?.canvas ?? null,
+    looks: v2?.looks ?? {},
+    brandLook: v2?.brandLook ?? null,
+    reframe: v2?.reframe ?? {},
+    sound: v2?.sound ?? {
+      speechClear: false,
+      duck: null,
+      loudness: false,
+      fades: false,
+      musicVolume: bgm ? bgm.volume : 1,
+    },
+    music,
+    captionSettings: v2?.captionSettings ?? { styleId: 'clean', safeArea: 'none', lift: false, output: 'burn' },
+    titles: v2?.titles ?? [],
+  };
+}
+
 export function toStored(sequence: FrameSequence, previous: ComposerProject, options: ToStoredOptions = {}): ComposerProject {
   const fps = sequence.fps;
   const byId = new Map(previous.clips.map((clip) => [clip.id, clip]));
@@ -925,12 +1051,25 @@ export function toStored(sequence: FrameSequence, previous: ComposerProject, opt
     return storedClipOf(clip, fps, own, template, !options.tentative && !unmeasured.has(clip.srcUrl), from);
   });
 
+  const captions = storedCaptionsOf(sequence, previous, options.writeCaptions);
+  const bgm = storedBgmOf(
+    options.music,
+    previous,
+    options.musicVolume ?? options.editorV2?.sound?.musicVolume ?? previous.bgm?.volume ?? 1,
+  );
+  const editorV2 = options.editorV2 !== undefined ? options.editorV2 : previous.editorV2;
+  const applyExtras = (base: ComposerProject): ComposerProject => {
+    if (editorV2) return { ...base, bgm, editorV2 };
+    const { editorV2: _drop, ...withoutV2 } = base;
+    return { ...withoutV2, bgm };
+  };
+
   // Main-track-only byte-identical guarantee (C3, C6): touch `overlays` ONLY when tracks are written and
   // either the sequence currently has owned overlays or `previous` previously held owned overlays.
   const hasSeqOverlays = hasOwnedOverlays(sequence);
   const hadOwnedOverlays = (previous.overlays ?? []).some((ov) => overlayFrameBlockOf(ov) !== null);
   if (options.writeOverlays === false || (!hasSeqOverlays && !hadOwnedOverlays)) {
-    return { ...previous, version: 1, aspect: sequence.aspect, clips, captions: previous.captions };
+    return applyExtras({ ...previous, version: 1, aspect: sequence.aspect, clips, captions });
   }
 
   // B3: preserve original overlay ORDER (legacy and existing owned overlays stay in their original slots;
@@ -973,9 +1112,9 @@ export function toStored(sequence: FrameSequence, previous: ComposerProject, opt
   }
   if (combined.length === 0) {
     const { overlays: _dropped, ...rest } = previous;
-    return { ...rest, version: 1, aspect: sequence.aspect, clips, captions: previous.captions };
+    return applyExtras({ ...rest, version: 1, aspect: sequence.aspect, clips, captions });
   }
-  return { ...previous, version: 1, aspect: sequence.aspect, clips, captions: previous.captions, overlays: combined };
+  return applyExtras({ ...previous, version: 1, aspect: sequence.aspect, clips, captions, overlays: combined });
 }
 
 /** The stored film as the cuts on screen would store it, and what v2 shows of it. */
@@ -996,7 +1135,11 @@ export interface StoredFilmView {
 export function storedFilmView(sequence: FrameSequence, previous: ComposerProject, options: ToStoredOptions = {}): StoredFilmView {
   const film = toStored(sequence, previous, options);
   const anchor = cutAnchor(film, sequence);
-  return { film, anchor, sequence: { ...sequence, captions: captionsOnFrames(film.captions, anchor) } };
+  return {
+    film,
+    anchor,
+    sequence: options.writeCaptions ? sequence : { ...sequence, captions: captionsOnFrames(film.captions, anchor) },
+  };
 }
 
 /**

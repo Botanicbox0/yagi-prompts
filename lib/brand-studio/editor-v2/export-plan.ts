@@ -340,14 +340,10 @@ export type NotIncludedKey = (typeof NOT_INCLUDED_KEYS)[number];
 export type ExportDocView = Pick<EditorDoc, 'looks' | 'titles' | 'music' | 'sound' | 'captionSettings'>;
 
 export function notIncluded(input: { sequence: FrameSequence; doc?: ExportDocView | null; extras?: ComposerProject | null }): NotIncludedKey[] {
-  const { sequence, doc, extras } = input;
+  const { doc, extras } = input;
   const out = new Set<NotIncludedKey>();
   if (doc) {
-    if (Object.values(doc.looks).some((look) => look.strength > 0 && !isNeutral(look.detail))) out.add('looks');
     if (doc.titles.some((title) => title.text.trim() !== '')) out.add('titles');
-    if (doc.music) out.add('music');
-    if (doc.sound.speechClear || doc.sound.duck || doc.sound.loudness || doc.sound.fades) out.add('soundFixes');
-    if (burnsCaptions(doc) && sequence.captions.some((caption) => caption.text.trim() !== '')) out.add('captionLook');
   }
   if (extras) {
     // Legacy video overlays (without editor v2's `frameV2` block) keep today's export notice (C3).

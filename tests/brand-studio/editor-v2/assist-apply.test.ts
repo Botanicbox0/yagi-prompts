@@ -278,27 +278,40 @@ describe('editor-v2 assist-apply & assist-diff (Batch 2)', () => {
     }
   });
 
-  it('refuses unsupported V1 workspace steps and invalid plans atomically (zero partial apply)', () => {
+  it('applies color, music, and caption steps via docPatch/sequence while refusing unsupported SFX ops atomically', () => {
     const seq = makeSequence(30);
 
-    // Valid step + unsupported step in the SAME plan -> ENTIRE plan refused, original sequence returned
+    // Aspect + color look succeeds cleanly with docPatch
     const withColor = applyResolvedStepsToSequence(seq, [
       { do: 'aspect', aspect: '9:16' },
       { do: 'look', preset: 'kodak-2383-warm' },
     ]);
-    expect(withColor).toEqual({ ok: false, reason: 'unsupported_color', sequence: seq });
+    expect(withColor.ok).toBe(true);
+    if (withColor.ok) {
+      expect(withColor.sequence.aspect).toBe('9:16');
+      expect(withColor.docPatch?.looks).toBeDefined();
+    }
 
+    // Music mute/unmute/duck/loudness succeeds cleanly with docPatch
     const withMusic = applyResolvedStepsToSequence(seq, [
       { do: 'aspect', aspect: '9:16' },
       { do: 'sound', target: 'music', muted: true },
     ]);
-    expect(withMusic).toEqual({ ok: false, reason: 'unsupported_music', sequence: seq });
+    expect(withMusic.ok).toBe(true);
+    if (withMusic.ok) {
+      expect(withMusic.docPatch?.sound?.musicVolume).toBe(0);
+    }
 
+    // Captions add updates sequence directly in whole frames
     const withCaption = applyResolvedStepsToSequence(seq, [
       { do: 'aspect', aspect: '9:16' },
       { do: 'caption_add', text: '안녕', where: 'start' },
     ]);
-    expect(withCaption).toEqual({ ok: false, reason: 'unsupported_captions', sequence: seq });
+    expect(withCaption.ok).toBe(true);
+    if (withCaption.ok) {
+      expect(withCaption.sequence.captions).toHaveLength(1);
+      expect(withCaption.sequence.captions[0]?.text).toBe('안녕');
+    }
 
     // Missing target cut
     const missing = applyResolvedStepsToSequence(seq, [{ do: 'remove', clip: { clipId: 'does-not-exist' } }]);
@@ -356,22 +369,24 @@ describe('editor-v2 assist-apply & assist-diff (Batch 2)', () => {
       sequence: seq,
     });
 
-    // Color / BGM / Captions refused atomically
-    expect(applyRulePatchesToSequence(seq, [{ op: 'set_color_grade', enabled: true, presetId: 'kodak-2383-warm' }], seq)).toEqual({
-      ok: false,
-      reason: 'unsupported_color',
-      sequence: seq,
-    });
-    expect(applyRulePatchesToSequence(seq, [{ op: 'remove_bgm' }], seq)).toEqual({
-      ok: false,
-      reason: 'unsupported_music',
-      sequence: seq,
-    });
+    // Color / BGM / Captions rule patches succeed via docPatch / captions; SFX ops still refuse atomically
+    const colorRule = applyRulePatchesToSequence(seq, [{ op: 'set_color_grade', enabled: true, presetId: 'kodak-2383-warm' }], seq);
+    expect(colorRule.ok).toBe(true);
+    if (colorRule.ok) expect(colorRule.docPatch?.looks).toBeDefined();
+
+    const bgmRule = applyRulePatchesToSequence(seq, [{ op: 'remove_bgm' }], seq);
+    expect(bgmRule.ok).toBe(true);
+    if (bgmRule.ok) expect(bgmRule.docPatch?.removeMusic).toBe(true);
+
+    const captionRule = applyRulePatchesToSequence(seq, [{ op: 'add_caption', text: 'hello', startSec: 0, endSec: 2, position: 'bottom' }], seq);
+    expect(captionRule.ok).toBe(true);
+    if (captionRule.ok) expect(captionRule.sequence.captions).toHaveLength(1);
+
     expect(
-      applyRulePatchesToSequence(seq, [{ op: 'add_caption', text: 'hello', startSec: 0, endSec: 2, position: 'bottom' }], seq),
+      applyRulePatchesToSequence(seq, [{ op: 'set_sfx_volume', sfxIndex: 0, volume: 0.5 }], seq),
     ).toEqual({
       ok: false,
-      reason: 'unsupported_captions',
+      reason: 'unsupported_music',
       sequence: seq,
     });
   });
@@ -660,21 +675,26 @@ describe('editor-v2 assist-apply & assist-diff (Batch 2)', () => {
         )) as unknown as typeof fetch;
 
     // Every one of the 12 server step kinds (including `sound` with `target: 'music', remove: true`)
-    const serverPlans: Array<{ name: string; steps: unknown[]; expectedFailure?: string }> = [
+    const serverPlans: Array<{ name: string; steps: unknown[]; expectedFailure?: string; captionPreload?: boolean }> = [
       { name: 'trim', steps: [{ do: 'trim', clip: 'c1', keep: 'start', seconds: 2 }] },
       { name: 'split', steps: [{ do: 'split', clip: 'c2', at: 2 }] },
       { name: 'remove', steps: [{ do: 'remove', clip: 'c3' }] },
       { name: 'move', steps: [{ do: 'move', clip: 'c3', to: 'first' }] },
       { name: 'sound clip', steps: [{ do: 'sound', target: 'c1', muted: true }] },
-      { name: 'sound music remove:true (B1)', steps: [{ do: 'sound', target: 'music', remove: true }], expectedFailure: 'unsupported_music' },
+      { name: 'sound music remove:true (B1)', steps: [{ do: 'sound', target: 'music', remove: true }] },
       { name: 'aspect', steps: [{ do: 'aspect', aspect: '9:16' }] },
-      { name: 'look', steps: [{ do: 'look', preset: 'kodak-2383-warm' }], expectedFailure: 'unsupported_color' },
+      { name: 'look', steps: [{ do: 'look', preset: 'kodak-2383-warm' }] },
       { name: 'fit_total', steps: [{ do: 'fit_total', seconds: 9 }] },
       { name: 'even_pace', steps: [{ do: 'even_pace', secondsPerClip: 3 }] },
-      { name: 'caption_add', steps: [{ do: 'caption_add', text: '새 자막', where: 'start' }], expectedFailure: 'unsupported_captions' },
-      { name: 'caption_edit', steps: [{ do: 'caption_edit', caption: 't1', text: '수정' }], expectedFailure: 'unsupported_captions' },
-      { name: 'caption_remove', steps: [{ do: 'caption_remove', caption: 't1' }], expectedFailure: 'unsupported_captions' },
+      { name: 'caption_add', steps: [{ do: 'caption_add', text: '새 자막', where: 'start' }] },
+      { name: 'caption_edit', steps: [{ do: 'caption_edit', caption: 'cap-1', text: '수정' }], captionPreload: true },
+      { name: 'caption_remove', steps: [{ do: 'caption_remove', caption: 'cap-1' }], captionPreload: true },
     ];
+
+    const seqWithCaption: FrameSequence = {
+      ...seq,
+      captions: [{ id: 'cap-1', text: '안녕', start: 0, end: 60, position: 'bottom', size: 'md' }],
+    };
 
     for (const item of serverPlans) {
       const serverResult = await planEditAssist(
@@ -690,9 +710,13 @@ describe('editor-v2 assist-apply & assist-diff (Batch 2)', () => {
       expect(serverResult.ok, item.name).toBe(true);
       const parsed = parseAssistClientBody(serverResult, 200);
       expect(parsed.ok, `${item.name} must NOT be rejected as malformed`).toBe(true);
-      if (parsed.ok && parsed.kind === 'plan' && item.expectedFailure) {
-        const mapped = applyResolvedStepsToSequence(seq, parsed.steps);
-        expect(mapped).toEqual({ ok: false, reason: item.expectedFailure, sequence: seq });
+      if (parsed.ok && parsed.kind === 'plan') {
+        const mapped = applyResolvedStepsToSequence(item.captionPreload ? seqWithCaption : seq, parsed.steps);
+        if (item.expectedFailure) {
+          expect(mapped).toEqual({ ok: false, reason: item.expectedFailure, sequence: seq });
+        } else {
+          expect(mapped.ok, `${item.name} applies cleanly`).toBe(true);
+        }
       }
     }
 

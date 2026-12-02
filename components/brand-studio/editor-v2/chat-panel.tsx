@@ -19,13 +19,14 @@ import { REF_DRAG_TYPE, acceptsDrag, decodeRefDrag, type RefSource } from '@/com
 import { MAX_COMPOSE_CLIPS } from '@/lib/brand-studio/compose/timeline';
 import type { StudioAssetKind, StudioAssetView } from '@/lib/brand-studio/contracts';
 import type { AskAbout, AskChoice } from '@/lib/brand-studio/edit-assist/plan';
-import { applyResolvedStepsToSequence, applyRulePatchesToSequence, type AssistInheritPair } from '@/lib/brand-studio/editor-v2/assist-apply';
+import { applyResolvedStepsToSequence, applyRulePatchesToSequence, type AssistDocPatch, type AssistInheritPair } from '@/lib/brand-studio/editor-v2/assist-apply';
 import {
   diffFrameSequences,
   formatAskChoices,
   formatAskQuestion,
   formatFrameLength,
   mapFailureNoteText,
+  summarizeDocPatch,
 } from '@/lib/brand-studio/editor-v2/assist-diff';
 import {
   ASSIST_CUT_MAX_SEC,
@@ -168,7 +169,9 @@ export interface EditorChatSessionInput {
   edit: (
     mutate: (current: FrameSequence) => FrameSequence,
     inherit?: ReadonlyArray<readonly [string, string]>,
+    docPatch?: AssistDocPatch,
   ) => FrameSequence | null | void;
+  commitDocPatch?: (patch: AssistDocPatch) => void;
   undo: () => void;
   brandProjectId?: string | null;
   sources?: readonly EditorSource[];
@@ -292,6 +295,7 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
     chatCopy,
     playheadBus,
     edit,
+    commitDocPatch,
     undo,
     brandProjectId = null,
     sources = [],
@@ -342,6 +346,8 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
   sourcesRef.current = sources;
   const onAssetSavedRef = useRef(onAssetSaved);
   onAssetSavedRef.current = onAssetSaved;
+  const commitDocPatchRef = useRef(commitDocPatch);
+  commitDocPatchRef.current = commitDocPatch;
   const onInsertSourceRef = useRef(onInsertSource);
   onInsertSourceRef.current = onInsertSource;
   const uploadCopyRef = useRef(uploadCopy);
@@ -800,16 +806,19 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
               linkageRef.current,
               mapped.inherit,
             ).sequence;
-            lines = diffFrameSequences(
-              requestBase,
-              previewReconciled,
-              latestCopy,
-              latestChatCopy,
-              mapped.inherit,
-              tracksCopyRef.current,
-              mapped.movedClipIds,
-              mapped.affectsFilmLength,
-            );
+            lines = [
+              ...diffFrameSequences(
+                requestBase,
+                previewReconciled,
+                latestCopy,
+                latestChatCopy,
+                mapped.inherit,
+                tracksCopyRef.current,
+                mapped.movedClipIds,
+                mapped.affectsFilmLength,
+              ),
+              ...summarizeDocPatch(mapped.docPatch, latestCopy),
+            ];
           } catch {
             finishWith({
               id: nextId('n'),
@@ -843,6 +852,7 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
             status: 'open',
             baseSequence: requestBase,
             nextSequence: mapped.sequence,
+            ...(mapped.docPatch ? { docPatch: mapped.docPatch } : {}),
             ...(mapped.inherit.length > 0 ? { inherit: mapped.inherit } : {}),
           });
         } catch {
@@ -916,6 +926,7 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
               status: 'open',
               baseSequence: outcome.baseSequence,
               nextSequence: outcome.nextSequence,
+              ...(outcome.docPatch ? { docPatch: outcome.docPatch } : {}),
             }
           : {
               id: nextId('n'),
@@ -987,7 +998,10 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
       const inheritPairs = target.inherit;
       appliedBaseByEntry.current.set(entryId, baseSequence);
       dirtyRef.current = true;
-      const committed = edit(() => nextSequence, inheritPairs) ?? nextSequence;
+      const committed =
+        nextSequence !== baseSequence || target.docPatch
+          ? (edit(() => nextSequence, inheritPairs, target.docPatch) ?? nextSequence)
+          : undefined;
       setEntries((prev) =>
         prev.map((entry) =>
           entry.id === entryId
@@ -996,7 +1010,7 @@ export function useEditorChatSession(input: EditorChatSessionInput): EditorChatS
                 kind: 'applied',
                 lines: target.lines,
                 undone: false,
-                historySequence: committed,
+                ...(committed ? { historySequence: committed } : {}),
               }
             : entry,
         ),

@@ -17,6 +17,9 @@ import { createFilmSession, type FilmConflict, type FilmSession } from '@/lib/br
 import { mapLimit, measuredFromTiming, snapFilmFps, sourceFramesOf } from '@/lib/brand-studio/editor-v2/fps';
 import { emptyFilm, realAssistAllowed, realDoc, sampleHrefFor, workspaceLocked } from '@/lib/brand-studio/editor-v2/real';
 import type { StudioAssetView } from '@/lib/brand-studio/contracts';
+import type { AssistDocPatch } from '@/lib/brand-studio/editor-v2/assist-apply';
+import { alignScriptToSpeech } from '@/lib/brand-studio/editor-v2/caption-layout';
+import { nearestComposeAspect, resolveCanvasDimensions, type CanvasSpec } from '@/lib/brand-studio/editor-v2/canvas';
 import {
   deepLinkSource,
   editorSources,
@@ -26,9 +29,13 @@ import {
   sourceSeconds,
   storedClipForSource,
   type AssetRecord,
+  type EditorAudioTrack,
+  type EditorReferenceImage,
   type EditorSource,
 } from '@/lib/brand-studio/editor-v2/sources';
 import {
+  docStateFromStored,
+  editorV2StateOf,
   fromStored,
   hasStoredOwnedOverlays,
   inheritClip,
@@ -39,6 +46,7 @@ import {
   type MeasuredSource,
   type StoredFilmView,
 } from '@/lib/brand-studio/editor-v2/stored';
+import type { VideoProjectSummary } from '@/lib/brand-studio/video-projects/contracts';
 import {
   FIXTURE_MATERIALS,
   FIXTURE_MEASURED_LUFS,
@@ -124,12 +132,14 @@ import {
   type EditorWorkspace,
   type FrameStats,
   type GradeDetail,
+  type LoudnessTier,
   type LookId,
   type MusicTrack,
   type Reframe,
   type ScopeMode,
   type SoundFinding,
   type SoundState,
+  type SpeechRegion,
   type TitlePreset,
 } from '@/lib/brand-studio/editor-v2/model';
 import {
@@ -139,10 +149,15 @@ import {
   type ShortcutPrefs,
 } from '@/lib/brand-studio/editor-v2/shortcuts';
 import type { StudioEditorCopy } from '@/messages/studio-editor';
+import { exportJobSnapshot } from './export-job';
 import { readFilmText, watchFilmText, writeFilmText } from './film-store';
 import { footageNotFound, readFootage } from './footage-facts';
+import { sampleImageStats } from './frame-stats';
 import { measureSource } from './measure-fps';
+import { createServerProject, listServerProjects, saveServerProject } from './project-sync';
 import { loadShortcutPrefs, loadTracksPrefs, saveShortcutPrefs, saveTracksPrefs } from './shortcut-store';
+import { createSoundPreviewEngine, type SoundAnalysisSnapshot } from './sound-preview';
+import { encodeMono16kWav, requestAutoTranscription } from './transcribe-client';
 import {
   DEFAULT_EDITOR_LAYOUT,
   effectiveAssistDock,
@@ -216,6 +231,8 @@ interface Stored {
 /** The organization's own film (V1). Without it the editor runs the sample film, as the prototype did. */
 export interface RealFilmOptions {
   organizationId: string;
+  /** Optional display name of the organization for default film titles. */
+  organizationName?: string;
   /** Owner or editor of the brand, and not the studio team looking in. */
   canEdit: boolean;
   sources: readonly EditorSource[];
@@ -234,7 +251,21 @@ export interface RealFilmOptions {
   assets?: AssetRecord;
   /** Stable identifier for this real film (e.g., server film id or project id); scopes per-film browser state. */
   filmId?: string;
+  /** Optional initial title of the film. */
+  filmTitle?: string;
+  /** Brand reference images (role-tagged brand assets first) and generated image outputs for colour match. */
+  referenceImages?: readonly EditorReferenceImage[];
+  /** Organization music & sound-effect tracks from Sound Studio & uploaded audio assets. */
+  audioTracks?: readonly EditorAudioTrack[];
+  /** Currently open Brand Project scope for creating new server projects. */
+  brandProjectId?: string | null;
+  /** Customer UI locale for STT and server sync defaults. */
+  locale?: 'ko' | 'en';
+  /** Enable automatic server video-project sync. Live app enables it; unit tests opt in explicitly. */
+  serverSync?: boolean;
 }
+
+export type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'offline' | 'conflict';
 
 export interface EditorOptions {
   real?: RealFilmOptions | null;
@@ -459,8 +490,57 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
   const [conflict, setConflict] = useState<FilmConflict | null>(null);
   const deepLinkRead = useRef(false);
 
-  // Frame averages of every material and reference: what the colour outcomes compute from. On the device.
-  // The sample film only: a real film opens no colour work in V1.
+  // Server persistence & analysis state (real mode only).
+  const defaultFilmTitle = real
+    ? (real.filmTitle ??
+        (real.organizationName ? fill(copy.real.filmName, { name: real.organizationName }) : copy.real.untitledFilm))
+    : '';
+  const [serverProjects, setServerProjects] = useState<VideoProjectSummary[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(real?.filmId ?? null);
+  const [activeProjectTitle, setActiveProjectTitle] = useState<string>(defaultFilmTitle);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const saveStateRef = useRef<SaveState>('idle');
+  saveStateRef.current = saveState;
+  const [naturalFirst, setNaturalFirst] = useState<{ width: number; height: number } | null>(null);
+  const naturalFirstRef = useRef<{ width: number; height: number } | null>(null);
+  naturalFirstRef.current = naturalFirst;
+  const statsRef = useRef<Record<string, FrameStats>>(stats);
+  statsRef.current = stats;
+  const makeAiCaptionsRef = useRef<() => Promise<void>>(async () => {});
+  const [soundAnalysis, setSoundAnalysis] = useState<SoundAnalysisSnapshot>({
+    measuredLufs: null,
+    speechRegions: [],
+    voiceWaveform: [],
+    musicWaveform: [],
+  });
+  const [soundBypass, setSoundBypass] = useState(false);
+  const [transcribeError, setTranscribeError] = useState<string | null>(null);
+  const soundEngineRef = useRef<ReturnType<typeof createSoundPreviewEngine> | null>(null);
+  const serverMetaRef = useRef<{
+    projectId: string | null;
+    title: string;
+    revision: number;
+    pendingCreate: boolean;
+    dirty: boolean;
+    lastSyncedSig: string | null;
+  }>({
+    projectId: real?.filmId ?? null,
+    title: real?.filmTitle ?? '',
+    revision: 0,
+    pendingCreate: false,
+    dirty: false,
+    lastSyncedSig: null,
+  });
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const referenceImages = useMemo(() => real?.referenceImages ?? [], [real?.referenceImages]);
+  const audioTracks = useMemo(() => real?.audioTracks ?? [], [real?.audioTracks]);
+
+  const reportNaturalFirst = useCallback((width: number, height: number) => {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+    setNaturalFirst((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+  }, []);
+
+  // Frame averages of materials and references.
   useEffect(() => {
     if (isReal) return;
     let alive = true;
@@ -477,7 +557,31 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [isReal]);
+
+  // Real-film frame sampling (`FrameStats`) for clip thumbs & brand reference images.
+  useEffect(() => {
+    if (!isReal || status !== 'ready') return;
+    let alive = true;
+    const missing: Array<[string, string]> = [];
+    for (const clip of doc.sequence.clips) {
+      if (clip.thumbUrl && !stats[clip.srcUrl]) missing.push([clip.srcUrl, clip.thumbUrl]);
+    }
+    for (const refImg of referenceImages) {
+      const thumb = refImg.thumbUrl ?? refImg.url;
+      if (thumb && !stats[refImg.url]) missing.push([refImg.url, thumb]);
+    }
+    if (missing.length === 0) return;
+    void Promise.all(missing.map(async ([key, src]) => [key, await sampleImageStats(src)] as const)).then((entries) => {
+      if (!alive || exportJobSnapshot().status === 'running') return;
+      const found = entries.filter((entry): entry is [string, FrameStats] => entry[1] !== null);
+      if (found.length === 0) return;
+      setStats((prev) => ({ ...prev, ...Object.fromEntries(found) }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isReal, status, doc.sequence.clips, referenceImages, stats]);
 
   // Layout preferences are loaded in layout effect before paint to minimize visual jump after SSR.
   useIsoLayoutEffect(() => {
@@ -545,6 +649,22 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
   const maxOwnedOverlaysRef = useRef(maxOwnedOverlays);
   maxOwnedOverlaysRef.current = maxOwnedOverlays;
 
+  const captionsTouchedRef = useRef(false);
+  const musicTouchedRef = useRef(false);
+
+  const buildPersistOptions = useCallback(
+    (curDoc: EditorDoc, extraKnown?: Record<string, ComposeClip>, includeOverlays = tracksOpenRef.current) => ({
+      known: extraKnown ?? catalogue.current,
+      unmeasuredSources: unmeasuredSources(),
+      tentative: tentativeRef.current,
+      writeOverlays: includeOverlays,
+      writeCaptions: captionsTouchedRef.current,
+      ...(musicTouchedRef.current ? { music: curDoc.music, musicVolume: curDoc.sound.musicVolume } : {}),
+      editorV2: editorV2StateOf(curDoc),
+    }),
+    [],
+  );
+
   const docSequence = doc.sequence;
   const filmView = useMemo(
     (): StoredFilmView | null =>
@@ -554,10 +674,13 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
             unmeasuredSources: unmeasuredSources(),
             tentative,
             writeOverlays: tracksOpen,
+            writeCaptions: captionsTouchedRef.current,
+            ...(musicTouchedRef.current ? { music: doc.music, musicVolume: doc.sound.musicVolume } : {}),
+            editorV2: editorV2StateOf(doc),
           })
         : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the catalogue and the unmeasured list change with these
-    [isReal, docSequence, storedFilm, tentative, unknownRates, variableRates, tracksOpen],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputes cleanly on doc edits and metadata changes
+    [isReal, doc, docSequence, storedFilm, tentative, unknownRates, variableRates, tracksOpen],
   );
   /**
    * Read-only `StoredFilmView` for an unapplied chat draft (S1): includes `inheritClip` entries for
@@ -575,11 +698,15 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
           if (origin && !known[to]) known[to] = inheritClip(origin, to);
         }
       }
+      const curDoc = docRef.current;
       return storedFilmView(draftSequence, storedFilm ?? emptyComposerProject(draftSequence.aspect), {
         known,
         unmeasuredSources: unmeasuredSources(),
         tentative,
         writeOverlays: tracksOpen,
+        writeCaptions: captionsTouchedRef.current || JSON.stringify(draftSequence.captions) !== JSON.stringify(curDoc.sequence.captions),
+        ...(musicTouchedRef.current ? { music: curDoc.music, musicVolume: curDoc.sound.musicVolume } : {}),
+        editorV2: editorV2StateOf(curDoc),
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matches `filmView` dependencies
@@ -631,15 +758,78 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     [change],
   );
 
+  const applyDocPatchToDoc = useCallback(
+    (current: EditorDoc, patch: AssistDocPatch): EditorDoc => {
+      let next = current;
+      if (patch.canvas !== undefined) {
+        const dims = resolveCanvasDimensions(next.sequence.aspect, patch.canvas, naturalFirstRef.current);
+        const mappedAspect = nearestComposeAspect(dims.width, dims.height);
+        next = {
+          ...withSequence(next, setSequenceAspect(next.sequence, mappedAspect), undefined, {
+            linkage: effectiveOverlayLinkageRef.current,
+          }),
+          canvas: patch.canvas,
+        };
+      }
+      if (patch.clearLooks) {
+        const looks = { ...next.looks };
+        for (const c of next.sequence.clips) delete looks[c.id];
+        next = { ...next, looks };
+      } else if (patch.looks) {
+        const looks = { ...next.looks };
+        for (const [id, look] of Object.entries(patch.looks)) {
+          if (look) looks[id] = look;
+          else delete looks[id];
+        }
+        next = { ...next, looks };
+      }
+      if (patch.autoColor) {
+        const sMap = statsRef.current;
+        const fStats = next.sequence.clips.map((c) => sMap[c.srcUrl]).filter((v): v is FrameStats => !!v);
+        const autoLooks = balanceLooks(next.sequence, next.sequence.clips.map((c) => c.id), sMap, filmTarget(fStats), 'auto');
+        next = { ...next, looks: { ...next.looks, ...autoLooks } };
+      } else if (patch.matchFirstColor) {
+        const sMap = statsRef.current;
+        const first = next.sequence.clips[0];
+        const target = first ? sMap[first.srcUrl] : undefined;
+        if (target) {
+          const matchLooks = balanceLooks(
+            next.sequence,
+            next.sequence.clips.slice(1).map((c) => c.id),
+            sMap,
+            target,
+            'match',
+            fill(copy.panel.cut, { number: 1 }),
+          );
+          next = { ...next, looks: { ...next.looks, ...matchLooks } };
+        }
+      }
+      if (patch.removeMusic) {
+        musicTouchedRef.current = true;
+        next = { ...next, music: null };
+      }
+      if (patch.sound) {
+        if (patch.sound.musicVolume !== undefined) musicTouchedRef.current = true;
+        next = { ...next, sound: { ...next.sound, ...patch.sound } };
+      }
+      if (patch.captionSettings) {
+        next = { ...next, captionSettings: { ...next.captionSettings, ...patch.captionSettings } };
+      }
+      return next;
+    },
+    [copy.panel.cut],
+  );
+
   /**
    * Commits a chat proposal in 1 undo step, lifting the draft lock and recording split `inherit` pairs
    * in `catalogue` (B1 + S5). Still respects `blockedRef` (read-only / loading).
-   * Returns the exact reconciled `FrameSequence` stored in history so chat cards track Undo/Redo accurately.
+   * Applies both sequence mutations and non-sequence document patches (`docPatch`) atomically in one undo entry.
    */
   const commitChatEdit = useCallback(
     (
       mutate: (current: FrameSequence) => FrameSequence,
       inherit?: ReadonlyArray<readonly [string, string]>,
+      docPatch?: AssistDocPatch,
     ): FrameSequence | null => {
       if (blockedRef.current) return null;
       draftLockedRef.current = false;
@@ -647,23 +837,24 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       const { merge, mark } = mergeWindow(lastChange.current, undefined, Date.now());
       lastChange.current = mark;
       const baseDoc = docRef.current;
-      // Normal path: build once from `baseDoc`; inside `setStored`, reuse `nextDoc` ONLY when `current.doc === baseDoc`,
-      // otherwise rebuild from `current.doc` so a queued, not-yet-rendered edit is never overwritten (S1).
-      const nextDoc = withSequence(baseDoc, mutate(baseDoc.sequence), inherit, {
-        linkage: effectiveOverlayLinkageRef.current,
-      });
-      setStored((current) => {
-        const applied =
-          current.doc === baseDoc
-            ? nextDoc
-            : withSequence(current.doc, mutate(current.doc.sequence), inherit, {
-                linkage: effectiveOverlayLinkageRef.current,
-              });
-        return applyChange(current, applied, merge);
-      });
+      const applyToDoc = (d: EditorDoc): EditorDoc => {
+        const mutatedSeq = mutate(d.sequence);
+        if (JSON.stringify(mutatedSeq.captions) !== JSON.stringify(d.sequence.captions)) {
+          captionsTouchedRef.current = true;
+        }
+        let next =
+          mutatedSeq === d.sequence
+            ? d
+            : withSequence(d, mutatedSeq, inherit, { linkage: effectiveOverlayLinkageRef.current });
+        if (docPatch) next = applyDocPatchToDoc(next, docPatch);
+        return next;
+      };
+      const nextDoc = applyToDoc(baseDoc);
+      setStored((current) => applyChange(current, current.doc === baseDoc ? nextDoc : applyToDoc(current.doc), merge));
+      if (docPatch?.makeAiCaptions) void makeAiCaptionsRef.current();
       return nextDoc.sequence;
     },
-    [],
+    [applyDocPatchToDoc],
   );
 
   const undo = useCallback(() => {
@@ -752,19 +943,45 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       const variable = Object.entries(measured).filter(([, seen]) => seen?.variable).map(([src]) => src);
       noteRates(known, unknown, variable);
       noteMissing([...toMeasure, ...toCheck]);
-      // The captions stay with the stored film; the document holds the cuts only.
-      const cuts = { ...film.sequence, captions: [] };
-      if (!session.opened(ticket, cuts)) return;
+      const hydratedSeq = film.sequence;
+      if (!session.opened(ticket, hydratedSeq)) return;
       for (const clip of project.clips) catalogue.current[clip.id] = clip;
-      setTentative(film.tentative && cuts.clips.length > 0);
+      captionsTouchedRef.current = Boolean(project.editorV2);
+      musicTouchedRef.current = Boolean(project.editorV2 && project.bgm);
+      const restored = docStateFromStored(project);
+      setTentative(film.tentative && hydratedSeq.clips.length > 0);
       setStoredFilm(project);
-      setStored({ doc: realDoc(cuts), history: { past: [], future: [] } });
+      setStored({ doc: { sequence: hydratedSeq, ...restored }, history: { past: [], future: [] } });
       setStatus('ready');
     },
     [secondsOfSrc, noteRates, noteMissing],
   );
   const openFilmRef = useRef(openFilm);
   openFilmRef.current = openFilm;
+
+  /** Hydrates an authoritative server `ComposerProject` without losing local playback state. */
+  const applyServerProjectDetail = useCallback(
+    async (project: ComposerProject, meta: { id: string; title: string; revision: number }) => {
+      serverMetaRef.current = {
+        ...serverMetaRef.current,
+        projectId: meta.id,
+        title: meta.title,
+        revision: meta.revision,
+        dirty: false,
+      };
+      setActiveProjectId(meta.id);
+      setActiveProjectTitle(meta.title);
+      setSaveState('saved');
+      const serialized = JSON.stringify(project);
+      const film = realRef.current;
+      if (film) writeFilmText(film.organizationId, serialized);
+      if (sessionRef.current) {
+        const ticket = Date.now();
+        await openFilmRef.current(sessionRef.current, serialized, ticket);
+      }
+    },
+    [],
+  );
 
   /** The stored film the session says the key now holds (after a write, or a change around the cuts). */
   const showStored = useCallback((text: string | null) => {
@@ -789,13 +1006,8 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
         conflict: setConflict,
         storageFailed: () => setStorageOk(false),
       },
-      merge: (text, sequence) =>
-        mergeFilmText(text, sequence, {
-          known: catalogue.current,
-          unmeasuredSources: unmeasuredSources(),
-          tentative: tentativeRef.current,
-          writeOverlays: tracksOpenRef.current,
-        }),
+      merge: (text, seqArg) =>
+        mergeFilmText(text, seqArg, buildPersistOptions(docRef.current)),
       canEdit: film.canEdit,
     });
     sessionRef.current = session;
@@ -817,35 +1029,259 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       session!.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [showStored]);
+  }, [showStored, buildPersistOptions]);
 
-  // Every change to the cuts (undo and redo included) goes to the session, which writes it after a pause.
+  // Every change to `doc.sequence` marks filmSession; additionally mirror `editorV2` / `music` edits locally
+  // and schedule 800ms debounced server save for server persistence & clean exit UX.
+  const flushServerSave = useCallback(
+    async (keepalive = false) => {
+      const film = realRef.current;
+      if (!film || !film.canEdit) return;
+      const curDoc = docRef.current;
+      const currentStored = storedFilm ?? emptyComposerProject(curDoc.sequence.aspect);
+      const persisted = storedFilmView(curDoc.sequence, currentStored, buildPersistOptions(curDoc)).film;
+      writeFilmText(film.organizationId, JSON.stringify(persisted));
+
+      const meta = serverMetaRef.current;
+      if (!meta.dirty) return;
+      if (keepalive && meta.projectId) {
+        void saveServerProject(
+          film.organizationId,
+          {
+            projectId: meta.projectId,
+            aspect: curDoc.sequence.aspect,
+            timeline: persisted,
+            ...(meta.title ? { title: meta.title } : {}),
+            expectedRevision: meta.revision,
+          },
+          { keepalive: true },
+        );
+        return;
+      }
+      if (meta.pendingCreate) return;
+      setSaveState('saving');
+
+      if (!meta.projectId) {
+        const hasContent =
+          curDoc.sequence.clips.length > 0 ||
+          curDoc.sequence.captions.length > 0 ||
+          Boolean(curDoc.music) ||
+          Boolean(curDoc.canvas);
+        if (!hasContent) {
+          setSaveState('idle');
+          return;
+        }
+        meta.pendingCreate = true;
+        const created = await createServerProject(film.organizationId, {
+          requestId: `edv2-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          ...(meta.title ? { title: meta.title } : {}),
+          aspect: curDoc.sequence.aspect,
+          timeline: persisted,
+          ...(film.brandProjectId ? { brandProjectId: film.brandProjectId } : {}),
+          ...(film.locale ? { locale: film.locale } : {}),
+        });
+        meta.pendingCreate = false;
+        if (created.ok) {
+          meta.projectId = created.project.id;
+          meta.title = created.project.title;
+          meta.revision = created.project.revision;
+          meta.dirty = false;
+          setActiveProjectId(created.project.id);
+          setActiveProjectTitle(created.project.title);
+          setServerProjects((prev) => [
+            {
+              id: created.project.id,
+              organizationId: film.organizationId,
+              title: created.project.title,
+              aspect: created.project.aspect,
+              status: created.project.status,
+              revision: created.project.revision,
+              clipCount: curDoc.sequence.clips.length,
+              durationSec:
+                curDoc.sequence.fps > 0
+                  ? curDoc.sequence.clips.reduce((sum, clip) => sum + clip.frames, 0) / curDoc.sequence.fps
+                  : 0,
+              thumbUrl: curDoc.sequence.clips[0]?.thumbUrl ?? null,
+              completedAt: null,
+              brandProjectId: created.project.brandProjectId,
+              createdAt: created.project.createdAt,
+              updatedAt: created.project.updatedAt,
+            },
+            ...prev.filter((p) => p.id !== created.project.id),
+          ]);
+          setSaveState('saved');
+        } else {
+          setSaveState(created.status === 0 ? 'offline' : 'dirty');
+        }
+        return;
+      }
+
+      const res = await saveServerProject(film.organizationId, {
+        projectId: meta.projectId,
+        aspect: curDoc.sequence.aspect,
+        timeline: persisted,
+        ...(meta.title ? { title: meta.title } : {}),
+        expectedRevision: meta.revision,
+      });
+      if (res.ok) {
+        meta.revision = res.project.revision;
+        meta.dirty = false;
+        setServerProjects((prev) =>
+          prev.map((p) =>
+            p.id === res.project.id
+              ? { ...p, title: res.project.title, aspect: res.project.aspect, revision: res.project.revision, updatedAt: res.project.updatedAt }
+              : p,
+          ),
+        );
+        setSaveState('saved');
+      } else if (res.code === 'conflict') {
+        setSaveState('conflict');
+      } else {
+        setSaveState(res.status === 0 ? 'offline' : 'dirty');
+      }
+    },
+    [storedFilm, buildPersistOptions],
+  );
+  const flushServerSaveRef = useRef(flushServerSave);
+  flushServerSaveRef.current = flushServerSave;
+
+  // Initial server project fetch on mount (real mode + explicit serverSync opt-in).
+  useEffect(() => {
+    const film = realRef.current;
+    if (!film || !film.serverSync) return;
+    const ac = new AbortController();
+    void listServerProjects(film.organizationId, film.filmId, ac.signal).then(async (res) => {
+      if (ac.signal.aborted || !res.ok || exportJobSnapshot().status === 'running') return;
+      setServerProjects(res.projects);
+      if (res.project && docRef.current.sequence.clips.length === 0 && !serverMetaRef.current.dirty) {
+        await applyServerProjectDetail(res.project.timeline, {
+          id: res.project.id,
+          title: res.project.title,
+          revision: res.project.revision,
+        });
+      } else if (res.project && !serverMetaRef.current.projectId) {
+        serverMetaRef.current.projectId = res.project.id;
+        serverMetaRef.current.title = res.project.title;
+        serverMetaRef.current.revision = res.project.revision;
+        setActiveProjectId(res.project.id);
+        setActiveProjectTitle(res.project.title);
+      }
+    });
+    return () => ac.abort();
+  }, [applyServerProjectDetail]);
+
+  // Every change to `doc` triggers local mirror + 800ms debounced server save (when `serverSync` is enabled).
   useEffect(() => {
     if (!isReal || status !== 'ready') return;
     sessionRef.current?.edited(doc.sequence);
-  }, [isReal, status, doc.sequence]);
+    if (!realRef.current?.serverSync || !realRef.current?.canEdit) return;
+    const sig = JSON.stringify([doc.sequence, editorV2StateOf(doc), doc.music?.id ?? null]);
+    if (serverMetaRef.current.lastSyncedSig === null) {
+      serverMetaRef.current.lastSyncedSig = sig;
+      return;
+    }
+    if (sig === serverMetaRef.current.lastSyncedSig) return;
+    serverMetaRef.current.lastSyncedSig = sig;
+    serverMetaRef.current.dirty = true;
+    setSaveState('dirty');
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void flushServerSaveRef.current(false);
+    }, 800);
+  }, [isReal, status, doc]);
+
+  // Pagehide keepalive flush & conditional `beforeunload` warning only when unsaved/exporting.
+  useEffect(() => {
+    if (!isReal) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      const busyExport = exportJobSnapshot().status === 'running';
+      const dirtyOrSaving =
+        Boolean(realRef.current?.serverSync) &&
+        (saveStateRef.current === 'dirty' || saveStateRef.current === 'saving' || serverMetaRef.current.dirty);
+      if (busyExport || dirtyOrSaving) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    const onPageHideFlush = () => {
+      if (realRef.current?.serverSync && serverMetaRef.current.dirty) void flushServerSaveRef.current(true);
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', onPageHideFlush);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onPageHideFlush);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, [isReal]);
+
+  // Real Web Audio analysis + live playback mastering engine (real mode only).
+  useEffect(() => {
+    if (!isReal || typeof window === 'undefined') return;
+    const engine = createSoundPreviewEngine();
+    soundEngineRef.current = engine;
+    return () => {
+      engine.dispose();
+      if (soundEngineRef.current === engine) soundEngineRef.current = null;
+    };
+  }, [isReal]);
+
+  useEffect(() => {
+    if (!isReal || status !== 'ready' || !soundEngineRef.current) return;
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      if (exportJobSnapshot().status === 'running') return;
+      void soundEngineRef.current?.analyze(sequence, doc.music, ac.signal).then((snapshot) => {
+        if (ac.signal.aborted || exportJobSnapshot().status === 'running') return;
+        setSoundAnalysis((prev) =>
+          prev.measuredLufs === snapshot.measuredLufs &&
+          prev.speechRegions.length === 0 &&
+          snapshot.speechRegions.length === 0 &&
+          prev.voiceWaveform.length === 0 &&
+          snapshot.voiceWaveform.length === 0 &&
+          prev.musicWaveform.length === 0 &&
+          snapshot.musicWaveform.length === 0
+            ? prev
+            : snapshot,
+        );
+      });
+    }, 220);
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [isReal, status, sequence, doc.music]);
+
+  useEffect(() => {
+    if (!isReal || status !== 'ready' || !soundEngineRef.current) return;
+    soundEngineRef.current.syncPlayback({
+      playing: rate !== 0,
+      currentSec: playheadSec,
+      totalSec: durationSec,
+      playbackRate: Math.abs(rate) || 1,
+      clips: sequence.clips,
+      fps,
+      music: doc.music,
+      sound: doc.sound,
+      speechRegions: soundAnalysis.speechRegions,
+      measuredLufs: soundAnalysis.measuredLufs,
+      bypass: soundBypass,
+    });
+  }, [isReal, status, rate, playheadSec, durationSec, sequence.clips, fps, doc.music, doc.sound, soundAnalysis, soundBypass]);
 
   /**
    * The stored film the export carries besides the cuts (real film only; `null` on the sample film).
-   * What waits to be saved is written first, then the key is read back and the cuts on screen are put
-   * onto it the way the next save would, so captions, the colour grade, music, sound effects and still
-   * overlays made in the current editor (or the sound studio) go into the file with exactly these cuts,
-   * even when this browser could not write (or another tab's film is waiting for a choice).
    */
   const filmForExport = useCallback((): StoredFilmView | null => {
     const film = realRef.current;
     if (!film) return null;
     sessionRef.current?.flush();
     const read = readFilmText(film.organizationId);
-    const sequence = docRef.current.sequence;
-    const current = (read.ok ? parseStoredProject(read.text) : null) ?? emptyComposerProject(sequence.aspect);
-    return storedFilmView(sequence, current, {
-      known: catalogue.current,
-      unmeasuredSources: unmeasuredSources(),
-      tentative: tentativeRef.current,
-      writeOverlays: tracksOpenRef.current,
-    });
-  }, []);
+    const curDoc = docRef.current;
+    const current = (read.ok ? parseStoredProject(read.text) : null) ?? emptyComposerProject(curDoc.sequence.aspect);
+    return storedFilmView(curDoc.sequence, current, buildPersistOptions(curDoc));
+  }, [buildPersistOptions]);
 
   /** The bar's two choices when another tab overwrote this screen's cuts. */
   const keepThisFilm = useCallback(() => sessionRef.current?.keep(), []);
@@ -1268,7 +1704,30 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     },
     [tracksOpen, edit],
   );
-  const setAspect = useCallback((aspect: ComposeAspect) => edit((current) => setSequenceAspect(current, aspect)), [edit]);
+  const setAspect = useCallback(
+    (aspect: ComposeAspect) =>
+      change((current) => ({
+        ...withSequence(current, setSequenceAspect(current.sequence, aspect), undefined, {
+          linkage: effectiveOverlayLinkageRef.current,
+        }),
+        canvas: { mode: 'preset', presetId: aspect },
+      })),
+    [change],
+  );
+  const setCanvas = useCallback(
+    (spec: CanvasSpec | null) =>
+      change((current) => {
+        const dims = resolveCanvasDimensions(current.sequence.aspect, spec, naturalFirst);
+        const mappedAspect = nearestComposeAspect(dims.width, dims.height);
+        return {
+          ...withSequence(current, setSequenceAspect(current.sequence, mappedAspect), undefined, {
+            linkage: effectiveOverlayLinkageRef.current,
+          }),
+          canvas: spec,
+        };
+      }),
+    [change, naturalFirst],
+  );
 
   // Copy, cut, paste, duplicate: whole cuts with their look and framing. Kept in memory, never on the system clipboard.
   const pick = useCallback(
@@ -1352,7 +1811,7 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
         const reframe = { ...current.reframe };
         for (const id of ids) reframe[id] = { ...(reframe[id] ?? DEFAULT_REFRAME), ...next };
         return { ...current, reframe };
-      }, next.x !== undefined ? 'reframe' : undefined);
+      }, next.x !== undefined || next.y !== undefined ? 'reframe' : undefined);
     },
     [change],
   );
@@ -1445,7 +1904,7 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     [targetIds, setLooks],
   );
   const adjustLook = useCallback(
-    (next: { strength?: number; detail?: Partial<GradeDetail> }) => {
+    (next: { strength?: number; detail?: Partial<GradeDetail>; skinProtect?: number }) => {
       change((current) => {
         const looks = { ...current.looks };
         for (const id of targetIds) {
@@ -1454,6 +1913,7 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
             ...base,
             ...(next.detail ? { source: base.source === 'look' || base.source === 'manual' ? base.source : 'manual', detail: { ...base.detail, ...next.detail } } : {}),
             ...(next.strength !== undefined ? { strength: next.strength } : {}),
+            ...(next.skinProtect !== undefined ? { skinProtect: next.skinProtect } : {}),
           };
         }
         return { ...current, looks };
@@ -1461,6 +1921,23 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     },
     [change, targetIds],
   );
+  const setSkinProtect = useCallback((skinProtect: number) => adjustLook({ skinProtect }), [adjustLook]);
+  const saveBrandLook = useCallback(() => {
+    const firstLook =
+      (activeClip ? doc.looks[activeClip.clip.id] : undefined) ??
+      targetIds.map((id) => doc.looks[id]).find(Boolean);
+    if (!firstLook) return;
+    change((current) => ({ ...current, brandLook: { ...firstLook.detail } }));
+    say(copy.color.actions.brand);
+  }, [activeClip, doc.looks, targetIds, change, say, copy]);
+  const applyBrandLook = useCallback(() => {
+    const detail = doc.brandLook ?? LOOK_DETAILS.brand;
+    const looks: Record<string, ClipLook> = {};
+    for (const id of targetIds) {
+      looks[id] = { source: 'look', lookId: 'brand', detail, strength: 0.9, skinProtect: 0.75 };
+    }
+    setLooks(looks);
+  }, [doc.brandLook, targetIds, setLooks]);
   const resetLook = useCallback(() => {
     const looks: Record<string, null> = {};
     for (const id of targetIds) looks[id] = null;
@@ -1469,11 +1946,23 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
 
   // ── Sound ──
   const setSound = useCallback(
-    (next: Partial<SoundState>) =>
-      change((current) => ({ ...current, sound: { ...current.sound, ...next } }), next.musicVolume !== undefined ? 'music-volume' : undefined),
+    (next: Partial<SoundState>) => {
+      if (next.musicVolume !== undefined) musicTouchedRef.current = true;
+      change(
+        (current) => ({ ...current, sound: { ...current.sound, ...next } }),
+        next.musicVolume !== undefined ? 'music-volume' : undefined,
+      );
+    },
     [change],
   );
-  const setMusic = useCallback((track: MusicTrack | null) => change((current) => ({ ...current, music: track })), [change]);
+  const setLoudnessTier = useCallback((loudnessTier: LoudnessTier) => setSound({ loudnessTier, loudness: true }), [setSound]);
+  const setMusic = useCallback(
+    (track: MusicTrack | null) => {
+      musicTouchedRef.current = true;
+      change((current) => ({ ...current, music: track }));
+    },
+    [change],
+  );
 
   // ── Captions ──
   const transcript = useMemo(
@@ -1492,8 +1981,70 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       })).filter((caption) => caption.start < total),
     [transcript, fps, total],
   );
+  const makeAiCaptions = useCallback(async () => {
+    if (captionsBusy || isEditLocked()) return;
+    if (!isReal) {
+      setCaptionsBusy(true);
+      setTimeout(() => {
+        edit((current) => captionDrafts.reduce((next, caption) => addCaption(next, { ...caption, id: newId('cap') }), current));
+        setCaptionsBusy(false);
+        say(fill(copy.captions.made, { count: captionDrafts.length }));
+      }, 600);
+      return;
+    }
+    const film = realRef.current;
+    if (!film || !soundEngineRef.current) return;
+    setCaptionsBusy(true);
+    setTranscribeError(null);
+    try {
+      const mixed = await soundEngineRef.current.getMixedVoiceAudio(docRef.current.sequence);
+      if (!mixed) {
+        setTranscribeError(copy.sound.listen.unavailable);
+        setCaptionsBusy(false);
+        return;
+      }
+      const wav = encodeMono16kWav(mixed.channels, mixed.sampleRate);
+      const res = await requestAutoTranscription(film.organizationId, wav, locale, mixed.durationSec);
+      if (!res.ok) {
+        setTranscribeError(res.code === 'provider_unavailable' ? copy.captions.findings.none.replace('{count}', '0') : res.code);
+        setCaptionsBusy(false);
+        return;
+      }
+      if (res.segments.length === 0) {
+        setTranscribeError(copy.captions.materials.empty);
+        setCaptionsBusy(false);
+        return;
+      }
+      captionsTouchedRef.current = true;
+      const curFps = docRef.current.sequence.fps;
+      const curTotal = Math.max(1, filmFrames(docRef.current.sequence));
+      const nextCaps: FrameCaption[] = res.segments.map((seg, i) => {
+        const { startSec: segStartSec, endSec: segEndSec, text } = seg;
+        const start = Math.max(0, Math.min(curTotal - 1, Math.round(segStartSec * curFps)));
+        const end = Math.max(start + 1, Math.min(curTotal, Math.round(segEndSec * curFps)));
+        return {
+          id: newId(`cap${i}`),
+          text,
+          start,
+          end,
+          position: 'bottom',
+          size: docRef.current.captionSettings.size ?? 'md',
+        };
+      });
+      edit((current) => ({ ...current, captions: nextCaps }));
+      say(fill(copy.captions.made, { count: nextCaps.length }));
+    } finally {
+      setCaptionsBusy(false);
+    }
+  }, [captionsBusy, isReal, locale, edit, captionDrafts, say, copy]);
+  makeAiCaptionsRef.current = makeAiCaptions;
+
   const makeCaptions = useCallback(
     (immediate = false) => {
+      if (isReal) {
+        void makeAiCaptions();
+        return;
+      }
       if (sequence.captions.length > 0 || captionsBusy) return;
       const run = () => {
         edit((current) => captionDrafts.reduce((next, caption) => addCaption(next, { ...caption, id: newId('cap') }), current));
@@ -1504,33 +2055,204 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       setCaptionsBusy(true);
       setTimeout(run, 1400);
     },
-    [sequence, captionsBusy, edit, captionDrafts, say, copy],
+    [isReal, makeAiCaptions, sequence, captionsBusy, edit, captionDrafts, say, copy],
   );
-  const updateCaptionText = useCallback((id: string, text: string) => edit((current) => updateSequenceCaption(current, id, { text })), [edit]);
-  const removeCaption = useCallback((id: string | 'all') => edit((current) => removeCaptionFromSequence(current, id)), [edit]);
+  const applyScriptPaste = useCallback(
+    (rawScript: string) => {
+      if (isEditLocked()) return;
+      const regions = isReal ? soundAnalysis.speechRegions : FIXTURE_SPEECH;
+      const drafts = alignScriptToSpeech(rawScript, regions, Math.max(fps, total), fps, {
+        position: 'bottom',
+        size: doc.captionSettings.size ?? 'md',
+      });
+      if (drafts.length === 0) return;
+      captionsTouchedRef.current = true;
+      const nextCaps: FrameCaption[] = drafts.map((d, i) => ({ ...d, id: newId(`scp${i}`) }));
+      edit((current) => ({ ...current, captions: nextCaps }));
+      say(fill(copy.captions.made, { count: nextCaps.length }));
+    },
+    [isReal, soundAnalysis.speechRegions, fps, total, doc.captionSettings.size, edit, say, copy],
+  );
+  const addCaptionAtPlayhead = useCallback(
+    (text?: string) => {
+      if (isEditLocked()) return;
+      captionsTouchedRef.current = true;
+      const dur = Math.max(fps, Math.round(fps * 2));
+      const start = Math.max(0, Math.min(Math.max(0, total - 1), playhead));
+      const end = Math.max(start + 1, Math.min(Math.max(dur, total), start + dur));
+      const label = (text?.trim() || copy.captions.style.sample).slice(0, 80);
+      edit((current) =>
+        addCaption(current, {
+          id: newId('cap'),
+          text: label,
+          start,
+          end,
+          position: 'bottom',
+          size: doc.captionSettings.size ?? 'md',
+        }),
+      );
+    },
+    [fps, total, playhead, copy.captions.style.sample, doc.captionSettings.size, edit],
+  );
+  const trimCaptionEdge = useCallback(
+    (id: string, edge: 'start' | 'end', targetFrame: number) => {
+      if (isEditLocked()) return;
+      captionsTouchedRef.current = true;
+      const cur = sequence.captions.find((c) => c.id === id);
+      if (!cur) return;
+      const rounded = Math.round(targetFrame);
+      const start = edge === 'start' ? Math.max(0, Math.min(cur.end - 1, rounded)) : cur.start;
+      const end = edge === 'end' ? Math.max(cur.start + 1, Math.min(Math.max(cur.end, total), rounded)) : cur.end;
+      if (start === cur.start && end === cur.end) return;
+      edit((current) => updateSequenceCaption(current, id, { start, end }), undefined, 'caption-trim');
+    },
+    [sequence.captions, total, edit],
+  );
+  const updateCaptionText = useCallback(
+    (id: string, text: string) => {
+      captionsTouchedRef.current = true;
+      edit((current) => updateSequenceCaption(current, id, { text }));
+    },
+    [edit],
+  );
+  const removeCaption = useCallback(
+    (id: string | 'all') => {
+      captionsTouchedRef.current = true;
+      edit((current) => removeCaptionFromSequence(current, id));
+    },
+    [edit],
+  );
   const setCaptionSettings = useCallback(
     (next: Partial<CaptionSettings>) => change((current) => ({ ...current, captionSettings: { ...current.captionSettings, ...next } })),
     [change],
   );
   const setCaptionPosition = useCallback(
-    (position: CaptionPosition) =>
-      edit((current) => current.captions.reduce((next, caption) => updateSequenceCaption(next, caption.id, { position }), current)),
+    (position: CaptionPosition) => {
+      captionsTouchedRef.current = true;
+      edit((current) => current.captions.reduce((next, caption) => updateSequenceCaption(next, caption.id, { position }), current));
+    },
     [edit],
   );
 
-  // ── Findings: what each workspace says before anyone touches a control ──
-  // Measured on the sample film only. A real film shows none: they would be the sample's numbers.
+  // ── Project Switching & DocPatch ──
+  const selectServerProject = useCallback(
+    async (projectId: string) => {
+      const film = realRef.current;
+      if (!film) return;
+      if (serverMetaRef.current.dirty) await flushServerSaveRef.current(false);
+      const res = await listServerProjects(film.organizationId, projectId);
+      if (!res.ok || !res.project) return;
+      setServerProjects(res.projects);
+      await applyServerProjectDetail(res.project.timeline, {
+        id: res.project.id,
+        title: res.project.title,
+        revision: res.project.revision,
+      });
+    },
+    [applyServerProjectDetail],
+  );
+  const createNewFilm = useCallback(
+    async (title?: string) => {
+      const film = realRef.current;
+      if (!film || !film.canEdit) return;
+      if (serverMetaRef.current.dirty) await flushServerSaveRef.current(false);
+      const fresh = emptyComposerProject('9:16');
+      const res = await createServerProject(film.organizationId, {
+        requestId: `edv2-new-${Date.now().toString(36)}`,
+        ...(title ? { title } : {}),
+        aspect: '9:16',
+        timeline: fresh,
+        ...(film.brandProjectId ? { brandProjectId: film.brandProjectId } : {}),
+        ...(film.locale ? { locale: film.locale } : {}),
+      });
+      if (res.ok) {
+        setServerProjects((prev) => [
+          {
+            id: res.project.id,
+            organizationId: film.organizationId,
+            title: res.project.title,
+            aspect: res.project.aspect,
+            status: res.project.status,
+            revision: res.project.revision,
+            clipCount: 0,
+            durationSec: 0,
+            thumbUrl: null,
+            completedAt: null,
+            brandProjectId: res.project.brandProjectId,
+            createdAt: res.project.createdAt,
+            updatedAt: res.project.updatedAt,
+          },
+          ...prev,
+        ]);
+        await applyServerProjectDetail(res.project.timeline, {
+          id: res.project.id,
+          title: res.project.title,
+          revision: res.project.revision,
+        });
+      }
+    },
+    [applyServerProjectDetail],
+  );
+  const renameFilm = useCallback((nextTitle: string) => {
+    const clean = nextTitle.trim().slice(0, 80);
+    if (!clean) return;
+    serverMetaRef.current.title = clean;
+    serverMetaRef.current.dirty = true;
+    setActiveProjectTitle(clean);
+    setSaveState('dirty');
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void flushServerSaveRef.current(false);
+    }, 600);
+  }, []);
+
+  const applyDocPatch = useCallback(
+    (patch: AssistDocPatch) => {
+      if (patch.canvas !== undefined) setCanvas(patch.canvas);
+      if (patch.clearLooks) {
+        const cleared: Record<string, null> = {};
+        for (const c of docRef.current.sequence.clips) cleared[c.id] = null;
+        setLooks(cleared);
+      } else if (patch.looks) {
+        setLooks(patch.looks);
+      }
+      if (patch.removeMusic) setMusic(null);
+      if (patch.sound) setSound(patch.sound);
+      if (patch.captionSettings) setCaptionSettings(patch.captionSettings);
+      if (patch.autoColor) applyAuto();
+      if (patch.matchFirstColor) {
+        const first = docRef.current.sequence.clips[0];
+        if (first) applyMatch(first.srcUrl, fill(copy.panel.cut, { number: 1 }), docRef.current.sequence.clips.slice(1).map((c) => c.id));
+      }
+      if (patch.makeAiCaptions) void makeAiCaptions();
+    },
+    [setCanvas, setLooks, setMusic, setSound, setCaptionSettings, applyAuto, applyMatch, copy.panel.cut, makeAiCaptions],
+  );
+
+  const measuredLufs = isReal ? soundAnalysis.measuredLufs : FIXTURE_MEASURED_LUFS;
+  const speechRegions = useMemo(
+    () => (isReal ? soundAnalysis.speechRegions : FIXTURE_SPEECH),
+    [isReal, soundAnalysis.speechRegions],
+  );
+
+  // ── Findings: computed from live sound analysis / frame stats on real films too ──
   const findings = useMemo(
     () =>
       isReal
-        ? NO_FINDINGS
+        ? {
+            color: colorFindings(sequence, stats, doc.looks),
+            sound: soundAnalysis.measuredLufs !== null ? soundFindings(doc, soundAnalysis.measuredLufs, soundAnalysis.speechRegions) : [],
+            captions: captionFindings(doc, soundAnalysis.speechRegions),
+            croppedIds: [] as string[],
+          }
         : {
             color: colorFindings(sequence, stats, doc.looks),
             sound: soundFindings(doc, FIXTURE_MEASURED_LUFS, FIXTURE_SPEECH),
             captions: captionFindings(doc, FIXTURE_SPEECH),
             croppedIds,
           },
-    [isReal, sequence, stats, doc, croppedIds],
+    [isReal, sequence, stats, doc, croppedIds, soundAnalysis],
   );
   const openCount: Record<EditorWorkspace, number> = {
     cut: croppedIds.length > 0 ? 1 : 0,
@@ -1554,13 +2276,21 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
       const all = sequence.clips.map((clip) => clip.id);
       switch (intent.kind) {
         case 'aspect':
-          if (intent.aspect === sequence.aspect) return none();
+          if (intent.aspect === sequence.aspect && (!doc.canvas || (doc.canvas.mode === 'preset' && doc.canvas.presetId === intent.aspect))) return none();
           return setProposal({
             ...base,
             note: null,
             lines: [fill(lines.aspect, { aspect: copy.aspectNames[ASPECT_KEYS[intent.aspect]] })],
             run: () => setAspect(intent.aspect),
           });
+        case 'canvas': {
+          return setProposal({
+            ...base,
+            note: null,
+            lines: [fill(lines.aspect, { aspect: intent.canvas.mode })],
+            run: () => setCanvas(intent.canvas),
+          });
+        }
         case 'trim': {
           const clip = sequence.clips[intent.clipNumber - 1];
           const want = Math.max(1, Math.round(intent.seconds * fps));
@@ -1594,7 +2324,12 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
         }
         case 'duck':
           if (!doc.music || doc.sound.duck) return none();
-          return setProposal({ ...base, note: null, lines: [fill(lines.duck, { count: FIXTURE_SPEECH.length })], run: () => setSound({ duck: 'medium' }) });
+          return setProposal({
+            ...base,
+            note: null,
+            lines: [fill(lines.duck, { count: speechRegions.length })],
+            run: () => setSound({ duck: 'medium' }),
+          });
         case 'loudness':
           if (doc.sound.loudness) return none();
           return setProposal({ ...base, note: null, lines: [fill(lines.loudness, { target: PLATFORM_LUFS })], run: () => setSound({ loudness: true }) });
@@ -1603,13 +2338,18 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
           return setProposal({ ...base, note: null, lines: [lines.speech], run: () => setSound({ speechClear: true }) });
         case 'make_captions':
           if (sequence.captions.length > 0) return none();
-          return setProposal({ ...base, note: null, lines: [fill(lines.makeCaptions, { count: captionDrafts.length })], run: () => makeCaptions(true) });
+          return setProposal({
+            ...base,
+            note: null,
+            lines: [isReal ? copy.captions.findings.make : fill(lines.makeCaptions, { count: captionDrafts.length })],
+            run: () => makeCaptions(true),
+          });
         case 'lift_captions':
           if (sequence.captions.length === 0 || doc.captionSettings.lift) return none();
           return setProposal({ ...base, note: null, lines: [lines.lift], run: () => setCaptionSettings({ lift: true }) });
       }
     },
-    [isReal, copy, sequence, fps, doc, setAspect, trimEdge, removeClips, applyAuto, applyMatch, setSound, makeCaptions, setCaptionSettings, captionDrafts],
+    [isReal, copy, sequence, fps, doc, speechRegions.length, setAspect, setCanvas, trimEdge, removeClips, applyAuto, applyMatch, setSound, makeCaptions, setCaptionSettings, captionDrafts],
   );
 
   /** Every keyboard action, by id. The key that means it comes from the person's shortcut map. */
@@ -1803,6 +2543,16 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     resetOverlaySpeed,
     setOverlayAudio,
     setAspect,
+    setCanvas,
+    naturalFirst,
+    reportNaturalFirst,
+    serverProjects,
+    activeProjectId,
+    activeProjectTitle,
+    saveState,
+    selectServerProject,
+    createNewFilm,
+    renameFilm,
     copyClips,
     cutClips,
     pasteClips,
@@ -1812,18 +2562,36 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     addTitle,
     updateTitle,
     removeTitle,
+    referenceImages,
     applyAuto,
     applyMatch,
     applyLook,
     adjustLook,
+    setSkinProtect,
+    saveBrandLook,
+    applyBrandLook,
     resetLook,
+    audioTracks,
+    measuredLufs,
+    speechRegions,
+    voiceWaveform: soundAnalysis.voiceWaveform,
+    musicWaveform: soundAnalysis.musicWaveform,
+    soundBypass,
+    setSoundBypass,
     setSound,
+    setLoudnessTier,
     setMusic,
+    transcribeError,
     makeCaptions,
+    makeAiCaptions,
+    applyScriptPaste,
+    addCaptionAtPlayhead,
+    trimCaptionEdge,
     updateCaptionText,
     removeCaption,
     setCaptionSettings,
     setCaptionPosition,
+    applyDocPatch,
   };
 }
 

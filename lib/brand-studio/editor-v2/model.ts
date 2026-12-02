@@ -8,7 +8,8 @@
  *
  * Nothing here touches the DOM, the network or storage.
  */
-import type { ComposeAspect } from '@/lib/brand-studio/compose/timeline';
+import type { CaptionSize, ComposeAspect } from '@/lib/brand-studio/compose/timeline';
+import type { CanvasSpec } from './canvas';
 import { filmFrames, frameStateAt, type FrameCaption, type FrameSequence } from './frames';
 import { allOverlayClips, reconcileLinkedOverlays } from './tracks';
 
@@ -49,6 +50,8 @@ export interface ClipLook {
   detail: GradeDetail;
   /** `0..1` blend between the original picture and the look. */
   strength: number;
+  /** `0..1` warm skin-tone protection factor (defaults to 0.75 when omitted). */
+  skinProtect?: number;
 }
 
 /** Averages of one frame. `luma` and `saturation` are `0..1`; `warmth` is `(R − B) / (R + G + B)`. */
@@ -62,6 +65,8 @@ export const DUCK_LEVELS = ['light', 'medium', 'strong'] as const;
 export type DuckLevel = (typeof DUCK_LEVELS)[number];
 export const DUCK_DEPTH_DB: Readonly<Record<DuckLevel, number>> = { light: 6, medium: 10, strong: 14 };
 
+export type LoudnessTier = 'speech' | 'music';
+
 export interface SoundState {
   speechClear: boolean;
   duck: DuckLevel | null;
@@ -70,6 +75,8 @@ export interface SoundState {
   fades: boolean;
   /** `0..1` music gain before ducking. */
   musicVolume: number;
+  /** 2-Tier target per TWINGS-SOTA-BRIDGE: dialogue/ad (-14 LUFS) vs music/reels (-9 LUFS). */
+  loudnessTier?: LoudnessTier;
 }
 
 export interface MusicTrack {
@@ -77,6 +84,9 @@ export interface MusicTrack {
   label: string;
   mood: string;
   durationSec: number;
+  /** Organization stream URL when coming from Sound Studio or uploaded audio assets. */
+  srcUrl?: string;
+  assetId?: string;
 }
 
 export interface SpeechRegion {
@@ -97,6 +107,7 @@ export interface CaptionSettings {
   /** Bottom captions move above the platform's own buttons and text. */
   lift: boolean;
   output: CaptionOutput;
+  size?: CaptionSize;
 }
 
 export const TITLE_PRESETS = ['big', 'lower', 'end'] as const;
@@ -116,13 +127,17 @@ export interface Reframe {
   fit: 'fill' | 'fit';
   /** Horizontal focus `0..100` (percent), used when `fill` crops the sides. */
   x: number;
+  /** Vertical focus `0..100` (percent, default 50), used when `fill` crops top/bottom. */
+  y?: number;
 }
 
 export const DEFAULT_REFRAME: Reframe = { fit: 'fill', x: 50 };
 
 export interface EditorDoc {
   sequence: FrameSequence;
+  canvas?: CanvasSpec | null;
   looks: Record<string, ClipLook>;
+  brandLook?: GradeDetail | null;
   reframe: Record<string, Reframe>;
   sound: SoundState;
   music: MusicTrack | null;
@@ -347,13 +362,19 @@ export function balanceLooks(
 
 // ── Sound ──────────────────────────────────────────────────────────────────────────────────────
 
-/** Integrated loudness most short-video platforms play back at. */
+/** Integrated loudness most short-video platforms play back at (-14 LUFS for dialogue/ad, -9 LUFS for music/reels). */
 export const PLATFORM_LUFS = -14;
+export const REELS_MUSIC_LUFS = -9;
+
+export function targetLufsOf(sound: Pick<SoundState, 'loudnessTier'>): number {
+  return sound.loudnessTier === 'music' ? REELS_MUSIC_LUFS : PLATFORM_LUFS;
+}
 
 /** What the meter says for the film. `measured` is what analysis found before any outcome is applied. */
 export function loudnessReadout(measured: number, sound: SoundState): { lufs: number; onTarget: boolean } {
-  const lufs = sound.loudness ? PLATFORM_LUFS : measured;
-  return { lufs, onTarget: Math.abs(lufs - PLATFORM_LUFS) <= 1 };
+  const target = targetLufsOf(sound);
+  const lufs = sound.loudness ? target : measured;
+  return { lufs, onTarget: Math.abs(lufs - target) <= 1 };
 }
 
 export interface EnvelopePoint {
@@ -408,9 +429,10 @@ export function soundFindings(
   regions: readonly SpeechRegion[],
 ): SoundFinding[] {
   const findings: SoundFinding[] = [];
+  const target = targetLufsOf(doc.sound);
   if (doc.music && regions.length > 0 && !doc.sound.duck) findings.push({ kind: 'music_over_speech', count: regions.length });
   if (!loudnessReadout(measuredLufs, doc.sound).onTarget) {
-    findings.push({ kind: 'loudness', measured: measuredLufs, target: PLATFORM_LUFS });
+    findings.push({ kind: 'loudness', measured: measuredLufs, target });
   }
   if (!doc.music) findings.push({ kind: 'no_music' });
   return findings;
@@ -463,6 +485,7 @@ export function captionsToSrt(captions: readonly FrameCaption[], fps: number): s
 
 export type AssistIntent =
   | { kind: 'aspect'; aspect: ComposeAspect }
+  | { kind: 'canvas'; canvas: CanvasSpec }
   | { kind: 'trim'; clipNumber: number; seconds: number }
   | { kind: 'remove_last' }
   | { kind: 'auto_balance' }
@@ -491,6 +514,14 @@ export function interpretUtterance(raw: string): AssistIntent | null {
     if (/올려|위로|가려|안전|move.*up|lift|safe/i.test(text)) return { kind: 'lift_captions' };
     if (/만들|넣어|달아|생성|add|make|create|generate/i.test(text)) return { kind: 'make_captions' };
   }
+  if (/원본\s*(비율|화면)|original\s*(ratio|aspect|frame)/i.test(text)) return { kind: 'canvas', canvas: { mode: 'original' } };
+  if (/4\s*[:：]\s*5|피드\s*(비율|영상)/.test(text)) return { kind: 'aspect', aspect: '4:5' };
+  if (/4\s*[:：]\s*3/.test(text)) return { kind: 'canvas', canvas: { mode: 'preset', presetId: '4:3' } };
+  if (/3\s*[:：]\s*4/.test(text)) return { kind: 'canvas', canvas: { mode: 'preset', presetId: '3:4' } };
+  if (/2\.35\s*[:：]\s*1/.test(text)) return { kind: 'canvas', canvas: { mode: 'preset', presetId: '2.35:1' } };
+  if (/2\s*[:：]\s*1/.test(text)) return { kind: 'canvas', canvas: { mode: 'preset', presetId: '2:1' } };
+  if (/1\.85\s*[:：]\s*1/.test(text)) return { kind: 'canvas', canvas: { mode: 'preset', presetId: '1.85:1' } };
+  if (/5\.8\s*인치|5\.8-?inch|19\.5\s*[:：]\s*9/i.test(text)) return { kind: 'canvas', canvas: { mode: 'preset', presetId: '5.8-inch' } };
   if (/세로|9\s*[:：]\s*16|vertical|portrait/i.test(text)) return { kind: 'aspect', aspect: '9:16' };
   if (/정사각|1\s*[:：]\s*1|square/i.test(text)) return { kind: 'aspect', aspect: '1:1' };
   if (/가로|16\s*[:：]\s*9|wide|landscape/i.test(text)) return { kind: 'aspect', aspect: '16:9' };

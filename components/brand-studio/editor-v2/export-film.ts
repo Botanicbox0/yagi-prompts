@@ -23,7 +23,18 @@
 import { corsMediaUrl } from '@/lib/brand-studio/cors-media-url';
 import { applyProjectColorGradeFrame, drawCaptionsOverlay } from '@/lib/brand-studio/compose/export-client';
 import { muxAvc1ToMp4, type EncodedAudioSample, type EncodedVideoSample } from '@/lib/brand-studio/compose/mp4-muxer';
-import { COMPOSE_DIMENSIONS, type ComposeOverlayClip, type ComposerProject } from '@/lib/brand-studio/compose/timeline';
+import { type ComposeOverlayClip, type ComposerProject } from '@/lib/brand-studio/compose/timeline';
+import {
+  buildSoundMasteringGraph,
+  computeLoudnessGainDb,
+  detectSpeechRegions,
+  measureLoudnessLufs,
+  scheduleMusicEnvelope,
+  softLimitAudioBuffer,
+} from '@/lib/brand-studio/editor-v2/audio-dsp';
+import { resolveCanvasDimensions, type CanvasSpec } from '@/lib/brand-studio/editor-v2/canvas';
+import { drawStyledCaptions } from '@/lib/brand-studio/editor-v2/caption-layout';
+import { applyClipLookToCanvas } from '@/lib/brand-studio/editor-v2/color-engine';
 import {
   EXPORT_SAMPLE_RATE,
   SOUND_BYTES_LIMIT,
@@ -60,7 +71,16 @@ import { filmFrames, type FrameSequence } from '@/lib/brand-studio/editor-v2/fra
 import { curveTotalFrames, resampleCurvedAudio, resampleCurvedAudioAsync } from '@/lib/brand-studio/editor-v2/speed-curve';
 import { timingOfFile } from '@/lib/brand-studio/editor-v2/container';
 import { soundTrackOf } from '@/lib/brand-studio/editor-v2/media-probe';
-import { DEFAULT_REFRAME, type Reframe } from '@/lib/brand-studio/editor-v2/model';
+import {
+  DEFAULT_REFRAME,
+  duckEnvelope,
+  targetLufsOf,
+  type CaptionSettings,
+  type ClipLook,
+  type Reframe,
+  type SoundState,
+  type SpeechRegion,
+} from '@/lib/brand-studio/editor-v2/model';
 import { sampleBytes } from '@/lib/brand-studio/editor-v2/sample-bytes';
 import type { Rotation, VideoIndex } from '@/lib/brand-studio/editor-v2/sample-index';
 import { ReadCancelled, SHARED_WAIT_MS, STALL_MS, readStream, sharedWaits, totalLimitMs, watchRead } from '@/lib/brand-studio/editor-v2/watched-read';
@@ -95,11 +115,23 @@ export interface ExportFilmOptions {
    * their cuts (`cutAnchor`, spec E item A).
    */
   extras?: ComposerProject | null;
-  /** Per-cut framing, as the preview draws it (the sample film). */
+  /** Per-cut framing, as the preview draws it. */
   reframe?: Readonly<Record<string, Reframe>>;
+  /** Canvas ratio specification (Original, preset, or custom W x H). */
+  canvas?: CanvasSpec | null;
+  /** Natural dimensions of first footage for `Original` canvas mode. */
+  naturalFirst?: { width: number; height: number } | null;
+  /** Per-cut color grading looks + skin protection (`색` workspace). */
+  looks?: Readonly<Record<string, ClipLook>>;
+  /** Sound mastering settings (`사운드` workspace). */
+  sound?: SoundState | null;
+  /** Detected speech regions for ducking envelope. */
+  speechRegions?: readonly SpeechRegion[];
+  /** Unified caption layout & styling (`자막` workspace). */
+  captionSettings?: CaptionSettings | null;
   /**
    * `current`: every picture framed by the current exporter's rule (lib/brand-studio/editor-v2/framing.ts),
-   * as the preview shows it on a real film; `reframe` (default): the sample film's own framing control.
+   * as the preview shows it on a real film; `reframe` (default): the editor's framing control.
    */
   framing?: 'reframe' | 'current';
   /** Draw the captions into the picture (`false` when the person wants them only as a file). */
@@ -177,9 +209,10 @@ export function namedSoundStop(error: unknown, sound: ExportSoundSource, label: 
 }
 
 const VIDEO_BITRATE = 8_000_000;
-const AUDIO_BITRATE = 128_000;
+const AUDIO_BITRATE = 256_000;
 const AUDIO_CONFIG = { codec: 'mp4a.40.2', sampleRate: EXPORT_SAMPLE_RATE, numberOfChannels: 2, bitrate: AUDIO_BITRATE } as const;
-/** High, Main, Baseline (level 4.0 holds 1080p up to 30 fps; 4.2 is tried first above that). */
+/** High, Main, Baseline (Level 5.1/5.0 for >1080p / 5.8-inch, 4.2 >30fps, 4.0 up to 1080p30). */
+const AVC_CANDIDATES_LARGE = ['avc1.640033', 'avc1.4d0033', 'avc1.640032', 'avc1.4d0032'];
 const AVC_CANDIDATES = ['avc1.640028', 'avc1.4d0028', 'avc1.42E028', 'avc1.42001f'];
 const AVC_CANDIDATES_HIGH_RATE = ['avc1.64002a', 'avc1.4d002a', 'avc1.42E02a'];
 /**
@@ -190,7 +223,7 @@ const AVC_CANDIDATES_HIGH_RATE = ['avc1.64002a', 'avc1.4d002a', 'avc1.42E02a'];
 const FRAME_CONFIRM_MS = 4000;
 const FRAME_ATTEMPTS = 3;
 const LOAD_MS = 30_000;
-const BACKGROUND = '#000';
+const BACKGROUND = '#000000';
 
 // ── Waiting that only counts while the page is on screen ──────────────────────────────────────
 
@@ -462,7 +495,7 @@ function drawTurned(ctx: CanvasRenderingContext2D, picture: Picture, x: number, 
   ctx.restore();
 }
 
-/** Draws like the preview's `<video>`: `object-fit` cover or contain, `object-position: x% 50%`. */
+/** Draws like the preview's `<video>`: `object-fit` cover or contain, `object-position: x% y%`. */
 export function drawFramed(ctx: CanvasRenderingContext2D, picture: Picture, width: number, height: number, reframe: Reframe): void {
   ctx.fillStyle = BACKGROUND;
   ctx.fillRect(0, 0, width, height);
@@ -472,7 +505,8 @@ export function drawFramed(ctx: CanvasRenderingContext2D, picture: Picture, widt
   const dw = vw * scale;
   const dh = vh * scale;
   const x = Math.min(100, Math.max(0, reframe.x)) / 100;
-  drawTurned(ctx, picture, (width - dw) * x, (height - dh) * 0.5, dw, dh);
+  const y = Math.min(100, Math.max(0, reframe.y ?? 50)) / 100;
+  drawTurned(ctx, picture, (width - dw) * x, (height - dh) * y, dw, dh);
 }
 
 /** Draws by the current exporter's framing rule (real film): the same rectangle the v2 preview shows. */
@@ -525,7 +559,9 @@ function loadImage(url: string, label: string, signal?: AbortSignal): Promise<HT
 // ── Video encoding ─────────────────────────────────────────────────────────────────────────────
 
 async function pickAvcCodec(width: number, height: number, fps: number): Promise<string | null> {
-  const candidates = fps > 30 ? [...AVC_CANDIDATES_HIGH_RATE, ...AVC_CANDIDATES] : AVC_CANDIDATES;
+  const large = width * height > 2_073_600;
+  const base = fps > 30 ? [...AVC_CANDIDATES_HIGH_RATE, ...AVC_CANDIDATES] : AVC_CANDIDATES;
+  const candidates = large ? [...AVC_CANDIDATES_LARGE, ...base] : base;
   for (const codec of candidates) {
     try {
       const check = await VideoEncoder.isConfigSupported({ codec, width, height, bitrate: VIDEO_BITRATE, framerate: fps, avc: { format: 'avc' } });
@@ -566,7 +602,8 @@ function dequeued(encoder: VideoEncoder | AudioEncoder): Promise<void> {
 // ── Sound ──────────────────────────────────────────────────────────────────────────────────────
 
 /** The audio graph calls the cut scheduling needs (an `OfflineAudioContext` in the browser, a fake in tests). */
-export type SoundGraph = Pick<BaseAudioContext, 'createBufferSource' | 'createGain' | 'destination'> & {
+export type SoundGraph = Pick<BaseAudioContext, 'createBufferSource' | 'createGain'> & {
+  destination: AudioNode;
   createBuffer?: BaseAudioContext['createBuffer'];
 };
 
@@ -819,6 +856,8 @@ async function mixSound(
   signal: AbortSignal | undefined,
   progress: (done: number, total: number) => void,
   noSoundTrack: ReadonlySet<string> = new Set(),
+  sound: SoundState | null = null,
+  speechRegions: readonly SpeechRegion[] = [],
 ): Promise<{ rendered: AudioBuffer; warnings: ExportWarning[] }> {
   const plan = audioPlan(sequence, EXPORT_SAMPLE_RATE);
   const totalSec = plan.totalSamples / plan.sampleRate;
@@ -876,9 +915,39 @@ async function mixSound(
     }
   };
 
-  await scheduleCutSoundAsync(context, plan, buffers, (clipId) => soundShiftSec(extras, clipId), (url) => leads.get(url) ?? 0, signal);
+  let measuredVoiceLufs = -18;
+  let activeSpeechRegions: readonly SpeechRegion[] = speechRegions;
+  if (sound && (sound.loudness || sound.duck)) {
+    const channels: Float32Array[] = [];
+    for (const seg of plan.segments) {
+      if (seg.gain <= 0) continue;
+      const buf = buffers.get(seg.srcUrl);
+      if (buf && buf.numberOfChannels > 0) channels.push(buf.getChannelData(0));
+    }
+    if (channels.length > 0) {
+      if (sound.loudness) measuredVoiceLufs = measureLoudnessLufs(channels, plan.sampleRate);
+      if (sound.duck && activeSpeechRegions.length === 0) activeSpeechRegions = detectSpeechRegions(channels, plan.sampleRate);
+    }
+  }
+  const chain = sound
+    ? buildSoundMasteringGraph(context, {
+        speechClear: sound.speechClear,
+        loudness: sound.loudness,
+        loudnessGainDb: sound.loudness ? computeLoudnessGainDb(measuredVoiceLufs, targetLufsOf(sound)) : 0,
+      })
+    : null;
+  const cutGraph: SoundGraph = chain
+    ? {
+        createBufferSource: () => context.createBufferSource(),
+        createGain: () => context.createGain(),
+        createBuffer: (...args) => context.createBuffer(...args),
+        destination: chain.voiceInput,
+      }
+    : context;
 
-  // Music and effects, by the current exporter's rules: music loops from its in-point for the whole film.
+  await scheduleCutSoundAsync(cutGraph, plan, buffers, (clipId) => soundShiftSec(extras, clipId), (url) => leads.get(url) ?? 0, signal);
+
+  // Music and effects: loop BGM across the film and apply real ducking + fades envelope through mastering chain.
   if (bgm) {
     throwIfAborted(signal);
     const buffer = await decodeSoundFile(bgm.srcUrl, bgm.label, 'music');
@@ -888,8 +957,13 @@ async function mixSound(
     source.loopStart = bgm.trimStartSec;
     source.loopEnd = buffer.duration;
     const gain = context.createGain();
-    gain.gain.value = bgm.volume;
-    source.connect(gain).connect(context.destination);
+    if (sound) {
+      const env = duckEnvelope(activeSpeechRegions, totalSec, sound.duck);
+      scheduleMusicEnvelope(gain.gain, bgm.volume, env, totalSec, sound.fades, 0, 1, 0);
+    } else {
+      gain.gain.value = bgm.volume;
+    }
+    source.connect(gain).connect(chain ? chain.musicInput : context.destination);
     source.start(0, bgm.trimStartSec, totalSec);
     progress((step += 1), steps);
   }
@@ -900,7 +974,7 @@ async function mixSound(
     source.buffer = buffer;
     const gain = context.createGain();
     gain.gain.value = effect.volume;
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(chain ? chain.voiceInput : context.destination);
     // At its exact offset into its cut, as the current editor placed it (spec E, item A); its own length.
     source.start(anchor ? effectStartSec(anchor, effect) : 0, 0, Math.min(buffer.duration, effect.durationSec));
     progress((step += 1), steps);
@@ -908,6 +982,7 @@ async function mixSound(
 
   throwIfAborted(signal);
   const rendered = await context.startRendering();
+  if (sound) softLimitAudioBuffer(rendered);
   progress((step += 1), steps);
   return { rendered, warnings };
 }
@@ -1100,7 +1175,22 @@ export function givenUp(error: unknown): never {
 }
 
 export async function exportFilm(options: ExportFilmOptions): Promise<ExportFilmResult> {
-  const { sequence, extras = null, reframe = {}, framing = 'reframe', burnCaptions = true, path: override = null, onProgress, signal } = options;
+  const {
+    sequence,
+    extras = null,
+    reframe = {},
+    canvas = null,
+    naturalFirst = null,
+    looks = {},
+    sound = null,
+    speechRegions = [],
+    captionSettings = null,
+    framing = 'reframe',
+    burnCaptions = true,
+    path: override = null,
+    onProgress,
+    signal,
+  } = options;
   const started = performance.now();
   const frames = filmFrames(sequence);
   if (frames === 0 || sequence.clips.length === 0) throw new ExportStop('empty', 'the film has no frames');
@@ -1108,7 +1198,7 @@ export async function exportFilm(options: ExportFilmOptions): Promise<ExportFilm
   if (!browserCanExport()) throw new ExportStop('unsupported', 'this browser has no video or audio encoder');
   const fps = sequence.fps;
   const anchor = extras ? cutAnchor(extras, sequence) : null;
-  const { width, height } = COMPOSE_DIMENSIONS[sequence.aspect];
+  const { width, height } = resolveCanvasDimensions(sequence.aspect, canvas, naturalFirst);
   const codec = await pickAvcCodec(width, height, fps);
   if (!codec) throw new ExportStop('unsupported', `no H.264 encoder for ${width}×${height} at ${fps} fps`);
   const audioSupport = await AudioEncoder.isConfigSupported(AUDIO_CONFIG).catch(() => null);
@@ -1160,10 +1250,40 @@ export async function exportFilm(options: ExportFilmOptions): Promise<ExportFilm
       report({ phase, done: 0, total: phase === 'video' ? frames : 1 });
     },
   });
-  const pass: VideoPass = { sequence, extras, reframe, framing, burnCaptions, override, signal, plan, choices, waits, codec, width, height, fps, anchor, overlayImages, report };
+  const pass: VideoPass = {
+    sequence,
+    extras,
+    reframe,
+    looks,
+    captionSettings,
+    framing,
+    burnCaptions,
+    override,
+    signal,
+    plan,
+    choices,
+    waits,
+    codec,
+    width,
+    height,
+    fps,
+    anchor,
+    overlayImages,
+    report,
+  };
   const video = await restarting.run('video', () => videoPass(pass)).catch(givenUp);
 
-  const { rendered, warnings } = await mixSound(sequence, extras, anchor, reader, signal, (done, total) => report({ phase: 'audio', done, total }), noSoundTrack);
+  const { rendered, warnings } = await mixSound(
+    sequence,
+    extras,
+    anchor,
+    reader,
+    signal,
+    (done, total) => report({ phase: 'audio', done, total }),
+    noSoundTrack,
+    sound,
+    speechRegions,
+  );
   // The rendered sound is still in hand: only its encoding starts again (spec G, A2).
   const audio = await restarting.run('audio', () => encodeAac(rendered, signal)).catch(givenUp);
 
@@ -1192,6 +1312,8 @@ interface VideoPass {
   sequence: FrameSequence;
   extras: ComposerProject | null;
   reframe: Readonly<Record<string, Reframe>>;
+  looks: Readonly<Record<string, ClipLook>>;
+  captionSettings: CaptionSettings | null;
   framing: 'reframe' | 'current';
   burnCaptions: boolean;
   override: ExportPathOverride;
@@ -1216,7 +1338,7 @@ interface VideoPass {
  * and before `encode()`, so no raw "closed codec" error escapes.
  */
 async function videoPass(pass: VideoPass): Promise<{ samples: EncodedVideoSample[]; avcConfig: Uint8Array | null; paths: SourcePath[]; filled: FilledCuts }> {
-  const { sequence, extras, reframe, framing, burnCaptions, override, signal, plan, choices, waits, codec, width, height, fps, anchor, overlayImages, report } = pass;
+  const { sequence, extras, reframe, looks, captionSettings, framing, burnCaptions, override, signal, plan, choices, waits, codec, width, height, fps, anchor, overlayImages, report } = pass;
   const frames = plan.length;
   const labels = new Map(sequence.clips.map((clip) => [clip.id, clip.label] as const));
   const indexOf = new Map(sequence.clips.map((clip, index) => [clip.id, index] as const));
@@ -1323,12 +1445,17 @@ async function videoPass(pass: VideoPass): Promise<{ samples: EncodedVideoSample
         if (shown.past) noteFilled(filled, entry.clipId, shown.label, entry.sourceFrame);
         if (framing === 'current') drawCurrentFraming(ctx, shown.picture, width, height);
         else drawFramed(ctx, shown.picture, width, height, reframe[entry.clipId] ?? DEFAULT_REFRAME);
-        if (graded && extras) {
+        const appliedLook = applyClipLookToCanvas(ctx, width, height, looks[entry.clipId]);
+        if (!appliedLook && graded && extras) {
           const index = indexOf.get(entry.clipId) ?? 0;
           applyProjectColorGradeFrame(ctx, width, height, extras, storedCutFor(extras, sequence.clips[index]!, index));
         }
         drawImageOverlays(ctx, imageOverlaysAt(extras, entry.frame, anchor), overlayImages, width, height);
-        if (burnCaptions) drawCaptionsOverlay(ctx, captionsAt(sequence, entry.frame), width, height);
+        if (burnCaptions) {
+          const activeCaptions = captionsAt(sequence, entry.frame);
+          if (captionSettings) drawStyledCaptions(ctx, activeCaptions, captionSettings, width, height);
+          else drawCaptionsOverlay(ctx, activeCaptions, width, height);
+        }
         const frame = new VideoFrame(canvas, { timestamp: timestampUs(entry.frame, fps), duration: frameDurationUs(entry.frame, fps) });
         // Closed whatever encode() does (spec G, A0).
         try {

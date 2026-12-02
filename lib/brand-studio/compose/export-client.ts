@@ -40,7 +40,7 @@ function drawVideoCover(
   canvasWidth: number,
   canvasHeight: number,
 ): void {
-  ctx.fillStyle = '#0B0C0E';
+  ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
   const vw = video.videoWidth || canvasWidth;
   const vh = video.videoHeight || canvasHeight;

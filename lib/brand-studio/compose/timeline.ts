@@ -13,6 +13,7 @@ import type {
   ColorGradeSpec,
   GradePresetId,
 } from './color-grade';
+import { normalizeEditorV2State, type EditorV2ProjectState } from '../editor-v2/state-schema';
 import { isValidSpeedCurve, type SpeedCurve, type SpeedPoint } from '../editor-v2/speed-curve';
 
 export const COMPOSE_ASPECTS = ['9:16', '16:9', '4:5', '1:1'] as const;
@@ -185,6 +186,8 @@ export interface ComposerProject {
   sfxClips?: ComposeSfxClip[];
   /** Asset UUIDs referenced during generation (e.g., `@video1` film sheets) for automatic cache cleanup on completion. */
   referenceAssetIds?: string[];
+  /** Editing studio v2 document extras (ratio preset/custom, looks, reframe, sound DSP, captions settings, titles). */
+  editorV2?: EditorV2ProjectState | null;
 }
 
 export interface ClipTimelineSpan {
@@ -1445,6 +1448,7 @@ export function sanitizeProjectForPersistence(project: ComposerProject): Compose
     .filter((s) => s.sourceKind !== 'local' && !s.srcUrl.startsWith('blob:'))
     .slice(0, MAX_COMPOSE_SFX)
     .map(normalizeSfxClip);
+  const sanitizedEditorV2 = normalizeEditorV2State(project.editorV2);
   return {
     version: 1,
     aspect: project.aspect,
@@ -1457,6 +1461,7 @@ export function sanitizeProjectForPersistence(project: ComposerProject): Compose
     ...(project.referenceAssetIds && project.referenceAssetIds.length > 0
       ? { referenceAssetIds: project.referenceAssetIds.filter((id) => typeof id === 'string' && id.trim() !== '') }
       : {}),
+    ...(sanitizedEditorV2 ? { editorV2: sanitizedEditorV2 } : {}),
   };
 }
 
@@ -1585,6 +1590,7 @@ export function parseStoredProject(raw: string | null): ComposerProject | null {
     const referenceAssetIds = Array.isArray(parsed.referenceAssetIds)
       ? parsed.referenceAssetIds.filter((id): id is string => typeof id === 'string' && id.trim() !== '')
       : undefined;
+    const editorV2 = normalizeEditorV2State(parsed.editorV2);
     return {
       version: 1,
       aspect: parsed.aspect as ComposeAspect,
@@ -1595,6 +1601,7 @@ export function parseStoredProject(raw: string | null): ComposerProject | null {
       ...(overlays.length > 0 ? { overlays } : {}),
       ...(sfxClips.length > 0 ? { sfxClips } : {}),
       ...(referenceAssetIds && referenceAssetIds.length > 0 ? { referenceAssetIds } : {}),
+      ...(editorV2 ? { editorV2 } : {}),
     };
   } catch {
     return null;

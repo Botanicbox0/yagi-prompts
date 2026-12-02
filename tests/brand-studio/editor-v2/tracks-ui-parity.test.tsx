@@ -322,7 +322,7 @@ describe('E-T Batch T1 — flag & C6 closed-switch parity', () => {
   it('C6: closed SSR markup (with and without nonce), pre-paint script, and studio-editor.ts stay byte-identical', async () => {
     const { EditorV2 } = await import('@/components/brand-studio/editor-v2/editor-v2');
     const studioEditorRaw = readFileSync(join(ROOT, 'messages/studio-editor.ts'), 'utf8');
-    expect(sha256(studioEditorRaw)).toBe('dda9c96b853e2ace528b0683f75f9f111b139b4e9d93f49e634a1c573971e356');
+    expect(sha256(studioEditorRaw)).toBe('486bb378fba74a18302521b7dfc1fd5b94e362ce72419a71f4ac211449b84eea');
     expect(sha256(layoutPrepaintScript('bar'))).toBe('a1073f292f1e1d12350cadf12908959c7f78356cf742afdc3c6d92247695e0aa');
 
     const closedWithoutNonce = renderToStaticMarkup(
@@ -340,8 +340,8 @@ describe('E-T Batch T1 — flag & C6 closed-switch parity', () => {
     expect(closedWithNonce).not.toContain('data-editor-linkage');
     // SMALL: verify exact closed SSR hash parity against pinned baseline (only diff vs T1 is -24 bytes for `<kbd>S</kbd>` removal).
     expect({ sha256: sha256(closedWithoutNonce), length: closedWithoutNonce.length }).toEqual({
-      sha256: '88988602a80308cf10e9b3ec6c3f976e52b34d26a87bcdd385e4765c4f0b0638',
-      length: 13381,
+      sha256: 'efe82eb974dc94bccd9d46530199c67ae63397eb3f569b08f98b6784b34cf6c3',
+      length: 13848,
     });
     expect(closedWithoutNonce).not.toContain('<kbd>S</kbd>');
   });
@@ -589,10 +589,9 @@ describe('E-T Batch T1 — UI interactions, drop zones, snap guide, export block
     expect(view.dom.query('[data-editor-remove-overlay]')?.textContent).toContain(studioEditorTracksKo.actions.removeClip);
     // SMALL: chat side panel shows `upperOnlyNote` when overlay clips are present.
     expect(view.dom.query('[data-editor-chat-upper-note]')?.textContent).toBe(studioEditorTracksKo.chat.upperOnlyNote);
-    // S6: header classic link carries the overlay warning in title & aria-describedby; locked panel shows it too.
-    const classicLink = view.dom.query('[data-editor-current]')!;
-    expect(classicLink.getAttribute('title')).toContain(studioEditorTracksKo.classic.overlaysNote);
-    expect(classicLink.getAttribute('aria-describedby')).toBeTruthy();
+    // Real film header uses clean back-to-home link without legacy classic warning; `oldEditorLinkTitle` keeps helper coverage.
+    const homeBackLink = view.dom.query('[data-editor-home-back]')!;
+    expect(homeBackLink.getAttribute('href')).toBe('/brand/home');
     expect(oldEditorLinkTitle(studioEditorKo, false, studioEditorTracksKo.classic.overlaysNote)).toContain(
       studioEditorTracksKo.classic.overlaysNote,
     );

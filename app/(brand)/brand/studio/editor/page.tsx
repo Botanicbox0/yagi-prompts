@@ -6,7 +6,13 @@ import { studioUploadErrorLine } from '@/components/brand-studio/copy';
 import { studioRouteContext } from '@/components/brand-studio/route-context';
 import { exportAutoDownload, exportPathOverride } from '@/lib/brand-studio/editor-v2/decode-plan';
 import { EDITOR_WORKSPACES, type EditorWorkspace } from '@/lib/brand-studio/editor-v2/model';
-import { EDITOR_ASSET_LIMIT, assetRecordOf, editorSources } from '@/lib/brand-studio/editor-v2/sources';
+import {
+  EDITOR_ASSET_LIMIT,
+  assetRecordOf,
+  editorAudioTracks,
+  editorReferenceImages,
+  editorSources,
+} from '@/lib/brand-studio/editor-v2/sources';
 import { createStudioMediaStore } from '@/lib/brand-studio/media-store';
 import { loadStudioSpine } from '@/lib/brand-studio/open-project-server';
 import { brandProjectIdOf } from '@/lib/brand-studio/open-project';
@@ -94,13 +100,22 @@ export default async function StudioEditorV2Page({
       queryProject: params.project,
     }),
   ]);
-  const assets = rawAssets.filter((asset) => asset.kind === 'video').map((asset) => assetView(asset, media));
+  const allAssets = rawAssets.map((asset) => assetView(asset, media));
+  const assets = allAssets.filter((asset) => asset.kind === 'video');
   const jobs = await viewsOf(deps.sql, rawJobs, media);
   const videoOutputs = jobs.flatMap((job) =>
     job.outputs
       .filter((output) => output.kind === 'video')
       .map((output, index) => ({ ...output, label: job.prompt.trim().slice(0, 36) || `${dict.studioVideo.title} ${index + 1}` })),
   );
+  const imageOutputs = jobs.flatMap((job) =>
+    job.outputs
+      .filter((output) => output.kind === 'image')
+      .map((output) => ({ ...output, label: job.prompt.trim().slice(0, 36) || output.createdAt.slice(0, 10) })),
+  );
+  const referenceImages = editorReferenceImages(choice.id, allAssets, imageOutputs);
+  const audioTracks = editorAudioTracks(choice.id, allAssets, jobs);
+  const homeHref = scopedHref('/brand/home', choice);
   // The same rule as the current editor: the studio team looking in and viewers only watch.
   const canEdit = !access.staff && (choice.role === 'owner' || choice.role === 'editor');
   // "에셋에 저장" and "검수 · 공유" on the finished export speak the current editor's words, taken from its
@@ -137,6 +152,7 @@ export default async function StudioEditorV2Page({
     <EditorV2
       copy={dict.studioEditor}
       currentEditorHref={currentEditorHref}
+      homeHref={homeHref}
       initialWorkspace={initialWorkspace}
       exportPath={exportPath}
       autoDownload={autoDownload}
@@ -145,6 +161,11 @@ export default async function StudioEditorV2Page({
         organizationName: choice.name,
         canEdit,
         sources: editorSources(choice.id, assets, videoOutputs),
+        referenceImages,
+        audioTracks,
+        brandProjectId: spine ? brandProjectIdOf(spine.open) : null,
+        locale: ctx.locale,
+        serverSync: true,
         // Every live, ready asset this read holds (all kinds), and whether it holds all of them: what confirms a
         // cut's file is missing (audit A4). Studio results are not in it, so their cuts are never called missing.
         assets: assetRecordOf(rawAssets.map((asset) => String(asset.id)), EDITOR_ASSET_LIMIT),

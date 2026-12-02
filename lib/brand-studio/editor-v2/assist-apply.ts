@@ -13,13 +13,16 @@
  * - Rule-path `patches`: mapped ONLY when `current === base` (strict index safety).
  */
 import {
+  MAX_COMPOSE_CAPTIONS,
   MAX_COMPOSE_CLIPS,
   MIN_CLIP_PLAY_SEC,
   clamp,
   roundTenths,
+  type ComposeColorPresetId,
   type TimelinePatch,
 } from '@/lib/brand-studio/compose/timeline';
-import { FIT_TOTAL_FLOOR_SEC, type ClipTarget, type ResolvedStep } from '@/lib/brand-studio/edit-assist/apply';
+import { FIT_TOTAL_FLOOR_SEC, MUSIC_UNMUTE_VOLUME, type ClipTarget, type ResolvedStep } from '@/lib/brand-studio/edit-assist/apply';
+import type { CanvasSpec } from './canvas';
 import {
   moveClip,
   removeClips,
@@ -30,8 +33,16 @@ import {
   totalFrames,
   trimClipEdge,
   wholeFrameViolations,
+  type FrameCaption,
   type FrameSequence,
 } from './frames';
+import {
+  LOOK_DETAILS,
+  type CaptionSettings,
+  type ClipLook,
+  type LookId,
+  type SoundState,
+} from './model';
 import { reconcileLinkedOverlays } from './tracks';
 
 /** Half a tenth of a second: matches `EDGE_SEC` in `lib/brand-studio/edit-assist/apply.ts:82`. */
@@ -52,6 +63,18 @@ export type AssistMapFailureReason =
 
 export type AssistInheritPair = readonly [string, string];
 
+export interface AssistDocPatch {
+  looks?: Record<string, ClipLook>;
+  clearLooks?: boolean;
+  sound?: Partial<SoundState>;
+  removeMusic?: boolean;
+  captionSettings?: Partial<CaptionSettings>;
+  canvas?: CanvasSpec | null;
+  autoColor?: boolean;
+  matchFirstColor?: boolean;
+  makeAiCaptions?: boolean;
+}
+
 export type AssistMapResult =
   | {
       ok: true;
@@ -60,6 +83,7 @@ export type AssistMapResult =
       movedClipIds?: string[];
       /** W5: true ONLY when the plan included a total-length step (`fit_total` / `even_pace`). */
       affectsFilmLength?: boolean;
+      docPatch?: AssistDocPatch;
     }
   | { ok: false; reason: AssistMapFailureReason; sequence: FrameSequence };
 
@@ -71,6 +95,7 @@ interface FrameApplyState {
   inherit: AssistInheritPair[];
   /** Root clip IDs explicitly moved by a `move` step (W11). */
   movedClipIds: string[];
+  docPatch: AssistDocPatch;
 }
 
 type FrameStepOutcome =
@@ -212,7 +237,7 @@ function splitStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'sp
   if (next === seq) return failStep('too_short');
   const splits = new Map(state.splits);
   splits.set(clip.id, { a: clip.id, b: pieceB });
-  return okState({ sequence: next, splits, inherit: [...state.inherit, [pieceB, clip.id]], movedClipIds: state.movedClipIds });
+  return okState({ ...state, sequence: next, splits, inherit: [...state.inherit, [pieceB, clip.id]] });
 }
 
 function removeStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'remove' }>): FrameStepOutcome {
@@ -245,8 +270,60 @@ function moveStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'mov
   return okState({ ...state, sequence: moveClip(state.sequence, index, toIndex), movedClipIds });
 }
 
+function mapPresetToLookId(preset: ComposeColorPresetId): LookId {
+  switch (preset) {
+    case 'twings-french-blue':
+      return 'brand';
+    case 'clean-high-key':
+    case 'editorial-cool-porcelain':
+      return 'clear';
+    case 'kodak-2383-warm':
+    case 'pastel-airy-film':
+      return 'warm';
+    case 'moody-teal-amber':
+      return 'film';
+  }
+}
+
+function hasDocPatchChanges(patch: AssistDocPatch | undefined): boolean {
+  if (!patch) return false;
+  return Boolean(
+    patch.clearLooks ||
+      (patch.looks && Object.keys(patch.looks).length > 0) ||
+      (patch.sound && Object.keys(patch.sound).length > 0) ||
+      patch.removeMusic ||
+      (patch.captionSettings && Object.keys(patch.captionSettings).length > 0) ||
+      patch.canvas !== undefined ||
+      patch.autoColor ||
+      patch.matchFirstColor ||
+      patch.makeAiCaptions,
+  );
+}
+
+function mergeDocPatch(base: AssistDocPatch, extra: AssistDocPatch): AssistDocPatch {
+  return {
+    ...base,
+    ...extra,
+    ...(base.looks || extra.looks ? { looks: { ...(base.looks ?? {}), ...(extra.looks ?? {}) } } : {}),
+    ...(base.sound || extra.sound ? { sound: { ...(base.sound ?? {}), ...(extra.sound ?? {}) } } : {}),
+    ...(base.captionSettings || extra.captionSettings
+      ? { captionSettings: { ...(base.captionSettings ?? {}), ...(extra.captionSettings ?? {}) } }
+      : {}),
+  };
+}
+
 function soundStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'sound' }>): FrameStepOutcome {
-  if (step.target === 'music') return failStep('unsupported_music');
+  if (step.target === 'music') {
+    if (step.remove) {
+      return okState({ ...state, docPatch: mergeDocPatch(state.docPatch, { removeMusic: true }) });
+    }
+    const musicVolume = step.muted
+      ? 0
+      : step.volume !== undefined
+        ? Math.round(clamp(step.volume, 0, 1) * 100) / 100
+        : MUSIC_UNMUTE_VOLUME;
+    return okState({ ...state, docPatch: mergeDocPatch(state.docPatch, { sound: { musicVolume } }) });
+  }
   const seq = state.sequence;
   let indices: number[];
   if (step.target === 'all_clips') {
@@ -266,6 +343,108 @@ function soundStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'so
     working = setClipAudio(working, idx, nextVolume, nextMuted);
   }
   return okState({ ...state, sequence: working });
+}
+
+function lookStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'look' }>): FrameStepOutcome {
+  if (step.preset === 'off') {
+    return okState({ ...state, docPatch: mergeDocPatch(state.docPatch, { clearLooks: true }) });
+  }
+  const lookId = mapPresetToLookId(step.preset);
+  const strength = step.strength !== undefined ? Math.round(clamp(step.strength, 0, 1) * 100) / 100 : 1;
+  const looks: Record<string, ClipLook> = {};
+  for (const clip of state.sequence.clips) {
+    looks[clip.id] = {
+      source: 'look',
+      lookId,
+      detail: LOOK_DETAILS[lookId],
+      strength,
+      skinProtect: 0.75,
+    };
+  }
+  return okState({ ...state, docPatch: mergeDocPatch(state.docPatch, { looks, clearLooks: false }) });
+}
+
+function captionAddStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'caption_add' }>): FrameStepOutcome {
+  const seq = state.sequence;
+  const total = totalFrames(seq);
+  if (total <= 0) return failStep('not_possible');
+  if (seq.captions.length >= MAX_COMPOSE_CAPTIONS) return failStep('not_possible');
+  const text = step.text.trim().slice(0, 80);
+  if (!text) return failStep('not_possible');
+  const fps = seq.fps;
+  let start = 0;
+  let end = Math.max(1, Math.min(total, secToFrames(step.seconds ?? 3, fps)));
+
+  if (step.where === 'start') {
+    start = 0;
+    end = Math.max(1, Math.min(total, secToFrames(step.seconds ?? 3, fps)));
+  } else if (step.where === 'end') {
+    const dur = Math.max(1, Math.min(total, secToFrames(step.seconds ?? 3, fps)));
+    end = total;
+    start = Math.max(0, total - dur);
+  } else if (step.where === 'whole') {
+    start = 0;
+    end = total;
+  } else if ('clip' in step.where) {
+    const idx = clipIndexOf(state, step.where.clip);
+    const span = idx >= 0 ? spansOf(seq)[idx] : undefined;
+    if (!span) return failStep('target_missing');
+    start = span.start;
+    end =
+      step.seconds !== undefined
+        ? Math.min(span.end, span.start + Math.max(1, secToFrames(step.seconds, fps)))
+        : span.end;
+  } else {
+    start = clamp(secToFrames(step.where.from, fps), 0, Math.max(0, total - 1));
+    end = clamp(secToFrames(step.where.to, fps), start + 1, total);
+  }
+  if (end <= start) return failStep('too_short');
+
+  const taken = new Set(seq.captions.map((c) => c.id));
+  const id = freshId((n) => `cap-${start}-${end}-${n}`, taken);
+  const nextCaption: FrameCaption = {
+    id,
+    text,
+    start,
+    end,
+    position: step.position ?? 'bottom',
+    size: step.size ?? 'md',
+  };
+  const captions = [...seq.captions, nextCaption].sort((a, b) => a.start - b.start);
+  return okState({ ...state, sequence: { ...seq, captions } });
+}
+
+function captionEditStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'caption_edit' }>): FrameStepOutcome {
+  const seq = state.sequence;
+  const idx = seq.captions.findIndex((c) => c.id === step.caption.captionId);
+  if (idx < 0) return failStep('target_missing');
+  const existing = seq.captions[idx]!;
+  const total = Math.max(existing.end, totalFrames(seq));
+  const start = step.from !== undefined ? clamp(secToFrames(step.from, seq.fps), 0, Math.max(0, total - 1)) : existing.start;
+  const end = step.to !== undefined ? clamp(secToFrames(step.to, seq.fps), start + 1, total) : Math.max(start + 1, existing.end);
+  const updated: FrameCaption = {
+    ...existing,
+    ...(step.text !== undefined ? { text: step.text.trim().slice(0, 80) || existing.text } : {}),
+    ...(step.position !== undefined ? { position: step.position } : {}),
+    ...(step.size !== undefined ? { size: step.size } : {}),
+    start,
+    end,
+  };
+  const captions = [...seq.captions];
+  captions[idx] = updated;
+  return okState({ ...state, sequence: { ...seq, captions } });
+}
+
+function captionRemoveStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'caption_remove' }>): FrameStepOutcome {
+  const seq = state.sequence;
+  if (step.caption === 'all') {
+    if (seq.captions.length === 0) return failStep('no_change');
+    return okState({ ...state, sequence: { ...seq, captions: [] } });
+  }
+  const targetId = step.caption.captionId;
+  const captions = seq.captions.filter((c) => c.id !== targetId);
+  if (captions.length === seq.captions.length) return failStep('target_missing');
+  return okState({ ...state, sequence: { ...seq, captions } });
 }
 
 function fitTotalStep(state: FrameApplyState, step: Extract<ResolvedStep, { do: 'fit_total' }>): FrameStepOutcome {
@@ -371,11 +550,13 @@ function applyOneStep(state: FrameApplyState, step: ResolvedStep): FrameStepOutc
     case 'even_pace':
       return evenPaceStep(state, step);
     case 'look':
-      return failStep('unsupported_color');
+      return lookStep(state, step);
     case 'caption_add':
+      return captionAddStep(state, step);
     case 'caption_edit':
+      return captionEditStep(state, step);
     case 'caption_remove':
-      return failStep('unsupported_captions');
+      return captionRemoveStep(state, step);
     default:
       return failStep('unmapped_step');
   }
@@ -407,7 +588,7 @@ export function applyResolvedStepsToSequence(
   options: AssistApplyOptions = {},
 ): AssistMapResult {
   if (steps.length === 0) return { ok: false, reason: 'no_change', sequence };
-  let state: FrameApplyState = { sequence, splits: new Map(), inherit: [], movedClipIds: [] };
+  let state: FrameApplyState = { sequence, splits: new Map(), inherit: [], movedClipIds: [], docPatch: {} };
   for (const step of steps) {
     const outcome = applyOneStep(state, step);
     if (!outcome.ok) return { ok: false, reason: outcome.reason, sequence };
@@ -418,7 +599,8 @@ export function applyResolvedStepsToSequence(
   if (hasFrameViolations(reconciled, sequence.fps)) {
     return { ok: false, reason: 'unmapped_step', sequence };
   }
-  if (sameSequence(reconciled, sequence)) {
+  const hasPatch = hasDocPatchChanges(state.docPatch);
+  if (sameSequence(reconciled, sequence) && !hasPatch) {
     return { ok: false, reason: 'no_change', sequence };
   }
   const affectsFilmLength = steps.some((step) => step.do === 'fit_total' || step.do === 'even_pace');
@@ -428,6 +610,7 @@ export function applyResolvedStepsToSequence(
     inherit: state.inherit,
     ...(state.movedClipIds.length > 0 ? { movedClipIds: state.movedClipIds } : {}),
     ...(affectsFilmLength ? { affectsFilmLength: true } : {}),
+    ...(hasPatch ? { docPatch: state.docPatch } : {}),
   };
 }
 
@@ -448,6 +631,7 @@ export function applyRulePatchesToSequence(
     return { ok: false, reason: 'no_change', sequence };
   }
   let working = sequence;
+  let docPatch: AssistDocPatch = {};
   const inherit: AssistInheritPair[] = [];
   const movedClipIds: string[] = [];
   for (const patch of patches) {
@@ -566,18 +750,99 @@ export function applyRulePatchesToSequence(
       case 'split_clip_cuts':
       case 'set_clip_cuts':
         return { ok: false, reason: 'unsupported_scene_split', sequence };
-      case 'set_color_grade':
-        return { ok: false, reason: 'unsupported_color', sequence };
-      case 'set_bgm_volume':
-      case 'remove_bgm':
+      case 'set_color_grade': {
+        if (!patch.enabled) {
+          docPatch = mergeDocPatch(docPatch, { clearLooks: true });
+          break;
+        }
+        const presetId = patch.presetId && typeof patch.presetId === 'string' ? mapPresetToLookId(patch.presetId) : 'brand';
+        const strength = patch.intensity !== undefined ? Math.round(clamp(patch.intensity, 0, 1) * 100) / 100 : 1;
+        const looks: Record<string, ClipLook> = {};
+        const targets =
+          patch.scope === 'selected_clip' && patch.clipId
+            ? working.clips.filter((c) => c.id === patch.clipId)
+            : working.clips;
+        for (const c of targets) {
+          looks[c.id] = {
+            source: 'look',
+            lookId: presetId,
+            detail: LOOK_DETAILS[presetId],
+            strength,
+            ...(patch.skinProtect !== undefined ? { skinProtect: clamp(patch.skinProtect, 0, 1) } : { skinProtect: 0.75 }),
+          };
+        }
+        docPatch = mergeDocPatch(docPatch, { looks, clearLooks: false });
+        break;
+      }
+      case 'set_bgm_volume': {
+        const vol = patch.muted ? 0 : Math.round(clamp(patch.volume, 0, 1) * 100) / 100;
+        docPatch = mergeDocPatch(docPatch, { sound: { musicVolume: vol } });
+        break;
+      }
+      case 'remove_bgm': {
+        docPatch = mergeDocPatch(docPatch, { removeMusic: true });
+        break;
+      }
       case 'add_sfx':
       case 'remove_sfx':
       case 'set_sfx_volume':
         return { ok: false, reason: 'unsupported_music', sequence };
-      case 'add_caption':
-      case 'update_caption':
-      case 'remove_caption':
-        return { ok: false, reason: 'unsupported_captions', sequence };
+      case 'add_caption': {
+        const { startSec: capStart, endSec: capEnd } = patch;
+        const where: Extract<ResolvedStep, { do: 'caption_add' }>['where'] =
+          patch.anchor === 'end'
+            ? 'end'
+            : patch.anchor === 'full'
+              ? 'whole'
+              : capStart !== undefined && capEnd !== undefined
+                ? { from: capStart, to: capEnd }
+                : 'start';
+        const outcome = captionAddStep(
+          { sequence: working, splits: new Map(), inherit, movedClipIds, docPatch },
+          {
+            do: 'caption_add',
+            text: patch.text,
+            where,
+            ...(patch.durationSec !== undefined ? { seconds: patch.durationSec } : {}),
+            ...(patch.position ? { position: patch.position } : {}),
+            ...(patch.size ? { size: patch.size } : {}),
+          },
+        );
+        if (!outcome.ok) return { ok: false, reason: outcome.reason, sequence };
+        working = outcome.state.sequence;
+        break;
+      }
+      case 'update_caption': {
+        const targetCap = working.captions[patch.captionIndex];
+        if (!targetCap) return { ok: false, reason: 'target_missing', sequence };
+        const { startSec: capStart, endSec: capEnd } = patch;
+        const outcome = captionEditStep(
+          { sequence: working, splits: new Map(), inherit, movedClipIds, docPatch },
+          {
+            do: 'caption_edit',
+            caption: { captionId: targetCap.id },
+            ...(patch.text !== undefined ? { text: patch.text } : {}),
+            ...(capStart !== undefined ? { from: capStart } : {}),
+            ...(capEnd !== undefined ? { to: capEnd } : {}),
+            ...(patch.position !== undefined ? { position: patch.position } : {}),
+            ...(patch.size !== undefined ? { size: patch.size } : {}),
+          },
+        );
+        if (!outcome.ok) return { ok: false, reason: outcome.reason, sequence };
+        working = outcome.state.sequence;
+        break;
+      }
+      case 'remove_caption': {
+        if (patch.captionIndex === 'all') {
+          if (working.captions.length === 0) return { ok: false, reason: 'no_change', sequence };
+          working = { ...working, captions: [] };
+        } else {
+          const targetCap = working.captions[patch.captionIndex];
+          if (!targetCap) return { ok: false, reason: 'target_missing', sequence };
+          working = { ...working, captions: working.captions.filter((c) => c.id !== targetCap.id) };
+        }
+        break;
+      }
       case 'set_clip_speed':
       case 'slip_clip':
       case 'set_clip_audio_offset':
@@ -593,7 +858,8 @@ export function applyRulePatchesToSequence(
   if (hasFrameViolations(reconciled, sequence.fps)) {
     return { ok: false, reason: 'unmapped_step', sequence };
   }
-  if (sameSequence(reconciled, sequence)) {
+  const hasPatch = hasDocPatchChanges(docPatch);
+  if (sameSequence(reconciled, sequence) && !hasPatch) {
     return { ok: false, reason: 'no_change', sequence };
   }
   return {
@@ -601,5 +867,6 @@ export function applyRulePatchesToSequence(
     sequence: working,
     inherit,
     ...(movedClipIds.length > 0 ? { movedClipIds } : {}),
+    ...(hasPatch ? { docPatch } : {}),
   };
 }

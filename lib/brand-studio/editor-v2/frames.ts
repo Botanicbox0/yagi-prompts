@@ -492,13 +492,31 @@ export function addCaption(seq: FrameSequence, caption: FrameCaption): FrameSequ
   return { ...seq, captions: [...seq.captions, { ...caption, text, start, end }] };
 }
 
-export function updateCaption(seq: FrameSequence, id: string, change: Partial<Pick<FrameCaption, 'text' | 'position' | 'size'>>): FrameSequence {
+export function updateCaption(
+  seq: FrameSequence,
+  id: string,
+  change: Partial<Pick<FrameCaption, 'text' | 'position' | 'size' | 'start' | 'end'>>,
+): FrameSequence {
   const target = seq.captions.find((caption) => caption.id === id);
   if (!target) return seq;
   const text = change.text === undefined ? target.text : change.text.trim().slice(0, 120);
   if (!text) return seq;
-  const next = { ...target, ...change, text };
-  if (next.text === target.text && next.position === target.position && next.size === target.size) return seq;
+  const total = filmFrames(seq);
+  const start = change.start === undefined ? target.start : clamp(Math.round(change.start), 0, Math.max(0, total - 1));
+  const end =
+    change.end === undefined
+      ? Math.max(start + 1, target.end)
+      : clamp(Math.round(change.end), start + 1, Math.max(start + 1, total));
+  const next = { ...target, ...change, text, start, end };
+  if (
+    next.text === target.text &&
+    next.position === target.position &&
+    next.size === target.size &&
+    next.start === target.start &&
+    next.end === target.end
+  ) {
+    return seq;
+  }
   return { ...seq, captions: seq.captions.map((caption) => (caption.id === id ? next : caption)) };
 }
 

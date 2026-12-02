@@ -7,7 +7,8 @@
  * in the other. Video only in V1: no stills, no audio files. Pure.
  */
 import type { ComposeClip } from '@/lib/brand-studio/compose/timeline';
-import type { StudioAssetView, StudioOutputView } from '@/lib/brand-studio/contracts';
+import type { StudioAssetRole, StudioAssetView, StudioJobView, StudioOutputView } from '@/lib/brand-studio/contracts';
+import { mergeTracks, musicTracks, soundStreamUrl, soundTracks, type SoundTrackView } from '@/lib/brand-studio/sound/library';
 import type { FrameSequence } from './frames';
 
 export interface EditorSource {
@@ -69,6 +70,129 @@ export function editorSources(
       }),
     );
   return [...fromOutputs, ...fromAssets].sort((a, b) => (a.createdAt === b.createdAt ? 0 : a.createdAt < b.createdAt ? 1 : -1));
+}
+
+export interface EditorReferenceImage {
+  key: string;
+  kind: 'asset' | 'output';
+  id: string;
+  label: string;
+  role: StudioAssetRole | null;
+  thumbUrl: string | null;
+  url: string;
+  createdAt: string;
+}
+
+/** Brand reference images (role-tagged brand materials first) and generated image outputs, newest first. */
+export function editorReferenceImages(
+  _organizationId: string,
+  assets: readonly StudioAssetView[],
+  outputs: ReadonlyArray<StudioOutputView & { label: string }>,
+): EditorReferenceImage[] {
+  const imageAssetIds = new Set<string>();
+  const fromAssets = assets
+    .filter((asset) => asset.kind === 'image' && Boolean(asset.url))
+    .map((asset): EditorReferenceImage => {
+      imageAssetIds.add(asset.id);
+      return {
+        key: `a:${asset.id}`,
+        kind: 'asset',
+        id: asset.id,
+        label: asset.name,
+        role: asset.role ?? null,
+        thumbUrl: asset.thumbUrl ?? asset.url,
+        url: asset.url,
+        createdAt: asset.createdAt,
+      };
+    });
+  const fromOutputs = outputs
+    .filter((output) => output.kind === 'image' && Boolean(output.url) && (!output.savedAssetId || !imageAssetIds.has(output.savedAssetId)))
+    .map(
+      (output): EditorReferenceImage => ({
+        key: `o:${output.id}`,
+        kind: 'output',
+        id: output.id,
+        label: output.label,
+        role: null,
+        thumbUrl: output.thumbUrl ?? output.url,
+        url: output.url,
+        createdAt: output.createdAt,
+      }),
+    );
+
+  return [...fromAssets, ...fromOutputs].sort((a, b) => {
+    const aTagged = a.role !== null ? 0 : 1;
+    const bTagged = b.role !== null ? 0 : 1;
+    if (aTagged !== bTagged) return aTagged - bTagged;
+    if (a.createdAt === b.createdAt) return 0;
+    return a.createdAt < b.createdAt ? 1 : -1;
+  });
+}
+
+export interface EditorAudioTrack {
+  key: string;
+  id: string;
+  kind: 'asset' | 'output';
+  assetId: string | null;
+  tab: 'music' | 'sfx';
+  label: string;
+  mood: string;
+  seconds: number | null;
+  srcUrl: string;
+  waveform: number[] | null;
+  createdAt: string;
+}
+
+function trackFromSoundView(track: SoundTrackView): EditorAudioTrack {
+  return {
+    key: track.key,
+    id: track.key,
+    kind: track.outputId ? 'output' : 'asset',
+    assetId: track.assetId,
+    tab: track.tab,
+    label: track.displayName ?? track.name,
+    mood: track.prompt?.trim().slice(0, 48) ?? '',
+    seconds: track.seconds,
+    srcUrl: track.streamUrl,
+    waveform: track.waveform ?? null,
+    createdAt: track.createdAt,
+  };
+}
+
+/** Organization music and sound effects merged from Sound Studio generated outputs and audio assets, newest first. */
+export function editorAudioTracks(
+  organizationId: string,
+  assets: readonly StudioAssetView[],
+  jobs: readonly StudioJobView[],
+): EditorAudioTrack[] {
+  const madeMusic = musicTracks(organizationId, jobs, []);
+  const fileTracks = soundTracks(organizationId, assets, []);
+  const merged = mergeTracks(madeMusic, fileTracks).map(trackFromSoundView);
+
+  const savedAssetIds = new Set(assets.map((a) => a.id));
+  const sfxOutputs: EditorAudioTrack[] = [];
+  for (const job of jobs) {
+    if (job.kind !== 'sound_effect' || job.status !== 'succeeded') continue;
+    for (const output of job.outputs) {
+      if (output.kind !== 'audio') continue;
+      if (output.savedAssetId && savedAssetIds.has(output.savedAssetId)) continue;
+      const key = `o:${output.id}`;
+      sfxOutputs.push({
+        key,
+        id: key,
+        kind: 'output',
+        assetId: output.savedAssetId,
+        tab: 'sfx',
+        label: job.prompt.trim().slice(0, 60) || output.createdAt.slice(0, 10),
+        mood: job.prompt.trim().slice(0, 48),
+        seconds: output.seconds,
+        srcUrl: soundStreamUrl(organizationId, output.id, 'output'),
+        waveform: output.waveform ?? null,
+        createdAt: job.createdAt,
+      });
+    }
+  }
+  return [...merged, ...sfxOutputs].sort((a, b) => (a.createdAt === b.createdAt ? 0 : a.createdAt < b.createdAt ? 1 : -1));
 }
 
 /**

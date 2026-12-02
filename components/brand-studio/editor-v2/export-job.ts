@@ -4,9 +4,10 @@
  * the export works on the film as it was when it started (the sequence is an immutable snapshot).
  */
 import type { ComposerProject } from '@/lib/brand-studio/compose/timeline';
+import type { CanvasSpec } from '@/lib/brand-studio/editor-v2/canvas';
 import { slowNotice, type ExportPath, type ExportPathOverride } from '@/lib/brand-studio/editor-v2/decode-plan';
 import { filmFrames, type FrameSequence } from '@/lib/brand-studio/editor-v2/frames';
-import type { Reframe } from '@/lib/brand-studio/editor-v2/model';
+import type { CaptionSettings, ClipLook, Reframe, SoundState, SpeechRegion } from '@/lib/brand-studio/editor-v2/model';
 import { ExportStop, exportFilm, type ExportProgress, type ExportSoundSource, type ExportStopReason, type ExportWarning, type SourcePath } from './export-film';
 import { recordExport } from './export-record';
 import { watchRefresh } from './screen-refresh';
@@ -59,7 +60,13 @@ export type ExportJob =
 export interface ExportRequest {
   sequence: FrameSequence;
   reframe: Readonly<Record<string, Reframe>>;
-  /** `current` on a real film: the current exporter's framing rule (lib/brand-studio/editor-v2/framing.ts). */
+  canvas?: CanvasSpec | null;
+  naturalFirst?: { width: number; height: number } | null;
+  looks?: Readonly<Record<string, ClipLook>>;
+  sound?: SoundState | null;
+  speechRegions?: readonly SpeechRegion[];
+  captionSettings?: CaptionSettings | null;
+  /** `current` when real film uses default framing; `reframe` when framing/cut controls apply. */
   framing: 'reframe' | 'current';
   extras: ComposerProject | null;
   burnCaptions: boolean;
@@ -219,7 +226,22 @@ export function startExport(request: ExportRequest): void {
     update(true);
   };
 
-  exportFilm({ sequence, extras: request.extras, reframe: request.reframe, framing: request.framing, burnCaptions: request.burnCaptions, path: request.path ?? null, onProgress, signal: own.signal }).then(
+  exportFilm({
+    sequence,
+    extras: request.extras,
+    reframe: request.reframe,
+    ...(request.canvas !== undefined ? { canvas: request.canvas } : {}),
+    ...(request.naturalFirst !== undefined ? { naturalFirst: request.naturalFirst } : {}),
+    ...(request.looks !== undefined ? { looks: request.looks } : {}),
+    ...(request.sound !== undefined ? { sound: request.sound } : {}),
+    ...(request.speechRegions !== undefined ? { speechRegions: request.speechRegions } : {}),
+    ...(request.captionSettings !== undefined ? { captionSettings: request.captionSettings } : {}),
+    framing: request.framing,
+    burnCaptions: request.burnCaptions,
+    path: request.path ?? null,
+    onProgress,
+    signal: own.signal,
+  }).then(
     (result) => {
       stopWatching();
       if (controller !== own) return;
