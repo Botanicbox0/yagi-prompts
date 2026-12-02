@@ -70,7 +70,7 @@ export const makerRecipeStudioEn = {
     hint: 'Clean cinema framing, balanced audio volume, and safe-zone animated captions.',
     enableLabel: 'Apply studio video finishing on every customer render',
     letterboxLabel: 'Pure OLED black letterbox padding when fitting aspect ratios',
-    letterboxHint: 'Keeps 9:16 exports clean with true #000000 bars instead of blurred edges.',
+    letterboxHint: 'Keeps 9:16 exports clean with deep solid black bars instead of blurred edges.',
     loudnessLabel: 'Sound level target',
     loudnessKeep: 'Keep original sound level',
     loudnessMusic: 'Music & Reels impact mix',
@@ -194,7 +194,7 @@ export const makerRecipeStudioKo: typeof makerRecipeStudioEn = {
   bgmStartLabel: '음악 시작 위치(초)',
   bgmHint: '위 레퍼런스에 MP3·WAV·M4A·AAC 음원을 올리면 멀티 클립 완성본에 맞춰 자연스럽게 믹싱됩니다.',
   moreOptions: '고급 설정',
-  publishedBanner: '현재 공개 중인 템플릿입니다 · 수정 후 반영하면 즉시 live 페이지에 적용됩니다',
+  publishedBanner: '현재 공개 중인 템플릿입니다 · 수정 후 반영하면 즉시 실제 공개 페이지에 적용됩니다',
   publishedLiveLink: '공개 중인 페이지 보기',
   publishedRightsPrechecked: '최초 공개 시 동의한 권리 확인이 유지됩니다. 수정 내용을 확인한 뒤 반영하세요.',
   postProcess: {

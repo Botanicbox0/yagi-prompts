@@ -290,9 +290,20 @@ describe('Creator Format Studio (Phase 1 + Phase 2)', () => {
       ),
     ).rejects.toThrow('not_found');
 
-    // Accepted format cannot delete an in-use reference OR the example asset, but CAN delete an unused extra reference.
+    // Accepted format cannot delete an in-use reference OR the example asset, AND cannot delete an old asset still needed by an active snapshotted job.
     await expect(makerAction(deps(), maker, { action: 'deleteFile', id, file: refImg.id }, open)).rejects.toThrow('conflict');
     await expect(makerAction(deps(), maker, { action: 'deleteFile', id, file: example.id }, open)).rejects.toThrow('conflict');
+    const snapJobId = randomUUID();
+    await h.sql.query(
+      "insert into render_jobs (id, user_id, template_id, template_slug, medium, engine, aspect, status) values ($1, $2, $3, $4, 'image', 'gpt-image-2', '4:5', 'running')",
+      [snapJobId, customer.userId, templateId, published.slug],
+    );
+    await h.sql.query(
+      "insert into render_job_recipes (render_id, purpose, format_id, recipe) values ($1, 'customer', null, $2::jsonb)",
+      [snapJobId, JSON.stringify({ version: 2, slots: { selfie: { kind: 'image', source: 'user', required: true }, ref2: { kind: 'image', source: 'creator', asset: extraUnused.id } }, steps: [{ id: 'step1', kind: 'image', engine: 'gpt-image-2', inputs: ['selfie', 'ref2'], prompt: 'Snap {{selfie}} {{ref2}}', params: { aspect: '4:5' } }], output: { from: 'step1' } })],
+    );
+    await expect(makerAction(deps(), maker, { action: 'deleteFile', id, file: extraUnused.id }, open)).rejects.toThrow('conflict');
+    await h.sql.query("update render_jobs set status='failed', error_code='fixture', finished_at=now() where id=$1", [snapJobId]);
     await makerAction(deps(), maker, { action: 'deleteFile', id, file: extraUnused.id }, open);
 
     // Owner updates published format cleanly.

@@ -407,12 +407,21 @@ export async function makerAction(
         );
         demand(targetRows[0]?.role !== 'example', 'conflict');
         const parsedRecipe = parseRecipe(row.recipe_v2);
-        if (parsedRecipe.ok) {
-          const inUse = Object.values(parsedRecipe.recipe.slots).some(
-            (slot) => slot.source === 'creator' && slot.asset === input.file,
-          );
-          demand(!inUse, 'conflict');
-        }
+        demand(parsedRecipe.ok, 'conflict');
+        const inUse = Object.values(parsedRecipe.recipe.slots).some(
+          (slot) => slot.source === 'creator' && slot.asset === input.file,
+        );
+        demand(!inUse, 'conflict');
+        const activeSnap = await tx.query<{ n: number }>(
+          `select count(*)::int as n
+             from render_job_recipes r
+             join render_jobs j on j.id = r.render_id
+            where (r.format_id = $1 or ($2::uuid is not null and j.template_id = $2::uuid))
+              and j.status in ('held', 'queued', 'running')
+              and r.recipe::text like '%' || $3 || '%'`,
+          [input.id, row.template_id ?? null, input.file],
+        );
+        demand((activeSnap.rows[0]?.n ?? 0) === 0, 'conflict');
       }
       const removed =
         (await deleteMakerFiles(tx, deps.store, input.id, 'reference', input.file)) +
@@ -637,6 +646,8 @@ export async function makerAction(
           } catch {
             /* Pre-0088 schemas lack keyframes column. */
           }
+        } else {
+          await tx.query('update prompt_items set keyframes=null where id=$1', [templateId]).catch(() => undefined);
         }
       } finally {
         await tx.query('select set_config($1, $2, true)', [FORMAT_REVISION_SETTING, '']);

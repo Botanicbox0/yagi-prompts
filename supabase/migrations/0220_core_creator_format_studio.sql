@@ -88,6 +88,7 @@ begin
            or (
              a.action = 'maker.updatePublished'
              and a.actor_id = f.user_id
+             and c.active = true
            )
          )
          and (
