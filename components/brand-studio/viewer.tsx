@@ -24,6 +24,7 @@ import { errorLine, fill, runFailedLine, type StudioCopy, type StudioLocale } fr
 import { qualityOf, regionCredits, regionInstructionForForm, regionProblem, type RegionProblem } from "./dock-model";
 import { CopyButton, promptToCopy, sentPromptCopyable } from "./copy-prompt";
 import { CompareSlider } from "./gallery/compare";
+import { downloadStudioFile, studioDownloadFilename, studioDownloadHref } from "./gallery/download";
 import { ModelCompare, canCompareModels, compareEntries, siblingOutput } from "./gallery/model-compare";
 import { RegionForm } from "./gallery/region-form";
 import { StudioIcon, type StudioIconName } from "./icons";
@@ -668,6 +669,14 @@ function ViewerContent({
   }
 
   const output = item.type === "output" ? item.output : null;
+  const downloadTarget = {
+    id: file.id,
+    url: file.url,
+    kind: file.kind,
+    name: item.type === "asset" ? item.asset.name : null,
+  } as const;
+  const downloadFilename = studioDownloadFilename(downloadTarget);
+  const downloadHref = studioDownloadHref(file.url, downloadFilename);
   const tiles: Array<{ name: string; icon: StudioIconName; label: string; hint?: string; run(): void; show: boolean }> = [
     {
       name: "region",
@@ -743,7 +752,23 @@ function ViewerContent({
             {v.copyImage}
           </button>
         )}
-        <a className="bs-btn" data-variant="ghost" data-size="sm" href={file.url} download target="_blank" rel="noopener noreferrer" data-action="download">
+        <a
+          className="bs-btn"
+          data-variant="ghost"
+          data-size="sm"
+          href={downloadHref}
+          download={downloadFilename}
+          rel="noopener noreferrer"
+          data-action="download"
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            const anchor = event.currentTarget;
+            if (anchor.getAttribute("aria-busy") === "true") return;
+            anchor.setAttribute("aria-busy", "true");
+            void downloadStudioFile(downloadTarget).finally(() => anchor.removeAttribute("aria-busy"));
+          }}
+        >
           <StudioIcon name="download" />
           {v.download}
         </a>

@@ -46,6 +46,7 @@ import {
   type ReviewVersion,
 } from "@/lib/brand-studio/review-contracts";
 import { corsMediaUrl } from "@/lib/brand-studio/cors-media-url";
+import { studioDownloadHref, studioImageProxyUrl } from "../gallery/download";
 import type { studioReviewEn } from "@/messages/studio-review";
 import type { adminConsoleEn } from "@/messages/admin-console";
 import { composerHolds } from "./auto-refresh";
@@ -435,11 +436,15 @@ export function reviewDownloadName(title: string, version: number | null | undef
   return `${base}${version ? `-v${version}` : ""}${ext}`;
 }
 
-/** Same-origin files save straight from the link; a file on the media domain is fetched (CORS) and saved as a blob. */
+/** Same-origin files save straight from the link; studio images use the same-origin proxy, else CORS blob download. */
 async function saveMedia(url: string, filename: string): Promise<void> {
-  const response = await fetch(corsMediaUrl(url), { credentials: "omit" });
-  if (!response.ok) throw new Error(`download ${response.status}`);
-  const blob = await response.blob();
+  const proxy = studioImageProxyUrl(url);
+  const response = proxy
+    ? await fetch(proxy, { credentials: "same-origin" }).catch(() => null)
+    : null;
+  const resolved = response?.ok ? response : await fetch(corsMediaUrl(url), { credentials: "omit" });
+  if (!resolved.ok) throw new Error(`download ${resolved.status}`);
+  const blob = await resolved.blob();
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = objectUrl;
@@ -1213,12 +1218,25 @@ export function ReviewStage({
 
   function startDownload() {
     if (!downloadUrl) return;
-    if (downloadName && isCrossOrigin(downloadUrl)) {
-      saveMedia(downloadUrl, downloadName).catch(() => window.open(downloadUrl, "_blank", "noopener"));
+    const proxy = studioImageProxyUrl(downloadUrl);
+    if (downloadName && (proxy || isCrossOrigin(downloadUrl))) {
+      saveMedia(downloadUrl, downloadName).catch(() => {
+        if (proxy) {
+          const a = document.createElement("a");
+          a.href = studioDownloadHref(downloadUrl, downloadName);
+          a.download = downloadName;
+          a.rel = "noreferrer";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          return;
+        }
+        window.open(downloadUrl, "_blank", "noopener");
+      });
       return;
     }
     const a = document.createElement("a");
-    a.href = downloadUrl;
+    a.href = studioDownloadHref(downloadUrl, downloadName);
     a.download = downloadName ?? "";
     a.rel = "noreferrer";
     document.body.appendChild(a);
@@ -1250,12 +1268,12 @@ export function ReviewStage({
         <a
           key={key}
           className="bsv-ghost"
-          href={downloadUrl}
+          href={studioDownloadHref(downloadUrl, downloadName)}
           download={downloadName ?? true}
           rel="noreferrer"
           onClick={(event) => {
-            // `download` is ignored on another origin (the media domain): fetch the file and save it under its name.
-            if (!downloadName || !isCrossOrigin(downloadUrl)) return;
+            // `download` is ignored on another origin (the media domain): fetch the file via same-origin proxy/CORS and save it under its name.
+            if (!downloadName || (!studioImageProxyUrl(downloadUrl) && !isCrossOrigin(downloadUrl))) return;
             event.preventDefault();
             startDownload();
           }}

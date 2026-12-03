@@ -52,6 +52,7 @@ import { ClosedAllowanceBanner } from "../closed-allowance-banner";
 import { EXAMPLES, jobsFor } from "../board";
 import { errorLine, fill as interpolate, studioUploadErrorLine, type StudioCopy, type StudioLocale } from "../copy";
 import { AllowanceLine, Dock } from "../dock";
+import { downloadStudioFile } from "../gallery/download";
 import {
   DRAFT_RESOLUTION,
   dockControls,
@@ -1916,7 +1917,7 @@ export function VideoStudioWorkspace({
         if (railHeight === "full") setRailHeight("compact");
         return focusPrompt();
       case "download":
-        return void window.open(output.url, "_blank", "noopener,noreferrer");
+        return void downloadStudioFile(output);
       default:
         void item;
     }

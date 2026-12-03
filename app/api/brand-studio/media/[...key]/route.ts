@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { brandStudioV2Open } from '@/lib/flags';
-import { createStudioMediaStore, isStudioMediaKey, mimeForStudioKey } from '@/lib/brand-studio/media-store';
+import {
+  createStudioMediaStore,
+  isStudioMediaKey,
+  mimeForStudioKey,
+  studioMediaAttachmentHeader,
+} from '@/lib/brand-studio/media-store';
 import { STUDIO_HEADERS } from '@/lib/brand-studio/http';
 
 /**
@@ -27,7 +32,15 @@ async function serve(request: NextRequest, context: Context, head: boolean) {
   } catch {
     return missing();
   }
-  const headers = { ...STUDIO_HEADERS, 'Content-Type': mimeForStudioKey(key), 'Accept-Ranges': 'bytes', 'Content-Security-Policy': "sandbox; default-src 'none'" };
+  const headers: Record<string, string> = {
+    ...STUDIO_HEADERS,
+    'Content-Type': mimeForStudioKey(key),
+    'Accept-Ranges': 'bytes',
+    'Content-Security-Policy': "sandbox; default-src 'none'",
+  };
+  if (request.nextUrl.searchParams.get('download') === '1') {
+    headers['Content-Disposition'] = studioMediaAttachmentHeader(key, request.nextUrl.searchParams.get('name'));
+  }
   const total = bytes.byteLength;
   const range = /^bytes=(\d*)-(\d*)$/i.exec(request.headers.get('range')?.trim() ?? '');
   if (range && (range[1] || range[2])) {
