@@ -67,6 +67,37 @@ export function mimeForStudioKey(key: string): string {
   return MIMES[ext] ?? 'application/octet-stream';
 }
 
+/**
+ * Formats `Content-Disposition: attachment` for a studio object key, preserving any sanitized
+ * customer filename stem while always enforcing the validated real file extension from `key`.
+ */
+export function studioMediaAttachmentHeader(key: string, requestedName?: string | null): string {
+  assertKey(key);
+  const ext = /\.([a-z0-9]+)$/i.exec(key)?.[1]?.toLowerCase() ?? 'bin';
+  const fallbackStem = `twings-${key.slice(3, 11)}`;
+  const rawSegment = (requestedName ?? '').split(/[/\\]/).pop() ?? '';
+  const cleanedStem = rawSegment
+    .normalize('NFC')
+    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*;]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+|\.+$/g, '')
+    .replace(/\.[a-z0-9]{1,5}$/i, '')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
+    .slice(0, 80)
+    .trim();
+  const stem = cleanedStem || fallbackStem;
+  const unicodeFilename = `${stem}.${ext}`;
+  const asciiStem = stem
+    .replace(/[^A-Za-z0-9._ -]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+|\.+$/g, '');
+  const asciiFilename = `${asciiStem || fallbackStem}.${ext}`;
+  return `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(unicodeFilename)}`;
+}
+
 function assertKey(key: string): void {
   if (!isStudioMediaKey(key)) throw new Error('studio media: illegal key');
 }
