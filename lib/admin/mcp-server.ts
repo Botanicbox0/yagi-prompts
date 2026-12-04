@@ -50,7 +50,8 @@ import {
 } from '@/lib/renders/studio-references';
 import {
   PostProcessSpecSchema,
-  validatePostProcessSpec,
+  collectPostProcessAssetIds,
+  validatePostProcessSpecAssets,
   type PostProcessSpec,
 } from '@/lib/renders/post-process-contract';
 import {
@@ -101,9 +102,12 @@ export const ADMIN_SOTA_GUIDELINES_TEXT = `# TWINGS Admin Template Authoring SOT
 ${TEMPLATE_STYLING_DEFAULT_BLOCK}
 \`\`\`
 
-4. **Post-Processing Overlays (\`postProcessSpec\`)**:
-   - Logo overlays require an image asset with \`role = 'logo'\` (transparent PNG/WEBP <= 4MB).
-   - Subtitles automatically snap inside the 9:16 Reels/Shorts safe zone (\`x ∈ [130, 950]\`, \`y ∈ [250, 1440]\` on 1080x1920) on pure OLED \`#000000\` backgrounds.
+4. **Post-Processing Overlays, Audio & Customer Variables (\`postProcessSpec\`)**:
+   - \`logo\`: transparent PNG/WEBP asset (\`role = 'logo'\`, <= 4MB).
+   - \`overlays[]\`: up to 16 layered PNG/WEBP overlays (top-to-bottom order), supporting \`position: 'full_frame'\` (1080x1920 pixel-aligned UI/graphic plates) or safe-zone anchors / \`'custom'\` (\`x\`, \`y\` in \`0..1\`) with \`widthPct\`, \`opacity\`, and \`startSec\`..\`endSec\` windows.
+   - \`audio\`: optional audio asset (\`kind = 'audio'\`) with \`mode: 'replace' | 'mix'\`, \`volume\`, \`sourceVolume\`, and \`startSec\`.
+   - \`userInputs[]\`: up to 6 customer text inputs (\`key\`, \`labelKo\`, \`labelEn\`, \`placeholderKo\`, \`placeholderEn\`, \`required\`, \`maxLength\`). Reference \`{{key}}\` in \`subtitles[].text\` to composite dynamic Korean/English text into crisp transparent PNGs (works even on 15k-char \`editsClosed\` templates).
+   - Subtitles automatically snap inside the 9:16 Reels/Shorts safe zone (\`x ∈ [130, 950]\`, \`y ∈ [250, 1440]\` on 1080x1920) on pure OLED \`#000000\` backgrounds, or use \`position: 'custom'\` with explicit \`x\`, \`y\`, \`widthPct\`, \`fontSize\`, \`color\`, and \`backgroundColor\`.
 
 5. **Draft Safety Rail**:
    - MCP tools create or edit \`pending\` drafts only. Final publishing & pricing confirmation happens on https://admin.twings.app/admin/prompts.
@@ -194,7 +198,7 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
   {
     name: 'admin_create_template_draft',
     description:
-      'Create a new pending template draft (status="pending") with validated prompt, fixed reference attachments, and optional logo/subtitle postProcessSpec.',
+      'Create a new pending template draft (status="pending") with validated prompt, fixed reference attachments, and optional postProcessSpec (PNG overlays, audio replace/mix, {{var}} customer-input subtitles).',
     inputSchema: {
       type: 'object',
       required: ['title', 'titleKo', 'promptText'],
@@ -348,11 +352,9 @@ async function validatePostProcessInput(
     return { ok: false, message: `postProcessSpec.${first?.path.join('.') || 'root'}: ${first?.message ?? 'invalid'}` };
   }
   const spec = parsed.data;
-  let logoAsset: { id: string; kind: StudioRefKind; containsPerson?: boolean } | null = null;
-  if (spec.logo) {
-    logoAsset = await loadStudioReferenceById(sql, spec.logo.assetId);
-  }
-  const checked = validatePostProcessSpec(spec, logoAsset);
+  const assetIds = collectPostProcessAssetIds(spec);
+  const assetsMap = assetIds.length > 0 ? await loadStudioReferencesByIds(sql, assetIds) : new Map();
+  const checked = validatePostProcessSpecAssets(spec, assetsMap);
   if (!checked.ok) return { ok: false, message: checked.detail };
   return { ok: true, spec };
 }

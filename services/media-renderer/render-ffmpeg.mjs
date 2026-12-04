@@ -23,6 +23,8 @@ const ASPECT_DIMENSIONS_1080 = {
   '9:16': { width: 1080, height: 1920 },
   '16:9': { width: 1920, height: 1080 },
   '4:5': { width: 1080, height: 1350 },
+  '4:3': { width: 1440, height: 1080 },
+  '3:4': { width: 1080, height: 1440 },
   '1:1': { width: 1080, height: 1080 },
 };
 
@@ -30,6 +32,8 @@ const ASPECT_DIMENSIONS_720 = {
   '9:16': { width: 720, height: 1280 },
   '16:9': { width: 1280, height: 720 },
   '4:5': { width: 720, height: 900 },
+  '4:3': { width: 960, height: 720 },
+  '3:4': { width: 720, height: 960 },
   '1:1': { width: 720, height: 720 },
 };
 
@@ -85,6 +89,14 @@ function escapeFilterValue(value) {
 }
 
 function logoOverlayCoords(logo, width, height) {
+  if (logo.position === 'full_frame') {
+    return { x: '0', y: '0' };
+  }
+  if (logo.position === 'custom') {
+    const cx = Math.round(width * Math.max(0, Math.min(1, logo.x ?? 0.5)));
+    const cy = Math.round(height * Math.max(0, Math.min(1, logo.y ?? 0.5)));
+    return { x: `${cx}-overlay_w/2`, y: `${cy}-overlay_h/2` };
+  }
   const safe = computeSafeZone(width, height);
   const padY = Math.round(height * 0.025);
   switch (logo.position) {
@@ -108,33 +120,44 @@ function subtitleDrawtextExpr(item, textFilePath, width, height) {
   const safe = computeSafeZone(width, height);
   const scaleFactor = Math.max(0.5, Math.min(1.5, Math.min(width, height) / 1080));
   const sizeBase =
-    item.style === 'kinetic_bold'
-      ? 54
-      : item.style === 'editorial_serif'
-        ? 44
-        : item.style === 'pill_caption'
-          ? 40
-          : 44;
+    typeof item.fontSize === 'number' && Number.isFinite(item.fontSize)
+      ? item.fontSize
+      : item.style === 'kinetic_bold'
+        ? 54
+        : item.style === 'editorial_serif'
+          ? 44
+          : item.style === 'pill_caption'
+            ? 40
+            : 44;
   const fontsize = Math.round(sizeBase * scaleFactor);
+  const posX =
+    item.position === 'custom' && typeof item.x === 'number'
+      ? `${Math.round(width * Math.max(0, Math.min(1, item.x)))}-text_w/2`
+      : `(w-text_w)/2`;
   const posY =
-    item.position === 'safe_top'
-      ? `${safe.top + Math.round(fontsize * 0.6)}`
-      : item.position === 'center'
-        ? `(h-text_h)/2`
-        : `${safe.bottom - Math.round(fontsize * 2.2)}`;
+    item.position === 'custom' && typeof item.y === 'number'
+      ? `${Math.round(height * Math.max(0, Math.min(1, item.y)))}-text_h/2`
+      : item.position === 'safe_top'
+        ? `${safe.top + Math.round(fontsize * 0.6)}`
+        : item.position === 'center'
+          ? `(h-text_h)/2`
+          : `${safe.bottom - Math.round(fontsize * 2.2)}`;
 
   const fontFile = process.env.TWINGS_FONT_PATH?.trim();
+  const fontColor = /^#[0-9a-fA-F]{6}$/.test(item.color || '') ? item.color : 'white';
   const parts = [
     ...(fontFile ? [`fontfile='${escapeFilterValue(fontFile)}'`] : []),
     `textfile='${escapeFilterValue(textFilePath)}'`,
     `fontsize=${fontsize}`,
-    `fontcolor=white`,
-    `x=(w-text_w)/2`,
+    `fontcolor=${fontColor}`,
+    `x=${posX}`,
     `y=${posY}`,
     `enable='between(t,${item.startSec.toFixed(2)},${item.endSec.toFixed(2)})'`,
   ];
 
-  if (item.style === 'pill_caption') {
+  if (item.backgroundColor && /^#[0-9a-fA-F]{6}$/.test(item.backgroundColor)) {
+    parts.push(`box=1`, `boxcolor=${item.backgroundColor}@0.85`, `boxborderw=18`);
+  } else if (item.style === 'pill_caption') {
     parts.push(`box=1`, `boxcolor=black@0.72`, `boxborderw=18`);
   } else {
     parts.push(`shadowcolor=black@0.78`, `shadowx=0`, `shadowy=3`);
@@ -153,6 +176,19 @@ export function buildLoudnessFilter(audioLoudness) {
   return null;
 }
 
+function overlayTimingWindow(overlay, durationSec) {
+  if (overlay.timing === 'ending') {
+    const endingDur = Math.min(durationSec, Math.max(0.5, overlay.endingSeconds ?? 2.5));
+    return { startT: Math.max(0, durationSec - endingDur), endT: durationSec };
+  }
+  if (overlay.timing === 'custom') {
+    const startT = Math.max(0, overlay.startSec ?? 0);
+    const endT = overlay.endSec !== undefined ? Math.min(durationSec, overlay.endSec) : durationSec;
+    return { startT, endT: Math.max(startT + 0.05, endT) };
+  }
+  return { startT: 0, endT: durationSec };
+}
+
 /**
  * Builds deterministic argv for `ffmpeg` post-processing without shell interpolation.
  */
@@ -160,6 +196,8 @@ export function buildPostProcessFfmpegArgs(options) {
   const {
     sourcePath,
     logoPath,
+    overlayItems = [],
+    audioTrack = null,
     motionOverlayPath,
     outputPath,
     spec,
@@ -174,6 +212,15 @@ export function buildPostProcessFfmpegArgs(options) {
   let nextIdx = 1;
   let logoIdx = null;
   let motionIdx = null;
+  let audioIdx = null;
+  const overlayInputs = [];
+
+  for (const ov of overlayItems) {
+    if (!ov?.path) continue;
+    const inputIdx = nextIdx++;
+    args.push('-loop', '1', '-t', String(durationSec), '-i', ov.path);
+    overlayInputs.push({ inputIdx, item: ov.spec });
+  }
 
   if (spec.logo && logoPath) {
     logoIdx = nextIdx++;
@@ -182,6 +229,12 @@ export function buildPostProcessFfmpegArgs(options) {
   if (motionOverlayPath) {
     motionIdx = nextIdx++;
     args.push('-i', motionOverlayPath);
+  }
+  if (audioTrack?.path) {
+    const startSec = Number.isFinite(Number(audioTrack.startSec)) && Number(audioTrack.startSec) > 0 ? Number(audioTrack.startSec) : 0;
+    if (startSec > 0) args.push('-ss', String(startSec));
+    args.push('-stream_loop', '-1', '-t', String(durationSec), '-i', audioTrack.path);
+    audioIdx = nextIdx++;
   }
 
   const filterChains = [];
@@ -195,6 +248,30 @@ export function buildPostProcessFfmpegArgs(options) {
     currentVideo = 'v_base';
   }
 
+  for (let i = 0; i < overlayInputs.length; i += 1) {
+    const { inputIdx, item } = overlayInputs[i];
+    const isFull = item.position === 'full_frame';
+    const targetW = isFull ? width : Math.max(24, Math.round((width * (item.widthPct ?? 100)) / 100));
+    const opacity = Math.max(0.05, Math.min(1, item.opacity ?? 1));
+    const { startT, endT } = overlayTimingWindow(item, durationSec);
+    const fadeIn = Math.max(0, Math.min(2, item.fadeInSec ?? 0));
+    const scaleExpr = isFull
+      ? `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
+      : `scale=${targetW}:-1:flags=lanczos`;
+    const pipe = [
+      `[${inputIdx}:v]format=rgba`,
+      scaleExpr,
+      `colorchannelmixer=aa=${opacity.toFixed(2)}`,
+      ...(fadeIn > 0 ? [`fade=t=in:st=${startT.toFixed(2)}:d=${fadeIn.toFixed(2)}:alpha=1`] : []),
+    ].join(',');
+    filterChains.push(`${pipe}[v_ov_${i}]`);
+    const { x, y } = logoOverlayCoords(item, width, height);
+    filterChains.push(
+      `[${currentVideo}][v_ov_${i}]overlay=x=${x}:y=${y}:enable='between(t,${startT.toFixed(2)},${endT.toFixed(2)})'[v_oved_${i}]`,
+    );
+    currentVideo = `v_oved_${i}`;
+  }
+
   if (motionIdx !== null) {
     filterChains.push(`[${currentVideo}][${motionIdx}:v]overlay=0:0:shortest=1[v_motion]`);
     currentVideo = 'v_motion';
@@ -203,16 +280,7 @@ export function buildPostProcessFfmpegArgs(options) {
   if (logoIdx !== null && spec.logo) {
     const targetLogoW = Math.max(24, Math.round((width * (spec.logo.widthPct ?? 18)) / 100));
     const opacity = Math.max(0.1, Math.min(1, spec.logo.opacity ?? 0.92));
-    let startT = 0;
-    let endT = durationSec;
-    if (spec.logo.timing === 'ending') {
-      const endingDur = Math.min(durationSec, Math.max(0.5, spec.logo.endingSeconds ?? 2.5));
-      startT = Math.max(0, durationSec - endingDur);
-      endT = durationSec;
-    } else if (spec.logo.timing === 'custom') {
-      startT = Math.max(0, spec.logo.startSec ?? 0);
-      endT = spec.logo.endSec !== undefined ? Math.min(durationSec, spec.logo.endSec) : durationSec;
-    }
+    const { startT, endT } = overlayTimingWindow(spec.logo, durationSec);
     const fadeIn = Math.max(0, Math.min(2, spec.logo.fadeInSec ?? 0.35));
     const logoPipe = [
       `[${logoIdx}:v]format=rgba`,
@@ -237,8 +305,24 @@ export function buildPostProcessFfmpegArgs(options) {
   }
 
   let audioMap = null;
-  const loud = hasAudio ? buildLoudnessFilter(spec.audioLoudness) : null;
-  if (hasAudio && loud) {
+  const loud = buildLoudnessFilter(spec.audioLoudness);
+  if (audioIdx !== null) {
+    const bgmVol = Math.max(0, Math.min(1, audioTrack.volume ?? 1));
+    filterChains.push(`[${audioIdx}:a]aresample=48000,volume=${bgmVol.toFixed(2)}[a_bgm]`);
+    let mixedLabel = 'a_bgm';
+    if (audioTrack.mode === 'mix' && hasAudio) {
+      const srcVol = Math.max(0, Math.min(1, audioTrack.sourceVolume ?? 0.35));
+      filterChains.push(`[0:a]aresample=48000,volume=${srcVol.toFixed(2)}[a_src]`);
+      filterChains.push(`[a_src][a_bgm]amix=inputs=2:duration=first:dropout_transition=2[a_mix]`);
+      mixedLabel = 'a_mix';
+    }
+    if (loud) {
+      filterChains.push(`[${mixedLabel}]${loud}[a_out]`);
+      audioMap = '[a_out]';
+    } else {
+      audioMap = `[${mixedLabel}]`;
+    }
+  } else if (hasAudio && loud) {
     filterChains.push(`[0:a]${loud}[a_out]`);
     audioMap = '[a_out]';
   } else if (hasAudio) {

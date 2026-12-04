@@ -676,7 +676,10 @@ export async function runComposeOperation(
     const totalSec = Math.max(
       1,
       Math.ceil(
-        resolved.clips.reduce((acc, c) => acc + Math.max(0.1, c.trimEndSec - c.trimStartSec), 0) || 5,
+        resolved.clips.reduce(
+          (acc, c) => acc + Math.max(0.1, (c.trimEndSec ?? c.trimStartSec + 5) - c.trimStartSec),
+          0,
+        ) || 5,
       ),
     );
 

@@ -66,14 +66,14 @@ import {
   type FixedReferenceBindingInput,
 } from '@/lib/renders/studio-reference-contract';
 import {
-  loadStudioReferenceById,
   loadStudioReferencesByIds,
   replacePromptReferences,
   studioReferencesSchemaReady,
 } from '@/lib/renders/studio-references';
 import {
+  collectPostProcessAssetIds,
   parsePostProcessSpecJson,
-  validatePostProcessSpec,
+  validatePostProcessSpecAssets,
   type PostProcessSpec,
 } from '@/lib/renders/post-process-contract';
 import { hasLinkedPlatformFormat, resolveCompanyMaker } from '@/lib/makers/company';
@@ -380,11 +380,12 @@ async function validatePostProcessForPrompt(
     return { ok: true, spec: undefined };
   }
 
-  let logoAsset = null;
-  if (spec.enabled && spec.logo) {
-    logoAsset = await loadStudioReferenceById(ctx.sql, spec.logo.assetId);
-  }
-  const checked = validatePostProcessSpec(spec, logoAsset);
+  const assetIds = collectPostProcessAssetIds(spec);
+  const assetsMap =
+    spec.enabled && assetIds.length > 0
+      ? await loadStudioReferencesByIds(ctx.sql, assetIds)
+      : new Map();
+  const checked = validatePostProcessSpecAssets(spec, assetsMap);
   if (!checked.ok) return { ok: false, detail: checked.detail };
   return { ok: true, spec };
 }

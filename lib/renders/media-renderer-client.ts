@@ -22,7 +22,7 @@ export interface MotionRenderClipInput {
   id: string;
   url: string;
   trimStartSec: number;
-  trimEndSec: number;
+  trimEndSec?: number;
   volume: number;
   muted: boolean;
   speed?: number;

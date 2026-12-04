@@ -19,6 +19,10 @@ import { templateCardStyling } from '@/lib/template-director/compile-prompts';
 import { templateEditRoom, templateEditsClosed } from '@/lib/prompts/prompt-length';
 import { templateLookOpen } from '@/lib/flags';
 import type { TemplateLook } from '@/lib/template-look/look';
+import {
+  projectPublicPostProcessInputs,
+  type PublicPostProcessInput,
+} from '@/lib/renders/post-process-contract';
 
 /**
  * PLAN §13.2 — the public card projection: "cards carry NO prompt text".
@@ -132,6 +136,11 @@ export interface PromptCard {
    * the switch is off. Never in structured data.
    */
   look?: TemplateLook;
+  /**
+   * Customer-provided variable text inputs interpolated into post-processed subtitle overlays
+   * (e.g. participant name). Present ONLY when the template defines active `postProcessSpec.userInputs`.
+   */
+  postProcessInputs?: PublicPostProcessInput[];
 }
 
 export interface PromptTotals {
@@ -288,6 +297,7 @@ export function toPromptCard(
   // Only a template whose card offers the hair or makeup choice needs the numbers, and only when not every choice fits.
   const room = !editsClosed && styling?.styled.some((part) => part === 'hair' || part === 'makeup') ? templateEditRoom(lengthInput) : null;
   const editRoom = room && Object.values(room.own).reduce((sum, cost) => sum + (cost ?? 0), 0) > room.headroom ? room : null;
+  const postProcessInputs = projectPublicPostProcessInputs(row.postProcessSpec);
   return {
     id: row.id,
     slug: row.slug,
@@ -323,6 +333,7 @@ export function toPromptCard(
     // The row carries `look` only while the switch is on (lib/prompts/repo.ts `columns()`); re-checked here so a card
     // built from a stale row never shows a style the switch hides.
     ...(row.look && templateLookOpen() ? { look: row.look } : {}),
+    ...(postProcessInputs ? { postProcessInputs } : {}),
   };
 }
 

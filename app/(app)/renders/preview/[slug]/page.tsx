@@ -167,6 +167,7 @@ export default async function StaffTemplatePreviewPage({
             frameThumbnails: gallery.map((f) => f.src),
           }
         : null,
+    ...(card.postProcessInputs ? { postProcessInputs: card.postProcessInputs } : {}),
   };
 
   const previewPath = `/renders/preview/${slug}`;
@@ -298,6 +299,9 @@ export default async function StaffTemplatePreviewPage({
                   makeCtaClosed: t.makeCtaClosed,
                   otherAspect: dict.studio.otherAspect,
                   runtimeLabel: dict.studio.runtimeLabel,
+                  postProcessInputsHeading: t.postProcessInputsHeading,
+                  postProcessInputsHint: t.postProcessInputsHint,
+                  postProcessInputRequiredHint: t.postProcessInputRequiredHint,
                   needPhoto: dict.studio.needPhoto,
                   noStyles: dict.studio.noStyles,
                   moreTemplates: dict.studio.moreTemplates,

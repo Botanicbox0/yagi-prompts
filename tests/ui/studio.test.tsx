@@ -351,3 +351,72 @@ describe('the make card on a template that declares its parts', () => {
     expect(html).not.toContain('data-style-option="hair');
   });
 });
+
+describe('customer postProcessInputs on the make card', () => {
+  const inputField = {
+    key: 'participant_name',
+    labelKo: '출연자 이름',
+    labelEn: 'Your Name',
+    placeholderKo: '예: 남다나',
+    placeholderEn: 'e.g. Dana',
+    required: true,
+    maxLength: 20,
+  };
+
+  it('renders custom variable inputs even when editsClosed is set, and disables CTA until filled', () => {
+    const html = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[
+          {
+            ...styles[0]!,
+            castInputs: { selfie: false, pet: false, partner: false },
+            postProcessInputs: [inputField],
+          },
+        ]}
+        initialStyleId={styles[0]!.id}
+        labels={labels}
+        live={{
+          ...live,
+          locale: 'ko',
+          editsClosed: '이 템플릿은 길이가 꽉 차 있어 수정 요청을 받지 않아요.',
+        }}
+        initialAccess={{
+          open: true,
+          live: true,
+          signedIn: true,
+        }}
+      />,
+    );
+    expect(html).toContain('data-edits-closed');
+    expect(html).toContain('data-post-process-inputs');
+    expect(html).toContain('data-post-process-input="participant_name"');
+    expect(html).toContain('출연자 이름');
+    expect(html).toContain('data-post-process-input-hint');
+    expect(html).toMatch(/<button[^>]*data-pay-cta[^>]*disabled=""/);
+  });
+
+  it('enables CTA immediately when postProcessInputs defaultValue satisfies required inputs', () => {
+    const html = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[
+          {
+            ...styles[0]!,
+            castInputs: { selfie: false, pet: false, partner: false },
+            postProcessInputs: [{ ...inputField, defaultValue: '김민수' }],
+          },
+        ]}
+        initialStyleId={styles[0]!.id}
+        labels={labels}
+        live={{ ...live, locale: 'ko' }}
+        initialAccess={{
+          open: true,
+          live: true,
+          signedIn: true,
+        }}
+      />,
+    );
+    expect(html).toContain('data-post-process-input="participant_name"');
+    expect(html).not.toContain('data-post-process-input-hint');
+    expect(html).not.toMatch(/<button[^>]*data-pay-cta[^>]*disabled=""/);
+  });
+});

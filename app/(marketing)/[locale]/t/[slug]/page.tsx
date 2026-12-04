@@ -320,6 +320,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                 frameThumbnails: gallery.map((f) => f.src),
               }
             : null,
+        ...(card.postProcessInputs ? { postProcessInputs: card.postProcessInputs } : {}),
       }
     : null;
 
@@ -589,6 +590,9 @@ export default async function TemplatePage({ params }: RouteParams) {
                             resolutionLabel: dict.studio.resolutionLabel,
                             resolutionDefault: dict.studio.resolutionDefault,
                             resolutionNote: dict.studio.resolutionNote,
+                            postProcessInputsHeading: t.postProcessInputsHeading,
+                            postProcessInputsHint: t.postProcessInputsHint,
+                            postProcessInputRequiredHint: t.postProcessInputRequiredHint,
                           }}
                         />
                         <div data-template-trust className="mt-4 space-y-1 border-t border-hairline pt-3.5 text-xs leading-relaxed text-black/65">

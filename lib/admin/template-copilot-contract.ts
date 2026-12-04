@@ -118,8 +118,26 @@ export function validateCopilotDraft(args: {
   }
 
   const pp: PostProcessSpec | null | undefined = args.draft.postProcessSpec;
-  if (pp?.enabled && pp.logo && !STUDIO_REF_ASSET_ID_RE.test(pp.logo.assetId)) {
-    errors.push('Invalid post-process logo assetId');
+  if (pp?.enabled) {
+    if (pp.logo && !STUDIO_REF_ASSET_ID_RE.test(pp.logo.assetId)) {
+      errors.push('Invalid post-process logo assetId');
+    }
+    for (const ov of pp.overlays ?? []) {
+      if (!STUDIO_REF_ASSET_ID_RE.test(ov.assetId)) {
+        errors.push(`Invalid post-process overlay assetId (${ov.id})`);
+      }
+    }
+    if (pp.audio && !STUDIO_REF_ASSET_ID_RE.test(pp.audio.assetId)) {
+      errors.push('Invalid post-process audio assetId');
+    }
+    const declaredKeys = new Set((pp.userInputs ?? []).map((u) => u.key));
+    for (const sub of pp.subtitles ?? []) {
+      for (const match of sub.text.matchAll(/\{\{\s*([a-z][a-z0-9_]{0,23})\s*\}\}/g)) {
+        if (!declaredKeys.has(match[1]!)) {
+          errors.push(`Post-process subtitle "${sub.id}" references undeclared variable {{${match[1]}}}`);
+        }
+      }
+    }
   }
 
   return {

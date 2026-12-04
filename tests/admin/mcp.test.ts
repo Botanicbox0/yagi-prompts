@@ -254,5 +254,33 @@ describe('Admin MCP tokens & server (twadm_)', () => {
         : null;
     expect(pricePayload?.ok).toBe(false);
     expect(pricePayload?.code).toBe('price_locked');
+
+    // Rejects undeclared {{variable}} in subtitles over MCP
+    const badVarRes = await dispatchAdminMcpJsonRpc(ctx, {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: {
+        name: 'admin_validate_template_draft',
+        arguments: {
+          medium: 'video',
+          promptText: `${TEMPLATE_STYLING_DEFAULT_BLOCK}\n\n@Image1 walks cleanly down a street.`,
+          postProcessSpec: {
+            version: 1,
+            enabled: true,
+            renderer: 'ffmpeg',
+            overlays: [{ id: 'ov-1', assetId: logoAssetId, position: 'full_frame', startSec: 0, endSec: 5 }],
+            userInputs: [{ key: 'participant_name', labelKo: '출연자 이름', labelEn: 'Your Name', required: true, maxLength: 20 }],
+            subtitles: [{ id: 's1', text: '{{wrong_key}}', startSec: 0, endSec: 3 }],
+          },
+        },
+      },
+    });
+    const badVarPayload =
+      badVarRes.kind === 'json' && !Array.isArray(badVarRes.payload)
+        ? JSON.parse((badVarRes.payload.result as { content: Array<{ text: string }> }).content[0]!.text)
+        : null;
+    expect(badVarPayload?.ok).toBe(false);
+    expect(badVarPayload?.message).toContain('undeclared variable');
   });
 });

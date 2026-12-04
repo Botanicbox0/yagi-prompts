@@ -326,6 +326,7 @@ export function PromptFields({
   magi2Open = false,
   fixedReferences = [],
   reusableReferences = [],
+  postProcessAssets,
   referencesSchemaReady = false,
   initialPostProcessSpec = null,
   postProcessSchemaReady = false,
@@ -349,6 +350,7 @@ export function PromptFields({
   magi2Open?: boolean;
   fixedReferences?: PromptFixedReference[];
   reusableReferences?: StudioReferenceAsset[];
+  postProcessAssets?: StudioReferenceAsset[];
   referencesSchemaReady?: boolean;
   initialPostProcessSpec?: PostProcessSpec | null;
   postProcessSchemaReady?: boolean;
@@ -487,16 +489,14 @@ export function PromptFields({
         />
       )}
 
-      {!recipeTemplate && (
-        <TemplatePostProcess
-          initialSpec={initialPostProcessSpec}
-          reusableAssets={reusableReferences}
-          schemaReady={postProcessSchemaReady}
-          labels={a.postProcess}
-          uploadPersonBlockedLabel={a.fixedReferences.uploadPersonBlocked}
-          uploadFailedLabel={a.fixedReferences.uploadFailed}
-        />
-      )}
+      <TemplatePostProcess
+        initialSpec={initialPostProcessSpec}
+        reusableAssets={postProcessAssets ?? reusableReferences}
+        schemaReady={postProcessSchemaReady}
+        labels={a.postProcess}
+        uploadPersonBlockedLabel={a.fixedReferences.uploadPersonBlocked}
+        uploadFailedLabel={a.fixedReferences.uploadFailed}
+      />
 
       <details open={row !== null} className="border border-hairline p-3">
         <summary className="cursor-pointer font-label text-eyebrow">{a.promptOptionalDetails}</summary>

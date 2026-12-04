@@ -3,7 +3,7 @@ import type { Visibility } from '@/lib/content/visibility';
 import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
 import { templateLookOpen } from '@/lib/flags';
 import { isTemplateLook, toTemplateAudience, type TemplateAudience, type TemplateLook } from '@/lib/template-look/look';
-import { PostProcessSpecSchema, type PostProcessSpec } from '@/lib/renders/post-process-contract';
+import { PostProcessSpecSchema, type PostProcessSpec, type PostProcessSpecInput } from '@/lib/renders/post-process-contract';
 
 /**
  * PLAN §13 — every `prompt_items` query, in one driver-agnostic module.
@@ -548,15 +548,16 @@ export async function promptPostProcessSchemaReady(sql: SqlRunner): Promise<bool
 export async function savePromptPostProcessSpec(
   sql: SqlRunner,
   id: string,
-  spec: PostProcessSpec | null,
+  spec: PostProcessSpec | PostProcessSpecInput | null,
 ): Promise<void> {
   if (!(await promptPostProcessSchemaReady(sql))) {
     if (spec === null || !spec.enabled) return;
     throw new Error('prompt_items.post_process_spec is missing — apply 0216_core_admin_mcp_and_post_process first');
   }
+  const normalized = spec === null ? null : PostProcessSpecSchema.parse(spec);
   await sql.query('update prompt_items set post_process_spec = $2::jsonb where id = $1', [
     id,
-    spec === null ? null : JSON.stringify(spec),
+    normalized === null ? null : JSON.stringify(normalized),
   ]);
 }
 

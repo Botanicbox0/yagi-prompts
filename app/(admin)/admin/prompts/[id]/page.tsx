@@ -140,13 +140,14 @@ export default async function AdminPromptItemPage({
     sql !== null && row.source === 'yagi' ? listCompanyMakers(sql).catch(() => []) : [],
     sql !== null && row.source === 'yagi' ? hasLinkedPlatformFormat(sql, row.id).catch(() => false) : false,
   ]);
-  const [fixedReferences, reusableReferences] =
+  const [fixedReferences, reusableReferences, postProcessAssets] =
     sql !== null && referencesSchemaReady
       ? await Promise.all([
           listPromptReferences(sql, row.id).catch(() => []),
           listReusableStudioReferences(sql).catch(() => []),
+          listReusableStudioReferences(sql, { includePrivate: true, limit: 200 }).catch(() => []),
         ])
-      : [[], []];
+      : [[], [], []];
   const refVideoSeconds = totalReferenceVideoSeconds(fixedReferences);
 
   const back = adminPromptPath(row.id);
@@ -444,6 +445,7 @@ export default async function AdminPromptItemPage({
               magi2Open={personalMagi2Open()}
               fixedReferences={fixedReferences}
               reusableReferences={reusableReferences}
+              postProcessAssets={postProcessAssets}
               referencesSchemaReady={referencesSchemaReady}
               initialPostProcessSpec={row.postProcessSpec ?? null}
               postProcessSchemaReady={postProcessSchemaReady}
