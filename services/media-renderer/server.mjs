@@ -76,6 +76,31 @@ async function handlePostProcess(body, workDir) {
     await downloadToFile(body.logoUrl, logoPath);
   }
 
+  const overlayItems = [];
+  if (Array.isArray(body.spec?.overlays) && Array.isArray(body.overlayUrls)) {
+    for (let i = 0; i < body.spec.overlays.length; i += 1) {
+      const ovSpec = body.spec.overlays[i];
+      const ovUrl = body.overlayUrls[i];
+      if (!ovSpec || !ovUrl) continue;
+      const ovPath = join(workDir, `overlay-${i}.png`);
+      await downloadToFile(ovUrl, ovPath);
+      overlayItems.push({ spec: ovSpec, path: ovPath });
+    }
+  }
+
+  let audioTrack = null;
+  if (body.spec?.audio && body.audioUrl) {
+    const audioPath = join(workDir, 'track.audio');
+    await downloadToFile(body.audioUrl, audioPath);
+    audioTrack = {
+      path: audioPath,
+      mode: body.spec.audio.mode || 'replace',
+      volume: body.spec.audio.volume ?? 1,
+      sourceVolume: body.spec.audio.sourceVolume ?? 0.35,
+      startSec: body.spec.audio.startSec ?? 0,
+    };
+  }
+
   let motionOverlayPath = null;
   let rendererUsed = 'cloud_run';
   const useHyperframes =
@@ -106,6 +131,8 @@ async function handlePostProcess(body, workDir) {
   const args = buildPostProcessFfmpegArgs({
     sourcePath,
     logoPath,
+    overlayItems,
+    audioTrack,
     motionOverlayPath,
     outputPath,
     spec: body.spec || {},

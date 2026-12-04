@@ -205,8 +205,24 @@ describe('registration', () => {
     expect(brandRouteAllowed('/api/brand-studio/prompt-image/x', 'GET')).toBe(false);
   });
 
-  it('the route is the only place the font is traced into', async () => {
+  it('traces the server font only into prompt-image and render pipeline routes', async () => {
     const config = (await import('@/next.config')).default as { outputFileTracingIncludes?: Record<string, string[]> };
-    expect(config.outputFileTracingIncludes).toEqual({ '/api/brand-studio/prompt-image': ['./assets/fonts/server/**'] });
+    const includes = config.outputFileTracingIncludes ?? {};
+    expect(includes['/api/brand-studio/prompt-image']).toEqual(['./assets/fonts/server/**']);
+    expect(includes['/api/renders/**']).toEqual(['./assets/fonts/server/**']);
+    expect(includes['/renders/**']).toEqual(['./assets/fonts/server/**']);
+    expect(includes['/api/billing/toss/**']).toEqual(['./assets/fonts/server/**']);
+    expect(Object.keys(includes).every((route) =>
+      route === '/api/brand-studio/prompt-image' ||
+      route.startsWith('/renders') ||
+      route.startsWith('/api/renders') ||
+      route.startsWith('/api/billing/toss') ||
+      route === '/api/creator-subscriptions/renders' ||
+      route === '/api/mobile/iap/renders' ||
+      route === '/api/makers/formats' ||
+      route === '/api/identity/callback' ||
+      route === '/api/campaign-production' ||
+      route === '/api/mcp',
+    )).toBe(true);
   });
 });

@@ -47,14 +47,27 @@ import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { toNativeIapOs } from '@/lib/mobile/iap/verify';
 import { readMakerFile, resolveMakerFileMeta } from '@/lib/recipes/assets';
 import { totalReferenceVideoSeconds } from './studio-reference-contract';
-import { loadRenderJobReferences, loadStudioReferenceById, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
-import { hasActivePostProcess } from './post-process-contract';
+import { loadRenderJobReferences, loadStudioReferencesByIds, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
+import {
+  collectPostProcessAssetIds,
+  computeSafeZoneBox,
+  hasActivePostProcess,
+  interpolatePostProcessText,
+  missingRequiredPostProcessInputs,
+  needsRichMotionPostProcess,
+  resolveNormalizedAnchor,
+  sanitizePostProcessVars,
+  type PostProcessSpec,
+} from './post-process-contract';
+import { renderSubtitleOverlayPng } from './post-process-text-png';
 import {
   createMediaRendererClient,
   MediaRendererError,
   recordPostProcessRun,
   type MediaRendererClient,
   type MotionRenderClipInput,
+  type MotionRenderOverlayInput,
+  type MotionRenderRequest,
 } from './media-renderer-client';
 import type { RenderNotifier } from './notify';
 import { buildRenderPrompt } from './prompt';
@@ -247,6 +260,8 @@ export type CreateRenderFailure =
   | 'not_a_pet'
   /** The pet check could not run; fail-closed, so the photo is refused. */
   | 'pet_check_unavailable'
+  /** Template requires customer post-process variable inputs (e.g. participant name) before order/render. */
+  | 'missing_template_input'
   /** docs/PERSONAL-STUDIO.md §6.1–6.2, Sunra face switch on only: 19+ and the partner photo check (lib/renders/partner-rules.ts). */
   | PartnerRuleRefusal;
 
@@ -463,6 +478,12 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
   const recipe = await loadTemplateRecipe(deps.sql, template.id);
   const makeInputs = makeInputsFrom(template, recipe);
   if (makeInputs === null) return { ok: false, code: 'not_for_sale' };
+  const parsedDirectorSpec = parseDirectorSpecInput(input.directorSpec);
+  const ppSpec = template.postProcessSpec;
+  if (!brandTemplate && ppSpec?.enabled && ppSpec.userInputs.length > 0) {
+    const missingInputs = missingRequiredPostProcessInputs(ppSpec.userInputs, parsedDirectorSpec?.postProcessVars);
+    if (missingInputs.length > 0) return { ok: false, code: 'missing_template_input' };
+  }
   const useSunraStaff = isInternalTest && shouldUseStaffSunraLane(template, recipe, engine);
   const id = reservedId ?? randomUUID();
   let primary = input.photo;
@@ -553,7 +574,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     template.medium === 'image'
       ? selectiveOrderKrw(template, recipe, input.selectedFrames, resolution.resolution).normalizedFrames
       : null;
-  const directorSpec = parseDirectorSpecInput(input.directorSpec);
+  const directorSpec = normalizeDirectorSpecWithPostProcess(parsedDirectorSpec, ppSpec);
   await insertRenderJob(deps.sql, {
     id,
     userId: viewer.userId!,
@@ -1363,25 +1384,381 @@ async function assembleStitchedRecipeVideo(
   );
 }
 
+function normalizeDirectorSpecWithPostProcess(
+  parsed: PersonalDirectorSpec | null,
+  ppSpec: PostProcessSpec | null | undefined,
+): PersonalDirectorSpec | null {
+  if (!parsed) return null;
+  const cleanVars =
+    parsed.postProcessVars && ppSpec?.enabled && ppSpec.userInputs.length > 0
+      ? sanitizePostProcessVars(ppSpec.userInputs, parsed.postProcessVars)
+      : null;
+  const { postProcessVars: _dropped, ...rest } = parsed;
+  if (cleanVars && Object.keys(cleanVars).length > 0) {
+    return { ...rest, postProcessVars: cleanVars };
+  }
+  return Object.keys(rest).length > 0 ? rest : null;
+}
+
+function readUint32BE(buf: Uint8Array, offset: number): number {
+  return ((buf[offset]! << 24) | (buf[offset + 1]! << 16) | (buf[offset + 2]! << 8) | buf[offset + 3]!) >>> 0;
+}
+
+function readAscii(buf: Uint8Array, offset: number, len: number): string {
+  return String.fromCharCode(...buf.subarray(offset, offset + len));
+}
+
+function probeMp4DurationSec(bytes: Uint8Array): number | null {
+  if (bytes.byteLength < 24) return null;
+  let pos = 0;
+  while (pos + 8 <= bytes.byteLength) {
+    const rawSize = readUint32BE(bytes, pos);
+    const boxType = readAscii(bytes, pos + 4, 4);
+    let headerSize = 8;
+    let boxSize = rawSize;
+    if (rawSize === 1 && pos + 16 <= bytes.byteLength) {
+      headerSize = 16;
+      const hi = readUint32BE(bytes, pos + 8);
+      const lo = readUint32BE(bytes, pos + 12);
+      boxSize = hi * 4294967296 + lo;
+    } else if (rawSize === 0) {
+      boxSize = bytes.byteLength - pos;
+    }
+    if (boxSize < headerSize || pos + boxSize > bytes.byteLength) break;
+    if (boxType === 'moov') {
+      let inner = pos + headerSize;
+      const end = pos + boxSize;
+      while (inner + 8 <= end) {
+        const childRaw = readUint32BE(bytes, inner);
+        const childType = readAscii(bytes, inner + 4, 4);
+        const childHeader = childRaw === 1 ? 16 : 8;
+        const childSize = childRaw === 0 ? end - inner : childRaw;
+        if (childSize < childHeader || inner + childSize > end) break;
+        if (childType === 'mvhd') {
+          const p = inner + childHeader;
+          if (p + 20 <= inner + childSize) {
+            const version = bytes[p]!;
+            if (version === 0 && p + 20 <= inner + childSize) {
+              const timescale = readUint32BE(bytes, p + 12);
+              const dur = readUint32BE(bytes, p + 16);
+              if (timescale > 0) return Math.max(0.5, Math.min(600, dur / timescale));
+            } else if (version === 1 && p + 32 <= inner + childSize) {
+              const timescale = readUint32BE(bytes, p + 20);
+              const hi = readUint32BE(bytes, p + 24);
+              const lo = readUint32BE(bytes, p + 28);
+              const dur = hi * 4294967296 + lo;
+              if (timescale > 0) return Math.max(0.5, Math.min(600, dur / timescale));
+            }
+          }
+        }
+        inner += childSize;
+      }
+      break;
+    }
+    pos += boxSize;
+  }
+  return null;
+}
+
+function motionAspectFor(aspect: string): MotionRenderRequest['aspect'] {
+  if (aspect === '16:9' || aspect === '4:3') return '16:9';
+  if (aspect === '4:5' || aspect === '1:1') return aspect;
+  return '9:16';
+}
+
+function targetDimensionsForMotion(aspect: MotionRenderRequest['aspect'], res: '720p' | '1080p'): { width: number; height: number } {
+  const high = res === '1080p';
+  switch (aspect) {
+    case '16:9':
+      return high ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+    case '4:5':
+      return high ? { width: 1080, height: 1350 } : { width: 720, height: 900 };
+    case '1:1':
+      return high ? { width: 1080, height: 1080 } : { width: 720, height: 720 };
+    case '9:16':
+    default:
+      return high ? { width: 1080, height: 1920 } : { width: 720, height: 1280 };
+  }
+}
+
+function defaultSubtitleFontSize(style: PostProcessSpec['subtitles'][number]['style']): number {
+  switch (style) {
+    case 'kinetic_bold':
+      return 56;
+    case 'editorial_serif':
+      return 44;
+    case 'pill_caption':
+      return 40;
+    case 'clean_sans':
+    default:
+      return 44;
+  }
+}
+
+function resolveOverlayTimingWindow(
+  timing: 'full' | 'ending' | 'custom',
+  endingSeconds: number,
+  startSec: number | undefined,
+  endSec: number | undefined,
+  durationSec: number,
+): { startSec: number; endSec: number } {
+  if (timing === 'ending') {
+    const tailStart = Math.max(0, Number((durationSec - endingSeconds).toFixed(2)));
+    return { startSec: tailStart, endSec: 120 };
+  }
+  if (timing === 'custom') {
+    return {
+      startSec: Math.max(0, startSec ?? 0),
+      endSec: Math.max((startSec ?? 0) + 0.1, endSec ?? 120),
+    };
+  }
+  return { startSec: 0, endSec: 120 };
+}
+
+async function applyVideoPostProcess(
+  deps: RenderPassDeps,
+  job: RenderJob,
+  output: EngineOutput,
+  resultKey: string,
+  now: Date,
+): Promise<EngineOutput> {
+  const template = await loadPromptById(deps.sql, job.templateId).catch(() => null);
+  const spec = template?.postProcessSpec;
+  if (!hasActivePostProcess(spec)) return output;
+
+  const renderer = deps.mediaRenderer ?? createMediaRendererClient(process.env);
+  const rawKey = `${job.id}/raw-result.${extensionFor(output.mime)}`;
+  await deps.store.put(rawKey, output.bytes, output.mime);
+  if (!renderer) {
+    console.warn('[renders] post_process skipped: MEDIA_RENDERER_URL is not configured', { renderId: job.id });
+    await recordPostProcessRun(deps.sql, {
+      renderId: job.id,
+      spec,
+      renderer: spec.renderer === 'hyperframes' ? 'hyperframes' : 'cloud_run',
+      status: 'skipped',
+      sourceKey: rawKey,
+      outputKey: resultKey,
+      errorMessage: 'MEDIA_RENDERER_URL is not configured',
+      finishedAt: now,
+    }).catch(() => undefined);
+    return output;
+  }
+
+  const sourceUrl = await deps.store.url(rawKey, 20 * 60);
+  if (!sourceUrl) {
+    throw new RenderFailure('engine_error', 'post-process renderer requires a fetchable storage URL', false);
+  }
+
+  const assetIds = collectPostProcessAssetIds(spec);
+  const assetsMap = await loadStudioReferencesByIds(deps.sql, assetIds);
+
+  const signAssetUrl = async (assetId: string, expectedKind: 'image' | 'audio', label: string): Promise<string> => {
+    const asset = assetsMap.get(assetId);
+    if (!asset || asset.kind !== expectedKind || (expectedKind === 'image' && asset.containsPerson)) {
+      throw new RenderFailure('engine_error', `post-process ${label} reference is missing or invalid`, false);
+    }
+    const signed = await deps.store.url(asset.storageKey, 20 * 60);
+    if (!signed) {
+      throw new RenderFailure('engine_error', `post-process ${label} URL is unavailable`, false);
+    }
+    return signed;
+  };
+
+  let logoUrl: string | null = null;
+  if (spec.logo) {
+    logoUrl = await signAssetUrl(spec.logo.assetId, 'image', 'logo');
+  }
+
+  const t0 = Date.now();
+  try {
+    const processed = needsRichMotionPostProcess(spec)
+      ? await (async () => {
+          const motionAspect = motionAspectFor(job.aspect);
+          const outputResolution: '720p' | '1080p' = job.resolution === '720p' ? '720p' : '1080p';
+          const { width, height } = targetDimensionsForMotion(motionAspect, outputResolution);
+          const safe = computeSafeZoneBox(width, height);
+          const durationSec = probeMp4DurationSec(output.bytes) ?? 15;
+          const overlays: MotionRenderOverlayInput[] = [];
+
+          for (const ov of spec.overlays ?? []) {
+            const url = await signAssetUrl(ov.assetId, 'image', `overlay ${ov.id}`);
+            const pos = resolveNormalizedAnchor(ov.position, width, height, ov.widthPct, ov.x, ov.y);
+            const win = resolveOverlayTimingWindow(ov.timing, ov.endingSeconds, ov.startSec, ov.endSec, durationSec);
+            overlays.push({
+              url,
+              mediaKind: 'image',
+              startSec: win.startSec,
+              endSec: win.endSec,
+              x: pos.x,
+              y: pos.y,
+              scale: ov.position === 'full_frame' ? 1 : ov.widthPct / 100,
+              opacity: ov.opacity,
+            });
+          }
+
+          const resScale = width / 1080;
+          const userVars = job.directorSpec?.postProcessVars;
+          for (const [idx, sub] of spec.subtitles.entries()) {
+            const resolvedText = interpolatePostProcessText(sub.text, spec.userInputs ?? [], userVars);
+            if (!resolvedText) continue;
+            const defaultWidthPct = height > width ? (safe.safeWidth / width) * 100 : 84;
+            const widthPct = sub.widthPct ?? defaultWidthPct;
+            const widthPx = Math.max(120, Math.min(width, Math.round((widthPct / 100) * width)));
+            const fontSizePx = Math.max(18, Math.round((sub.fontSize ?? defaultSubtitleFontSize(sub.style)) * resScale));
+            const png = await renderSubtitleOverlayPng({
+              text: resolvedText,
+              widthPx,
+              fontSizePx,
+              style: sub.style,
+              ...(sub.color ? { color: sub.color } : {}),
+              ...(sub.backgroundColor !== undefined ? { backgroundColor: sub.backgroundColor } : {}),
+            });
+            if (!png) continue;
+            const subKey = `${job.id}/pp-sub-${idx}.png`;
+            await deps.store.put(subKey, png.bytes, 'image/png');
+            const subUrl = await deps.store.url(subKey, 20 * 60);
+            if (!subUrl) {
+              throw new RenderFailure('engine_error', 'post-process subtitle URL is unavailable', false);
+            }
+            const y =
+              sub.position === 'custom'
+                ? Math.max(0, Math.min(1, sub.y ?? 0.7))
+                : sub.position === 'safe_top'
+                  ? height > width
+                    ? 0.17
+                    : 0.12
+                  : sub.position === 'center'
+                    ? 0.5
+                    : height > width
+                      ? 0.7
+                      : 0.86;
+            const x = sub.position === 'custom' ? Math.max(0, Math.min(1, sub.x ?? 0.5)) : 0.5;
+            overlays.push({
+              url: subUrl,
+              mediaKind: 'image',
+              startSec: sub.startSec,
+              endSec: sub.endSec,
+              x,
+              y,
+              scale: widthPx / width,
+              opacity: 1,
+            });
+          }
+
+          if (spec.logo && logoUrl) {
+            const pos = resolveNormalizedAnchor(spec.logo.position, width, height, spec.logo.widthPct);
+            const win = resolveOverlayTimingWindow(
+              spec.logo.timing,
+              spec.logo.endingSeconds,
+              spec.logo.startSec,
+              spec.logo.endSec,
+              durationSec,
+            );
+            overlays.push({
+              url: logoUrl,
+              mediaKind: 'image',
+              startSec: win.startSec,
+              endSec: win.endSec,
+              x: pos.x,
+              y: pos.y,
+              scale: spec.logo.widthPct / 100,
+              opacity: spec.logo.opacity,
+            });
+          }
+
+          let bgm: MotionRenderRequest['bgm'] = null;
+          if (spec.audio) {
+            const audioUrl = await signAssetUrl(spec.audio.assetId, 'audio', 'audio');
+            bgm = {
+              url: audioUrl,
+              volume: spec.audio.volume,
+              startSec: spec.audio.startSec,
+            };
+          }
+
+          return renderer.renderMotion({
+            requestId: job.id,
+            aspect: motionAspect,
+            clips: [
+              {
+                id: 'main',
+                url: sourceUrl,
+                trimStartSec: 0,
+                volume: spec.audio?.mode === 'replace' ? 0 : (spec.audio?.sourceVolume ?? 1),
+                muted: spec.audio?.mode === 'replace',
+              },
+            ],
+            overlays,
+            bgm,
+            letterboxBlack: spec.letterboxBlack,
+            audioLoudness: spec.audioLoudness,
+            outputResolution,
+            htmlComposition: spec.renderer === 'hyperframes' ? (spec.motionTemplateHtml ?? null) : null,
+          });
+        })()
+      : await renderer.postProcess({
+          renderId: job.id,
+          sourceUrl,
+          logoUrl,
+          spec,
+          aspect: job.aspect,
+        });
+
+    const durationMs = processed.durationMs || Math.max(0, Date.now() - t0);
+    await recordPostProcessRun(deps.sql, {
+      renderId: job.id,
+      spec,
+      renderer: processed.rendererUsed,
+      status: 'succeeded',
+      sourceKey: rawKey,
+      outputKey: resultKey,
+      durationMs,
+      finishedAt: now,
+    }).catch(() => undefined);
+    return { ...output, bytes: processed.bytes, mime: processed.mime };
+  } catch (error) {
+    if (error instanceof RenderFailure) throw error;
+    const retryable = error instanceof MediaRendererError ? error.retryable : true;
+    const message = error instanceof Error ? error.message : String(error);
+    await recordPostProcessRun(deps.sql, {
+      renderId: job.id,
+      spec,
+      renderer: spec.renderer === 'hyperframes' ? 'hyperframes' : 'cloud_run',
+      status: 'failed',
+      sourceKey: rawKey,
+      errorMessage: message,
+      durationMs: Math.max(0, Date.now() - t0),
+      finishedAt: now,
+    }).catch(() => undefined);
+    throw new RenderFailure('engine_error', `post-process failed: ${message}`, retryable);
+  }
+}
+
 /**
  * A recipe job's results: the first is the job's one result (`result.{ext}`, so every one-result page
  * works unchanged), every one is listed in render_job_outputs (a carousel's frames, in order).
  */
 async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: RecipeResult[], usd: number | null, first: EngineOutput, now: Date): Promise<void> {
   await markRenderFinishing(deps.sql, job.id, now);
+  let finalFirst = first;
+  const firstResultKey = `${job.id}/result.${extensionFor(results[0]!.mime)}`;
+  if (results.length === 1 && results[0]!.mime.startsWith('video/') && deps.mediaRenderer !== null) {
+    finalFirst = await applyVideoPostProcess(deps, job, first, firstResultKey, now);
+  }
   const keys: string[] = [];
   for (const [index, result] of results.entries()) {
-    const key = index === 0 ? `${job.id}/result.${extensionFor(result.mime)}` : `${job.id}/result-${index + 1}.${extensionFor(result.mime)}`;
-    const bytes = index === 0 ? first.bytes : await deps.store.read(result.key);
-    await deps.store.put(key, bytes, result.mime);
+    const mime = index === 0 ? finalFirst.mime : result.mime;
+    const key = index === 0 ? `${job.id}/result.${extensionFor(mime)}` : `${job.id}/result-${index + 1}.${extensionFor(mime)}`;
+    const bytes = index === 0 ? finalFirst.bytes : await deps.store.read(result.key);
+    await deps.store.put(key, bytes, mime);
     keys.push(key);
   }
   await deps.sql.transaction(async sql => {
     const ended = await markRenderSucceeded(sql, job.id, {
       resultKey: keys[0]!,
-      resultMime: results[0]!.mime,
-      resultBytes: first.bytes.byteLength,
-      provider: first.provider,
+      resultMime: finalFirst.mime,
+      resultBytes: finalFirst.bytes.byteLength,
+      provider: finalFirst.provider,
       costUsd: usd,
       shareToken: newShareToken(),
       shareExpiresAt: shareExpiresAt(now),
@@ -1389,8 +1766,13 @@ async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: Recip
     }, { onlyRunning: true });
     if (!ended) return; // another pass already ended this job
     // Several steps are several provider calls: the sum stays an estimate until each has an invoice line.
-    await sql.query('update render_jobs set provider_completion_tokens=$2,cost_source=$3 where id=$1', [job.id, results.length === 1 && first.completionTokens ? first.completionTokens : null, usd === null ? null : 'estimate']);
-    await insertJobOutputs(sql, job.id, results.map((result, index) => ({ stepId: result.step, key: keys[index]!, mime: result.mime, bytes: result.bytes })));
+    await sql.query('update render_jobs set provider_completion_tokens=$2,cost_source=$3 where id=$1', [job.id, results.length === 1 && finalFirst.completionTokens ? finalFirst.completionTokens : null, usd === null ? null : 'estimate']);
+    await insertJobOutputs(sql, job.id, results.map((result, index) => ({
+      stepId: result.step,
+      key: keys[index]!,
+      mime: index === 0 ? finalFirst.mime : result.mime,
+      bytes: index === 0 ? finalFirst.bytes.byteLength : result.bytes,
+    })));
     if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'completed');
   });
 }
@@ -1403,81 +1785,11 @@ async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: Recip
 async function finish(deps: RenderPassDeps, job: RenderJob, output: EngineOutput, now: Date): Promise<void> {
   await markRenderFinishing(deps.sql, job.id, now);
   let finalOutput = output;
-  const resultKey = `${job.id}/result.${extensionFor(output.mime)}`;
+  let resultKey = `${job.id}/result.${extensionFor(output.mime)}`;
 
   if (job.medium === 'video' && deps.mediaRenderer !== null) {
-    const template = await loadPromptById(deps.sql, job.templateId).catch(() => null);
-    const spec = template?.postProcessSpec;
-    if (hasActivePostProcess(spec)) {
-      const renderer = deps.mediaRenderer ?? createMediaRendererClient(process.env);
-      const rawKey = `${job.id}/raw-result.${extensionFor(output.mime)}`;
-      await deps.store.put(rawKey, output.bytes, output.mime);
-      if (!renderer) {
-        console.warn('[renders] post_process skipped: MEDIA_RENDERER_URL is not configured', { renderId: job.id });
-        await recordPostProcessRun(deps.sql, {
-          renderId: job.id,
-          spec,
-          renderer: spec.renderer === 'hyperframes' ? 'hyperframes' : 'cloud_run',
-          status: 'skipped',
-          sourceKey: rawKey,
-          outputKey: resultKey,
-          errorMessage: 'MEDIA_RENDERER_URL is not configured',
-          finishedAt: now,
-        }).catch(() => undefined);
-      } else {
-        const sourceUrl = await deps.store.url(rawKey, 20 * 60);
-        if (!sourceUrl) {
-          throw new RenderFailure('engine_error', 'post-process renderer requires a fetchable storage URL', false);
-        }
-        let logoUrl: string | null = null;
-        if (spec.logo) {
-          const logoAsset = await loadStudioReferenceById(deps.sql, spec.logo.assetId);
-          if (!logoAsset || logoAsset.kind !== 'image' || logoAsset.containsPerson) {
-            throw new RenderFailure('engine_error', 'post-process logo reference is missing or invalid', false);
-          }
-          logoUrl = await deps.store.url(logoAsset.storageKey, 20 * 60);
-          if (!logoUrl) {
-            throw new RenderFailure('engine_error', 'post-process logo URL is unavailable', false);
-          }
-        }
-        const t0 = Date.now();
-        try {
-          const processed = await renderer.postProcess({
-            renderId: job.id,
-            sourceUrl,
-            logoUrl,
-            spec,
-            aspect: job.aspect,
-          });
-          const durationMs = processed.durationMs || Math.max(0, Date.now() - t0);
-          finalOutput = { ...output, bytes: processed.bytes, mime: processed.mime };
-          await recordPostProcessRun(deps.sql, {
-            renderId: job.id,
-            spec,
-            renderer: processed.rendererUsed,
-            status: 'succeeded',
-            sourceKey: rawKey,
-            outputKey: resultKey,
-            durationMs,
-            finishedAt: now,
-          }).catch(() => undefined);
-        } catch (error) {
-          const retryable = error instanceof MediaRendererError ? error.retryable : true;
-          const message = error instanceof Error ? error.message : String(error);
-          await recordPostProcessRun(deps.sql, {
-            renderId: job.id,
-            spec,
-            renderer: spec.renderer === 'hyperframes' ? 'hyperframes' : 'cloud_run',
-            status: 'failed',
-            sourceKey: rawKey,
-            errorMessage: message,
-            durationMs: Math.max(0, Date.now() - t0),
-            finishedAt: now,
-          }).catch(() => undefined);
-          throw new RenderFailure('engine_error', `post-process failed: ${message}`, retryable);
-        }
-      }
-    }
+    finalOutput = await applyVideoPostProcess(deps, job, output, resultKey, now);
+    resultKey = `${job.id}/result.${extensionFor(finalOutput.mime)}`;
   }
 
   await deps.store.put(resultKey, finalOutput.bytes, finalOutput.mime);

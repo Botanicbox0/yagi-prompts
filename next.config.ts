@@ -33,11 +33,21 @@ const nextConfig: NextConfig = {
    */
   serverExternalPackages: ['pg', '@electric-sql/pglite'],
   /**
-   * The video prompt shield draws sent prompts with the one bundled server font (lib/brand-studio/prompt-shield):
-   * read from disk at run time, so it is traced into that route's function only.
+   * The video prompt shield (lib/brand-studio/prompt-shield) and post-process Hangul subtitle PNG
+   * renderer (lib/renders/post-process-text-png) read one bundled server font from disk at run time,
+   * so it is traced only into those route functions (zero bloat in marketing static pages).
    */
   outputFileTracingIncludes: {
     '/api/brand-studio/prompt-image': ['./assets/fonts/server/**'],
+    '/renders/**': ['./assets/fonts/server/**'],
+    '/api/renders/**': ['./assets/fonts/server/**'],
+    '/api/billing/toss/**': ['./assets/fonts/server/**'],
+    '/api/creator-subscriptions/renders': ['./assets/fonts/server/**'],
+    '/api/mobile/iap/renders': ['./assets/fonts/server/**'],
+    '/api/makers/formats': ['./assets/fonts/server/**'],
+    '/api/identity/callback': ['./assets/fonts/server/**'],
+    '/api/campaign-production': ['./assets/fonts/server/**'],
+    '/api/mcp': ['./assets/fonts/server/**'],
   },
   /**
    * No `images.remotePatterns`, deliberately (M7 checked). Nothing in the tree uses `next/image`:

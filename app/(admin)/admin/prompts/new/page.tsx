@@ -58,8 +58,13 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
     sql !== null ? listCompanyMakers(sql).catch(() => []) : [],
   ]);
-  const reusableReferences =
-    sql !== null && referencesSchemaReady ? await listReusableStudioReferences(sql).catch(() => []) : [];
+  const [reusableReferences, postProcessAssets] =
+    sql !== null && referencesSchemaReady
+      ? await Promise.all([
+          listReusableStudioReferences(sql).catch(() => []),
+          listReusableStudioReferences(sql, { includePrivate: true, limit: 200 }).catch(() => []),
+        ])
+      : [[], []];
   const dict = getDictionary(locale);
   const a = dict.admin;
   const caps = { min: USE_CASE_MIN, max: USE_CASE_MAX };
@@ -148,6 +153,7 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
             {...(lookReady ? { look: 'any' as const } : {})}
             magi2Open={personalMagi2Open()}
             reusableReferences={reusableReferences}
+            postProcessAssets={postProcessAssets}
             referencesSchemaReady={referencesSchemaReady}
             postProcessSchemaReady={postProcessSchemaReady}
             companyMakers={companyMakers}

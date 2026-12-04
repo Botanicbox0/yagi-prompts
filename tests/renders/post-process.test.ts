@@ -5,24 +5,41 @@ import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ArkAssetsClient } from '@/lib/ark/assets';
 import type { ArkClient, ArkTask } from '@/lib/ark/client';
+import { createFakeTossGateway } from '@/lib/billing/toss-fake';
+import { createTossOrder } from '@/lib/billing/toss-service';
+import type { Viewer } from '@/lib/auth/identity';
 import { savePromptPostProcessSpec } from '@/lib/prompts/repo';
-import { loadPostProcessRun, type MediaRendererClient } from '@/lib/renders/media-renderer-client';
+import { loadPostProcessRun, type MediaRendererClient, type MotionRenderRequest } from '@/lib/renders/media-renderer-client';
 import {
   PostProcessSpecSchema,
+  collectPostProcessAssetIds,
   computeSafeZoneBox,
   emptyPostProcessSpec,
+  interpolatePostProcessText,
+  missingRequiredPostProcessInputs,
+  needsRichMotionPostProcess,
   parsePostProcessSpecJson,
+  projectPublicPostProcessInputs,
+  resolveNormalizedAnchor,
+  sanitizePostProcessVars,
   validatePostProcessSpec,
+  validatePostProcessSpecAssets,
 } from '@/lib/renders/post-process-contract';
+import { renderSubtitleOverlayPng } from '@/lib/renders/post-process-text-png';
 import { createRenderJob, runRenderPass, type RenderPassDeps } from '@/lib/renders/service';
 import { createLocalRenderStore, type RenderStore } from '@/lib/renders/store';
 import { storeStudioReferenceBytes } from '@/lib/renders/studio-references';
-import { ADMIN_VIEWER } from '@/tests/helpers/admin';
+import { ADMIN_VIEWER, viewerOf } from '@/tests/helpers/admin';
 import { promptHarness, type PromptHarness } from '@/tests/helpers/prompts';
 
 const VIDEO_TEMPLATE = 'neon-alley-dolly';
 const RAW_MP4_BYTES = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 1, 2, 3, 4]);
 const PROCESSED_MP4_BYTES = new Uint8Array([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 9, 8, 7, 6, 5, 4]);
+const MP3_BYTES = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7]);
+const BUYER_VIEWER: Viewer = {
+  ...viewerOf('free'),
+  locale: 'ko',
+};
 
 async function makePngBytes(): Promise<Uint8Array> {
   const buf = await sharp({
@@ -116,6 +133,101 @@ describe('PostProcess contract & safe-zone calibration', () => {
         null,
       ).ok,
     ).toBe(false);
+  });
+
+  it('validates multi-PNG overlays, audio replacement, userInputs deduplication, and variable interpolation', async () => {
+    const ov1 = `ast_${'1'.repeat(32)}`;
+    const ov2 = `ast_${'2'.repeat(32)}`;
+    const aud = `ast_${'a'.repeat(32)}`;
+
+    const richSpec = PostProcessSpecSchema.parse({
+      version: 1,
+      enabled: true,
+      overlays: [
+        { id: 'intro-banner', assetId: ov1, position: 'full_frame', startSec: 0, endSec: 5 },
+        { id: 'name-card', assetId: ov2, position: 'custom', x: 0.5, y: 0.68, widthPct: 72, startSec: 1.5, endSec: 4.5 },
+      ],
+      audio: { assetId: aud, mode: 'replace', volume: 0.95, startSec: 0 },
+      userInputs: [
+        {
+          key: 'participant_name',
+          labelKo: '출연자 이름',
+          labelEn: 'Your Name',
+          placeholderKo: '예: 김민수',
+          required: true,
+          maxLength: 16,
+        },
+      ],
+      subtitles: [
+        {
+          id: 'sub-name',
+          text: '{{participant_name}} 님의 X가 입장했습니다',
+          startSec: 1.6,
+          endSec: 4.4,
+          position: 'custom',
+          x: 0.5,
+          y: 0.72,
+          color: '#FFFFFF',
+          backgroundColor: '#09090B',
+          fontSize: 42,
+        },
+      ],
+    });
+
+    expect(needsRichMotionPostProcess(richSpec)).toBe(true);
+    expect(collectPostProcessAssetIds(richSpec)).toEqual([ov1, ov2, aud]);
+    expect(resolveNormalizedAnchor('full_frame', 1080, 1920, 100)).toEqual({ x: 0.5, y: 0.5 });
+    expect(resolveNormalizedAnchor('custom', 1080, 1920, 50, 0.25, 0.75)).toEqual({ x: 0.25, y: 0.75 });
+    expect(projectPublicPostProcessInputs(richSpec)).toEqual([
+      {
+        key: 'participant_name',
+        labelKo: '출연자 이름',
+        labelEn: 'Your Name',
+        placeholderKo: '예: 김민수',
+        required: true,
+        maxLength: 16,
+      },
+    ]);
+
+    const assets = new Map([
+      [ov1, { id: ov1, kind: 'image' as const, containsPerson: false }],
+      [ov2, { id: ov2, kind: 'image' as const, containsPerson: false }],
+      [aud, { id: aud, kind: 'audio' as const }],
+    ]);
+    expect(validatePostProcessSpecAssets(richSpec, assets)).toEqual({ ok: true });
+
+    // Rejects wrong asset kind (image in audio slot) & undeclared subtitle variable
+    const badAudioMap = new Map(assets);
+    badAudioMap.set(aud, { id: aud, kind: 'image' as const, containsPerson: false });
+    expect(validatePostProcessSpecAssets(richSpec, badAudioMap).ok).toBe(false);
+
+    const badSubSpec = PostProcessSpecSchema.parse({
+      ...richSpec,
+      subtitles: [{ id: 'bad', text: '{{unknown_key}}', startSec: 0, endSec: 2 }],
+    });
+    expect(validatePostProcessSpecAssets(badSubSpec, assets).ok).toBe(false);
+
+    // Variable sanitation & interpolation
+    expect(missingRequiredPostProcessInputs(richSpec.userInputs, { participant_name: '   ' })).toEqual(['participant_name']);
+    expect(sanitizePostProcessVars(richSpec.userInputs, { participant_name: '이서준\n\t' })).toEqual({ participant_name: '이서준' });
+    expect(interpolatePostProcessText(richSpec.subtitles[0]!.text, richSpec.userInputs, { participant_name: '이서준' })).toBe(
+      '이서준 님의 X가 입장했습니다',
+    );
+
+    // Real transparent Hangul RGBA PNG rendering via bundled Pretendard font
+    const pngResult = await renderSubtitleOverlayPng({
+      text: '이서준 님의 X가 입장했습니다',
+      widthPx: 820,
+      fontSizePx: 42,
+      style: 'pill_caption',
+      color: '#FFFFFF',
+      backgroundColor: '#09090B',
+    });
+    expect(pngResult).not.toBeNull();
+    expect(pngResult!.bytes.slice(0, 4)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    const meta = await sharp(Buffer.from(pngResult!.bytes)).metadata();
+    expect(meta.width).toBe(820);
+    expect(meta.hasAlpha).toBe(true);
   });
 });
 
@@ -334,5 +446,204 @@ describe('Render service post-process integration (finish)', () => {
     } finally {
       if (prevUrl !== undefined) process.env.MEDIA_RENDERER_URL = prevUrl;
     }
+  });
+
+  it('requires userInputs on order/render creation and routes multi-PNG + audio replacement + interpolated Hangul PNG through renderMotion', async () => {
+    const png = await makePngBytes();
+    const overlayAssetIds: string[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const ov = await storeStudioReferenceBytes(h.sql, store, {
+        label: `Layer ${i + 1}`,
+        role: 'prop',
+        reusable: false,
+        bytes: png,
+        createdBy: ADMIN_VIEWER.userId,
+      });
+      if (!ov.ok) throw new Error(ov.code);
+      overlayAssetIds.push(ov.asset.id);
+    }
+
+    const audio = await storeStudioReferenceBytes(h.sql, store, {
+      label: 'Theme Song',
+      role: 'audio',
+      reusable: false,
+      bytes: MP3_BYTES,
+      createdBy: ADMIN_VIEWER.userId,
+    });
+    if (!audio.ok) throw new Error(audio.code);
+
+    await savePromptPostProcessSpec(h.sql, templateId, {
+      version: 1,
+      enabled: true,
+      renderer: 'ffmpeg',
+      letterboxBlack: true,
+      audioLoudness: 'reels_music_9lufs',
+      logo: null,
+      overlays: overlayAssetIds.map((assetId, idx) => ({
+        id: `ov-${idx + 1}`,
+        assetId,
+        position: 'full_frame' as const,
+        widthPct: 100,
+        opacity: 1,
+        timing: 'custom' as const,
+        endingSeconds: 2.5,
+        startSec: idx * 2,
+        endSec: idx * 2 + 2,
+        fadeInSec: 0,
+      })),
+      audio: {
+        assetId: audio.asset.id,
+        mode: 'replace',
+        volume: 1,
+        sourceVolume: 0.35,
+        startSec: 0,
+      },
+      userInputs: [
+        {
+          key: 'participant_name',
+          labelKo: '출연자 이름',
+          labelEn: 'Your Name',
+          required: true,
+          maxLength: 20,
+        },
+      ],
+      subtitles: [
+        {
+          id: 'name-card-text',
+          text: '{{participant_name}}의 X가 선택했습니다',
+          startSec: 3.0,
+          endSec: 6.0,
+          position: 'custom',
+          x: 0.5,
+          y: 0.72,
+          widthPct: 76,
+          fontSize: 44,
+          color: '#FFFFFF',
+          backgroundColor: '#09090B',
+          style: 'pill_caption',
+          animation: 'fade',
+        },
+      ],
+      motionTemplateHtml: null,
+    });
+
+    const renderStore: RenderStore = {
+      ...store,
+      url: async (key) => `https://r2.example.test/${key}`,
+    };
+
+    // 1. Missing required userInput is rejected cleanly on createRenderJob AND createTossOrder
+    const rejectedRender = await createRenderJob(
+      { sql: h.sql, store: renderStore, mode: 'liveness' },
+      ADMIN_VIEWER,
+      { templateSlug: VIDEO_TEMPLATE, aspect: '9:16', photo: { bytes: png, mime: 'image/png' }, locale: 'ko' },
+    );
+    expect(rejectedRender).toEqual({ ok: false, code: 'missing_template_input' });
+
+    await h.sql.query('update prompt_items set price_krw = 4900, price_cents = 390 where id = $1', [templateId]);
+
+    const rejectedOrder = await createTossOrder(
+      { sql: h.sql, store: renderStore, gateway: createFakeTossGateway(), createRender: createRenderJob, pipelineMode: 'on' },
+      BUYER_VIEWER,
+      { templateSlug: VIDEO_TEMPLATE, aspect: '9:16', photo: { bytes: png, mime: 'image/png' }, locale: 'ko' },
+    );
+    expect(rejectedOrder).toEqual({ ok: false, code: 'missing_template_input' });
+
+    const acceptedOrder = await createTossOrder(
+      { sql: h.sql, store: renderStore, gateway: createFakeTossGateway(), createRender: createRenderJob, pipelineMode: 'on' },
+      BUYER_VIEWER,
+      {
+        templateSlug: VIDEO_TEMPLATE,
+        aspect: '9:16',
+        photo: { bytes: png, mime: 'image/png' },
+        locale: 'ko',
+        directorSpec: { audioMode: 'ambient', postProcessVars: { participant_name: '남다나' } },
+      },
+    );
+    expect(acceptedOrder.ok).toBe(true);
+
+    // 2. Valid userInput creates render job and executes rich renderMotion pass
+    const created = await createRenderJob(
+      { sql: h.sql, store: renderStore, mode: 'liveness' },
+      ADMIN_VIEWER,
+      {
+        templateSlug: VIDEO_TEMPLATE,
+        aspect: '9:16',
+        photo: { bytes: png, mime: 'image/png' },
+        locale: 'ko',
+        directorSpec: { audioMode: 'ambient', postProcessVars: { participant_name: '남다나' } },
+      },
+    );
+    if (!created.ok) throw new Error(created.code);
+
+    let done = false;
+    const ark: ArkClient = {
+      async createVideoTask() {
+        return { id: 'cgt-rich-pp' };
+      },
+      async getVideoTask(): Promise<ArkTask> {
+        return {
+          id: 'cgt-rich-pp',
+          model: 'seedance-2.0',
+          status: done ? 'succeeded' : 'running',
+          videoUrl: done ? 'https://ark.example.test/raw.mp4' : null,
+          error: null,
+          completionTokens: 1500,
+          createdAt: '2026-09-10T00:00:00Z',
+          updatedAt: '2026-09-10T00:00:00Z',
+        };
+      },
+    };
+
+    const motionCalls: MotionRenderRequest[] = [];
+    const fakeRenderer: MediaRendererClient = {
+      async postProcess() {
+        throw new Error('legacy postProcess should not be called when overlays/audio/userInputs are active');
+      },
+      async renderMotion(input) {
+        motionCalls.push(input);
+        return { bytes: PROCESSED_MP4_BYTES, mime: 'video/mp4', durationMs: 850, rendererUsed: 'cloud_run' };
+      },
+    };
+
+    const deps: RenderPassDeps = {
+      sql: h.sql,
+      store: renderStore,
+      assets: fakeAssets(),
+      siteUrl: 'https://twings.test',
+      mode: 'liveness',
+      notifier: null,
+      mediaRenderer: fakeRenderer,
+      engines: {
+        ark,
+        fetch: async () => new Response(RAW_MP4_BYTES, { status: 200, headers: { 'Content-Type': 'video/mp4' } }),
+      },
+    };
+
+    await runRenderPass(deps, { jobId: created.id });
+    done = true;
+    const second = await runRenderPass(deps, { jobId: created.id });
+    expect(second).toMatchObject({ succeeded: 1, failed: 0 });
+
+    expect(motionCalls).toHaveLength(1);
+    const req = motionCalls[0]!;
+    expect(req.aspect).toBe('9:16');
+    expect(req.clips[0]?.muted).toBe(true);
+    expect(req.clips[0]?.volume).toBe(0);
+    expect(req.bgm).toEqual({
+      url: `https://r2.example.test/${audio.asset.storageKey}`,
+      volume: 1,
+      startSec: 0,
+    });
+    // 6 uploaded PNG layers + 1 rendered interpolated Hangul subtitle PNG
+    expect(req.overlays).toHaveLength(7);
+    expect(req.overlays![0]!.scale).toBe(1);
+    expect(req.overlays![6]!.url).toBe(`https://r2.example.test/${created.id}/pp-sub-0.png`);
+    expect(req.overlays![6]!.x).toBe(0.5);
+    expect(req.overlays![6]!.y).toBe(0.72);
+
+    const renderedSubPng = await renderStore.read(`${created.id}/pp-sub-0.png`);
+    expect(renderedSubPng.slice(0, 4)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    expect(await renderStore.read(`${created.id}/result.mp4`)).toEqual(PROCESSED_MP4_BYTES);
   });
 });

@@ -15,6 +15,10 @@ import type {
 import { extensionFor } from '@/lib/renders/store';
 import { useSavedSelfie } from '@/lib/identity/selfie-service';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
+import {
+  missingRequiredPostProcessInputs,
+  sanitizePostProcessVars,
+} from '@/lib/renders/post-process-contract';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
 import { parseSelectedFrames, selectiveOrderKrw } from '@/lib/twings/selective-frames';
 import { TossError, type TossGateway, type TossPayment } from './toss-gateway';
@@ -180,7 +184,7 @@ export async function createTossOrder(
   | TossFailure
 > {
   if (!viewer.userId) return fail('sign_in_required');
-  if (!purchaseOpenFor(viewer)) return fail('not_open');
+  if (!purchaseOpenFor(viewer, deps.pipelineMode)) return fail('not_open');
   if (isStaffViewer(viewer)) return fail('admin_free');
   const t = await loadPromptBySlug(deps.sql, input.templateSlug);
   if (!t || t.status !== 'published' || t.audience === 'brand') return fail('not_found');
@@ -209,13 +213,30 @@ export async function createTossOrder(
     [viewer.userId, new Date(clock(deps).getTime() - 86400_000)],
   );
   if ((rows[0]?.n ?? 0) >= 20) return fail('rate_limited');
+  const parsedDirectorSpec = parseDirectorSpecInput(input.directorSpec);
+  const ppSpec = t.postProcessSpec;
+  if (ppSpec?.enabled && ppSpec.userInputs.length > 0) {
+    if (missingRequiredPostProcessInputs(ppSpec.userInputs, parsedDirectorSpec?.postProcessVars).length > 0) {
+      return fail('missing_template_input');
+    }
+  }
   const id = randomUUID();
   const renderRef = randomUUID();
   const inputKey = `${renderRef}/input.${extensionFor(input.photo.mime)}`;
   const locale = isLocale(input.locale)
     ? input.locale
     : (viewer.locale ?? 'en');
-  const directorSpec = parseDirectorSpecInput(input.directorSpec);
+  const cleanVars =
+    parsedDirectorSpec?.postProcessVars && ppSpec?.enabled && ppSpec.userInputs.length > 0
+      ? sanitizePostProcessVars(ppSpec.userInputs, parsedDirectorSpec.postProcessVars)
+      : null;
+  const directorSpec = parsedDirectorSpec
+    ? (() => {
+        const { postProcessVars: _dropped, ...rest } = parsedDirectorSpec;
+        if (cleanVars && Object.keys(cleanVars).length > 0) return { ...rest, postProcessVars: cleanVars };
+        return Object.keys(rest).length > 0 ? rest : null;
+      })()
+    : null;
   // A 1080p order or partial image set selection says so in the name the buyer sees at Toss.
   const hd = choice.resolution === '1080p' ? ' · 1080p' : '';
   const framesTag = pricing.normalizedFrames

@@ -20,6 +20,11 @@ import type { TemplateLook } from '@/lib/template-look/look';
 import { shrinkPhoto } from '@/lib/images/client-photo';
 export { shrinkPhoto } from '@/lib/images/client-photo';
 import type { EditScope } from '@/lib/premium-editing/contract';
+import {
+  missingRequiredPostProcessInputs,
+  sanitizePostProcessVars,
+  type PublicPostProcessInput,
+} from '@/lib/renders/post-process-contract';
 import { publishViewerSelfie } from '@/lib/twings/viewer-selfie';
 import { publishViewerAccess } from '@/lib/twings/viewer-access';
 import { CastPhotoFields, castPhotoHint, castPhotosReady, EMPTY_CAST_PHOTOS, type CastPhotoState } from './cast-photos';
@@ -70,6 +75,8 @@ export interface StudioStyle {
    * `selfie: false` is a pet-only template: no selfie panel at all, the pet photo is the one photo.
    */
   castInputs?: { selfie: boolean; pet: boolean; partner: boolean };
+  /** Customer-provided variable text inputs rendered into post-processed subtitle overlays. */
+  postProcessInputs?: PublicPostProcessInput[];
 }
 
 /** A video template's style: it has an example film or a length (an image style has neither). */
@@ -115,6 +122,9 @@ export interface StudioLabels {
   resolutionLabel?: string;
   resolutionDefault?: string;
   resolutionNote?: string;
+  postProcessInputsHeading?: string;
+  postProcessInputsHint?: string;
+  postProcessInputRequiredHint?: string;
 }
 
 /**
@@ -386,6 +396,14 @@ export function TwingsStudio({
   const [styleChoices, setStyleChoices] = useState<StyleChoices>({});
   const [outfitPhotoRequest, setOutfitPhotoRequest] = useState(0);
   const [selectivePriceOverride, setSelectivePriceOverride] = useState<string | null>(null);
+  const [postProcessVars, setPostProcessVars] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    const initial = styles.find((item) => item.id === (initialStyleId ?? styles[0]?.id)) ?? styles[0];
+    for (const field of initial?.postProcessInputs ?? []) {
+      if (field.defaultValue) init[field.key] = field.defaultValue;
+    }
+    return init;
+  });
   const [effectiveStorePlatform, setEffectiveStorePlatform] = useState<StorePlatform>(
     storePlatform ?? 'web',
   );
@@ -451,6 +469,21 @@ export function TwingsStudio({
   const overriddenParts = live?.parts
     ? explicitStyleParts(directorDraft.directorSpec, { sheet: live.editSheet ? directorDraft.directorSpec?.sheet ?? null : null })
     : [];
+  const postProcessInputFields = chosen?.postProcessInputs ?? [];
+  const missingPostProcessKeys =
+    postProcessInputFields.length > 0
+      ? missingRequiredPostProcessInputs(postProcessInputFields, postProcessVars)
+      : [];
+  const postProcessInputsReady = missingPostProcessKeys.length === 0;
+  const chosenStyleId = chosen?.id ?? '';
+  useEffect(() => {
+    const targetStyle = styles.find((item) => item.id === chosenStyleId) ?? styles[0];
+    const defaults: Record<string, string> = {};
+    for (const field of targetStyle?.postProcessInputs ?? []) {
+      if (field.defaultValue) defaults[field.key] = field.defaultValue;
+    }
+    setPostProcessVars(defaults);
+  }, [chosenStyleId]);
 
   useEffect(() => {
     const nextStyle = styles.find(item => item.id === initialStyleId) ?? styles[0];
@@ -595,7 +628,7 @@ export function TwingsStudio({
   };
 
   const submitLive = async () => {
-    if (!live || !chosen || !selfieReady || !castReady) return;
+    if (!live || !chosen || !selfieReady || !castReady || !postProcessInputsReady) return;
     if (subscriptionAvailable && !ownFaceConsent) return;
     if (monthly && (edit.editText.trim() || edit.references.length) && !editorOpen) {
       setLiveError((editorAvailable ? editBudgetExhausted ? subscriptionCopy?.premiumEditLimitReached : subscriptionCopy?.premiumEditBudgetUnavailable : subscriptionCopy?.studioEditUnavailable) ?? live.labels.errors.generic ?? null);
@@ -631,7 +664,19 @@ export function TwingsStudio({
         }
         // §3.4.9 (S2): the hair or makeup the buyer keeps as their own rides the spec as `own`; with none chosen the
         // spec is exactly the panel's (`withOwnChoice` hands the same value back), so the request is as before.
-        const orderSpec = orderSpecField(directorDraft.directorSpec, partRowsLive, styleChoices, overriddenParts);
+        const cleanPostProcessVars =
+          postProcessInputFields.length > 0
+            ? sanitizePostProcessVars(postProcessInputFields, postProcessVars)
+            : {};
+        const mergedDirectorSpec =
+          Object.keys(cleanPostProcessVars).length > 0
+            ? {
+                ...(directorDraft.directorSpec ?? {}),
+                audioMode: directorDraft.directorSpec?.audioMode ?? ('ambient' as const),
+                postProcessVars: cleanPostProcessVars,
+              }
+            : directorDraft.directorSpec;
+        const orderSpec = orderSpecField(mergedDirectorSpec, partRowsLive, styleChoices, overriddenParts);
         if (orderSpec !== null) {
           form.set('directorSpec', orderSpec);
         }
@@ -1084,6 +1129,56 @@ export function TwingsStudio({
                 />
               )}
 
+              {/* Post-process customer variable text inputs: always shown when configured, even when editsClosed is true. */}
+              {postProcessInputFields.length > 0 && (
+                <div
+                  data-post-process-inputs
+                  className="mt-5 rounded-[16px] border border-[#E4E4E7] bg-[#F4F4F5] p-4 text-[#09090B]"
+                >
+                  <p className="text-xs font-semibold text-[#09090B]">
+                    {labels.postProcessInputsHeading ?? (live.locale === 'ko' ? '영상에 들어갈 문구' : 'Text shown in the video')}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#52525B]" style={{ wordBreak: 'keep-all' }}>
+                    {labels.postProcessInputsHint ?? (live.locale === 'ko' ? '여기에 입력한 내용이 완성 영상의 자막에 바로 들어갑니다.' : 'What you enter here appears right in your finished video captions.')}
+                  </p>
+                  <div className="mt-3 space-y-3">
+                    {postProcessInputFields.map((field) => {
+                      const fieldLabel = live.locale === 'ko' ? field.labelKo : field.labelEn;
+                      const fieldPlaceholder = live.locale === 'ko' ? (field.placeholderKo ?? '') : (field.placeholderEn ?? '');
+                      const value = postProcessVars[field.key] ?? '';
+                      const isMissing = field.required && !value.trim();
+                      return (
+                        <label key={field.key} className="block space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#09090B]">
+                            <span>
+                              {fieldLabel}
+                              {field.required ? <span className="ml-1 text-[#CC1573]" aria-hidden="true">*</span> : null}
+                            </span>
+                            <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
+                              {value.length}/{field.maxLength}
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            data-post-process-input={field.key}
+                            value={value}
+                            maxLength={field.maxLength}
+                            required={field.required}
+                            disabled={submitting}
+                            placeholder={fieldPlaceholder}
+                            onChange={(event) => {
+                              const nextValue = event.target.value;
+                              setPostProcessVars((prev) => ({ ...prev, [field.key]: nextValue }));
+                            }}
+                            className={`min-h-10 w-full rounded-xl border bg-white px-3 py-2 text-sm text-[#09090B] placeholder:text-[#A1A1AA] focus:border-[#09090B] focus:outline-none ${isMissing ? 'border-[#CC1573]/50' : 'border-[#D4D4D8]'}`}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* §3.4.4 · §3.4.9 (S2): what the template decides, right above the button and outside the folding panel. */}
               {live.parts && (
                 <TemplatePartsCard
@@ -1162,8 +1257,8 @@ export function TwingsStudio({
                   ref={payRef}
                   type="button"
                   data-pay-cta
-                  disabled={!selfieReady || !castReady || selfieEditing || !chosen || submitting || (subscriptionAvailable && !ownFaceConsent) || (monthly && (edit.references.length > 0 && (!edit.referencesConsent || !edit.editText.trim())))}
-                  aria-describedby={selfieReady && castReady ? undefined : 'studio-cta-hint'}
+                  disabled={!selfieReady || !castReady || !postProcessInputsReady || selfieEditing || !chosen || submitting || (subscriptionAvailable && !ownFaceConsent) || (monthly && (edit.references.length > 0 && (!edit.referencesConsent || !edit.editText.trim())))}
+                  aria-describedby={selfieReady && castReady && postProcessInputsReady ? undefined : 'studio-cta-hint'}
                   onClick={() => void submitLive()}
                   data-make-cta="card"
                   className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 py-3 font-label text-[0.9rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
@@ -1196,6 +1291,11 @@ export function TwingsStudio({
                 {selfieReady && live.cast && castPhotoHint(needs, castPhotos, live.cast, askAdult) && (
                   <p id="studio-cta-hint" data-studio-hint data-cast-hint className="mt-2 text-sm text-accent">
                     {castPhotoHint(needs, castPhotos, live.cast, askAdult)}
+                  </p>
+                )}
+                {selfieReady && castReady && !postProcessInputsReady && (
+                  <p id="studio-cta-hint" data-studio-hint data-post-process-input-hint className="mt-2 text-sm text-accent">
+                    {labels.postProcessInputRequiredHint ?? (live.locale === 'ko' ? '필수 입력 항목을 채워야 만들 수 있어요.' : 'Fill in the required text field before starting.')}
                   </p>
                 )}
                 {subscriptionAvailable && photo && !ownFaceConsent && subscriptionCopy && <p className="mt-2 text-xs text-accent">{subscriptionCopy.studioConsentHint}</p>}

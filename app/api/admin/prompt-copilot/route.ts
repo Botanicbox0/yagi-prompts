@@ -17,8 +17,10 @@ import { TEMPLATE_AUDIENCES } from '@/lib/template-look/look';
 import { STUDIO_REF_KINDS, STUDIO_REF_ROLES } from '@/lib/renders/studio-reference-contract';
 import {
   POST_PROCESS_AUDIO_LOUDNESS,
+  POST_PROCESS_AUDIO_MODES,
   POST_PROCESS_LOGO_POSITIONS,
   POST_PROCESS_LOGO_TIMINGS,
+  POST_PROCESS_OVERLAY_POSITIONS,
   POST_PROCESS_SUBTITLE_ANIMATIONS,
   POST_PROCESS_SUBTITLE_POSITIONS,
   POST_PROCESS_SUBTITLE_STYLES,
@@ -124,6 +126,54 @@ const GEMINI_COPILOT_RESPONSE_SCHEMA: Record<string, unknown> = {
                 endingSeconds: { type: 'number' },
               },
             },
+            overlays: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['id', 'assetId'],
+                properties: {
+                  id: { type: 'string' },
+                  assetId: { type: 'string' },
+                  position: { type: 'string', enum: [...POST_PROCESS_OVERLAY_POSITIONS] },
+                  widthPct: { type: 'number' },
+                  x: { type: 'number' },
+                  y: { type: 'number' },
+                  opacity: { type: 'number' },
+                  timing: { type: 'string', enum: [...POST_PROCESS_LOGO_TIMINGS] },
+                  endingSeconds: { type: 'number' },
+                  startSec: { type: 'number' },
+                  endSec: { type: 'number' },
+                },
+              },
+            },
+            audio: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                assetId: { type: 'string' },
+                mode: { type: 'string', enum: [...POST_PROCESS_AUDIO_MODES] },
+                volume: { type: 'number' },
+                sourceVolume: { type: 'number' },
+                startSec: { type: 'number' },
+              },
+            },
+            userInputs: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['key', 'labelKo', 'labelEn'],
+                properties: {
+                  key: { type: 'string' },
+                  labelKo: { type: 'string' },
+                  labelEn: { type: 'string' },
+                  placeholderKo: { type: 'string' },
+                  placeholderEn: { type: 'string' },
+                  required: { type: 'boolean' },
+                  maxLength: { type: 'integer' },
+                  defaultValue: { type: 'string' },
+                },
+              },
+            },
             subtitles: {
               type: 'array',
               items: {
@@ -137,6 +187,12 @@ const GEMINI_COPILOT_RESPONSE_SCHEMA: Record<string, unknown> = {
                   position: { type: 'string', enum: [...POST_PROCESS_SUBTITLE_POSITIONS] },
                   style: { type: 'string', enum: [...POST_PROCESS_SUBTITLE_STYLES] },
                   animation: { type: 'string', enum: [...POST_PROCESS_SUBTITLE_ANIMATIONS] },
+                  x: { type: 'number' },
+                  y: { type: 'number' },
+                  widthPct: { type: 'number' },
+                  fontSize: { type: 'integer' },
+                  color: { type: 'string' },
+                  backgroundColor: { type: 'string', nullable: true },
                 },
               },
             },

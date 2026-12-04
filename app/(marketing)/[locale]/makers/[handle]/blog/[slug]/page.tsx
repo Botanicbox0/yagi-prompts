@@ -177,6 +177,7 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
                 frameThumbnails: gallery.map((f) => f.src),
               }
             : null,
+        ...(card.postProcessInputs ? { postProcessInputs: card.postProcessInputs } : {}),
       };
 
       const { marks } = splitKeyframes(storedKeyframes ?? []);

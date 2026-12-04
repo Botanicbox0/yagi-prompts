@@ -578,6 +578,18 @@ export const personalDirectorSpecSchema = z.object({
    * undefined and the rest of the spec stands; an absent key stays absent. Ignored on a template without the block.
    */
   own: z.array(z.enum(PERSONAL_OWN_STYLE_PARTS)).max(2).optional().catch(undefined),
+  /**
+   * Optional customer text values for deterministic post-processing templates (`postProcessSpec.userInputs`,
+   * e.g. `{ participant_name: "지민" }`). Never consumes AI prompt headroom (`directorSpecAsksEdits` ignores it).
+   */
+  postProcessVars: z
+    .record(
+      z.string().regex(/^[a-z][a-z0-9_]{0,23}$/),
+      z.string().trim().max(80),
+    )
+    .refine((obj) => Object.keys(obj).length <= 6, 'at most 6 post-process vars')
+    .optional()
+    .catch(undefined),
 });
 
 export type PersonalDirectorSpec = z.infer<typeof personalDirectorSpecSchema>;
