@@ -24,6 +24,7 @@ import { errorLine, loadFailedLine, newRequestId, studioUploadErrorLine, type St
 import { AllowanceLine, Dock } from "./dock";
 import { DRAFT_RESOLUTION, dockCredits, regionEditInput, regionEditModel, regionEditModels, remixActive, remixFit, withMedium, type EnhancePreviewInput } from "./dock-model";
 import { Explainer } from "./explainer";
+import { downloadStudioFile } from "./gallery/download";
 import { Wall, type SendingTile, type TileAction, type WallTileItem } from "./gallery/wall";
 import { groupCredits, groupSiblings, isGroupDraft, orderGroups } from "./group-model";
 import { HandoffDialog, handoffInput } from "./handoff-dialog";
@@ -722,7 +723,7 @@ export function StudioApp({ organizationId, organizationName, locale, copy, bill
         dock.attach(trayItemFromOutput(output, copy.viewer.label));
         return focusPrompt();
       case "download":
-        return void window.open(output.url, "_blank", "noopener,noreferrer");
+        return void downloadStudioFile(output);
     }
   };
 

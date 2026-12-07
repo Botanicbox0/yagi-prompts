@@ -11,6 +11,7 @@ import { formatTrackLength, type SoundTrackView } from '@/lib/brand-studio/sound
 import { peaksFromChannels } from '@/lib/brand-studio/sound/waveform';
 import { interpolate } from '@/lib/i18n/format';
 import type { StudioSoundCopy } from '@/messages/studio-sound';
+import { downloadStudioFile } from '../gallery/download';
 import { Waveform } from './waveform';
 import s from './sound.module.css';
 
@@ -204,7 +205,30 @@ export function TrackRow(props: {
                 {copy.actions.addVideo}
               </button>
             ) : null}
-            <a className={`bs-btn ${s.pushRight}`} data-variant="ghost" data-size="sm" href={track.streamUrl} download={download} data-sound-download>
+            <a
+              className={`bs-btn ${s.pushRight}`}
+              data-variant="ghost"
+              data-size="sm"
+              href={track.streamUrl}
+              download={download}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                if (typeof location === 'undefined') return;
+                try {
+                  if (new URL(track.streamUrl, location.href).origin === location.origin) return;
+                } catch {
+                  return;
+                }
+                event.preventDefault();
+                void downloadStudioFile({
+                  id: track.outputId ?? track.assetId ?? track.key,
+                  url: track.streamUrl,
+                  kind: 'audio',
+                  name: download,
+                });
+              }}
+              data-sound-download
+            >
               <Icon d={DOWNLOAD} />
               {copy.actions.download}
             </a>
