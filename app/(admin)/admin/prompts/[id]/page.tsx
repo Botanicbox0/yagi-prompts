@@ -347,7 +347,7 @@ export default async function AdminPromptItemPage({
   const stored = markParts.length > 0 && sql !== null ? splitKeyframes((await loadPromptKeyframesBySlug(sql, row.slug)) ?? []) : null;
   const marksEditor =
     stored === null ? null : (
-      <section data-template-marks-panel className="mt-4 flex flex-col gap-3">
+      <section id="template-marks-panel" data-template-marks-panel className="mt-4 flex flex-col gap-3">
         {lockedMarkParts.length > 0 && (
           <p data-template-marks-locks className="font-mono text-[0.72rem] opacity-70">
             {interpolate(a.templateLocksLine, { parts: lockedMarkParts.map((part) => part.label).join(' · ') })}
@@ -468,6 +468,7 @@ export default async function AdminPromptItemPage({
                 postProcessSchemaReady={postProcessSchemaReady}
                 companyMakers={companyMakers}
                 companyMakerLocked={companyMakerLocked}
+                hasMarksEditor={marksEditor !== null}
                 existingMedia={existingMedia}
                 copy={studioCopy}
               />

@@ -26,9 +26,12 @@ const controlsKo = { play: '재생', pause: '정지', unmute: '소리 켜기', m
 
 const fixedCopy = (dict: typeof ko | typeof en) => ({
   heading: dict.templates.fixed.heading,
+  styledHeading: dict.templates.fixed.styledHeading,
   hint: dict.templates.fixed.hint,
   wholeVideo: dict.templates.fixed.wholeVideo,
   locked: dict.templates.fixed.locked,
+  styled: dict.templates.fixed.styled,
+  photo: dict.templates.fixed.photo,
   lockedAll: dict.editSheet.lockedAll,
 });
 
@@ -64,12 +67,22 @@ describe('no declaration: the markup is exactly what it was', () => {
     ).toBe(baseline.detailMedia.posterOnly);
   });
 
-  it('an empty declaration adds nothing either', () => {
+  it('an empty declaration or photo-only defaults adds nothing either', () => {
     const html = renderToStaticMarkup(
       <PromptDetailMedia poster={{ src: '/poster.jpg', mime: 'image/jpeg' }} video={{ src: '/clip.mp4', mime: 'video/mp4' }} alt="Seoul runway" aspect="9:16" locale="ko" keyframes={defaultTimelineKeyframes(10, 4)} controls={controlsKo} fallback={null} fixed={{ parts: [], all: false, copy: fixedCopy(ko) }} />,
     );
     expect(html).toBe(baseline.detailMedia.beatsKo);
     expect(html).not.toContain('data-template-fixed');
+
+    const photoOnly: TemplatePartView[] = [
+      { id: 'hair', key: 'hair', state: 'photo', label: '헤어', desc: null, from: null, to: null, choice: false },
+      { id: 'makeup', key: 'makeup', state: 'photo', label: '메이크업', desc: null, from: null, to: null, choice: false },
+    ];
+    const photoHtml = renderToStaticMarkup(
+      <PromptDetailMedia poster={{ src: '/poster.jpg', mime: 'image/jpeg' }} video={{ src: '/clip.mp4', mime: 'video/mp4' }} alt="Seoul runway" aspect="9:16" locale="ko" keyframes={defaultTimelineKeyframes(10, 4)} controls={controlsKo} fallback={null} fixed={{ parts: photoOnly, all: false, copy: fixedCopy(ko) }} />,
+    );
+    expect(photoHtml).toBe(baseline.detailMedia.beatsKo);
+    expect(photoHtml).not.toContain('data-template-fixed');
   });
 
   it('the maker keyframe picker', () => {
@@ -117,8 +130,10 @@ describe('a declared template', () => {
     expect(html).toContain('핑크 단발');
     expect(html).toContain('0:03–0:07');
     expect(html).toContain('바꿀 수 없어요');
-    expect(html).toContain('영상 전체');
+    expect(html).not.toContain('영상 전체');
     expect(html).toContain('누르면 그 장면만 다시 볼 수 있어요.');
+    // Poster fallback thumbnail sits alongside unmarked parts too.
+    expect(html).toContain('data-fixed-thumb="poster"');
     // Only the part with a range is a button; it starts unpressed.
     expect(html.match(/<button[^>]*data-fixed-item/g)).toHaveLength(1);
     expect(html).toMatch(/<button[^>]*data-fixed-item="hair"[^>]*aria-pressed="false"/);
@@ -145,7 +160,7 @@ describe('a declared template', () => {
     expect(fixed).toContain('What this template decides');
     expect(fixed).toContain('Pink bob');
     expect(fixed).toContain("Can&#x27;t be changed");
-    expect(fixed).toContain('Whole video');
+    expect(fixed).not.toContain('Whole video');
     expect(fixed).not.toMatch(/[가-힣]/);
   });
 
@@ -163,18 +178,38 @@ describe('a declared template', () => {
     expect(html).not.toContain('data-fixed-part');
   });
 
-  it('renders nothing with nothing to say', () => {
-    expect(renderToStaticMarkup(createElement(TemplateFixedStrip, { parts: [], all: false, copy: fixedCopy(ko) }))).toBe('');
+  it('uses the styled heading & icon without a lock when all visible parts are styled, and prefers asset thumbnails over poster fallback', () => {
+    const styledOnly: TemplatePartView[] = [
+      { id: 'hair', key: 'hair', state: 'photo', label: '헤어', desc: null, from: null, to: null, choice: false },
+      { id: 'makeup', key: 'makeup', state: 'styled', label: '메이크업', desc: '스모키 아이', from: null, to: null, choice: true },
+      { id: 'outfit', key: 'outfit', state: 'styled', label: '의상', desc: null, from: null, to: null, choice: false, thumbSrc: '/template-media/ast_0123456789abcdef0123456789abcdef.webp' },
+    ];
+    const html = renderToStaticMarkup(createElement(TemplateFixedStrip, { parts: styledOnly, copy: fixedCopy(ko), posterSrc: '/poster.jpg' }));
+    expect(html).toContain(ko.templates.fixed.styledHeading);
+    expect(html).not.toContain(ko.templates.fixed.heading);
+    expect(html).toContain('data-fixed-icon="styled"');
+    expect(html).not.toContain('<rect x="4" y="10"');
+    expect(html).not.toContain('data-fixed-part="hair"');
+    expect(html).toContain('data-fixed-thumb="poster"');
+    expect(html).toContain('data-fixed-thumb="asset"');
   });
 
-  it('formats the range: the whole seconds around from–to, a lone start, the whole video, and nothing for a shot range', () => {
+  it('renders nothing with nothing to say or only photo-default parts', () => {
+    expect(renderToStaticMarkup(createElement(TemplateFixedStrip, { parts: [], all: false, copy: fixedCopy(ko) }))).toBe('');
+    const photoOnly: TemplatePartView[] = [
+      { id: 'hair', key: 'hair', state: 'photo', label: '헤어', desc: null, from: null, to: null, choice: false },
+    ];
+    expect(renderToStaticMarkup(createElement(TemplateFixedStrip, { parts: photoOnly, all: false, copy: fixedCopy(ko) }))).toBe('');
+  });
+
+  it('formats explicit ranges and omits whole-video labels for unmarked parts', () => {
     const copy = fixedCopy(ko);
     const part = (over: Partial<TemplatePartView>): TemplatePartView => ({ id: 'x', key: 'hair', state: 'locked', label: '헤어', desc: null, from: null, to: null, choice: false, ...over });
     expect(fixedRangeText(part({ from: 3.2, to: 6.4 }), copy)).toBe('0:03–0:07');
     expect(fixedRangeText(part({ from: 8.25, to: 8.75 }), copy)).toBe('0:08–0:09');
     expect(fixedRangeText(part({ from: 2.5, to: 3 }), copy)).toBe('0:02–0:03');
     expect(fixedRangeText(part({ from: 3.2 }), copy)).toBe('0:03');
-    expect(fixedRangeText(part({}), copy)).toBe('영상 전체');
+    expect(fixedRangeText(part({}), copy)).toBeNull();
     expect(fixedRangeText(part({ key: 'shots-2-3' }), copy)).toBeNull();
   });
 });

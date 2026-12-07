@@ -4436,6 +4436,18 @@ export const en = {
       transformSet: 'One selfie makes these {n} shots',
       transformImage: 'One selfie puts you in this photo',
       transformVideo: 'One selfie puts you in this scene',
+      transformSetWithAssets: 'Your selfie + these template assets create these {n} shots',
+      transformImageWithAssets: 'Your selfie + these template assets create this photo',
+      transformVideoWithAssets: 'Your selfie + these template assets create this scene',
+      assetRoles: {
+        outfit: 'Outfit',
+        dress: 'Dress',
+        scene: 'Scene',
+        character: 'Character',
+        prop: 'Prop',
+        style: 'Style',
+        asset: 'Asset',
+      },
     },
     /**
      * docs/PERSONAL-STUDIO.md §3.4.4 (T1a) — the row under the example video: the parts this template fixes, so a
@@ -4444,6 +4456,7 @@ export const en = {
      */
     fixed: {
       heading: 'What this template decides',
+      styledHeading: 'Applied by this template',
       locked: "Can't be changed",
       wholeVideo: 'Whole video',
       hint: 'Tap to replay just that part.',
@@ -6905,6 +6918,8 @@ export const en = {
       classificationHeading: 'Categories · Pricing · Visibility',
       advancedMetaToggle: 'Advanced metadata (Slug · Process Notes · Source URL)',
       aiSuggestPriceNotice: 'AI Suggested Price: 720p {p720} · 1080p {p1080}',
+      marksCalloutTitle: 'Specify sample frame timestamps & notes for fixed or styled parts',
+      marksCalloutCta: 'Jump to frame marks editor →',
     },
 
     // --- §14 contests CMS ----------------------------------------------------

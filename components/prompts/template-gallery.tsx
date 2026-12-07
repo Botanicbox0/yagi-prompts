@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { interpolate } from '@/lib/i18n/format';
-import { subscribeViewerSelfie, viewerSelfieSnapshot } from '@/lib/twings/viewer-selfie';
+import { publishViewerSelfie, subscribeViewerSelfie, viewerSelfieSnapshot } from '@/lib/twings/viewer-selfie';
 
 /**
  * The template page's picture stage (docs/PLATFORM-2.0.md §3, founder 2026-10-28: "누르면 커질 줄
@@ -22,6 +22,13 @@ export interface GalleryFrame {
   src: string;
   w?: number;
   h?: number;
+}
+
+export interface TemplateShowcaseAssetItem {
+  id: string;
+  key: string;
+  src: string;
+  label: string;
 }
 
 export interface TemplateGalleryLabels {
@@ -85,18 +92,28 @@ function SelfieOutline() {
 }
 
 /** The first tile of the strip: the reader's selfie, or where it goes. Links to the make card. */
-export function SelfieTile({ label, href, className = '' }: { label: string; href?: string | null; className?: string }) {
+export function SelfieTile({ label, href, className = '', showSaved = true }: { label: string; href?: string | null; className?: string; showSaved?: boolean }) {
   const selfie = useViewerSelfie();
-  const face = selfie ? (
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const activeSelfie = showSaved && selfie && selfie !== failedUrl ? selfie : null;
+  const face = activeSelfie ? (
     // eslint-disable-next-line @next/next/no-img-element -- the owner-only selfie gateway URL
-    <img src={selfie} alt="" className="h-full w-full object-cover" />
+    <img
+      src={activeSelfie}
+      alt=""
+      onError={() => {
+        setFailedUrl(activeSelfie);
+        publishViewerSelfie(null);
+      }}
+      className="h-full w-full object-cover"
+    />
   ) : (
     <SelfieOutline />
   );
   const tile = (
     <span
-      data-selfie-tile={selfie ? 'mine' : 'empty'}
-      className={`flex aspect-[3/4] items-center justify-center overflow-hidden rounded-xl ${selfie ? 'ring-2 ring-accent ring-offset-2 ring-offset-white' : 'border border-dashed border-black/25 bg-white'} ${className}`}
+      data-selfie-tile={activeSelfie ? 'mine' : 'empty'}
+      className={`flex aspect-[3/4] items-center justify-center overflow-hidden rounded-xl ${activeSelfie ? 'ring-2 ring-accent ring-offset-2 ring-offset-white' : 'border border-dashed border-black/25 bg-white'} ${className}`}
     >
       {face}
     </span>
@@ -115,6 +132,14 @@ export function SelfieTile({ label, href, className = '' }: { label: string; hre
   );
 }
 
+export function StripPlus() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="mb-5 h-4 w-4 shrink-0 text-black/45" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+      <path d="M10 4.5v11M4.5 10h11" />
+    </svg>
+  );
+}
+
 export function StripArrow() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="mb-5 h-5 w-5 shrink-0 text-accent" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
@@ -123,13 +148,36 @@ export function StripArrow() {
   );
 }
 
-/** A film's version of the strip: my selfie → the scene I lead. The poster stands for the result. */
-export function TransformStrip({ lead, selfieLabel, makeHref, poster, aspect, className = 'mt-4 sm:mt-5' }: { lead: string; selfieLabel: string; makeHref?: string | null; poster: GalleryFrame | null; aspect: string; className?: string }) {
+function TemplateAssetThumbs({ assets }: { assets: readonly TemplateShowcaseAssetItem[] }) {
+  return (
+    <div data-template-assets className="flex items-end gap-2">
+      {assets.map((asset) => (
+        <figure key={asset.id} data-template-asset={asset.key} className="flex w-14 shrink-0 flex-col items-center gap-1.5 sm:w-16">
+          <span className="flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-xl border border-black/10 bg-[#F4F4F5]">
+            {/* eslint-disable-next-line @next/next/no-img-element -- edge-cached template asset preview thumbnail */}
+            <img src={asset.src} alt={asset.label} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          </span>
+          <figcaption className="max-w-full truncate text-[0.7rem] font-medium whitespace-nowrap text-black/70">{asset.label}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+/** A film's version of the strip: template assets (if any) + selfie slot → the scene. */
+export function TransformStrip({ lead, selfieLabel, makeHref, poster, aspect, assets, className = 'mt-4 sm:mt-5' }: { lead: string; selfieLabel: string; makeHref?: string | null; poster: GalleryFrame | null; aspect: string; assets?: readonly TemplateShowcaseAssetItem[]; className?: string }) {
+  const hasAssets = Boolean(assets && assets.length > 0);
   return (
     <div data-template-transform className={`flex flex-col gap-2.5 ${className}`}>
       <p className="text-sm font-semibold tracking-[-0.01em] text-black/85">{lead}</p>
-      <div className="flex items-end gap-2.5">
-        <SelfieTile label={selfieLabel} href={makeHref} />
+      <div className="flex flex-wrap items-end gap-2.5">
+        {hasAssets && assets && (
+          <>
+            <TemplateAssetThumbs assets={assets} />
+            <StripPlus />
+          </>
+        )}
+        <SelfieTile label={selfieLabel} href={makeHref} showSaved={!hasAssets} />
         <StripArrow />
         {poster && (
           <span className="mb-5 block h-[4.67rem] shrink-0 overflow-hidden rounded-xl bg-black sm:h-[5.33rem]" style={{ aspectRatio: ratioOf(poster, aspect) }}>
@@ -151,6 +199,7 @@ export function TemplateGallery({
   makeHref,
   setSize,
   selfieTile = true,
+  assets,
 }: {
   frames: GalleryFrame[];
   initialIndex?: number;
@@ -163,6 +212,7 @@ export function TemplateGallery({
   makeHref?: string | null;
   /** docs/CAST-CATEGORIES.md §3 — false on a pet-only template: no selfie goes in, so none is drawn. */
   selfieTile?: boolean;
+  assets?: readonly TemplateShowcaseAssetItem[];
 }) {
   const n = frames.length;
   const start = Math.min(Math.max(initialIndex, 0), Math.max(n - 1, 0));
@@ -364,7 +414,13 @@ export function TemplateGallery({
       <div data-template-transform className="mt-4 flex flex-col gap-2.5 sm:mt-5">
         <p className="text-sm font-semibold tracking-[-0.01em] text-black/85">{interpolate(labels.lead, { n: String(n) })}</p>
         <div className="-mx-[var(--spacing-gutter)] flex items-end gap-2.5 overflow-x-auto px-[var(--spacing-gutter)] pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
-          {selfieTile && <SelfieTile label={labels.selfie} href={makeHref} />}
+          {selfieTile && assets && assets.length > 0 && (
+            <>
+              <TemplateAssetThumbs assets={assets} />
+              <StripPlus />
+            </>
+          )}
+          {selfieTile && <SelfieTile label={labels.selfie} href={makeHref} showSaved={!(assets && assets.length > 0)} />}
           {selfieTile && <StripArrow />}
           {frames.map((frame, i) => (
             <button

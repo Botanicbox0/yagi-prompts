@@ -28,7 +28,8 @@ import { templateStructuredData } from '@/lib/seo/structured-data';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { TextSwap } from '@/components/ui/text-swap';
 import { PromptDetailMedia } from '@/components/prompts/detail-media';
-import { TemplateGallery, TransformStrip } from '@/components/prompts/template-gallery';
+import { TemplateGallery, TransformStrip, type TemplateShowcaseAssetItem } from '@/components/prompts/template-gallery';
+import { cachedPublicTemplateAssets } from '@/lib/prompts/template-assets-cached';
 import { TypographicPoster, posterRatio } from '@/components/prompts/poster';
 import { RelatedPrompts } from '@/components/prompts/detail';
 import { makerProfileRest } from '@/components/prompts/card-frame';
@@ -59,7 +60,7 @@ import { CreativeAvatar } from '@/components/makers/identity';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { defaultTimelineKeyframes, splitKeyframes } from '@/lib/prompts/keyframes';
 import { cachedPromptKeyframes } from '@/lib/prompts/keyframes-cached';
-import { partRows, templatePartsView } from '@/lib/template-director/parts-view';
+import { partRows, templatePartsView, visibleTemplateParts } from '@/lib/template-director/parts-view';
 import { makerBlogOpen } from '@/lib/posts/flag';
 import {
   cachedPrimaryBlogPostForTemplate,
@@ -139,6 +140,22 @@ export async function generateMetadata({ params }: RouteParams): Promise<Metadat
   return unlisted ? { ...baseMeta, robots: { index: false, follow: false } } : baseMeta;
 }
 
+function matchAssetThumbForPart(key: string, assets: ReadonlyArray<{ category: string; src: string }>): string | null {
+  const wanted =
+    key === 'outfit'
+      ? ['outfit', 'dress']
+      : key === 'prop' || key === 'product'
+        ? ['prop', 'character']
+        : key === 'lighting_mood'
+          ? ['scene', 'style']
+          : [];
+  for (const cat of wanted) {
+    const hit = assets.find((a) => a.category === cat);
+    if (hit) return hit.src;
+  }
+  return null;
+}
+
 export default async function TemplatePage({ params }: RouteParams) {
   const { locale: raw, slug } = await params;
   const locale = localeOf(raw);
@@ -163,37 +180,49 @@ export default async function TemplatePage({ params }: RouteParams) {
   // docs/CAST-CATEGORIES.md §3: what the make card asks for (selfie · pet · partner). Null = a pet or
   // couple template without a matching recipe — shown, but not offered for making.
   const blogEnabled = makerBlogOpen();
-  const [makeInputs, storedKeyframes, templateStories, originalInstagram] = await Promise.all([
+  const [makeInputs, storedKeyframes, templateStories, originalInstagram, templateAssets] = await Promise.all([
     cachedMakeInputs(card.id, card.cast ?? 'solo'),
     card.medium === 'video' ? cachedPromptKeyframes(card.slug) : Promise.resolve(null),
     blogEnabled ? cachedTemplateStories(card.id) : Promise.resolve([]),
     blogEnabled ? cachedTemplateOriginalInstagram(card.id) : Promise.resolve(null),
+    cachedPublicTemplateAssets(card.id),
   ]);
+  const showcaseAssets: TemplateShowcaseAssetItem[] = templateAssets.map((item) => ({
+    id: item.id,
+    key: item.key,
+    src: item.src,
+    label: dict.templates.gallery.assetRoles[item.category],
+  }));
   // The column holds beats (the keyframe strip) and marks (docs/PERSONAL-STUDIO.md §3.4.4, T1a); a row without beats
   // keeps the default beats, as a row without keyframes always did.
   const { beats: storedBeats, marks } = splitKeyframes(storedKeyframes ?? []);
   const videoKeyframes = card.medium === 'video' ? (storedBeats.length ? storedBeats : defaultTimelineKeyframes(card.runtimeSeconds)) : null;
   // §3.4.4 (T1a) · §3.4.9 (S2): what the template decides — its locked parts, the hair, makeup or wardrobe it styles
-  // and the parts it takes from the photo. Names come from the public lock and styling projections (never a word of a
-  // block); a mark for a part the template does not declare is dropped here. No declaration, no prop.
+  // and the parts it takes from the photo. Customer UI surfaces only non-photo exceptions (`locked` / `styled`).
   const declaredLocks = card.locks ?? null;
   const declaredStyling = card.styling ?? null;
   const declares = declaredLocks !== null || declaredStyling !== null;
   const partsView = declares
     ? templatePartsView({ locks: declaredLocks, styling: declaredStyling, marks: card.medium === 'video' ? marks : [], copy: dict.editSheet, locale })
+        .map((part) => {
+          const thumbSrc = matchAssetThumbForPart(part.key, templateAssets);
+          return thumbSrc ? { ...part, thumbSrc } : part;
+        })
     : [];
+  const customerParts = visibleTemplateParts(partsView);
   const fixedAll = declaredLocks?.all === true;
-  const fixed = card.medium === 'video' && declares && (partsView.length > 0 || fixedAll)
-    ? { parts: partsView, all: fixedAll, copy: { ...dict.templates.fixed, lockedAll: dict.editSheet.lockedAll } }
+  const fixed = card.medium === 'video' && declares && (customerParts.length > 0 || fixedAll)
+    ? { parts: customerParts, all: fixedAll, copy: { ...dict.templates.fixed, lockedAll: dict.editSheet.lockedAll } }
     : null;
   // The same parts on the make card, one row per part, with the hair and makeup choice where the template styles them.
   const e = dict.editSheet;
-  const makeParts = declares && (partsView.length > 0 || fixedAll)
+  const makeParts = declares && (customerParts.length > 0 || fixedAll)
     ? {
-        rows: partRows(partsView),
+        rows: partRows(customerParts),
         all: fixedAll,
         copy: {
           heading: dict.templates.fixed.heading,
+          styledHeading: dict.templates.fixed.styledHeading,
           lockedAll: e.lockedAll,
           locked: dict.templates.fixed.locked,
           styled: dict.templates.fixed.styled,
@@ -328,6 +357,10 @@ export default async function TemplatePage({ params }: RouteParams) {
   // Pictures get the interactive stage (swipe, viewer, zoom); a film keeps its player. A set opens
   // on its poster frame — the founder's pick, the same published object as that frame.
   const galleryLabels = t.gallery;
+  const hasShowcaseAssets = !petOnly && showcaseAssets.length > 0;
+  const transformLeadVideo = hasShowcaseAssets ? galleryLabels.transformVideoWithAssets : galleryLabels.transformVideo;
+  const transformLeadImage = hasShowcaseAssets ? galleryLabels.transformImageWithAssets : galleryLabels.transformImage;
+  const transformLeadSet = hasShowcaseAssets ? galleryLabels.transformSetWithAssets : galleryLabels.transformSet;
   const stageFrames = card.medium === 'image' ? (setSize ? gallery : card.poster ? [card.poster] : null) : null;
   const stageStart = setSize && card.poster ? Math.max(0, gallery.findIndex((frame) => frame.src === card.poster!.src)) : 0;
 
@@ -361,9 +394,10 @@ export default async function TemplatePage({ params }: RouteParams) {
                     aspect={mediaAspect}
                     makeHref={style !== null ? '#make' : null}
                     selfieTile={!petOnly}
+                    assets={petOnly ? undefined : showcaseAssets}
                     labels={{
                       ...galleryLabels,
-                      lead: petOnly ? dict.cast.pet.transform : setSize ? galleryLabels.transformSet : galleryLabels.transformImage,
+                      lead: petOnly ? dict.cast.pet.transform : setSize ? transformLeadSet : transformLeadImage,
                       position: dict.renders.frames.position,
                       selfie: dict.creatorJourney.evidenceSelfie,
                     }}
@@ -393,11 +427,12 @@ export default async function TemplatePage({ params }: RouteParams) {
                         moves it under the recipe, into the make box. */}
                     {!recipeFirst && !petOnly && (
                       <TransformStrip
-                        lead={galleryLabels.transformVideo}
+                        lead={transformLeadVideo}
                         selfieLabel={dict.creatorJourney.evidenceSelfie}
                         makeHref={style !== null ? '#make' : null}
                         poster={card.poster}
                         aspect={mediaAspect}
+                        assets={showcaseAssets}
                       />
                     )}
                   </>
@@ -489,11 +524,12 @@ export default async function TemplatePage({ params }: RouteParams) {
                       stickyAfter={recipeFirst}
                       lead={recipeFirst && !stageFrames && !petOnly ? (
                         <TransformStrip
-                          lead={galleryLabels.transformVideo}
+                          lead={transformLeadVideo}
                           selfieLabel={dict.creatorJourney.evidenceSelfie}
                           makeHref="#make"
                           poster={card.poster}
                           aspect={mediaAspect}
+                          assets={showcaseAssets}
                           className=""
                         />
                       ) : undefined}

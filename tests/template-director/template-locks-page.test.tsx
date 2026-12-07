@@ -190,11 +190,10 @@ describe('a template that styles the hair and makeup (S2, docs/PERSONAL-STUDIO.m
         ['prop', 'locked', false, null],
         ['hair', 'styled', true, '낮게 묶은 머리'],
         ['makeup', 'styled', true, null],
-        ['outfit', 'photo', false, null],
       ]);
       expect(parts.copy).toMatchObject({ template: ko.editSheet.styleTemplate, mine: ko.editSheet.styleMine, templateNote: ko.editSheet.styleTemplateNote, styled: ko.templates.fixed.styled, photo: ko.templates.fixed.photo });
       const fixed = media.fixed as { parts: Array<Record<string, unknown>> };
-      expect(fixed.parts.map((p) => [p.key, p.state])).toEqual([['prop', 'locked'], ['hair', 'styled'], ['makeup', 'styled'], ['outfit', 'photo']]);
+      expect(fixed.parts.map((p) => [p.key, p.state])).toEqual([['prop', 'locked'], ['hair', 'styled'], ['makeup', 'styled']]);
       expectNoStyleWords(props);
       expectNoStyleWords(media);
       expectNoStyleWords(html);
@@ -208,6 +207,18 @@ describe('a template that styles the hair and makeup (S2, docs/PERSONAL-STUDIO.m
     expect(live.styling).toEqual({ styled: ['hair', 'makeup'], photo: ['outfit'] });
     expect((live.parts as { copy: Record<string, string> }).copy).toMatchObject({ template: 'Template style', mine: 'From my photo', photo: 'From your photo' });
     expectNoStyleWords(live);
+  });
+
+  it('photo-only styling preserves styling metadata while hiding fixed parts from the template and studio UI', async () => {
+    const photoOnly = renderStylingBlock([
+      { part: 'hair', from: 'photo' },
+      { part: 'makeup', from: 'photo' },
+    ]);
+    state.card = toPromptCard(row(`${BODY}\n\n${photoOnly}`), { publicUrl: () => null });
+    const { live, media } = await render('ko');
+    expect(live.styling).toEqual({ styled: [], photo: ['hair', 'makeup'] });
+    expect(Object.hasOwn(live, 'parts')).toBe(false);
+    expect(Object.hasOwn(media, 'fixed')).toBe(false);
   });
 
   it('a malformed styling block claims nothing: no styling, no parts', async () => {

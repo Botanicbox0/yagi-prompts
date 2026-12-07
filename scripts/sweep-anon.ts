@@ -1517,6 +1517,8 @@ async function sweepMakers(): Promise<void> {
   expectPresent('…publicly cacheable', work?.cacheControl ?? '', 'public');
   expectEqual('an unknown work is a 404', (await get(`/creative-media/wrk_${'0'.repeat(32)}.jpg`)).status, 404);
   expectEqual('a malformed media name is a 404', (await get('/creative-media/..%2F..%2Fsecret.jpg')).status, 404);
+  expectEqual('an unknown template asset is a 404', (await get(`/template-media/ast_${'0'.repeat(32)}.webp`)).status, 404);
+  expectEqual('a malformed template asset name is a 404', (await get('/template-media/..%2F..%2Fsecret.webp')).status, 404);
   expectEqual('the studio preview path stays private', (await get(`/api/makers/media/wrk_${'0'.repeat(32)}`)).status, 404);
   expectEqual('no "my avatar" for an anonymous reader', (await get('/api/makers/media/avatar-me')).status, 404);
 

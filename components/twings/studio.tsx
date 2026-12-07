@@ -588,6 +588,7 @@ export function TwingsStudio({
   // The saved photo could not be opened (its image failed, or the order answered `selfie_file_missing`):
   // drop it from this order and go back to the photo step, which says so and takes a new photo.
   const markSelfieUnreadable = (face: SelfieView) => {
+    publishViewerSelfie(null);
     setUnreadableSelfieId(face.id);
     setChosenSelfie(current => (current?.id === face.id ? null : current));
     setSelfieJustSaved(false);
