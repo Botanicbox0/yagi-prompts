@@ -16,7 +16,7 @@ import {
   evenDim,
   resolveCanvasDimensions,
 } from '@/lib/brand-studio/editor-v2/canvas';
-import { SOTA_SAFE_ZONES, captionBottomPercent } from '@/lib/brand-studio/editor-v2/caption-layout';
+import { SOTA_SAFE_ZONES, captionBottomPercent, resolveCaptionWords } from '@/lib/brand-studio/editor-v2/caption-layout';
 import { imageOverlaysAt, soundShiftSec, storedCutFor } from '@/lib/brand-studio/editor-v2/export-plan';
 import { CURRENT_EXPORT_BACKGROUND, currentExportFrame } from '@/lib/brand-studio/editor-v2/framing';
 import { clipFrameAt, clipSpeedAt, formatTimecode } from '@/lib/brand-studio/editor-v2/frames';
@@ -707,19 +707,57 @@ export function Preview({ api }: { api: EditorApi }) {
           {activeTitles.map((title) => (
             <p key={title.id} className={styles.title} data-preset={title.preset}>{title.text}</p>
           ))}
-          {frame.captions.map((caption) => (
-            <p
-              key={caption.id}
-              className={styles.caption}
-              data-style={settings.styleId}
-              data-size={settings.size ?? caption.size}
-              data-position={caption.position}
-              style={caption.position === 'bottom' ? { bottom: `${lifted}%` } : undefined}
-              data-editor-caption
-            >
-              {caption.text}
-            </p>
-          ))}
+          {frame.captions.map((caption) => {
+            if (settings.styleId === 'kinetic') {
+              const words = resolveCaptionWords(
+                {
+                  text: caption.text,
+                  startSec: caption.start / fps,
+                  endSec: caption.end / fps,
+                  ...(caption.words && caption.words.length > 0
+                    ? {
+                        words: caption.words.map((w) => ({
+                          text: w.text,
+                          startSec: w.start / fps,
+                          endSec: w.end / fps,
+                        })),
+                      }
+                    : {}),
+                },
+                playhead / fps,
+              );
+              return (
+                <p
+                  key={caption.id}
+                  className={styles.caption}
+                  data-style={settings.styleId}
+                  data-size={settings.size ?? caption.size}
+                  data-position={caption.position}
+                  style={caption.position === 'bottom' ? { bottom: `${lifted}%` } : undefined}
+                  data-editor-caption
+                >
+                  {words.map((word, idx) => (
+                    <span key={`${caption.id}-w${idx}`} className={styles.kineticWord} data-state={word.state}>
+                      {word.text}
+                    </span>
+                  ))}
+                </p>
+              );
+            }
+            return (
+              <p
+                key={caption.id}
+                className={styles.caption}
+                data-style={settings.styleId}
+                data-size={settings.size ?? caption.size}
+                data-position={caption.position}
+                style={caption.position === 'bottom' ? { bottom: `${lifted}%` } : undefined}
+                data-editor-caption
+              >
+                {caption.text}
+              </p>
+            );
+          })}
           {api.real && api.status === 'loading' && (
             <p className={styles.stageNote} role="status" data-editor-loading>{copy.real.loading}</p>
           )}

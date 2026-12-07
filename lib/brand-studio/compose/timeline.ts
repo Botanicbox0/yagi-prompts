@@ -150,6 +150,12 @@ export interface ComposeClip {
 
 export type TimelineClip = ComposeClip;
 
+export interface ComposeCaptionWord {
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
 export interface ComposeCaption {
   id: string;
   text: string;
@@ -157,6 +163,7 @@ export interface ComposeCaption {
   endSec: number;
   position: CaptionPosition;
   size: CaptionSize;
+  words?: ComposeCaptionWord[];
 }
 
 export interface ComposeBgm {
@@ -801,12 +808,27 @@ export function normalizeCaptions(captions: readonly ComposeCaption[], totalSec:
   return captions.slice(0, MAX_COMPOSE_CAPTIONS).map((caption) => {
     const startSec = clamp(roundTenths(caption.startSec), 0, Math.max(0, roundTenths(capMax - 0.3)));
     const endSec = clamp(roundTenths(caption.endSec), roundTenths(startSec + 0.3), Math.max(capMax, roundTenths(startSec + 0.3)));
-    return {
-      ...caption,
+    const words = Array.isArray(caption.words)
+      ? caption.words
+          .slice(0, 32)
+          .map((w) => {
+            const text = typeof w?.text === 'string' ? w.text.trim().slice(0, 40) : '';
+            if (!text || typeof w.startSec !== 'number' || typeof w.endSec !== 'number') return null;
+            const wStart = clamp(Math.round(w.startSec * 100) / 100, startSec, Math.max(startSec, endSec - 0.02));
+            const wEnd = clamp(Math.round(w.endSec * 100) / 100, Math.min(endSec, wStart + 0.02), endSec);
+            return { text, startSec: wStart, endSec: wEnd };
+          })
+          .filter((w): w is ComposeCaptionWord => Boolean(w))
+      : undefined;
+    const base: ComposeCaption = {
+      id: caption.id,
       text: caption.text.slice(0, 120),
       startSec,
       endSec,
+      position: caption.position,
+      size: caption.size,
     };
+    return words && words.length > 0 ? { ...base, words } : base;
   });
 }
 

@@ -928,14 +928,27 @@ function storedOverlayOf(
 function storedCaptionsOf(sequence: FrameSequence, previous: ComposerProject, writeCaptions?: boolean): ComposeCaption[] {
   if (!writeCaptions) return previous.captions;
   const fps = Math.max(1, sequence.fps);
-  return sequence.captions.slice(0, MAX_COMPOSE_CAPTIONS).map((caption) => ({
-    id: caption.id,
-    text: caption.text.slice(0, 120),
-    startSec: Math.max(0, caption.start / fps),
-    endSec: Math.max((caption.start + 1) / fps, caption.end / fps),
-    position: caption.position,
-    size: caption.size,
-  }));
+  return sequence.captions.slice(0, MAX_COMPOSE_CAPTIONS).map((caption) => {
+    const startSec = Math.max(0, caption.start / fps);
+    const endSec = Math.max((caption.start + 1) / fps, caption.end / fps);
+    return {
+      id: caption.id,
+      text: caption.text.slice(0, 120),
+      startSec,
+      endSec,
+      position: caption.position,
+      size: caption.size,
+      ...(caption.words && caption.words.length > 0
+        ? {
+            words: caption.words.slice(0, 32).map((w) => ({
+              text: w.text.slice(0, 40),
+              startSec: Math.max(startSec, Math.min(endSec, w.start / fps)),
+              endSec: Math.max(startSec, Math.min(endSec, Math.max(w.start + 1, w.end) / fps)),
+            })),
+          }
+        : {}),
+    };
+  });
 }
 
 function storedBgmOf(music: MusicTrack | null | undefined, previous: ComposerProject, volume: number): ComposeBgm | null {

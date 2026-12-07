@@ -8,10 +8,17 @@
 const TARGET_SAMPLE_RATE = 16_000;
 const MAX_DURATION_SEC = 180;
 
+export interface TranscriptionWord {
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
 export interface TranscriptionSegment {
   startSec: number;
   endSec: number;
   text: string;
+  words?: TranscriptionWord[];
 }
 
 export type TranscriptionOutcome =

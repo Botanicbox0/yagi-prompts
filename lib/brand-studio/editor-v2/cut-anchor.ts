@@ -125,6 +125,17 @@ const SIZES: readonly CaptionSize[] = ['sm', 'md', 'lg'];
 export function captionsOnFrames(captions: readonly ComposeCaption[], anchor: CutAnchor): FrameCaption[] {
   return captions.slice(0, MAX_COMPOSE_CAPTIONS).map((caption) => {
     const { start, end } = storedSpanToFrames(anchor, caption.startSec, caption.endSec);
+    const words =
+      Array.isArray(caption.words) && caption.words.length > 0
+        ? caption.words
+            .slice(0, 32)
+            .map((w) => {
+              const span = storedSpanToFrames(anchor, w.startSec, w.endSec);
+              const wStart = Math.max(start, Math.min(end - 1, span.start));
+              const wEnd = Math.max(wStart + 1, Math.min(end, span.end));
+              return { text: w.text, start: wStart, end: wEnd };
+            })
+        : undefined;
     return {
       id: caption.id,
       text: caption.text,
@@ -132,6 +143,7 @@ export function captionsOnFrames(captions: readonly ComposeCaption[], anchor: Cu
       end,
       position: POSITIONS.includes(caption.position) ? caption.position : 'bottom',
       size: SIZES.includes(caption.size) ? caption.size : 'md',
+      ...(words && words.length > 0 ? { words } : {}),
     };
   });
 }

@@ -200,6 +200,7 @@
 .clipGrid,
 .lookGrid,
 .styleGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.styleGrid > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 .materialCard,
 .lookTile,
@@ -716,6 +717,32 @@
 .frame[data-aspect='9:16'] .caption[data-style='bold'] { font-size: 3.8cqh; }
 .caption[data-style='bold'][data-position='tile'] { font-size: 11px; }
 .caption[data-style='brand'] { padding: 0.3em 0.85em; border-radius: 999px; background: #fff; color: #09090b; font-weight: 700; text-shadow: none; }
+.caption[data-style='kinetic'] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.22em;
+  padding: 0.34em 0.52em;
+  border-radius: 0.5em;
+  background: rgba(11, 12, 14, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  text-shadow: none;
+  font-size: 3.9cqh;
+  font-weight: 700;
+}
+.frame[data-aspect='9:16'] .caption[data-style='kinetic'] { font-size: 2.8cqh; }
+.caption[data-style='kinetic'][data-position='tile'] { font-size: 9px; gap: 3px; padding: 3px 5px; max-width: 92%; }
+.kineticWord {
+  display: inline-block;
+  padding: 0.16em 0.38em;
+  border-radius: 0.34em;
+  background: rgba(255, 255, 255, 0.06);
+  color: #D1D5DB;
+  transition: background-color 80ms ease, color 80ms ease, transform 80ms ease;
+}
+.kineticWord[data-state='spoken'] { background: rgba(56, 117, 197, 0.28); color: #F4F4F6; }
+.kineticWord[data-state='active'] { background: #3875C5; color: #FFFFFF; transform: scale(1.06); }
 .caption[data-size='sm'] { font-size: 0.82em; }
 .caption[data-size='lg'] { font-size: 1.2em; }
 

@@ -162,6 +162,8 @@ export function buildPostProcessFfmpegArgs(options) {
     logoPath,
     audioPath = null,
     motionOverlayPath,
+    motionOverlayFramesPattern = null,
+    motionOverlayFps = 30,
     outputPath,
     spec,
     width,
@@ -181,7 +183,10 @@ export function buildPostProcessFfmpegArgs(options) {
     logoIdx = nextIdx++;
     args.push('-loop', '1', '-t', String(durationSec), '-i', logoPath);
   }
-  if (motionOverlayPath) {
+  if (motionOverlayFramesPattern) {
+    motionIdx = nextIdx++;
+    args.push('-framerate', String(motionOverlayFps === 24 ? 24 : 30), '-i', motionOverlayFramesPattern);
+  } else if (motionOverlayPath) {
     motionIdx = nextIdx++;
     args.push('-i', motionOverlayPath);
   }
@@ -208,7 +213,10 @@ export function buildPostProcessFfmpegArgs(options) {
   }
 
   if (motionIdx !== null) {
-    filterChains.push(`[${currentVideo}][${motionIdx}:v]overlay=0:0:shortest=1[v_motion]`);
+    const overlayExpr = motionOverlayFramesPattern
+      ? 'overlay=0:0:eof_action=pass'
+      : 'overlay=0:0:shortest=1';
+    filterChains.push(`[${currentVideo}][${motionIdx}:v]${overlayExpr}[v_motion]`);
     currentVideo = 'v_motion';
   }
 
@@ -319,6 +327,9 @@ export function buildMotionTimelineFfmpegArgs(options) {
     bgmVolume = 0.35,
     bgmStartSec = 0,
     motionOverlayPath = null,
+    motionOverlayFramesPattern = null,
+    motionOverlayFps = 30,
+    durationSec: durationSecOverride = null,
     subtitleFiles = [],
     aspect = '9:16',
     outputResolution = '1080p',
@@ -343,10 +354,10 @@ export function buildMotionTimelineFfmpegArgs(options) {
     clip.inputIdx = idx++;
   }
 
-  const totalSec = Math.max(
-    0.5,
-    clipEntries.reduce((sum, c) => sum + Math.max(0.1, c.trimEndSec - c.trimStartSec), 0),
-  );
+  const totalSec =
+    clipEntries.length > 0
+      ? Math.max(0.5, clipEntries.reduce((sum, c) => sum + Math.max(0.1, c.trimEndSec - c.trimStartSec), 0))
+      : Math.max(0.5, Number(durationSecOverride ?? 5));
 
   for (const ov of overlayEntries) {
     if (ov.mediaKind === 'image') {
@@ -358,7 +369,10 @@ export function buildMotionTimelineFfmpegArgs(options) {
   }
 
   let motionIdx = null;
-  if (motionOverlayPath) {
+  if (motionOverlayFramesPattern) {
+    args.push('-framerate', String(motionOverlayFps === 24 ? 24 : 30), '-i', motionOverlayFramesPattern);
+    motionIdx = idx++;
+  } else if (motionOverlayPath) {
     args.push('-i', motionOverlayPath);
     motionIdx = idx++;
   }
@@ -430,7 +444,10 @@ export function buildMotionTimelineFfmpegArgs(options) {
   }
 
   if (motionIdx !== null) {
-    chains.push(`[${currentV}][${motionIdx}:v]overlay=0:0:shortest=1[v_motion]`);
+    const overlayExpr = motionOverlayFramesPattern
+      ? 'overlay=0:0:eof_action=pass'
+      : 'overlay=0:0:shortest=1';
+    chains.push(`[${currentV}][${motionIdx}:v]${overlayExpr}[v_motion]`);
     currentV = 'v_motion';
   }
 

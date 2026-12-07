@@ -11,7 +11,12 @@ import {
   targetDimensionsForAspect,
   writeSubtitleTempFiles,
 } from './render-ffmpeg.mjs';
-import { renderHtmlOverlayPng } from './render-motion.mjs';
+import {
+  MOTION_PRESET_IDS,
+  buildMotionPresetDocument,
+  renderAnimatedMotionFrames,
+  renderHtmlOverlayPng,
+} from './render-motion.mjs';
 
 const PORT = Number(process.env.PORT || 8080);
 const SECRET = (process.env.MEDIA_RENDERER_SECRET || '').trim();
@@ -138,7 +143,8 @@ async function handleMotionRender(body, workDir) {
   const start = Date.now();
   const clips = Array.isArray(body.clips) ? body.clips : [];
   const hasHtml = Boolean(body.htmlComposition && String(body.htmlComposition).trim());
-  if (clips.length === 0 && !hasHtml) throw new Error('missing_clips');
+  const hasPreset = Boolean(body.motionPreset && MOTION_PRESET_IDS.includes(body.motionPreset.kind));
+  if (clips.length === 0 && !hasHtml && !hasPreset) throw new Error('missing_clips');
 
   const clipEntries = [];
   for (let i = 0; i < clips.length; i += 1) {
@@ -182,10 +188,48 @@ async function handleMotionRender(body, workDir) {
 
   const aspect = body.aspect || '9:16';
   const outputResolution = body.outputResolution === '720p' ? '720p' : '1080p';
+  const fps = body.fps === 24 ? 24 : 30;
   const { width, height } = targetDimensionsForAspect(aspect, outputResolution);
+  const clipDuration = clipEntries.reduce((sum, c) => sum + Math.max(0.1, c.trimEndSec - c.trimStartSec), 0);
+  const totalSec = Math.max(
+    1,
+    Math.min(60, clipEntries.length > 0 ? clipDuration : Number(body.durationSec ?? 15)),
+  );
+
   let motionOverlayPath = null;
+  let motionOverlayFramesPattern = null;
+  let motionOverlayFps = fps;
   let rendererUsed = 'cloud_run';
-  if (body.htmlComposition && String(body.htmlComposition).trim()) {
+
+  if (hasPreset || (hasHtml && body.animated === true)) {
+    const htmlDoc = hasPreset
+      ? buildMotionPresetDocument(body.motionPreset, { width, height, durationSec: totalSec, fps })
+      : String(body.htmlComposition);
+    try {
+      const anim = await renderAnimatedMotionFrames({
+        workDir,
+        html: htmlDoc,
+        width,
+        height,
+        durationSec: totalSec,
+        fps,
+        workers: Number(body.motionWorkers ?? 4),
+      });
+      motionOverlayFramesPattern = anim.framesPattern;
+      motionOverlayFps = anim.fps;
+      rendererUsed = 'hyperframes';
+    } catch (err) {
+      console.warn('[media-renderer] animated hyperframes fallback to static overlay:', err?.message || err);
+      motionOverlayPath = await renderHtmlOverlayPng({
+        workDir,
+        html: htmlDoc,
+        width,
+        height,
+        subtitles: body.subtitles || [],
+      }).catch(() => null);
+      if (motionOverlayPath) rendererUsed = 'hyperframes';
+    }
+  } else if (hasHtml) {
     motionOverlayPath = await renderHtmlOverlayPng({
       workDir,
       html: String(body.htmlComposition),
@@ -209,10 +253,13 @@ async function handleMotionRender(body, workDir) {
     bgmVolume: Number(body.bgm?.volume ?? 0.35),
     bgmStartSec: Number(body.bgm?.startSec ?? 0),
     motionOverlayPath,
+    motionOverlayFramesPattern,
+    motionOverlayFps,
+    durationSec: totalSec,
     subtitleFiles,
     aspect,
     outputResolution,
-    fps: body.fps === 24 ? 24 : 30,
+    fps,
     letterboxBlack: body.letterboxBlack !== false,
     audioLoudness: body.audioLoudness || 'reels_music_9lufs',
     outputPath,

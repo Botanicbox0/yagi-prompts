@@ -36,6 +36,12 @@ const ALLOWED_AUDIO_MIMES = new Set([
   'audio/aac',
 ]);
 
+const WordSchema = z.object({
+  text: z.string(),
+  startSec: z.number().finite().min(0),
+  endSec: z.number().finite().min(0),
+});
+
 const RESPONSE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -43,7 +49,6 @@ const RESPONSE_SCHEMA = {
   properties: {
     segments: {
       type: 'array',
-      maxItems: 120,
       items: {
         type: 'object',
         additionalProperties: false,
@@ -65,10 +70,94 @@ const RawOutputSchema = z.object({
         startSec: z.number().finite().min(0),
         endSec: z.number().finite().min(0),
         text: z.string(),
+        words: z.array(WordSchema).max(64).optional(),
       }),
     )
     .max(120),
 });
+
+const WORKER_TIMEOUT_MS = 25_000;
+
+interface SttWorkerConfig {
+  baseUrl: string;
+  secret: string;
+}
+
+function sttWorkerConfig(env: Record<string, string | undefined>): SttWorkerConfig | null {
+  const baseUrl = env.STT_WORKER_URL?.trim().replace(/\/+$/, '');
+  const secret = env.STT_WORKER_SECRET?.trim();
+  if (!baseUrl || !/^https?:\/\//i.test(baseUrl) || !secret || secret.length < 16) return null;
+  return { baseUrl, secret };
+}
+
+function clampRound2(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value * 100) / 100));
+}
+
+function sanitizeSegments(raw: z.infer<typeof RawOutputSchema>, durationSec: number) {
+  return raw.segments
+    .slice(0, 120)
+    .map((seg) => {
+      const text = seg.text.trim().slice(0, 80);
+      const startSec = clampRound2(seg.startSec, 0, Math.max(0, durationSec - 0.1));
+      const endSec = clampRound2(Math.max(startSec + 0.2, seg.endSec), startSec + 0.1, durationSec);
+      const words = Array.isArray(seg.words)
+        ? seg.words
+            .map((w) => {
+              const wt = w.text.trim().slice(0, 40);
+              const wStart = clampRound2(w.startSec, startSec, Math.max(startSec, endSec - 0.02));
+              const wEnd = clampRound2(Math.max(wStart + 0.04, w.endSec), wStart + 0.02, endSec);
+              return wt ? { text: wt, startSec: wStart, endSec: wEnd } : null;
+            })
+            .filter((w): w is { text: string; startSec: number; endSec: number } => Boolean(w))
+        : [];
+      return words.length > 0 ? { startSec, endSec, text, words } : { startSec, endSec, text };
+    })
+    .filter((seg) => seg.text.length > 0 && seg.endSec > seg.startSec);
+}
+
+async function callSttWorker(
+  worker: SttWorkerConfig,
+  bytes: Uint8Array,
+  mime: string,
+  locale: 'ko' | 'en',
+  durationSec: number,
+): Promise<z.infer<typeof RawOutputSchema> | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WORKER_TIMEOUT_MS);
+  try {
+    const outForm = new FormData();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    outForm.append('audio', new Blob([copy.buffer], { type: mime }), 'audio.wav');
+    outForm.append('locale', locale);
+    outForm.append('durationSec', String(durationSec));
+    const response = await fetch(`${worker.baseUrl}/v1/transcribe`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${worker.secret}` },
+      body: outForm,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      studioLog('studio_editor_transcribe_worker_fallback', { status: response.status });
+      return null;
+    }
+    const json = await response.json().catch(() => null);
+    const parsed = RawOutputSchema.safeParse(json);
+    if (!parsed.success) {
+      studioLog('studio_editor_transcribe_worker_fallback', { reason: 'invalid_schema' });
+      return null;
+    }
+    return parsed.data;
+  } catch (error) {
+    studioLog('studio_editor_transcribe_worker_fallback', {
+      reason: error instanceof Error ? error.message.slice(0, 120) : 'network',
+    });
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function normalizeMime(raw: string): string {
   return raw.split(';')[0]!.trim().toLowerCase();
@@ -129,13 +218,24 @@ export async function POST(request: NextRequest) {
     return studioJson({ ok: false, code: 'failed' }, 500);
   }
 
+  const worker = sttWorkerConfig(process.env);
   const gemini = studioGeminiConfig(process.env);
-  if (!gemini) {
+  if (!worker && !gemini) {
     return studioJson({ ok: false, code: 'provider_unavailable' }, 503);
   }
 
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (worker) {
+      const workerResult = await callSttWorker(worker, bytes, mime, locale, durationSec);
+      if (workerResult) {
+        return studioJson({ ok: true, segments: sanitizeSegments(workerResult, durationSec) }, 200);
+      }
+      if (!gemini) {
+        return studioJson({ ok: false, code: 'provider_unavailable' }, 503);
+      }
+    }
+
     const system =
       'You transcribe spoken dialogue from a short-form brand video audio track into clean timed captions. ' +
       'Transcribe ONLY words clearly spoken in the audio in the original spoken language; return an empty segments array if silent or music-only. ' +
@@ -145,7 +245,7 @@ export async function POST(request: NextRequest) {
         ? `전체 길이 ${durationSec.toFixed(1)}초 오디오에서 발화 구간만 타임스탬프(startSec, endSec)와 함께 한국어·원어 자막으로 나눠 JSON으로 반환하세요.`
         : `Transcribe spoken lines from this ${durationSec.toFixed(1)}s audio into concise timed caption segments (startSec, endSec, text) in JSON.`;
 
-    const raw = await callGeminiJson(gemini, fetch, {
+    const raw = await callGeminiJson(gemini!, fetch, {
       system,
       parts: [inlinePart(bytes, mime), { text: instruction }],
       schema: RESPONSE_SCHEMA as unknown as Record<string, unknown>,
@@ -158,15 +258,7 @@ export async function POST(request: NextRequest) {
       return studioJson({ ok: false, code: 'failed' }, 500);
     }
 
-    const segments = parsed.data.segments
-      .map((seg) => {
-        const text = seg.text.trim().slice(0, 80);
-        const startSec = Math.max(0, Math.min(durationSec - 0.1, Math.round(seg.startSec * 100) / 100));
-        const endSec = Math.max(startSec + 0.2, Math.min(durationSec, Math.round(seg.endSec * 100) / 100));
-        return { startSec, endSec, text };
-      })
-      .filter((seg) => seg.text.length > 0 && seg.endSec > seg.startSec);
-
+    const segments = sanitizeSegments(parsed.data, durationSec);
     return studioJson({ ok: true, segments }, 200);
   } catch (error) {
     studioLog('studio_editor_transcribe_failed', {
