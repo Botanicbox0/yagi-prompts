@@ -168,3 +168,44 @@ export function supportReplyNotificationEmail(args: {
     text: sheetText(sheetArgs),
   };
 }
+
+export function userDirectMessageEmail(args: {
+  locale: 'ko' | 'en';
+  recipientName?: string | null;
+  subject?: string;
+  body: string;
+  openUrl: string;
+  siteName: string;
+  inboundEnabled: boolean;
+}): EmailBody {
+  const locale = args.locale;
+  const name = args.recipientName?.trim();
+  const customSubject = args.subject?.trim();
+  const subject =
+    customSubject ||
+    (locale === 'ko'
+      ? `[${args.siteName}] 안내 메시지가 도착했습니다`
+      : `[${args.siteName}] A message from TWINGS`);
+
+  const greeting =
+    locale === 'ko'
+      ? `${name ? `${name}님, ` : ''}안녕하세요. TWINGS입니다.`
+      : `Hi${name ? ` ${name}` : ''}, this is a message from the TWINGS team.`;
+
+  const sheetArgs = {
+    title: customSubject || (locale === 'ko' ? 'TWINGS 안내 메시지' : 'Message from TWINGS'),
+    paragraphs: [greeting, ...splitBodyParagraphs(args.body)],
+    button: {
+      label: locale === 'ko' ? 'TWINGS에서 확인하기' : 'Open TWINGS',
+      url: args.openUrl,
+    },
+    note: replyInstructionNote(locale, args.inboundEnabled),
+    footer: `${args.siteName} · ${companyName(locale)} · ${BUSINESS.email}`,
+  };
+
+  return {
+    subject,
+    html: sheet(sheetArgs),
+    text: sheetText(sheetArgs),
+  };
+}

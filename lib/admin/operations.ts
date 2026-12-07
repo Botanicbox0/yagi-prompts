@@ -36,6 +36,7 @@ import { BRAND_NEWS_OPERATIONS } from './brand-news-operations';
 import { BRAND_MEETING_OPERATIONS } from './brand-meeting-operations';
 import { BRAND_TEMPLATE_PASS_OPERATIONS } from './brand-template-pass-operations';
 import { CAMPAIGN_CRAWL_OPERATIONS } from './campaign-crawl-operations';
+import { USER_OPERATIONS } from './user-operations';
 
 export type { BlockDraftInput };
 
@@ -119,6 +120,7 @@ export const ADMIN_OPERATIONS = {
   ...BRAND_MEETING_OPERATIONS,
   ...CAMPAIGN_CRAWL_OPERATIONS,
   ...BRAND_TEMPLATE_PASS_OPERATIONS,
+  ...USER_OPERATIONS,
 };
 
 export type AdminOperationName = keyof typeof ADMIN_OPERATIONS;

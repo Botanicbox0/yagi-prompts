@@ -138,6 +138,14 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
       if (item.kind === 'concierge_escalation' && item.actorUserId) {
         return [{ targetKind: 'consumer_support', targetId: item.actorUserId }];
       }
+      if (item.kind === 'inquiry_reply') {
+        if (item.surface === 'brand_support' && item.organizationId) {
+          return [{ targetKind: 'brand_support', targetId: item.organizationId }];
+        }
+        if (item.surface === 'consumer_support' && item.actorUserId) {
+          return [{ targetKind: 'consumer_support', targetId: item.actorUserId }];
+        }
+      }
       return [];
     }),
   ];
@@ -233,7 +241,16 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         ? `brand_support:${item.organizationId}`
         : item.kind === 'concierge_escalation' && item.actorUserId
           ? `consumer_support:${item.actorUserId}`
-          : null;
+          : item.kind === 'inquiry_reply' && item.surface === 'brand_support' && item.organizationId
+            ? `brand_support:${item.organizationId}`
+            : item.kind === 'inquiry_reply' && item.surface === 'consumer_support' && item.actorUserId
+              ? `consumer_support:${item.actorUserId}`
+              : null;
+    const replyTargetType: 'brand' | 'consumer' | null = noticeTargetKey?.startsWith('brand_support:')
+      ? 'brand'
+      : noticeTargetKey?.startsWith('consumer_support:')
+        ? 'consumer'
+        : null;
     return (
     <li id={`notice-${item.sourceId}`} data-team-notice={item.kind} data-delivery-status={item.status} className="flex flex-col gap-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -300,10 +317,10 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         </div>
       </div>
       {noticeTargetKey && <ReplyThread targetKey={noticeTargetKey} rowBack={noticeBack} />}
-      {(item.kind === 'support_message' || item.kind === 'concierge_escalation') &&
-        (item.kind === 'support_message' ? Boolean(item.organizationId) : Boolean(item.actorUserId)) && (
+      {(item.kind === 'support_message' || item.kind === 'concierge_escalation' || item.kind === 'inquiry_reply') &&
+        replyTargetType !== null && (
         <OpForm op="support.reply" back={teamBack} className="flex flex-wrap items-center gap-2">
-          <input type="hidden" name="targetType" value={item.kind === 'support_message' ? 'brand' : 'consumer'} />
+          <input type="hidden" name="targetType" value={replyTargetType} />
           {item.organizationId && <input type="hidden" name="organizationId" value={item.organizationId} />}
           {item.actorUserId && <input type="hidden" name="userId" value={item.actorUserId} />}
           <input type="hidden" name="deliveryId" value={item.id} />
