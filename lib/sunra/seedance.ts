@@ -68,6 +68,8 @@ export interface SeedanceReferenceInput {
   referenceVideos?: readonly string[];
   /** Optional public https audio reference URLs (@Audio1, …). */
   referenceAudios?: readonly string[];
+  /** Whether Seedance generates native audio; defaults to true when omitted. */
+  generateAudio?: boolean;
 }
 
 export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpoint: string; body: Record<string, unknown> } {
@@ -102,7 +104,7 @@ export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpo
       duration: input.seconds,
       draft: false,
       output_format: 'mp4',
-      generate_audio: true,
+      generate_audio: input.generateAudio ?? true,
       ratio: input.ratio,
       ...(images.length ? { reference_images: [...images] } : {}),
       ...(videos.length ? { reference_videos: [...videos], omni_reference_task_type: 'reference' } : {}),
