@@ -14,9 +14,10 @@ import {
 import { ADMIN_SOTA_GUIDELINES_TEXT } from '@/lib/admin/mcp-server';
 import { TEMPLATE_CASTS, TEMPLATE_MEDIA, USE_CASES } from '@/lib/prompts/schemas';
 import { TEMPLATE_AUDIENCES } from '@/lib/template-look/look';
-import { STUDIO_REF_KINDS, STUDIO_REF_ROLES } from '@/lib/renders/studio-reference-contract';
+import { STUDIO_REF_KINDS, STUDIO_REF_MAX_ATTACHED, STUDIO_REF_ROLES } from '@/lib/renders/studio-reference-contract';
 import {
   POST_PROCESS_AUDIO_LOUDNESS,
+  POST_PROCESS_AUDIO_MODES,
   POST_PROCESS_LOGO_POSITIONS,
   POST_PROCESS_LOGO_TIMINGS,
   POST_PROCESS_SUBTITLE_ANIMATIONS,
@@ -65,7 +66,7 @@ const CopilotRequestSchema = z.object({
         durationSeconds: z.number().nullable().optional(),
       }),
     )
-    .max(8)
+    .max(STUDIO_REF_MAX_ATTACHED)
     .optional(),
   attachedImages: z
     .array(
@@ -103,6 +104,31 @@ const GEMINI_COPILOT_RESPONSE_SCHEMA: Record<string, unknown> = {
         processMdKo: { type: 'string' },
         suggestedPriceKrw: { type: 'integer' },
         suggestedPriceCents: { type: 'integer' },
+        suggestedPrice1080Krw: { type: 'integer' },
+        suggestedPrice1080Cents: { type: 'integer' },
+        fixedReferenceIds: { type: 'array', items: { type: 'string' } },
+        outputAudioAssetId: { type: 'string', nullable: true },
+        outputAudioStartSec: { type: 'number', nullable: true },
+        workflowSteps: {
+          type: 'array',
+          nullable: true,
+          items: {
+            type: 'object',
+            required: ['id', 'kind', 'engine', 'aspect', 'prompt', 'inputAssetIds'],
+            properties: {
+              id: { type: 'string' },
+              kind: { type: 'string', enum: ['image', 'video'] },
+              engine: { type: 'string' },
+              aspect: { type: 'string' },
+              duration: { type: 'integer' },
+              resolution: { type: 'string', enum: ['720p', '1080p'] },
+              prompt: { type: 'string' },
+              inputAssetIds: { type: 'array', items: { type: 'string' } },
+              trimStartSec: { type: 'number' },
+              trimEndSec: { type: 'number' },
+            },
+          },
+        },
         postProcessSpec: {
           type: 'object',
           nullable: true,
@@ -122,6 +148,18 @@ const GEMINI_COPILOT_RESPONSE_SCHEMA: Record<string, unknown> = {
                 opacity: { type: 'number' },
                 timing: { type: 'string', enum: [...POST_PROCESS_LOGO_TIMINGS] },
                 endingSeconds: { type: 'number' },
+              },
+            },
+            audio: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                assetId: { type: 'string' },
+                mode: { type: 'string', enum: [...POST_PROCESS_AUDIO_MODES] },
+                volume: { type: 'number' },
+                originalVolume: { type: 'number' },
+                startSec: { type: 'number' },
+                fadeOutSec: { type: 'number' },
               },
             },
             subtitles: {
@@ -216,9 +254,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const system = [
-    'You are the TWINGS Admin Template Copilot helping internal operators prepare high-converting TWINGS templates.',
-    'Always reply in crisp Korean inside `assistantMessage` and output structured English prompts inside `draft.promptText`.',
-    'If the operator asks a question only, set `draft` to null. When generating or updating a template, populate `draft` completely so one-click form auto-fill works.',
+    'You are the TWINGS Chat-First Workflow Architect helping internal operators build high-converting TWINGS templates.',
+    'Always reply in crisp Korean inside `assistantMessage` and output structured English prompts inside `draft.promptText` (or per-step `workflowSteps[].prompt`).',
+    'You can use all attached reference handles (`ast_...` for images up to 9 refs per cut / 24 total, videos 2-30s <=50MB, audio/BGM <=120s <=50MB, transparent PNG logos).',
+    'Choose Single-Cut (`draft.promptText` + `draft.fixedReferenceIds` + optional `draft.postProcessSpec.audio` for BGM replace/mix) OR Multi-Clip Recipe (`draft.workflowSteps` up to 6 steps + optional `outputAudioAssetId` for stitched video audio). Multi-step `workflowSteps` must use recipe-compatible engines: `seedance-2.5` or `seedance-2.0` (video), `gpt-image-2.5-flare`, `gpt-image-2`, `seedream-5.5`, `seedream-5.0-lite`, or `nano-banana-pro` (image), and cite step inputs using `{{selfie}}` / `@Image1..`.',
+    'For person templates (`solo` or `couple`), ALWAYS include a valid `Template styling:` block. Put external BGM audio, logo PNG overlays, subtitles, and loudness targets inside `postProcessSpec` (do NOT bake flat vector logos or audio lyrics as raw text).',
+    'If the operator asks a question only, set `draft` to null. When generating or updating a workflow, populate `draft` completely so one-click blueprint sync works.',
     ADMIN_SOTA_GUIDELINES_TEXT,
   ].join('\n\n');
 

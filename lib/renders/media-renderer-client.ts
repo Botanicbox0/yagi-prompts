@@ -14,6 +14,7 @@ export interface PostProcessRenderRequest {
   renderId: string;
   sourceUrl: string;
   logoUrl?: string | null;
+  audioUrl?: string | null;
   spec: PostProcessSpec;
   aspect?: string;
 }

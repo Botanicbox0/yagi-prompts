@@ -6,10 +6,10 @@ import { USE_CASE_MAX, USE_CASE_MIN } from '@/lib/prompts/schemas';
 import { ADMIN_PROMPTS_PATH, ADMIN_PROMPT_NEW_PATH, ADMIN_PROMPT_NEW_SET_PATH } from '@/lib/prompts/links';
 import { lockRefusalCopy } from '@/lib/template-director/locks';
 import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
-import { AdminShell, BUTTON_PRIMARY, OpForm, OutcomeBanner, Panel } from '@/components/admin/chrome';
+import { AdminShell, OpForm, OutcomeBanner } from '@/components/admin/chrome';
 import { AdminPageHeader } from '@/components/admin/patterns';
-import { PromptFields } from '@/components/admin/prompt-fields';
-import { TemplateCopilotSidebar } from '@/components/admin/template-copilot-sidebar';
+import { AdminTemplateStudio } from '@/components/admin/admin-template-studio';
+import { buildAdminStudioCopy } from '@/lib/admin/template-studio-copy';
 import { getSqlRunner } from '@/lib/db/connect';
 import { promptLookSchemaReady, promptPostProcessSchemaReady } from '@/lib/prompts/repo';
 import { listCompanyMakers } from '@/lib/makers/company';
@@ -62,6 +62,7 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
     sql !== null && referencesSchemaReady ? await listReusableStudioReferences(sql).catch(() => []) : [];
   const dict = getDictionary(locale);
   const a = dict.admin;
+  const studioCopy = buildAdminStudioCopy(dict);
   const caps = { min: USE_CASE_MIN, max: USE_CASE_MAX };
   const err = one(params, 'err');
   const detail = one(params, 'detail') ?? '';
@@ -131,36 +132,34 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
         </p>
       </section>
 
-      <div data-prompt-workspace className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
-        <Panel title={a.authorFormTitle}>
-          <PromptCreateFeedback labels={{
-            useCase: interpolate(a.refusedUseCase, caps), poster: a.refusedPoster,
-            invalid: a.errInvalid, upload: a.mediaUploadFailed, session: a.mediaUploadSession,
+      <div data-prompt-workspace className="flex flex-col gap-6">
+        <PromptCreateFeedback labels={{
+          useCase: interpolate(a.refusedUseCase, caps), poster: a.refusedPoster,
+          invalid: a.errInvalid, upload: a.mediaUploadFailed, session: a.mediaUploadSession,
           uncertain: a.promptPublishUncertain, retained: a.promptInputsRetained, publishing: a.promptPublishing,
           draftRestored: a.promptDraftRestored, draftDiscard: a.promptDraftDiscard, draftSavedAt: a.promptDraftSavedAt,
           lockCopy: lockRefusalCopy(a), lengthCopy: a.promptLengthRefusal, lengthCopyForEngine: a.promptLengthRefusalForEngine,
           stylingRequired: a.errStylingRequired, stylingExample: TEMPLATE_STYLING_DEFAULT_BLOCK,
         }}>
-        <OpForm op="prompt.create" back={ADMIN_PROMPT_NEW_PATH} className="flex flex-col gap-4">
-          <PromptFields
-            row={null}
-            dict={dict}
-            {...(lookReady ? { look: 'any' as const } : {})}
-            magi2Open={personalMagi2Open()}
-            reusableReferences={reusableReferences}
-            referencesSchemaReady={referencesSchemaReady}
-            postProcessSchemaReady={postProcessSchemaReady}
-            companyMakers={companyMakers}
-          />
-          <div>
-            <button type="submit" data-template-publish className={BUTTON_PRIMARY}>
-              {a.publishPrompt}
-            </button>
-          </div>
-        </OpForm>
+          <OpForm op="prompt.create" back={ADMIN_PROMPT_NEW_PATH} className="flex flex-col gap-4">
+            <AdminTemplateStudio
+              mode="create"
+              initialStage="workflow"
+              row={null}
+              initialRecipe={null}
+              {...(lookReady ? { look: 'any' as const } : {})}
+              magi2Open={personalMagi2Open()}
+              fixedReferences={[]}
+              reusableReferences={reusableReferences}
+              referencesSchemaReady={referencesSchemaReady}
+              initialPostProcessSpec={null}
+              postProcessSchemaReady={postProcessSchemaReady}
+              companyMakers={companyMakers}
+              companyMakerLocked={false}
+              copy={studioCopy}
+            />
+          </OpForm>
         </PromptCreateFeedback>
-        </Panel>
-        <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
       </div>
     </AdminShell>
   );

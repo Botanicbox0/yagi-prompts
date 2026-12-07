@@ -31,6 +31,7 @@ import {
   IMAGE_SET_FRAMES_MAX,
   IMAGE_SET_FRAMES_MIN,
   MEDIA_KINDS,
+  PROMPT_TEXT_MAX,
   PROMPT_TEXT_MIN,
   PROMPT_TITLE_MAX,
   RejectionSchema,
@@ -38,6 +39,7 @@ import {
   TEMPLATE_MEDIA,
   USE_CASES,
   USE_CASE_MAX,
+  USE_CASE_MIN,
   effectiveTextVisibility,
   normalizeHandle,
   normalizeSetPrompt,
@@ -47,17 +49,31 @@ import {
   toTemplateCast,
   type PromptMedia,
   type TemplateCast,
+  type TemplateMedium,
 } from '@/lib/prompts/schemas';
 import { ADMIN_PROMPTS_PATH, adminPromptPath } from '@/lib/prompts/links';
 import { announceTemplate, markPromptAnnounced } from '@/lib/prompts/announce';
 import { buildImageTemplateSet, writeImageTemplateSet } from '@/lib/prompts/image-templates';
-import { aspectsForMedium, enginesForMedium, imageFitsAspect, isImageAspect, isImageEngine, type ImageAspect, type ImageEngineId } from '@/lib/images/engines';
+import { aspectsForMedium, enginesForMedium, imageFitsAspect, isImageAspect, isImageEngine, isVideoEngine, type ImageAspect, type ImageEngineId } from '@/lib/images/engines';
 import { personalMagi2Open } from '@/lib/flags';
 import { is1080pOnlyTemplate } from '@/lib/twings/resolution';
 import { checkLockBlock, lockBlockRefusalDetail } from '@/lib/template-director/locks';
 import { checkStylingBlock, stylingBlockRefusalDetail, stylingRequiredDetail } from '@/lib/template-director/styling';
 import { planStylingDeclaration, templateCardStyling } from '@/lib/template-director/compile-prompts';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
+import { resolveMakerFileMeta } from '@/lib/recipes/assets';
+import {
+  legacyPromptText,
+  outputSteps,
+  parseRecipe,
+  primaryStep,
+  recipeCast,
+  recipeMedium,
+  recipeRuntimeSeconds,
+  recipeShapeHints,
+  type Recipe,
+} from '@/lib/recipes/schema';
+import { promptCharLimit } from '@/lib/engines/prompt-limits';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
 import { promptLengthRefusal, promptLengthUpdateRefusal, type TemplateLengthInput } from '@/lib/prompts/prompt-length';
 import {
@@ -382,11 +398,134 @@ async function validatePostProcessForPrompt(
 
   let logoAsset = null;
   if (spec.enabled && spec.logo) {
-    logoAsset = await loadStudioReferenceById(ctx.sql, spec.logo.assetId);
+    const found = await loadStudioReferenceById(ctx.sql, spec.logo.assetId);
+    logoAsset = found && !found.archivedAt ? found : null;
   }
-  const checked = validatePostProcessSpec(spec, logoAsset);
+  let audioAsset = null;
+  if (spec.enabled && spec.audio) {
+    const found = await loadStudioReferenceById(ctx.sql, spec.audio.assetId);
+    audioAsset = found && !found.archivedAt ? found : null;
+  }
+  const checked = validatePostProcessSpec(spec, logoAsset, audioAsset);
   if (!checked.ok) return { ok: false, detail: checked.detail };
   return { ok: true, spec };
+}
+
+type ValidatedAdminRecipe =
+  | {
+      ok: true;
+      recipe: undefined;
+      derived?: undefined;
+      missingStyling: false;
+    }
+  | {
+      ok: true;
+      recipe: null;
+      derived?: undefined;
+      missingStyling: false;
+    }
+  | {
+      ok: true;
+      recipe: Recipe;
+      derived: {
+        medium: TemplateMedium;
+        cast: TemplateCast;
+        engine: string;
+        aspectDefault: string;
+        runtimeSeconds: number | null;
+        fallbackPromptText: string;
+      };
+      missingStyling: boolean;
+    }
+  | { ok: false; detail: string };
+
+async function validateAdminRecipeForPrompt(ctx: AdminContext, rawJson: string): Promise<ValidatedAdminRecipe> {
+  const trimmed = rawJson.trim();
+  if (!trimmed) return { ok: true, recipe: undefined, missingStyling: false };
+  if (trimmed === 'null') return { ok: true, recipe: null, missingStyling: false };
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, detail: 'recipeJson: invalid JSON payload' };
+  }
+  if (parsedJson === null) return { ok: true, recipe: null, missingStyling: false };
+
+  const ready = await recipeSchemaReady(ctx.sql);
+  if (!ready) {
+    return { ok: false, detail: 'recipeJson: migration 0059 required' };
+  }
+
+  const checked = parseRecipe(parsedJson, { studio: true });
+  if (!checked.ok) {
+    const hints = recipeShapeHints(parsedJson);
+    const issueSummary = checked.issues
+      .slice(0, 4)
+      .map((i) => `${i.code}${i.step ? `(${i.step})` : i.slot ? `(${i.slot})` : ''}`)
+      .join(', ');
+    return { ok: false, detail: `recipeJson: ${hints[0] ?? (issueSummary || 'invalid recipe')}` };
+  }
+
+  const recipe = checked.recipe;
+  for (const [slotName, slot] of Object.entries(recipe.slots)) {
+    if (slot.source !== 'creator') continue;
+    const studioAsset = await loadStudioReferenceById(ctx.sql, slot.asset);
+    if (studioAsset) {
+      if (studioAsset.archivedAt !== null) {
+        return { ok: false, detail: `recipeJson: archived reference asset ${slot.asset}` };
+      }
+      if (studioAsset.kind !== slot.kind) {
+        return { ok: false, detail: `recipeJson: slot ${slotName} expects ${slot.kind}, got ${studioAsset.kind}` };
+      }
+      if (slot.kind === 'image' && studioAsset.containsPerson) {
+        return { ok: false, detail: `recipeJson: slot ${slotName} image asset cannot contain a real person` };
+      }
+      continue;
+    }
+    const makerMeta = await resolveMakerFileMeta(ctx.sql, slot.asset);
+    if (!makerMeta) {
+      return { ok: false, detail: `recipeJson: unknown reference asset ${slot.asset}` };
+    }
+    if (makerMeta.kind !== slot.kind) {
+      return { ok: false, detail: `recipeJson: slot ${slotName} expects ${slot.kind}, got ${makerMeta.kind}` };
+    }
+  }
+
+  const cast = recipeCast(recipe);
+  const outSet = new Set(outputSteps(recipe));
+  let missingStyling = false;
+  for (const step of recipe.steps) {
+    const lockErr = lockBlockRefusal(`recipe.${step.id}`, step.prompt);
+    if (lockErr !== null) return { ok: false, detail: lockErr };
+    const limit = promptCharLimit(step.engine);
+    if (step.prompt.length > limit) {
+      return { ok: false, detail: `recipe.${step.id}: prompt exceeds ${limit.toLocaleString('en-US')} characters` };
+    }
+    if (cast !== 'pet' && outSet.has(step.id) && checkStylingBlock(step.prompt).state === 'none') {
+      missingStyling = true;
+    }
+  }
+
+  const first = primaryStep(recipe);
+  const rMedium = recipeMedium(recipe);
+  const medium: TemplateMedium = rMedium === 'video' ? 'video' : 'image';
+  const runtimeSeconds =
+    medium === 'video' ? (recipeRuntimeSeconds(recipe) ?? (first.kind === 'video' ? first.params.duration : null)) : null;
+
+  return {
+    ok: true,
+    recipe,
+    derived: {
+      medium,
+      cast,
+      engine: first.engine,
+      aspectDefault: first.params.aspect,
+      runtimeSeconds,
+      fallbackPromptText: legacyPromptText(recipe),
+    },
+    missingStyling,
+  };
 }
 
 /**
@@ -446,9 +585,25 @@ async function applyUploads(
 // YAGI authoring (§13.1 — media required, title_ko required, visibility default pro)
 // ---------------------------------------------------------------------------
 
+const DraftAuthoringSchema = AuthoringSchema.extend({
+  promptText: z.string().trim().max(PROMPT_TEXT_MAX),
+  useCase: z
+    .array(z.enum(USE_CASES))
+    .max(USE_CASE_MAX, `pick at most ${USE_CASE_MAX} use cases`)
+    .transform((values) => [...new Set(values)]),
+});
+
+const RecipePublishAuthoringSchema = AuthoringSchema.extend({
+  promptText: z.string().trim().max(PROMPT_TEXT_MAX),
+});
+
 const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; form: FormData }> = {
   parse(form) {
-    const base = parsed(AuthoringSchema, {
+    const saveMode = f.str(form, 'saveMode') === 'draft' ? 'draft' : 'publish';
+    const rawRecipeJson = f.str(form, 'recipeJson').trim();
+    const hasRecipe = rawRecipeJson !== '' && rawRecipeJson !== 'null';
+    const schema = saveMode === 'draft' ? DraftAuthoringSchema : hasRecipe ? RecipePublishAuthoringSchema : AuthoringSchema;
+    const base = parsed(schema, {
       // Creation owns the URL. Ignore stale/manual slug inputs from older open tabs.
       slug: '',
       title: f.str(form, 'title'),
@@ -466,15 +621,48 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     return { ok: true, value: { input: base.value, form } };
   },
   async run(ctx, { input, form }) {
+    const saveMode = f.str(form, 'saveMode') === 'draft' ? 'draft' : 'publish';
+    const isDraft = saveMode === 'draft';
+    const recipeCheck = await validateAdminRecipeForPrompt(ctx, f.str(form, 'recipeJson'));
+    if (!recipeCheck.ok) return fail('invalid', recipeCheck.detail);
+
     const template = templateFields(form);
     if (!template.ok) return fail('invalid', template.detail);
-    const locks = lockBlockRefusal('promptText', input.promptText);
+    const { look, ...rawFields } = template.value;
+    const fields = recipeCheck.derived
+      ? {
+          ...rawFields,
+          medium: recipeCheck.derived.medium,
+          cast: recipeCheck.derived.cast,
+          engine: recipeCheck.derived.engine,
+          aspectDefault: recipeCheck.derived.aspectDefault,
+          runtimeSeconds: recipeCheck.derived.runtimeSeconds,
+        }
+      : rawFields;
+
+    const effectivePromptText = input.promptText.trim() || recipeCheck.derived?.fallbackPromptText || '';
+    if (!recipeCheck.derived && effectivePromptText.length < PROMPT_TEXT_MIN) {
+      return fail('invalid', `promptText: prompt must be at least ${PROMPT_TEXT_MIN} characters`);
+    }
+
+    const locks = lockBlockRefusal('promptText', effectivePromptText);
     if (locks !== null) return fail('invalid', locks);
-    const required = stylingRequiredRefusal('promptText', input.promptText, template.value.cast);
-    if (required !== null) return fail('stylingRequired', required);
-    const { look, ...fields } = template.value;
+    if (recipeCheck.recipe) {
+      if (recipeCheck.missingStyling) return fail('stylingRequired', stylingRequiredDetail('promptText'));
+    } else {
+      const required = stylingRequiredRefusal('promptText', effectivePromptText, fields.cast);
+      if (required !== null) return fail('stylingRequired', required);
+    }
+
     // Founder 2026-11-25: a new template is live at once, so every Seedance 2.5 clip must fit (lib/prompts/prompt-length.ts).
-    const length = promptLengthRefusal('promptText', { promptText: input.promptText, medium: fields.medium, engine: fields.engine, runtimeSeconds: fields.runtimeSeconds });
+    const length = promptLengthRefusal('promptText', {
+      promptText: effectivePromptText,
+      ...(recipeCheck.recipe ? { recipe: recipeCheck.recipe, recipeReady: true } : {}),
+      medium: fields.medium,
+      engine: fields.engine,
+      runtimeSeconds: fields.runtimeSeconds,
+      cast: fields.cast,
+    });
     if (length !== null) return fail('invalid', length);
     const lookRefused = await lookRefusal(ctx, look);
     if (lookRefused !== null) return fail('invalid', lookRefused);
@@ -485,13 +673,15 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     if (rawCompanyMakerId && companyMaker === null) {
       return fail('invalid', 'companyMakerId: active company maker not found');
     }
-    const fixedRefsCheck = await validateFixedReferencesForPrompt(ctx, {
-      rawJson: f.str(form, 'fixedReferencesJson'),
-      medium: fields.medium,
-      cast: fields.cast ?? 'solo',
-      engine: fields.engine,
-      promptText: input.promptText,
-    });
+    const fixedRefsCheck = recipeCheck.recipe
+      ? { ok: true as const, items: null }
+      : await validateFixedReferencesForPrompt(ctx, {
+          rawJson: f.str(form, 'fixedReferencesJson'),
+          medium: fields.medium,
+          cast: fields.cast ?? 'solo',
+          engine: fields.engine,
+          promptText: effectivePromptText,
+        });
     if (!fixedRefsCheck.ok) return fail('invalid', fixedRefsCheck.detail);
     const postProcessCheck = await validatePostProcessForPrompt(ctx, {
       rawJson: f.str(form, 'postProcessSpecJson'),
@@ -501,9 +691,7 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     const id = randomUUID();
     const staged = await applyUploads(ctx, id, form, {});
     if (!staged.ok) return fail('upload', staged.detail);
-    // §13.3-4: "YAGI media required". The poster is the card surface, so it is the required half;
-    // the hover video is what makes the gallery move, and is strongly encouraged but optional.
-    if (!staged.value.poster) {
+    if (!isDraft && !staged.value.poster) {
       return fail('invalid', 'poster: a YAGI prompt needs a poster image');
     }
 
@@ -514,7 +702,11 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     // still the backstop underneath.)
     const slug = await freeSlug(ctx.sql, slugify(input.title, `prompt-${id.slice(0, 8)}`));
 
-    const { media } = await publishPromptMedia(ctx.storage, staged.value);
+    const mediaToSave = isDraft
+      ? Object.keys(staged.value).length > 0
+        ? staged.value
+        : null
+      : (await publishPromptMedia(ctx.storage, staged.value)).media;
 
     await insertPrompt(ctx.sql, {
       id,
@@ -522,21 +714,27 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       source: 'yagi',
       authorId: companyMaker?.userId ?? null,
       authorHandle: companyMaker?.publicProfile ? companyMaker.handle : null,
-      status: 'published',
+      status: isDraft ? 'pending' : 'published',
       models: input.models,
       title: input.title,
       titleKo: input.titleKo,
-      promptText: input.promptText,
+      promptText: effectivePromptText,
       processMd: input.processMd,
       processMdKo: input.processMdKo,
       sourceUrl: input.sourceUrl,
       textVisibility: effectiveTextVisibility('yagi', input.textVisibility),
-      media,
+      media: mediaToSave,
       useCase: input.useCase,
-      featured: input.featured,
+      featured: isDraft ? false : input.featured,
       ...fields,
-      publishedAt: 'now',
+      publishedAt: isDraft ? null : 'now',
     });
+    if (recipeCheck.recipe) {
+      await ctx.sql.query('update prompt_items set recipe = $2::jsonb where id = $1', [
+        id,
+        JSON.stringify(recipeCheck.recipe),
+      ]);
+    }
     if (companyMaker) {
       await writeCompanyMakerAudit(ctx, {
         id,
@@ -556,6 +754,9 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     }
 
     ctx.revalidatePrompts?.();
+    if (isDraft) {
+      return ok('saved', { detail: slug, to: `${adminPromptPath(id)}?step=media` });
+    }
     return ok('published', { detail: slug, to: BACK });
   },
 };
@@ -729,9 +930,22 @@ const reject: AdminOperation<z.infer<typeof RejectionSchema>> = {
 // published list: edit in place, feature, archive
 // ---------------------------------------------------------------------------
 
+const DraftOrPublishEditSchema = EditSchema.extend({
+  promptText: z.string().trim().max(PROMPT_TEXT_MAX),
+  useCase: z
+    .array(z.enum(USE_CASES))
+    .max(USE_CASE_MAX, `pick at most ${USE_CASE_MAX} use cases`)
+    .transform((values) => [...new Set(values)]),
+});
+
 const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: FormData }> = {
   parse(form) {
-    const base = parsed(EditSchema, {
+    const saveMode = f.str(form, 'saveMode');
+    const publishNow = f.bool(form, 'publishNow') || saveMode === 'publish';
+    const rawRecipeJson = f.str(form, 'recipeJson').trim();
+    const hasRecipe = rawRecipeJson !== '' && rawRecipeJson !== 'null';
+    const schema = saveMode === 'draft' || publishNow || hasRecipe ? DraftOrPublishEditSchema : EditSchema;
+    const base = parsed(schema, {
       id: f.str(form, 'id'),
       slug: f.str(form, 'slug'),
       title: f.str(form, 'title'),
@@ -752,21 +966,79 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
   async run(ctx, { input, form }) {
     const row = await loadPromptById(ctx.sql, input.id);
     if (row === null || row.audience === 'brand') return fail('notFound', NOT_FOUND_DETAIL);
+    const saveMode = f.str(form, 'saveMode');
+    const publishNow = f.bool(form, 'publishNow') || saveMode === 'publish';
+    const willPublish = publishNow && row.status === 'pending' && row.source === 'yagi';
+    if ((row.status !== 'pending' || willPublish) && input.useCase.length < USE_CASE_MIN) {
+      return fail('invalid', 'useCase: pick at least one use case');
+    }
+
     const template = templateFields(form, row.engine);
     if (!template.ok) return fail('invalid', template.detail);
-    const locks = lockBlockRefusal('promptText', input.promptText);
-    if (locks !== null) return fail('invalid', locks);
-    const { look, ...fields } = template.value;
-    // Founder 2026-11-25: a text over a clip's limit is refused, unless it shortens a clip that was already over.
+    const { look, ...rawFields } = template.value;
+
+    const linkedFormat = await hasLinkedPlatformFormat(ctx.sql, input.id);
     const before = await lengthSource(ctx.sql, row);
-    const length = promptLengthUpdateRefusal('promptText', before, { ...before, promptText: input.promptText, medium: fields.medium, engine: fields.engine, runtimeSeconds: fields.runtimeSeconds });
+    const recipeCheck = await validateAdminRecipeForPrompt(ctx, f.str(form, 'recipeJson'));
+    if (!recipeCheck.ok) return fail('invalid', recipeCheck.detail);
+    if (linkedFormat && recipeCheck.recipe !== undefined) {
+      const beforeJson = before.recipe ? JSON.stringify(before.recipe) : null;
+      const nextJson = recipeCheck.recipe ? JSON.stringify(recipeCheck.recipe) : null;
+      if (beforeJson !== nextJson) {
+        return fail('invalid', 'recipeJson: cannot change recipe on a linked maker format');
+      }
+    }
+
+    const fields = recipeCheck.derived
+      ? {
+          ...rawFields,
+          medium: recipeCheck.derived.medium,
+          cast: recipeCheck.derived.cast,
+          engine: recipeCheck.derived.engine,
+          aspectDefault: recipeCheck.derived.aspectDefault,
+          runtimeSeconds: recipeCheck.derived.runtimeSeconds,
+        }
+      : rawFields;
+
+    const effectivePromptText = input.promptText.trim() || recipeCheck.derived?.fallbackPromptText || '';
+    if (!recipeCheck.derived && effectivePromptText.length < PROMPT_TEXT_MIN) {
+      return fail('invalid', `promptText: prompt must be at least ${PROMPT_TEXT_MIN} characters`);
+    }
+
+    const locks = lockBlockRefusal('promptText', effectivePromptText);
+    if (locks !== null) return fail('invalid', locks);
+
+    if (willPublish) {
+      if (recipeCheck.recipe) {
+        if (recipeCheck.missingStyling) return fail('stylingRequired', stylingRequiredDetail('promptText'));
+      } else {
+        const required = stylingRequiredRefusal('promptText', effectivePromptText, fields.cast ?? row.cast);
+        if (required !== null) return fail('stylingRequired', required);
+      }
+    }
+
+    const nextRecipeSource =
+      recipeCheck.recipe !== undefined
+        ? { recipe: recipeCheck.recipe, recipeReady: recipeCheck.recipe !== null }
+        : { recipe: before.recipe, recipeReady: before.recipeReady };
+    const nextLengthInput: TemplateLengthInput = {
+      ...before,
+      ...nextRecipeSource,
+      promptText: effectivePromptText,
+      medium: fields.medium,
+      engine: fields.engine,
+      runtimeSeconds: fields.runtimeSeconds,
+      cast: fields.cast ?? row.cast,
+    };
+    const length = willPublish
+      ? promptLengthRefusal('promptText', nextLengthInput)
+      : promptLengthUpdateRefusal('promptText', before, nextLengthInput);
     if (length !== null) return fail('invalid', length);
     const lookRefused = await lookRefusal(ctx, look);
     if (lookRefused !== null) return fail('invalid', lookRefused);
     const lookBefore = look === undefined ? 'any' : (await loadPromptLook(ctx.sql, input.id)) ?? 'any';
     const companyMakerPosted = form.has('companyMakerId');
     const rawCompanyMakerId = companyMakerPosted ? f.str(form, 'companyMakerId') : '';
-    const linkedFormat = await hasLinkedPlatformFormat(ctx.sql, input.id);
     const nextTextVisibility = effectiveTextVisibility(row.source, input.textVisibility);
     if (linkedFormat && nextTextVisibility !== 'hidden') {
       return fail('invalid', 'textVisibility: linked maker format must stay hidden');
@@ -790,13 +1062,16 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
         nextMakerAuditHandle = maker.handle;
       }
     }
-    const fixedRefsCheck = await validateFixedReferencesForPrompt(ctx, {
-      rawJson: f.str(form, 'fixedReferencesJson'),
-      medium: fields.medium,
-      cast: fields.cast ?? row.cast,
-      engine: fields.engine,
-      promptText: input.promptText,
-    });
+    const usingRecipe = Boolean(nextRecipeSource.recipeReady && nextRecipeSource.recipe);
+    const fixedRefsCheck = usingRecipe
+      ? { ok: true as const, items: recipeCheck.recipe ? ([] as FixedReferenceBindingInput[]) : null }
+      : await validateFixedReferencesForPrompt(ctx, {
+          rawJson: f.str(form, 'fixedReferencesJson'),
+          medium: fields.medium,
+          cast: fields.cast ?? row.cast,
+          engine: fields.engine,
+          promptText: effectivePromptText,
+        });
     if (!fixedRefsCheck.ok) return fail('invalid', fixedRefsCheck.detail);
     const postProcessCheck = await validatePostProcessForPrompt(ctx, {
       rawJson: f.str(form, 'postProcessSpecJson'),
@@ -806,8 +1081,15 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
 
     const staged = await applyUploads(ctx, input.id, form, parsePromptMedia(row.media));
     if (!staged.ok) return fail('upload', staged.detail);
-    const { media } = await publishPromptMedia(ctx.storage, staged.value);
-    await updatePromptMedia(ctx.sql, input.id, Object.keys(media).length === 0 ? null : media);
+    if (willPublish && !staged.value.poster) {
+      return fail('invalid', 'poster: a YAGI prompt needs a poster image');
+    }
+
+    const mediaToSave =
+      row.status === 'pending' && !willPublish
+        ? staged.value
+        : (await publishPromptMedia(ctx.storage, staged.value)).media;
+    await updatePromptMedia(ctx.sql, input.id, Object.keys(mediaToSave).length === 0 ? null : mediaToSave);
 
     const saved = await updatePrompt(ctx.sql, {
       id: input.id,
@@ -815,7 +1097,7 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       title: input.title,
       titleKo: input.titleKo,
       models: input.models,
-      promptText: input.promptText,
+      promptText: effectivePromptText,
       processMd: input.processMd,
       processMdKo: input.processMdKo,
       sourceUrl: input.sourceUrl,
@@ -828,6 +1110,12 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       ...fields,
     });
     if (!saved) return fail('notFound', NOT_FOUND_DETAIL);
+    if (!linkedFormat && recipeCheck.recipe !== undefined) {
+      await ctx.sql.query('update prompt_items set recipe = $2::jsonb where id = $1', [
+        input.id,
+        recipeCheck.recipe === null ? null : JSON.stringify(recipeCheck.recipe),
+      ]);
+    }
     if (nextAuthorId !== undefined && nextAuthorId !== row.authorId) {
       await writeCompanyMakerAudit(ctx, {
         id: input.id,
@@ -843,6 +1131,14 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     }
     if (postProcessCheck.spec !== undefined) {
       await savePromptPostProcessSpec(ctx.sql, input.id, postProcessCheck.spec);
+    }
+    if (willPublish) {
+      await ctx.sql.query(
+        "update prompt_items set status = 'published', published_at = coalesce(published_at, now()) where id = $1 and status = 'pending' and source = 'yagi'",
+        [input.id],
+      );
+      ctx.revalidatePrompts?.();
+      return ok('published', { detail: input.slug, to: BACK });
     }
 
     ctx.revalidatePrompts?.();
