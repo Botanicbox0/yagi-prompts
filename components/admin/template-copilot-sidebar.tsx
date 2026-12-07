@@ -11,7 +11,10 @@ import type {
   TemplateCopilotDraft,
   TemplateCopilotReply,
 } from '@/lib/admin/template-copilot-contract';
-import type { StudioReferenceAsset } from '@/lib/renders/studio-reference-contract';
+import {
+  STUDIO_REF_MAX_ATTACHED,
+  type StudioReferenceAsset,
+} from '@/lib/renders/studio-reference-contract';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 
 type CopilotLabels = Dictionary['admin']['templateCopilot'];
@@ -164,7 +167,7 @@ export function TemplateCopilotSidebar({
         body: JSON.stringify({
           messages: nextHistory.map((m) => ({ role: m.role, content: m.content })),
           currentForm: readFormSnapshot(rootRef.current),
-          attachedReferences: reusableReferences.slice(0, 8).map((a) => ({
+          attachedReferences: reusableReferences.slice(0, STUDIO_REF_MAX_ATTACHED).map((a) => ({
             assetId: a.id,
             kind: a.kind,
             role: a.role,

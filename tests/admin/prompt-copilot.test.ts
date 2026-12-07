@@ -1,7 +1,13 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEEDANCE_25_PROMPT_CHARS } from '@/lib/engines/prompt-limits';
-import { normalizeCopilotSlug, validateCopilotDraft } from '@/lib/admin/template-copilot-contract';
+import {
+  buildAdminRecipeSlotMap,
+  compileAdminWorkflowToRecipe,
+  normalizeCopilotSlug,
+  recipeToWorkflowSteps,
+  validateCopilotDraft,
+} from '@/lib/admin/template-copilot-contract';
 import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
 
 const requireAdminMock = vi.fn();
@@ -98,5 +104,102 @@ describe('Admin Template Copilot contract & endpoint', () => {
     expect(noKeyRes.status).toBe(200);
     const noKeyJson = await noKeyRes.json();
     expect(noKeyJson).toMatchObject({ ok: false, code: 'api_key_missing' });
+  });
+
+  it('compiles multi-clip workflowSteps with trims + BGM, preserves slot order, and round-trips via recipeToWorkflowSteps', () => {
+    const unusedImg = `ast_${'0'.repeat(32)}`;
+    const productImg = `ast_${'1'.repeat(32)}`;
+    const bgmAudio = `ast_${'2'.repeat(32)}`;
+    const steps = [
+      {
+        id: 'shot1',
+        kind: 'video' as const,
+        engine: 'seedance-2.5',
+        aspect: '9:16',
+        duration: 5,
+        resolution: '720p' as const,
+        prompt: `Close-up of @Image1 holding @Image2 in studio lighting.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+        inputAssetIds: [productImg],
+        trimStartSec: 0.2,
+        trimEndSec: 4.5,
+      },
+      {
+        id: 'shot2',
+        kind: 'video' as const,
+        engine: 'seedance-2.5',
+        aspect: '9:16',
+        duration: 5,
+        resolution: '720p' as const,
+        prompt: `Wide tracking shot of {{selfie}} walking outside.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+        inputAssetIds: [],
+      },
+    ];
+
+    const slotMap = buildAdminRecipeSlotMap(steps);
+    // Unused assets in the shared pool do not affect ref_1 numbering.
+    expect(slotMap.get(unusedImg)).toBeUndefined();
+    expect(slotMap.get(productImg)).toBe('ref_1');
+
+    const compiled = compileAdminWorkflowToRecipe({
+      cast: 'solo',
+      workflowSteps: steps,
+      attachedAssets: [
+        { assetId: unusedImg, kind: 'image', role: 'logo', label: 'Logo' },
+        { assetId: productImg, kind: 'image', role: 'product', label: 'Perfume' },
+        { assetId: bgmAudio, kind: 'audio', role: 'audio', label: 'BGM', durationSeconds: 95 },
+      ],
+      outputAudioAssetId: bgmAudio,
+      outputAudioStartSec: 4,
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    expect(compiled.medium).toBe('video');
+    expect(compiled.runtimeSeconds).toBe(9);
+    expect('segments' in compiled.recipe.output).toBe(true);
+    if ('segments' in compiled.recipe.output) {
+      expect(compiled.recipe.output.segments).toHaveLength(2);
+      expect(compiled.recipe.output.audio).toBe('bgm_audio');
+      expect(compiled.recipe.output.audioStartSeconds).toBe(4);
+    }
+    expect(compiled.recipe.steps[0]!.prompt).toContain('{{selfie}}');
+    expect(compiled.recipe.steps[0]!.prompt).toContain('{{ref_1}}');
+
+    const roundTrip = recipeToWorkflowSteps(compiled.recipe);
+    expect(roundTrip.steps).toHaveLength(2);
+    expect(roundTrip.outputAudioAssetId).toBe(bgmAudio);
+    expect(roundTrip.outputAudioStartSec).toBe(4);
+    expect(roundTrip.assetIds).toEqual([productImg]);
+
+    const multiValidation = validateCopilotDraft({
+      draft: {
+        medium: 'video',
+        cast: 'solo',
+        workflowSteps: steps,
+        outputAudioAssetId: bgmAudio,
+        postProcessSpec: {
+          version: 1,
+          enabled: true,
+          renderer: 'ffmpeg',
+          letterboxBlack: true,
+          audioLoudness: 'reels_music_9lufs',
+          logo: null,
+          audio: {
+            assetId: bgmAudio,
+            mode: 'replace',
+            volume: 1,
+            originalVolume: 0.25,
+            startSec: 0,
+            fadeOutSec: 0.5,
+          },
+          subtitles: [],
+        },
+      },
+      attachedReferences: [
+        { assetId: productImg, kind: 'image', role: 'product', label: 'Perfume' },
+        { assetId: bgmAudio, kind: 'audio', role: 'audio', label: 'BGM', durationSeconds: 95 },
+      ],
+    });
+    expect(multiValidation.ok).toBe(true);
+    expect(multiValidation.errors).toEqual([]);
   });
 });

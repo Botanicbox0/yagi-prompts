@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error ESM service module without declaration file
-import { buildMotionTimelineFfmpegArgs, targetDimensionsForAspect } from '../../services/media-renderer/render-ffmpeg.mjs';
+import { buildMotionTimelineFfmpegArgs, buildPostProcessFfmpegArgs, targetDimensionsForAspect } from '../../services/media-renderer/render-ffmpeg.mjs';
 // @ts-expect-error ESM service module without declaration file
 import { MOTION_PRESET_IDS, buildMotionHtmlDocument, buildMotionPresetDocument } from '../../services/media-renderer/render-motion.mjs';
 
@@ -124,5 +124,82 @@ describe('media-renderer FFmpeg timeline builder', () => {
     const filter = args[args.indexOf('-filter_complex') + 1]!;
     expect(filter).toContain('overlay=0:0:eof_action=pass');
     expect(filter).not.toContain('overlay=0:0:shortest=1');
+  });
+
+  it('builds buildPostProcessFfmpegArgs for audio replace, mix, and audio-only without [0:v] bug', () => {
+    const replaceArgs: string[] = buildPostProcessFfmpegArgs({
+      sourcePath: '/tmp/in.mp4',
+      logoPath: null,
+      audioPath: '/tmp/bgm.mp3',
+      motionOverlayPath: null,
+      outputPath: '/tmp/out.mp4',
+      spec: {
+        version: 1,
+        enabled: true,
+        renderer: 'ffmpeg',
+        letterboxBlack: false,
+        audioLoudness: 'reels_music_9lufs',
+        logo: null,
+        audio: {
+          assetId: `ast_${'a'.repeat(32)}`,
+          mode: 'replace',
+          volume: 0.9,
+          originalVolume: 0.25,
+          startSec: 3,
+          fadeOutSec: 1.2,
+        },
+        subtitles: [],
+        motionTemplateHtml: null,
+      },
+      width: 1080,
+      height: 1920,
+      durationSec: 5,
+      hasAudio: true,
+      subtitleFiles: [],
+    });
+
+    expect(replaceArgs).toContain('-ss');
+    expect(replaceArgs).toContain('3');
+    expect(replaceArgs).toContain('-stream_loop');
+    const mapIndices = replaceArgs.flatMap((v, idx) => (v === '-map' ? [replaceArgs[idx + 1]] : []));
+    expect(mapIndices).toContain('0:v');
+    expect(mapIndices).not.toContain('[0:v]');
+    const replaceFilter = replaceArgs[replaceArgs.indexOf('-filter_complex') + 1]!;
+    expect(replaceFilter).toContain('[a_ext]');
+    expect(replaceFilter).toContain('afade=t=out');
+    expect(replaceFilter).toContain('loudnorm=I=-9.0:TP=-0.8:LRA=7');
+
+    const mixArgs: string[] = buildPostProcessFfmpegArgs({
+      sourcePath: '/tmp/in.mp4',
+      logoPath: null,
+      audioPath: '/tmp/bgm.mp3',
+      motionOverlayPath: null,
+      outputPath: '/tmp/out.mp4',
+      spec: {
+        version: 1,
+        enabled: true,
+        renderer: 'ffmpeg',
+        letterboxBlack: true,
+        audioLoudness: 'keep',
+        logo: null,
+        audio: {
+          assetId: `ast_${'b'.repeat(32)}`,
+          mode: 'mix',
+          volume: 0.5,
+          originalVolume: 0.3,
+          startSec: 0,
+          fadeOutSec: 0,
+        },
+        subtitles: [],
+        motionTemplateHtml: null,
+      },
+      width: 1080,
+      height: 1920,
+      durationSec: 5,
+      hasAudio: true,
+      subtitleFiles: [],
+    });
+    const mixFilter = mixArgs[mixArgs.indexOf('-filter_complex') + 1]!;
+    expect(mixFilter).toContain('amix=inputs=2');
   });
 });

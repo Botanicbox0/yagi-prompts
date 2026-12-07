@@ -153,12 +153,25 @@ export async function deleteMakerFiles(sql: SqlRunner, store: RenderStore, forma
   return rows.length;
 }
 
-/** Lightweight metadata lookup for a maker asset (key, mime, kind) without reading bytes. */
+/** Lightweight metadata lookup for a maker asset or admin studio reference asset without reading bytes. */
 export async function resolveMakerFileMeta(sql: SqlRunner, handle: string): Promise<{ key: string; mime: string; kind: MakerAssetKind } | null> {
   if (!ASSET_HANDLE.test(handle)) return null;
-  const { rows } = await sql.query<{ storage_key: string; mime: string; kind: MakerAssetKind }>("select storage_key,mime,kind from platform_format_assets where id=$1 and role='reference'", [handle]);
+  const { rows } = await sql.query<{ storage_key: string; mime: string; kind: MakerAssetKind }>(
+    "select storage_key,mime,kind from platform_format_assets where id=$1 and role='reference'",
+    [handle],
+  );
   const row = rows[0];
-  return row ? { key: row.storage_key, mime: row.mime, kind: row.kind } : null;
+  if (row) return { key: row.storage_key, mime: row.mime, kind: row.kind };
+  try {
+    const { rows: studioRows } = await sql.query<{ storage_key: string; mime: string; kind: MakerAssetKind }>(
+      'select storage_key,mime,kind from studio_reference_assets where id=$1 and archived_at is null',
+      [handle],
+    );
+    const studioRow = studioRows[0];
+    return studioRow ? { key: studioRow.storage_key, mime: studioRow.mime, kind: studioRow.kind } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The pass's reader: a file by handle, wherever its format stands (an accepted template keeps its files). */

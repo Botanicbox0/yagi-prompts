@@ -134,4 +134,13 @@ describe("template registration is discoverable", () => {
     });
     expect(html).toContain('data-refused-field="poster"');
   });
+
+  it("renders the 2-stage Chat-First Admin Template Studio", async () => {
+    const html = await render({});
+    expect(html).toContain('data-admin-template-studio');
+    expect(html).toContain('data-studio-stepper');
+    expect(html).toContain('data-studio-stage="workflow"');
+    expect(html).toContain('data-studio-stage="media"');
+    expect(html).toContain('data-confirm-workflow-draft');
+  });
 });

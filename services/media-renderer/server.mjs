@@ -81,6 +81,12 @@ async function handlePostProcess(body, workDir) {
     await downloadToFile(body.logoUrl, logoPath);
   }
 
+  let audioPath = null;
+  if (body.spec?.audio && body.audioUrl) {
+    audioPath = join(workDir, 'bgm.audio');
+    await downloadToFile(body.audioUrl, audioPath);
+  }
+
   let motionOverlayPath = null;
   let rendererUsed = 'cloud_run';
   const useHyperframes =
@@ -111,6 +117,7 @@ async function handlePostProcess(body, workDir) {
   const args = buildPostProcessFfmpegArgs({
     sourcePath,
     logoPath,
+    audioPath,
     motionOverlayPath,
     outputPath,
     spec: body.spec || {},

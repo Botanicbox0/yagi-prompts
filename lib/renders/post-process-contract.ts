@@ -44,11 +44,24 @@ export type PostProcessSubtitleAnimation = (typeof POST_PROCESS_SUBTITLE_ANIMATI
 export const POST_PROCESS_AUDIO_LOUDNESS = ['keep', 'reels_music_9lufs', 'dialogue_14lufs'] as const;
 export type PostProcessAudioLoudness = (typeof POST_PROCESS_AUDIO_LOUDNESS)[number];
 
+export const POST_PROCESS_AUDIO_MODES = ['replace', 'mix'] as const;
+export type PostProcessAudioMode = (typeof POST_PROCESS_AUDIO_MODES)[number];
+
 export const POST_PROCESS_RENDERERS = ['ffmpeg', 'hyperframes'] as const;
 export type PostProcessRenderer = (typeof POST_PROCESS_RENDERERS)[number];
 
 export const POST_PROCESS_MAX_SUBTITLES = 20;
 export const POST_PROCESS_MAX_HTML_CHARS = 32_768;
+
+export const PostProcessAudioOverlaySchema = z.object({
+  assetId: z.string().regex(STUDIO_REF_ASSET_ID_RE, 'invalid audio asset id'),
+  mode: z.enum(POST_PROCESS_AUDIO_MODES).default('replace'),
+  volume: z.number().min(0.05).max(1.5).default(1),
+  originalVolume: z.number().min(0).max(1).default(0.25),
+  startSec: z.number().min(0).max(120).default(0),
+  fadeOutSec: z.number().min(0).max(5).default(0),
+});
+export type PostProcessAudioOverlay = z.infer<typeof PostProcessAudioOverlaySchema>;
 
 export const PostProcessLogoOverlaySchema = z
   .object({
@@ -106,6 +119,7 @@ export const PostProcessSpecSchema = z.object({
   letterboxBlack: z.boolean().default(true),
   audioLoudness: z.enum(POST_PROCESS_AUDIO_LOUDNESS).default('keep'),
   logo: PostProcessLogoOverlaySchema.nullable().default(null),
+  audio: PostProcessAudioOverlaySchema.nullable().optional(),
   subtitles: z.array(PostProcessSubtitleItemSchema).max(POST_PROCESS_MAX_SUBTITLES).default([]),
   motionTemplateHtml: z.string().max(POST_PROCESS_MAX_HTML_CHARS).nullable().optional(),
 });
@@ -119,6 +133,7 @@ export function emptyPostProcessSpec(): PostProcessSpec {
     letterboxBlack: true,
     audioLoudness: 'keep',
     logo: null,
+    audio: null,
     subtitles: [],
     motionTemplateHtml: null,
   };
@@ -128,6 +143,7 @@ export function hasActivePostProcess(spec: PostProcessSpec | null | undefined): 
   if (!spec || !spec.enabled) return false;
   return Boolean(
     spec.logo !== null ||
+      (spec.audio !== null && spec.audio !== undefined) ||
       spec.subtitles.length > 0 ||
       spec.audioLoudness !== 'keep' ||
       (spec.motionTemplateHtml && spec.motionTemplateHtml.trim().length > 0),
@@ -204,6 +220,7 @@ export function parsePostProcessSpecJson(
 export function validatePostProcessSpec(
   spec: PostProcessSpec | null,
   loadedLogoAsset?: { id: string; kind: StudioRefKind; containsPerson?: boolean } | null,
+  loadedAudioAsset?: { id: string; kind: StudioRefKind } | null,
 ): { ok: true } | { ok: false; detail: string } {
   if (!spec || !spec.enabled) return { ok: true };
 
@@ -216,6 +233,15 @@ export function validatePostProcessSpec(
     }
     if (loadedLogoAsset.containsPerson) {
       return { ok: false, detail: 'postProcessSpec: logo overlay asset cannot contain a real person' };
+    }
+  }
+
+  if (spec.audio) {
+    if (!loadedAudioAsset) {
+      return { ok: false, detail: `postProcessSpec: unknown or archived audio asset ${spec.audio.assetId}` };
+    }
+    if (loadedAudioAsset.kind !== 'audio') {
+      return { ok: false, detail: 'postProcessSpec: audio asset must be an audio file (MP3/WAV/M4A/AAC)' };
     }
   }
 

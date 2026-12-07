@@ -352,7 +352,11 @@ async function validatePostProcessInput(
   if (spec.logo) {
     logoAsset = await loadStudioReferenceById(sql, spec.logo.assetId);
   }
-  const checked = validatePostProcessSpec(spec, logoAsset);
+  let audioAsset: { id: string; kind: StudioRefKind } | null = null;
+  if (spec.audio) {
+    audioAsset = await loadStudioReferenceById(sql, spec.audio.assetId);
+  }
+  const checked = validatePostProcessSpec(spec, logoAsset, audioAsset);
   if (!checked.ok) return { ok: false, message: checked.detail };
   return { ok: true, spec };
 }
