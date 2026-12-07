@@ -33,6 +33,7 @@ import { adminConsoleEn } from './admin-console';
 import { campaignHubEn } from './campaign-hub';
 import { brandHomeEn } from './brand-home';
 import { supportConciergeEn } from './support-concierge';
+import { makerRecipeStudioEn } from './maker-recipe-studio';
 import { brandBillingEn } from './brand-billing';
 /**
  * docs/PLATFORM-2.0.md §14.1 — the names live in this one object (founder decision 2026-10-24). Every
@@ -1358,6 +1359,13 @@ export const en = {
   makerRecipe: {
     metaTitle: 'New template',
     editTitle: 'Edit template',
+    editPublishedTitle: 'Edit published template',
+    editPublishedCta: 'Edit',
+    editPublishedHint: 'Update the title, audience style, prompts, reference files, or video finishing anytime. Orders already in flight keep their original snapshot.',
+    updatePublished: 'Save & update live template',
+    updatingPublished: 'Updating…',
+    updatedPublished: 'Updated live template successfully.',
+    studio: makerRecipeStudioEn,
     lede: 'Choose an engine and a prompt for each step, test it with your own photo, then publish it. Customers only add one selfie.',
     back: 'Back to workspace',
     newCta: 'Add a new template',

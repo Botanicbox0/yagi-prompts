@@ -20,6 +20,7 @@ export const MAKER_FILE_MAX_BYTES = 4 * 1024 * 1024;
 export const MAKER_AV_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const MAKER_REFERENCE_FILES = 6;
 export const MAKER_FORMAT_MAX_BYTES = 60 * 1024 * 1024;
+export const MAKER_PRESIGN_TTL_SECONDS = 300;
 const IMAGE_MAX_SIDE = 2048;
 
 export type MakerFileMime =

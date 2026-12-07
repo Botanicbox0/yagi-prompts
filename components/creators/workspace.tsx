@@ -32,6 +32,7 @@ export function FormatList({ formats, dict, locale, canRevise, recipeEditor = fa
     </p> : null}
     {f.template?.state === 'published' ? <p className="text-xs opacity-60">{t.publishedHint}</p> : null}
     {f.status === 'draft' && recipeEditor ? <a href={recipeEditorHref(f.id)} data-recipe-continue className={BUTTON_OUTLINE}>{dict.makerRecipe.continueDraft}</a> : null}
+    {f.status === 'accepted' && recipeEditor ? <a href={recipeEditorHref(f.id)} data-recipe-edit className={BUTTON_OUTLINE}>{dict.makerRecipe.editPublishedCta}</a> : null}
     {canRevise && f.status === 'rejected' ? <a href={recipeEditor ? recipeEditorHref('new', f.id) : `${CREATOR_WORKSPACE_PATH}?revise=${f.id}#submit`} className={BUTTON_OUTLINE}>{t.resubmit}</a> : null}
   </li>)}</ul>;
 }

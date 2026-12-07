@@ -17,7 +17,7 @@ import { getRenderStore } from '@/lib/renders/store';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers });
-const STATUS: Record<string, number> = { sign_in_required: 401, forbidden: 403, not_open: 403, not_found: 404, too_large: 413, bad_file: 415, limit_reached: 409, conflict: 409 };
+const STATUS: Record<string, number> = { sign_in_required: 401, forbidden: 403, not_open: 403, not_found: 404, too_large: 413, bad_file: 415, limit_reached: 409, conflict: 409, rate_limited: 429 };
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!isSameOrigin(request)) return json({ code: 'forbidden' }, 403);

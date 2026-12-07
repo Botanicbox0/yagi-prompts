@@ -1,25 +1,45 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import type { Dictionary } from '@/messages/en';
 import { interpolate } from '@/lib/i18n/format';
 import { RecipePricingError, isRoyalty, quoteRecipeBase, ROYALTY_DEFAULT_KRW, ROYALTY_MAX_KRW, ROYALTY_STEP_KRW } from '@/lib/recipes/pricing';
 import { makeEarning } from '@/lib/twings/template-price';
-import { engineStepPrompt, exportRecipe, INTRO_MAX, MAX_RECIPE_BYTES, OUTRO_MAX, PARTNER_SLOT, parseRecipe, PET_SLOT, recipeMedium, SELFIE_SLOT, type Recipe, type RecipeGuideStep, type RecipeIssue } from '@/lib/recipes/schema';
+import {
+  engineStepPrompt,
+  exportRecipe,
+  INTRO_MAX,
+  MAX_RECIPE_BYTES,
+  MAX_VIDEO_SEGMENTS,
+  OUTRO_MAX,
+  PARTNER_SLOT,
+  parseRecipe,
+  PET_SLOT,
+  recipeMedium,
+  SELFIE_SLOT,
+  type Recipe,
+  type RecipeGuideStep,
+  type RecipeIssue,
+} from '@/lib/recipes/schema';
 import { EDITOR_CASTS, type EditorCast } from '@/lib/recipes/editor-casts';
 import { verifiedPromptCharLimit } from '@/lib/engines/prompt-limits';
+import { sanitizeMakerPostProcessSpec } from '@/lib/recipes/post-process';
+import type { MakerCopilotPatch } from '@/lib/makers/format-ai-contract';
+import type { PostProcessSpec } from '@/lib/renders/post-process-contract';
+import { toTemplateAudience, type TemplateAudience } from '@/lib/template-look/look';
 import { BUTTON, BUTTON_OUTLINE, FIELD, HINT, PANEL } from '@/components/creators/styles';
 import { KeyframePicker } from './keyframe-picker';
 import type { VideoKeyframe } from '@/lib/prompts/keyframes';
 import { imageTestRecipe } from '@/lib/recipes/test-render';
 import { guideDraftsToGuideInput, guideFromRecipe, type GuideCardDraft } from './guide-editor';
 import { RecipeStepsWorkbench } from './recipe-steps-workbench';
+import { FormatCopilotPanel } from './format-copilot-panel';
+import { FormatPostProcessCard } from './format-post-process-card';
 
 /**
- * The maker recipe editor (docs/PLATFORM-2.0.md §7.4): editor on the left, the template page preview
- * and the test renders on the right. The maker writes prompts with readable references —
- * `[내 사진]`, `[참조 1]`, `[1단계 결과]` — that the insert buttons put at the cursor; the recipe the
- * server receives is the §7.3 schema (`{{selfie}}`, `{{ref1}}`, `{{step1}}`), built here and checked
- * by the same `parseRecipe` the server and the render pass use. The server re-checks everything.
+ * TWINGS Creator Format Studio (`components/recipes/recipe-editor.tsx`):
+ * 3-step visual builder on the left (1. Basics & result -> 2. References & steps -> 3. Test, pricing & publish)
+ * + sticky right sidebar hosting AI Workflow Copilot and live Template Preview.
  */
 
 type Copy = Dictionary['makerRecipe'];
@@ -28,79 +48,203 @@ export interface EngineOption { id: string; label: string; kind: 'image' | 'vide
 export interface EditorFile { id: string; role: 'reference' | 'example'; kind: 'image' | 'video' | 'audio'; mime: string; containsPerson?: boolean }
 export interface EditorTest { id: string; status: string; errorCode: string | null; outputs: number; createdAt: string }
 export interface EditorDraft {
-  status: 'draft' | 'submitted' | 'accepted' | 'rejected'; title: string; titleKo: string | null; recipe: unknown; exampleUrl: string | null;
-  disclosure: { prompts: boolean; assets: boolean }; presentation: 'make-first' | 'story-first'; royaltyKrw: number; testRendersUsed: number;
-  files: EditorFile[]; tests: EditorTest[]; revisionOf: string | null;
+  status: 'draft' | 'submitted' | 'accepted' | 'rejected';
+  title: string;
+  titleKo: string | null;
+  look?: TemplateAudience;
+  recipe: unknown;
+  exampleUrl: string | null;
+  disclosure: { prompts: boolean; assets: boolean };
+  presentation: 'make-first' | 'story-first';
+  royaltyKrw: number;
+  testRendersUsed: number;
+  files: EditorFile[];
+  tests: EditorTest[];
+  revisionOf: string | null;
   keyframes?: VideoKeyframe[] | null;
+  postProcessSpec?: PostProcessSpec | null;
+  templateSlug?: string | null;
 }
 interface StepState { kind: 'image' | 'video'; engine: string; text: string; aspect: string; duration: number; resolution: '720p' | '1080p'; note?: string }
-/** docs/PLATFORM-2.0.md §20.3 — what the creative writes around the prompts (display only). */
 export interface RecipeNotes { intro: string; outro: string }
+export interface VideoOutputOptions {
+  useStitchedSegments?: boolean;
+  audioRefIndex?: number | null;
+  audioStartSeconds?: number;
+}
+
+interface StudioSnapshot {
+  title: string;
+  titleKo: string;
+  medium: EditorMedium;
+  look: TemplateAudience;
+  steps: StepState[];
+  notes: RecipeNotes;
+  useStitchedSegments: boolean;
+  audioRefIndex: number | null;
+  audioStartSeconds: number;
+  postProcessSpec: PostProcessSpec | null;
+}
 
 const ACTIONS = '/api/makers/formats';
 const PENDING = new Set(['held', 'queued', 'running']);
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function RecipeEditor({ copy, formatId, draft, engines, aspects, hasSelfie, selfieHref, workspaceHref, testLimit, revisionOf, locale, selfPublish = false, company = false, casts = ['solo'] }: {
-  copy: Copy; formatId: string; draft: EditorDraft | null; engines: EngineOption[]; aspects: { image: string[]; video: string[] };
-  hasSelfie: boolean; selfieHref: string; workspaceHref: string; testLimit: number; revisionOf?: string; locale: string;
-  /** docs/PLATFORM-2.0.md §20.6 — the creative publishes it themself (no studio review in between). */
+const EXT_TO_MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+};
+
+function inferUploadMime(file: File): string {
+  if (file.type) return file.type.toLowerCase();
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return EXT_TO_MIME[ext] ?? 'application/octet-stream';
+}
+
+export function RecipeEditor({
+  copy,
+  formatId,
+  draft,
+  engines,
+  aspects,
+  hasSelfie,
+  selfieHref,
+  workspaceHref,
+  testLimit,
+  revisionOf,
+  locale,
+  selfPublish = false,
+  company = false,
+  casts = ['solo'],
+}: {
+  copy: Copy;
+  formatId: string;
+  draft: EditorDraft | null;
+  engines: EngineOption[];
+  aspects: { image: string[]; video: string[] };
+  hasSelfie: boolean;
+  selfieHref: string;
+  workspaceHref: string;
+  testLimit: number;
+  revisionOf?: string;
+  locale: string;
   selfPublish?: boolean;
-  /** A studio-owned profile (`platform_creators.payout = 'company'`): its margin is the company's, so no earnings line. */
   company?: boolean;
-  /**
-   * docs/CAST-CATEGORIES.md §1 — the casts on offer, from the server's flags (`editorCasts`). Solo only by
-   * default; a closed cast is not offered (a draft already saved with one keeps showing it).
-   */
   casts?: readonly EditorCast[];
 }) {
-  const imageEngines = engines.filter((e) => e.kind === 'image'), videoEngines = engines.filter((e) => e.kind === 'video');
-  const label = useMemo(() => ({
-    selfie: `[${copy.selfieLabel}]`,
-    pet: `[${copy.petLabel}]`,
-    partner: `[${copy.partnerLabel}]`,
-    reference: (n: number) => `[${interpolate(copy.referenceLabel, { n: String(n) })}]`,
-    step: (n: number) => `[${interpolate(copy.stepResultLabel, { n: String(n) })}]`,
-  }), [copy]);
-  const newStep = useCallback((kind: 'image' | 'video'): StepState => {
-    const engine = (kind === 'image' ? imageEngines : videoEngines)[0]!;
-    return { kind, engine: engine.id, text: '', aspect: kind === 'image' ? aspects.image[0]! : aspects.video[0]!, duration: Math.min(10, engine.maxDuration ?? 10), resolution: '720p' };
-  }, [imageEngines, videoEngines, aspects]);
+  const sCopy = copy.studio;
+  const imageEngines = engines.filter((e) => e.kind === 'image');
+  const videoEngines = engines.filter((e) => e.kind === 'video');
+  const label = useMemo(
+    () => ({
+      selfie: `[${copy.selfieLabel}]`,
+      pet: `[${copy.petLabel}]`,
+      partner: `[${copy.partnerLabel}]`,
+      reference: (n: number) => `[${interpolate(copy.referenceLabel, { n: String(n) })}]`,
+      step: (n: number) => `[${interpolate(copy.stepResultLabel, { n: String(n) })}]`,
+    }),
+    [copy],
+  );
+  const newStep = useCallback(
+    (kind: 'image' | 'video'): StepState => {
+      const engine = (kind === 'image' ? imageEngines : videoEngines)[0]!;
+      return {
+        kind,
+        engine: engine.id,
+        text: '',
+        aspect: kind === 'image' ? aspects.image[0]! : aspects.video[0]!,
+        duration: Math.min(10, engine.maxDuration ?? 10),
+        resolution: '720p',
+      };
+    },
+    [imageEngines, videoEngines, aspects],
+  );
 
   const [files, setFiles] = useState<EditorFile[]>(draft?.files ?? []);
   const references = files.filter((f) => f.role === 'reference');
+  const audioReferences = references
+    .map((file, i) => ({ file, index: i + 1 }))
+    .filter((entry) => entry.file.kind === 'audio');
   const exampleFile = files.find((f) => f.role === 'example') ?? null;
 
-  // Load: tokens → readable labels (by file and step position).
   const [initial] = useState(() => fromRecipe(draft?.recipe, draft?.files ?? [], label));
   const [medium, setMedium] = useState<EditorMedium>(initial?.medium ?? 'video');
-  // docs/CAST-CATEGORIES.md §1·§3: who is in it decides the customer's photo slots.
+  const [look, setLook] = useState<TemplateAudience>(toTemplateAudience(draft?.look));
   const [cast, setCast] = useState<EditorCast>(initial?.cast ?? 'solo');
   const offered = EDITOR_CASTS.filter((c) => c === 'solo' || casts.includes(c) || c === initial?.cast);
   const [steps, setSteps] = useState<StepState[]>(initial?.steps ?? [newStep('video')]);
   const [notes, setNotes] = useState<RecipeNotes>(initial?.notes ?? { intro: '', outro: '' });
   const [guideCards, setGuideCards] = useState<GuideCardDraft[]>(() => guideFromRecipe(draft?.recipe, draft?.files ?? [], label));
+  const [useStitchedSegments, setUseStitchedSegments] = useState<boolean>(initial?.useStitchedSegments ?? false);
+  const [audioRefIndex, setAudioRefIndex] = useState<number | null>(initial?.audioRefIndex ?? null);
+  const [audioStartSeconds, setAudioStartSeconds] = useState<number>(initial?.audioStartSeconds ?? 0);
+  const [postProcessSpec, setPostProcessSpec] = useState<PostProcessSpec | null>(() =>
+    sanitizeMakerPostProcessSpec(draft?.postProcessSpec),
+  );
+
   const [title, setTitle] = useState(draft?.title ?? '');
   const [titleKo, setTitleKo] = useState(draft?.titleKo ?? '');
+  const [primaryTitle, setPrimaryTitle] = useState<string>(() =>
+    locale === 'ko' ? draft?.titleKo || draft?.title || '' : draft?.title || draft?.titleKo || '',
+  );
+  const [showCounterpart, setShowCounterpart] = useState<boolean>(() => Boolean(draft?.title && draft?.titleKo));
+  const [translating, setTranslating] = useState(false);
+  const [translateHint, setTranslateHint] = useState<string | null>(null);
+  const counterpartEditedRef = useRef(Boolean(draft?.title && draft?.titleKo));
+  const translateReqSeq = useRef(0);
+
   const [example, setExample] = useState(draft?.exampleUrl ?? '');
   const [disclosure, setDisclosure] = useState(draft?.disclosure ?? { prompts: false, assets: false });
   const [presentation, setPresentation] = useState<'make-first' | 'story-first'>(draft?.presentation ?? 'make-first');
-  // The raise over the base price (stored as `royalty_krw`); the creative types the whole price.
   const [royalty, setRoyalty] = useState(draft?.royaltyKrw ?? ROYALTY_DEFAULT_KRW);
   const [priceText, setPriceText] = useState<string | null>(null);
-  const [rights, setRights] = useState(false);
+  const [rights, setRights] = useState(draft?.status === 'accepted');
   const [status, setStatus] = useState<EditorDraft['status'] | null>(draft?.status ?? null);
   const [tests, setTests] = useState<EditorTest[]>(draft?.tests ?? []);
   const [used, setUsed] = useState(draft?.testRendersUsed ?? 0);
-  const [busy, setBusy] = useState<null | 'save' | 'upload' | 'test' | 'submit' | 'publish'>(null);
+  const [busy, setBusy] = useState<null | 'save' | 'upload' | 'test' | 'submit' | 'publish' | 'update'>(null);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
+  const [dragTarget, setDragTarget] = useState<null | 'example' | 'reference'>(null);
   const [containsPerson, setContainsPerson] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(initial?.missingFile ? { tone: 'error', text: copy.importMissingFile } : null);
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(
+    initial?.missingFile ? { tone: 'error', text: copy.importMissingFile } : null,
+  );
   const [ready, setReady] = useState(false);
+  const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
+  const [sidebarTab, setSidebarTab] = useState<'copilot' | 'preview'>('copilot');
+  const [undoSnapshot, setUndoSnapshot] = useState<StudioSnapshot | null>(null);
   const textareas = useRef<Array<HTMLTextAreaElement | null>>([]);
   useEffect(() => setReady(true), []);
-  const editable = status === null || status === 'draft';
 
-  const recipe = useMemo(() => toRecipe(steps, medium, references, label, notes, cast, guideDraftsToGuideInput(guideCards)), [steps, medium, references, label, notes, cast, guideCards]);
+  const isPublished = status === 'accepted';
+  const editable = status === null || status === 'draft' || isPublished;
+  const videoStepCount = steps.filter((s) => s.kind === 'video').length;
+  const effectiveAudioRefIndex =
+    audioRefIndex && references[audioRefIndex - 1]?.kind === 'audio' ? audioRefIndex : null;
+  const totalVideoDuration = useMemo(
+    () =>
+      steps.filter((s) => s.kind === 'video').reduce((sum, step) => sum + step.duration, 0) || 10,
+    [steps],
+  );
+
+  const recipe = useMemo(
+    () =>
+      toRecipe(steps, medium, references, label, notes, cast, guideDraftsToGuideInput(guideCards), {
+        useStitchedSegments: useStitchedSegments || videoStepCount > 1,
+        audioRefIndex: effectiveAudioRefIndex,
+        audioStartSeconds,
+      }),
+    [steps, medium, references, label, notes, cast, guideCards, useStitchedSegments, videoStepCount, effectiveAudioRefIndex, audioStartSeconds],
+  );
+
   const checked = useMemo(() => parseRecipe(recipe), [recipe]);
   const quote = useMemo(() => {
     if (!checked.ok || !isRoyalty(royalty)) return null;
@@ -111,14 +255,19 @@ export function RecipeEditor({ copy, formatId, draft, engines, aspects, hasSelfi
       throw error;
     }
   }, [checked, royalty]);
+
   const won = (n: number) => interpolate(copy.royaltyValue, { amount: n.toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US') });
-  // While typing, the field holds the text; a whole price inside [base, base + max] becomes the raise.
   const typed = priceText === null ? null : Number(priceText);
-  const priceIssue = quote && typed !== null
-    ? typed < quote.floorKrw ? interpolate(copy.priceTooLow, { amount: won(quote.floorKrw) })
-      : typed > quote.floorKrw + ROYALTY_MAX_KRW ? interpolate(copy.priceTooHigh, { amount: won(quote.floorKrw + ROYALTY_MAX_KRW) })
-      : typed % ROYALTY_STEP_KRW ? copy.priceStep : null
-    : null;
+  const priceIssue =
+    quote && typed !== null
+      ? typed < quote.floorKrw
+        ? interpolate(copy.priceTooLow, { amount: won(quote.floorKrw) })
+        : typed > quote.floorKrw + ROYALTY_MAX_KRW
+          ? interpolate(copy.priceTooHigh, { amount: won(quote.floorKrw + ROYALTY_MAX_KRW) })
+          : typed % ROYALTY_STEP_KRW
+            ? copy.priceStep
+            : null
+      : null;
   const earning = quote ? makeEarning({ medium: quote.medium, providerUsd: quote.providerUsd, priceKrw: quote.proposedKrw, company }) : null;
   function changePrice(text: string) {
     setPriceText(text);
@@ -126,352 +275,1569 @@ export function RecipeEditor({ copy, formatId, draft, engines, aspects, hasSelfi
     if (quote && text.trim() && isRoyalty(value - quote.floorKrw)) setRoyalty(value - quote.floorKrw);
   }
 
-  const errorText = (code: unknown) => copy.errors[(typeof code === 'string' ? code : 'unavailable') as keyof Copy['errors']] ?? copy.errors.unavailable;
+  const translateTitleNow = useCallback(
+    async (rawText: string, force = false): Promise<{ titleEn: string; titleKo: string } | null> => {
+      const trimmed = rawText.trim();
+      if (trimmed.length < 2) return null;
+      if (!force && counterpartEditedRef.current) return null;
+      const seq = ++translateReqSeq.current;
+      setTranslating(true);
+      setTranslateHint(null);
+      try {
+        const res = await fetch(`${ACTIONS}/translate-title`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: trimmed }),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          titleEn?: string;
+          titleKo?: string;
+        };
+        if (seq !== translateReqSeq.current) return null;
+        if (!res.ok || !body.ok || !body.titleEn || !body.titleKo) {
+          setTranslateHint(sCopy.translateFallbackHint);
+          return null;
+        }
+        setTitle(body.titleEn);
+        setTitleKo(body.titleKo);
+        setShowCounterpart(true);
+        setTranslateHint(sCopy.translatedNote);
+        return { titleEn: body.titleEn, titleKo: body.titleKo };
+      } catch {
+        setTranslateHint(sCopy.translateFallbackHint);
+        return null;
+      } finally {
+        if (seq === translateReqSeq.current) setTranslating(false);
+      }
+    },
+    [sCopy.translateFallbackHint, sCopy.translatedNote],
+  );
+
+  function handlePrimaryTitleChange(val: string) {
+    setPrimaryTitle(val);
+    const hasHangul = /[가-힣]/.test(val);
+    if (hasHangul) {
+      setTitleKo(val);
+    } else {
+      setTitle(val);
+    }
+  }
+
+  const primaryIsKorean = /[가-힣]/.test(primaryTitle);
+
+  useEffect(() => {
+    const trimmed = primaryTitle.trim();
+    if (!ready || !editable || trimmed.length < 2 || counterpartEditedRef.current) return;
+    const hasHangul = /[가-힣]/.test(trimmed);
+    const counterpartMissing = hasHangul ? title.trim().length < 2 : titleKo.trim().length < 2;
+    if (!counterpartMissing) return;
+    const handle = window.setTimeout(() => {
+      void translateTitleNow(trimmed);
+    }, 750);
+    return () => window.clearTimeout(handle);
+  }, [primaryTitle, title, titleKo, ready, editable, translateTitleNow]);
+
+  const errorText = (code: unknown) =>
+    copy.errors[(typeof code === 'string' ? code : 'unavailable') as keyof Copy['errors']] ?? copy.errors.unavailable;
+
   async function post(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
     try {
-      const response = await fetch(ACTIONS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+      const response = await fetch(ACTIONS, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const result = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       if (response.ok) return result;
       setNotice({ tone: 'error', text: errorText(result.code) });
-    } catch { setNotice({ tone: 'error', text: copy.errors.unavailable }); }
+    } catch {
+      setNotice({ tone: 'error', text: copy.errors.unavailable });
+    }
     return null;
   }
+
+  async function resolveTitlesForSubmit(): Promise<{ enTitle: string; koTitle: string } | null> {
+    let resolvedEn = title.trim();
+    let resolvedKo = titleKo.trim();
+    const rawPrimary = primaryTitle.trim();
+
+    if (rawPrimary.length >= 2 && (resolvedEn.length < 3 || resolvedKo.length < 1)) {
+      const translated = await translateTitleNow(rawPrimary, false);
+      if (translated) {
+        resolvedEn = translated.titleEn.trim();
+        resolvedKo = translated.titleKo.trim();
+      }
+    }
+    if (resolvedEn.length < 3 && resolvedKo.length >= 3) {
+      resolvedEn = resolvedKo;
+      setTitle(resolvedKo);
+    }
+    if (resolvedEn.length < 3 && rawPrimary.length >= 3) {
+      resolvedEn = rawPrimary;
+      setTitle(rawPrimary);
+    }
+    if (resolvedEn.length < 3) {
+      setNotice({ tone: 'error', text: copy.errors.title_required });
+      setActiveStep(1);
+      return null;
+    }
+    return { enTitle: resolvedEn, koTitle: resolvedKo };
+  }
+
   async function save(quiet = false): Promise<boolean> {
     if (!editable) return true;
-    if (title.trim().length < 3) { setNotice({ tone: 'error', text: copy.errors.title_required }); return false; }
-    if (priceIssue) { setNotice({ tone: 'error', text: priceIssue }); return false; }
-    const ok = await post({ action: 'save', id: formatId, title: title.trim(), titleKo: titleKo.trim(), recipe, example: example.trim(), disclosure, presentation, royalty, ...(revisionOf ?? draft?.revisionOf ? { revisionOf: revisionOf ?? draft?.revisionOf } : {}) });
+    if (isPublished) return true;
+    if (priceIssue) {
+      setNotice({ tone: 'error', text: priceIssue });
+      return false;
+    }
+    const resolved = await resolveTitlesForSubmit();
+    if (!resolved) return false;
+    const cleanPostProcess = medium === 'video' ? sanitizeMakerPostProcessSpec(postProcessSpec) : null;
+    const ok = await post({
+      action: 'save',
+      id: formatId,
+      title: resolved.enTitle,
+      titleKo: resolved.koTitle,
+      look,
+      recipe,
+      example: example.trim(),
+      disclosure,
+      presentation,
+      royalty,
+      postProcessSpec: cleanPostProcess,
+      ...(revisionOf ?? draft?.revisionOf ? { revisionOf: revisionOf ?? draft?.revisionOf } : {}),
+    });
     if (!ok) return false;
     setStatus('draft');
     if (!quiet) setNotice({ tone: 'ok', text: copy.saved });
     return true;
   }
+
+  async function updatePublished() {
+    if (!isPublished) return;
+    if (priceIssue) {
+      setNotice({ tone: 'error', text: priceIssue });
+      return;
+    }
+    const resolved = await resolveTitlesForSubmit();
+    if (!resolved) return;
+    const cleanPostProcess = medium === 'video' ? sanitizeMakerPostProcessSpec(postProcessSpec) : null;
+    await run('update', async () => {
+      const result = await post({
+        action: 'updatePublished',
+        id: formatId,
+        title: resolved.enTitle,
+        titleKo: resolved.koTitle,
+        look,
+        recipe,
+        example: example.trim(),
+        disclosure,
+        presentation,
+        royalty,
+        postProcessSpec: cleanPostProcess,
+      });
+      if (result) {
+        setNotice({ tone: 'ok', text: copy.updatedPublished });
+      }
+    });
+  }
+
   async function run<T>(kind: NonNullable<typeof busy>, task: () => Promise<T>) {
     if (busy) return;
-    setBusy(kind); setNotice(null);
-    try { await task(); } finally { setBusy(null); }
+    setBusy(kind);
+    setNotice(null);
+    try {
+      await task();
+    } finally {
+      setBusy(null);
+    }
   }
-  async function upload(role: 'reference' | 'example', event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+
+  async function uploadSingleFile(role: 'reference' | 'example', file: File) {
+    const mime = inferUploadMime(file);
+    const refPerson = role === 'reference' && containsPerson;
+    setUploadStage(sCopy.uploadPreparing);
+    const presignRes = await fetch(`${ACTIONS}/${formatId}/files/presign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role, mime, bytes: file.size }),
+    });
+    const presignData = (await presignRes.json().catch(() => ({}))) as {
+      mode?: 'presigned' | 'direct';
+      uploadId?: string;
+      uploadUrl?: string;
+      mime?: string;
+      code?: string;
+    };
+    if (!presignRes.ok) {
+      setNotice({ tone: 'error', text: errorText(presignData.code) });
+      return;
+    }
+
+    let uploaded: EditorFile | undefined;
+    if (presignData.mode === 'presigned' && presignData.uploadUrl && presignData.uploadId) {
+      const putRes = await fetch(presignData.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': presignData.mime || mime },
+        body: file,
+      });
+      if (!putRes.ok) {
+        setNotice({ tone: 'error', text: copy.errors.unavailable });
+        return;
+      }
+      setUploadStage(sCopy.uploadFinalizing);
+      const completeRes = await fetch(`${ACTIONS}/${formatId}/files/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uploadId: presignData.uploadId,
+          role,
+          mime: presignData.mime || mime,
+          containsPerson: refPerson,
+        }),
+      });
+      const completeData = (await completeRes.json().catch(() => ({}))) as { file?: EditorFile; code?: string };
+      if (!completeRes.ok || !completeData.file) {
+        setNotice({ tone: 'error', text: errorText(completeData.code) });
+        return;
+      }
+      uploaded = completeData.file;
+    } else {
+      const qs = refPerson ? `role=${role}&containsPerson=1` : `role=${role}`;
+      const directRes = await fetch(`${ACTIONS}/${formatId}/files?${qs}`, {
+        method: 'POST',
+        headers: { 'Content-Type': mime },
+        body: file,
+      });
+      const directData = (await directRes.json().catch(() => ({}))) as { file?: EditorFile; code?: string };
+      if (!directRes.ok || !directData.file) {
+        setNotice({ tone: 'error', text: errorText(directData.code) });
+        return;
+      }
+      uploaded = directData.file;
+    }
+
+    if (uploaded) {
+      setFiles((current) =>
+        [...current.filter((f) => role === 'reference' || f.role !== 'example'), uploaded!].filter(
+          (f, i, all) => all.findIndex((g) => g.id === f.id) === i,
+        ),
+      );
+      if (status === null) setStatus('draft');
+    }
+  }
+
+  async function uploadFiles(role: 'reference' | 'example', picked: File[]) {
+    if (!picked.length) return;
     await run('upload', async () => {
-      if (!await save(true)) return;
       try {
-        const qs = role === 'reference' && containsPerson ? `role=${role}&containsPerson=1` : `role=${role}`;
-        const response = await fetch(`${ACTIONS}/${formatId}/files?${qs}`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file });
-        const result = await response.json().catch(() => ({})) as { file?: EditorFile; code?: string };
-        if (!response.ok || !result.file) { setNotice({ tone: 'error', text: errorText(result.code) }); return; }
-        setFiles((current) => [...current.filter((f) => role === 'reference' || f.role !== 'example'), result.file!].filter((f, i, all) => all.findIndex((g) => g.id === f.id) === i));
-      } catch { setNotice({ tone: 'error', text: copy.errors.unavailable }); }
+        const list = role === 'example' ? [picked[0]!] : picked;
+        for (const file of list) {
+          await uploadSingleFile(role, file);
+        }
+      } catch {
+        setNotice({ tone: 'error', text: copy.errors.unavailable });
+      } finally {
+        setUploadStage(null);
+      }
     });
   }
+
+  function handleFileInput(role: 'reference' | 'example', event: ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    void uploadFiles(role, picked);
+  }
+
+  function handleDrop(role: 'reference' | 'example', event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    setDragTarget(null);
+    if (disabled || busy) return;
+    const picked = Array.from(event.dataTransfer?.files ?? []);
+    void uploadFiles(role, picked);
+  }
+
   async function removeFile(id: string) {
     await run('upload', async () => {
-      if (await post({ action: 'deleteFile', id: formatId, file: id })) setFiles((current) => current.filter((f) => f.id !== id));
+      if (await post({ action: 'deleteFile', id: formatId, file: id })) {
+        setFiles((current) => current.filter((f) => f.id !== id));
+      }
     });
   }
+
   const refreshTests = useCallback(async () => {
     try {
       const response = await fetch(`${ACTIONS}?id=${formatId}`, { cache: 'no-store' });
       if (!response.ok) return;
-      const result = await response.json() as { tests?: EditorTest[]; testRendersUsed?: number; status?: EditorDraft['status'] };
+      const result = (await response.json()) as {
+        tests?: EditorTest[];
+        testRendersUsed?: number;
+        status?: EditorDraft['status'];
+      };
       if (result.tests) setTests(result.tests);
       if (typeof result.testRendersUsed === 'number') setUsed(result.testRendersUsed);
       if (result.status) setStatus(result.status);
-    } catch { /* The next tick asks again. */ }
+    } catch {
+      /* Polls again on next interval. */
+    }
   }, [formatId]);
+
   useEffect(() => {
     if (!tests.some((t) => PENDING.has(t.status))) return;
     const timer = window.setInterval(() => void refreshTests(), 8000);
     return () => window.clearInterval(timer);
   }, [tests, refreshTests]);
+
   async function testRender() {
     await run('test', async () => {
-      if (!await save(true)) return;
+      if (!(await save(true))) return;
       if (await post({ action: 'test', id: formatId })) await refreshTests();
     });
   }
+
   async function publish() {
     await run('publish', async () => {
-      if (!await save(true)) return;
+      if (!(await save(true))) return;
       const result = await post({ action: 'publish', id: formatId, rights: true });
       if (result && typeof result.slug === 'string') window.location.assign(`/${locale}/t/${result.slug}`);
     });
   }
+
   async function submit() {
     await run('submit', async () => {
-      if (!await save(true)) return;
+      if (!(await save(true))) return;
       if (await post({ action: 'submit', id: formatId, rights: true })) window.location.assign(`${workspaceHref}?ok=format`);
     });
   }
+
   function exportJson() {
     const blob = new Blob([exportRecipe(recipe)], { type: 'application/json' });
-    const href = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = href; a.download = `twings-recipe-${formatId.slice(0, 8)}.json`; a.click();
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = `twings-recipe-${formatId.slice(0, 8)}.json`;
+    a.click();
     URL.revokeObjectURL(href);
   }
+
   async function importJson(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || file.size > MAX_RECIPE_BYTES) { if (file) setNotice({ tone: 'error', text: copy.importFailed }); return; }
+    if (!file || file.size > MAX_RECIPE_BYTES) {
+      if (file) setNotice({ tone: 'error', text: copy.importFailed });
+      return;
+    }
     const text = await file.text();
     const loaded = fromRecipe(text, files, label);
-    if (!loaded) { setNotice({ tone: 'error', text: copy.importFailed }); return; }
-    setMedium(loaded.medium); setSteps(loaded.steps); setNotes(loaded.notes); setCast(loaded.cast); setGuideCards(guideFromRecipe(text, files, label));
+    if (!loaded) {
+      setNotice({ tone: 'error', text: copy.importFailed });
+      return;
+    }
+    setMedium(loaded.medium);
+    setSteps(loaded.steps);
+    setNotes(loaded.notes);
+    setCast(loaded.cast);
+    setUseStitchedSegments(loaded.useStitchedSegments);
+    setAudioRefIndex(loaded.audioRefIndex);
+    setAudioStartSeconds(loaded.audioStartSeconds);
+    setGuideCards(guideFromRecipe(text, files, label));
     setNotice(loaded.missingFile ? { tone: 'error', text: copy.importMissingFile } : null);
   }
 
   function changeMedium(next: EditorMedium) {
     setMedium(next);
+    if (next !== 'video') {
+      setUseStitchedSegments(false);
+    }
     setSteps((current) => {
-      if (next === 'video') return [...current.filter((s) => s.kind === 'image').slice(0, 1), current.find((s) => s.kind === 'video') ?? newStep('video')];
+      if (next === 'video') {
+        const existingImages = current.filter((s) => s.kind === 'image').slice(0, 1);
+        const existingVideos = current.filter((s) => s.kind === 'video');
+        return [...existingImages, ...(existingVideos.length ? existingVideos : [newStep('video')])];
+      }
       const images = current.filter((s) => s.kind === 'image');
-      return next === 'image' ? [images[0] ?? newStep('image')] : images.length ? images.slice(0, 6) : [newStep('image')];
+      return next === 'image' ? [images[0] ?? newStep('image')] : images.length ? images.slice(0, 10) : [newStep('image')];
     });
   }
-  const update = (index: number, patch: Partial<StepState>) => setSteps((current) => current.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+
+  const update = (index: number, patch: Partial<StepState>) =>
+    setSteps((current) => current.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+
   function insert(index: number, token: string) {
     const area = textareas.current[index];
     const text = steps[index]!.text;
-    const start = area?.selectionStart ?? text.length, end = area?.selectionEnd ?? text.length;
+    const start = area?.selectionStart ?? text.length;
+    const end = area?.selectionEnd ?? text.length;
     update(index, { text: `${text.slice(0, start)}${token}${text.slice(end)}` });
-    requestAnimationFrame(() => { area?.focus(); area?.setSelectionRange(start + token.length, start + token.length); });
+    requestAnimationFrame(() => {
+      area?.focus();
+      area?.setSelectionRange(start + token.length, start + token.length);
+    });
   }
+
+  function applyCopilotPatch(patch: MakerCopilotPatch) {
+    setUndoSnapshot({
+      title,
+      titleKo,
+      medium,
+      look,
+      steps,
+      notes,
+      useStitchedSegments,
+      audioRefIndex,
+      audioStartSeconds,
+      postProcessSpec,
+    });
+    if (patch.title) setTitle(patch.title);
+    if (patch.titleKo) setTitleKo(patch.titleKo);
+    if (patch.title || patch.titleKo) {
+      const nextPrimary = locale === 'ko' ? patch.titleKo || patch.title || primaryTitle : patch.title || patch.titleKo || primaryTitle;
+      setPrimaryTitle(nextPrimary);
+      if (patch.title && patch.titleKo) {
+        setShowCounterpart(true);
+        counterpartEditedRef.current = true;
+      }
+    }
+    if (patch.medium) setMedium(patch.medium);
+    if (patch.look) setLook(patch.look);
+    if (patch.intro !== undefined || patch.outro !== undefined) {
+      setNotes((curr) => ({
+        intro: patch.intro !== undefined ? patch.intro : curr.intro,
+        outro: patch.outro !== undefined ? patch.outro : curr.outro,
+      }));
+    }
+    if (patch.steps?.length) {
+      setSteps(
+        patch.steps.map((s) => ({
+          kind: s.kind,
+          engine: s.engine,
+          text: s.text,
+          aspect: s.aspect,
+          duration: s.duration,
+          resolution: s.resolution,
+          ...(s.note ? { note: s.note } : {}),
+        })),
+      );
+      if (!patch.medium) {
+        if (patch.steps.some((s) => s.kind === 'video')) setMedium('video');
+        else if (patch.steps.length > 1) setMedium('carousel');
+        else setMedium('image');
+      }
+    }
+    if (patch.useStitchedSegments !== undefined) setUseStitchedSegments(patch.useStitchedSegments);
+    if (patch.audioRefIndex !== undefined) setAudioRefIndex(patch.audioRefIndex);
+    if (patch.audioStartSeconds !== undefined) setAudioStartSeconds(patch.audioStartSeconds);
+    if (patch.postProcessSpec !== undefined) setPostProcessSpec(sanitizeMakerPostProcessSpec(patch.postProcessSpec));
+  }
+
+  function undoCopilotPatch() {
+    if (!undoSnapshot) return;
+    setTitle(undoSnapshot.title);
+    setTitleKo(undoSnapshot.titleKo);
+    setPrimaryTitle(locale === 'ko' ? undoSnapshot.titleKo || undoSnapshot.title : undoSnapshot.title || undoSnapshot.titleKo);
+    setMedium(undoSnapshot.medium);
+    setLook(undoSnapshot.look);
+    setSteps(undoSnapshot.steps);
+    setNotes(undoSnapshot.notes);
+    setUseStitchedSegments(undoSnapshot.useStitchedSegments);
+    setAudioRefIndex(undoSnapshot.audioRefIndex);
+    setAudioStartSeconds(undoSnapshot.audioStartSeconds);
+    setPostProcessSpec(undoSnapshot.postProcessSpec);
+    setUndoSnapshot(null);
+  }
+
   const issueText = (issue: RecipeIssue) => {
     const at = issue.step ? steps.findIndex((_, i) => `step${i + 1}` === issue.step) : -1;
     const where = at >= 0 ? `${interpolate(copy.stepLabel, { n: String(at + 1) })} · ` : '';
     return `${where}${copy.issues[issue.code] ?? copy.errors.invalid}`;
   };
+
   const testsLeft = Math.max(0, testLimit - used);
-  // A test makes the image steps only (founder decision 2026-11-24); with none to test, the example film stands in.
   const untestable = checked.ok && !imageTestRecipe(checked.recipe).ok;
   const publishReady = untestable ? exampleFile?.kind === 'video' : tests.some((t) => t.status === 'succeeded');
   const disabled = !ready || !editable;
 
-  const howBlock = <section data-preview-how className="space-y-3 rounded-2xl border border-hairline p-4">
-    <p className="text-sm font-semibold">{copy.previewHow}</p>
-    {disclosure.prompts ? steps.map((step, i) => <div key={i} className="space-y-1">
-      <p className="text-xs opacity-60">{interpolate(copy.stepLabel, { n: String(i + 1) })} · {step.kind === 'image' ? copy.stepImage : copy.stepVideo}</p>
-      <p className="whitespace-pre-wrap break-words rounded-lg bg-on-surface/5 p-3 text-xs leading-relaxed">{step.text || '…'}</p>
-    </div>) : null}
-    {disclosure.prompts && guideCards.length > 0 ? <p className="text-xs text-[#71717A] tabular-nums">{interpolate(copy.how.clipCount, { n: String(guideCards.length) })}</p> : null}
-    {disclosure.assets && references.length ? <ul className="flex flex-wrap gap-2">{references.map((f, i) => <li key={f.id}><FileThumb file={f} alt={label.reference(i + 1)} /></li>)}</ul> : null}
-    {!disclosure.prompts && !disclosure.assets ? <p className="text-xs opacity-60">{copy.previewPrivate}</p> : null}
-  </section>;
-  const exampleBlock = <section data-preview-example className="space-y-2">
-    <p className="text-xs opacity-60">{copy.previewExample}</p>
-    {exampleFile ? <FileThumb file={exampleFile} alt={copy.previewExample} large /> : example ? <a href={example} target="_blank" rel="noopener noreferrer nofollow" className="block break-all rounded-2xl border border-hairline p-4 text-sm underline underline-offset-4">{example} ↗</a> : <p className="rounded-2xl border border-dashed border-hairline p-6 text-center text-xs opacity-60">{copy.previewNoExample}</p>}
-  </section>;
-  const makeBlock = <section data-preview-make className="space-y-3 rounded-2xl border border-hairline p-4">
-    <p className="font-display text-[1.6rem] leading-none font-black">{quote ? won(quote.proposedKrw) : '—'}</p>
-    <span className={`${BUTTON} w-full`} aria-disabled="true">{copy.previewMake}</span>
-  </section>;
+  const howBlock = (
+    <section data-preview-how className="space-y-3 rounded-2xl border border-hairline p-4">
+      <p className="text-sm font-semibold">{copy.previewHow}</p>
+      {disclosure.prompts
+        ? steps.map((step, i) => (
+            <div key={i} className="space-y-1">
+              <p className="text-xs opacity-60">
+                {interpolate(copy.stepLabel, { n: String(i + 1) })} · {step.kind === 'image' ? copy.stepImage : copy.stepVideo}
+              </p>
+              <p className="whitespace-pre-wrap break-words rounded-lg bg-on-surface/5 p-3 text-xs leading-relaxed">
+                {step.text || '…'}
+              </p>
+            </div>
+          ))
+        : null}
+      {disclosure.prompts && guideCards.length > 0 ? (
+        <p className="text-xs text-[#71717A] tabular-nums">{interpolate(copy.how.clipCount, { n: String(guideCards.length) })}</p>
+      ) : null}
+      {disclosure.assets && references.length ? (
+        <ul className="flex flex-wrap gap-2">
+          {references.map((f, i) => (
+            <li key={f.id}>
+              <FileThumb file={f} alt={label.reference(i + 1)} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!disclosure.prompts && !disclosure.assets ? <p className="text-xs opacity-60">{copy.previewPrivate}</p> : null}
+    </section>
+  );
 
-  return <div data-recipe-editor data-recipe-status={status ?? 'new'} className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
-    <noscript><p className="rounded-xl border border-hairline p-4 text-sm">{copy.needsScript}</p></noscript>
-    <div className="space-y-6">
-      {notice ? <p role={notice.tone === 'error' ? 'alert' : 'status'} className={`rounded-xl border p-4 text-sm ${notice.tone === 'error' ? 'border-accent' : 'border-hairline'}`}>{notice.text}</p> : null}
-      {!editable ? <p role="status" className="rounded-xl bg-on-surface/5 p-4 text-sm">{copy.readOnly}</p> : null}
-      <fieldset disabled={disabled} className="space-y-6">
-        <section className={PANEL}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block text-sm">{copy.titleEn}<input value={title} onChange={(e) => setTitle(e.target.value)} minLength={3} maxLength={120} className={FIELD} /></label>
-            <label className="block text-sm">{copy.titleKo}<input value={titleKo} onChange={(e) => setTitleKo(e.target.value)} maxLength={120} className={FIELD} /><span className={HINT}>{copy.titleKoHint}</span></label>
+  const exampleBlock = (
+    <section data-preview-example className="space-y-2">
+      <p className="text-xs opacity-60">{copy.previewExample}</p>
+      {exampleFile ? (
+        <FileThumb file={exampleFile} alt={copy.previewExample} large />
+      ) : example ? (
+        <a
+          href={example}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          className="block break-all rounded-2xl border border-hairline p-4 text-sm underline underline-offset-4"
+        >
+          {example} ↗
+        </a>
+      ) : (
+        <p className="rounded-2xl border border-dashed border-hairline p-6 text-center text-xs opacity-60">
+          {copy.previewNoExample}
+        </p>
+      )}
+    </section>
+  );
+
+  const makeBlock = (
+    <section data-preview-make className="space-y-3 rounded-2xl border border-hairline p-4">
+      <p className="font-display text-[1.6rem] leading-none font-black">{quote ? won(quote.proposedKrw) : '—'}</p>
+      <span className={`${BUTTON} w-full`} aria-disabled="true">
+        {copy.previewMake}
+      </span>
+    </section>
+  );
+
+  const lookLabel = (value: TemplateAudience) =>
+    value === 'female' ? sCopy.lookFemale : value === 'male' ? sCopy.lookMale : sCopy.lookAny;
+
+  const stepTabs = [
+    { step: 1 as const, label: sCopy.step1, done: Boolean(exampleFile || example) && primaryTitle.trim().length >= 2 },
+    { step: 2 as const, label: sCopy.step2, done: checked.ok },
+    { step: 3 as const, label: sCopy.step3, done: isPublished || publishReady },
+  ];
+
+  return (
+    <div
+      data-recipe-editor
+      data-recipe-status={status ?? 'new'}
+      className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24rem]"
+    >
+      <noscript>
+        <p className="rounded-xl border border-hairline p-4 text-sm">{copy.needsScript}</p>
+      </noscript>
+
+      <div className="min-w-0 space-y-6">
+        {isPublished ? (
+          <div
+            data-recipe-published-banner
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#09090B]/[0.12] bg-[#FAFAFA] px-4 py-3 text-xs text-[#09090B]"
+          >
+            <div className="space-y-0.5">
+              <p className="font-semibold">{sCopy.publishedBanner}</p>
+              <p className="text-[#71717A]">{copy.editPublishedHint}</p>
+            </div>
+            {draft?.templateSlug ? (
+              <a
+                href={`/${locale}/t/${draft.templateSlug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-[#09090B]/[0.16] bg-white px-3.5 text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5]"
+              >
+                {sCopy.publishedLiveLink} ↗
+              </a>
+            ) : null}
           </div>
-          <div role="radiogroup" aria-label={copy.medium} className="space-y-2">
-            <p className="text-sm">{copy.medium}</p>
-            <div className="flex flex-wrap gap-2">{(['video', 'image', 'carousel'] as const).map((m) => <label key={m} data-recipe-medium={m} className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm ${medium === m ? 'border-accent text-accent' : 'border-hairline'}`}>
-              <input type="radio" name="medium" value={m} checked={medium === m} onChange={() => changeMedium(m)} className="sr-only" />{m === 'video' ? copy.mediumVideo : m === 'image' ? copy.mediumImage : copy.mediumCarousel}
-            </label>)}</div>
-          </div>
-          {medium === 'video' ? (
-            <p
-              data-video-maker-desktop-only
-              className="rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3 text-xs leading-relaxed text-[#52525B] lg:hidden"
-            >
-              {locale === 'en'
-                ? 'Video template authoring (reference video/audio & timeline keyframes) is optimized for desktop web; image templates can be authored anywhere.'
-                : '레퍼런스 영상·오디오와 핵심 구간을 다루는 영상 템플릿 제작은 데스크톱 웹에 최적화되어 있어요. 이미지 템플릿은 모바일에서도 바로 만들 수 있습니다.'}
-            </p>
-          ) : null}
-          {offered.length > 1 ? <div role="radiogroup" aria-label={copy.cast} data-recipe-cast-picker className="space-y-2">
-            <p className="text-sm">{copy.cast}</p>
-            <div className="flex flex-wrap gap-2">{offered.map((c) => <label key={c} data-recipe-cast={c} className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm ${cast === c ? 'border-accent text-accent' : 'border-hairline'}`}>
-              <input type="radio" name="cast" value={c} checked={cast === c} onChange={() => setCast(c)} className="sr-only" />{c === 'solo' ? copy.castSolo : c === 'pet' ? copy.castPet : c === 'pet_with_me' ? copy.castPetWithMe : copy.castCouple}
-            </label>)}</div>
-            <span className={HINT}>{copy.castHint}</span>
-          </div> : null}
-        </section>
-
-        <section data-recipe-files className={PANEL}>
-          <h2 className="text-lg font-semibold">{copy.files}</h2>
-          <p className="text-xs leading-relaxed opacity-60">{copy.filesHint}</p>
-          {references.length ? <ul className="flex flex-wrap gap-3">{references.map((f, i) => <li key={f.id} data-recipe-file={f.id} className="space-y-1 text-xs">
-            <FileThumb file={f} alt={label.reference(i + 1)} />
-            <p>
-              {label.reference(i + 1)} ·{' '}
-              {f.kind === 'image'
-                ? copy.fileImage
-                : f.kind === 'audio'
-                  ? (locale === 'en' ? 'Audio' : '오디오')
-                  : copy.fileVideo}
-              {f.containsPerson ? (locale === 'en' ? ' · View-only face' : ' · 인물 포함(다운로드 제외)') : ''}
-            </p>
-            <button type="button" onClick={() => void removeFile(f.id)} className="underline underline-offset-4">{copy.removeFile}</button>
-          </li>)}</ul> : null}
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-[#52525B]">
-            <input
-              type="checkbox"
-              data-ref-contains-person
-              checked={containsPerson}
-              onChange={(e) => setContainsPerson(e.target.checked)}
-              className="h-3.5 w-3.5 accent-[#09090B]"
-            />
-            <span>
-              {locale === 'en'
-                ? 'Contains person face (view-only, original download disabled)'
-                : '인물 얼굴 포함 (화면 보기만 허용·원본 다운로드 제외)'}
-            </span>
-          </label>
-          <label className={`${BUTTON_OUTLINE} cursor-pointer`}>{busy === 'upload' ? copy.uploading : copy.upload}<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,audio/mpeg,audio/wav,audio/mp4,audio/aac" className="sr-only" onChange={(e) => void upload('reference', e)} /></label>
-        </section>
-      </fieldset>
-
-      <RecipeStepsWorkbench
-        copy={copy}
-        locale={locale}
-        medium={medium}
-        disabled={disabled}
-        steps={steps}
-        guideCards={guideCards}
-        recipe={recipe}
-        engines={engines}
-        aspects={aspects}
-        tokensForStep={(stepIndex) => [
-          ...castTokens(cast, label),
-          ...references.map((_, i) => label.reference(i + 1)),
-          ...steps.slice(0, stepIndex).filter((s) => s.kind === 'image').map((_, i) => label.step(i + 1)),
-        ]}
-        clipTokens={[
-          ...castTokens(cast, label),
-          ...references.flatMap((_, i) => (`ref${i + 1}` in recipe.slots ? [label.reference(i + 1)] : [])),
-          ...steps.filter((s) => s.kind === 'image').map((_, i) => label.step(i + 1)),
-        ]}
-        stepSentLength={(index) => sentLength(recipe, index)}
-        textareasRef={textareas}
-        onUpdateStep={update}
-        onRemoveStep={(index) => setSteps((current) => current.filter((_, i) => i !== index))}
-        onAddImageStep={() => setSteps((current) => [newStep('image'), ...current])}
-        onAddFrame={() => setSteps((current) => [...current, newStep('image')])}
-        onInsertStepToken={insert}
-        onChangeGuideCards={setGuideCards}
-      />
-
-      <fieldset disabled={disabled} className="space-y-6">
-        <section className={PANEL}>
-          <h2 className="text-lg font-semibold">{copy.example}</h2>
-          <p className="text-xs leading-relaxed opacity-60">{copy.exampleHint}</p>
-          <label className="block text-sm">{copy.exampleUrl}<input type="url" inputMode="url" value={example} onChange={(e) => setExample(e.target.value)} maxLength={2048} className={FIELD} /></label>
-          {exampleFile ? <div className="flex items-center gap-3 text-xs"><FileThumb file={exampleFile} alt={copy.exampleUploaded} /><span>{copy.exampleUploaded}</span><button type="button" onClick={() => void removeFile(exampleFile.id)} className="underline underline-offset-4">{copy.removeFile}</button></div> : null}
-          <label className={`${BUTTON_OUTLINE} cursor-pointer`}>{busy === 'upload' ? copy.uploading : copy.exampleUpload}<input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" className="sr-only" onChange={(e) => void upload('example', e)} /></label>
-        </section>
-
-        {medium === 'video' ? (
-          <KeyframePicker
-            formatId={formatId}
-            durationSeconds={steps.find((s) => s.kind === 'video')?.duration ?? 10}
-            title={locale === 'ko' && titleKo.trim() ? titleKo : title}
-            initialKeyframes={draft?.keyframes ?? null}
-            exampleVideoSrc={exampleFile?.kind === 'video' ? `/api/makers/files/${exampleFile.id}` : null}
-            locale={locale}
-            disabled={disabled}
-            onBeforeSave={() => save(true)}
-          />
         ) : null}
 
-        <section className={PANEL}>
-          <fieldset className="space-y-2"><legend className="text-sm">{copy.disclosure}</legend>
-            <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={disclosure.prompts} onChange={(e) => setDisclosure({ ...disclosure, prompts: e.target.checked })} />{copy.disclosurePrompts}</label>
-            <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={disclosure.assets} onChange={(e) => setDisclosure({ ...disclosure, assets: e.target.checked })} />{copy.disclosureAssets}</label>
-            <span className={HINT}>{copy.disclosureHint}</span>
+        {notice ? (
+          <p
+            role={notice.tone === 'error' ? 'alert' : 'status'}
+            className={`rounded-xl border p-4 text-sm ${
+              notice.tone === 'error'
+                ? 'border-[#09090B] bg-[#FAFAFA] font-medium text-[#09090B]'
+                : 'border-hairline bg-white text-[#09090B]'
+            }`}
+          >
+            {notice.text}
+          </p>
+        ) : null}
+
+        {!editable ? (
+          <p role="status" className="rounded-xl bg-on-surface/5 p-4 text-sm">
+            {copy.readOnly}
+          </p>
+        ) : null}
+
+        {/* Top 3-step studio switcher + hidden advanced options menu */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#09090B]/[0.08] bg-[#F4F4F5]/75 p-2">
+          <div role="tablist" aria-label={copy.steps} className="flex flex-wrap items-center gap-1.5">
+            {stepTabs.map((item) => {
+              const active = activeStep === item.step;
+              return (
+                <button
+                  key={item.step}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-studio-step-tab={item.step}
+                  onClick={() => setActiveStep(item.step)}
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#09090B] text-white'
+                      : 'bg-transparent text-[#52525B] hover:bg-white hover:text-[#09090B]'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex size-5 items-center justify-center rounded-full text-[11px] tabular-nums ${
+                      active ? 'bg-white text-[#09090B]' : item.done ? 'bg-[#09090B]/[0.12] text-[#09090B]' : 'bg-white text-[#71717A]'
+                    }`}
+                  >
+                    {item.done && !active ? '✓' : item.step}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <details data-recipe-more-menu className="relative">
+            <summary
+              aria-label={sCopy.moreOptions}
+              className="inline-flex min-h-9 cursor-pointer list-none items-center rounded-full border border-[#09090B]/[0.12] bg-white px-3 text-xs font-semibold text-[#52525B] hover:text-[#09090B] [&::-webkit-details-marker]:hidden"
+            >
+              ⋯
+            </summary>
+            <div className="absolute right-0 top-full z-30 mt-2 w-56 space-y-2 rounded-2xl border border-[#09090B]/[0.12] bg-white p-3 shadow-lg">
+              <p className="text-[11px] font-semibold text-[#71717A]">{copy.json}</p>
+              <button type="button" onClick={exportJson} className={`${BUTTON_OUTLINE} min-h-9 w-full px-3 text-xs`}>
+                {copy.exportJson}
+              </button>
+              <label
+                className={`${BUTTON_OUTLINE} min-h-9 w-full cursor-pointer px-3 text-xs ${
+                  disabled ? 'pointer-events-none opacity-40' : ''
+                }`}
+              >
+                {copy.importJson}
+                <input type="file" accept="application/json,.json" className="sr-only" disabled={disabled} onChange={(e) => void importJson(e)} />
+              </label>
+            </div>
+          </details>
+        </div>
+
+        {/* =================================================================
+            STEP 1: Medium + Target Look + Primary Title (auto-translate) + Example Upload
+           ================================================================= */}
+        <section data-studio-step="1" className={activeStep === 1 ? 'space-y-6' : 'hidden'}>
+          <div className="space-y-1">
+            <h2 className="text-xl font-semibold text-[#09090B]">{sCopy.step1Title}</h2>
+            <p className="text-xs leading-relaxed text-[#71717A]">{sCopy.step1Body}</p>
+          </div>
+
+          <fieldset disabled={disabled} className="space-y-6">
+            <section className={PANEL}>
+              {/* 1. Medium selector cards */}
+              <div role="radiogroup" aria-label={copy.medium} className="space-y-3">
+                <p className="text-sm font-semibold text-[#09090B]">{sCopy.mediumHeading}</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label
+                    data-recipe-medium="video"
+                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border p-4 transition-colors ${
+                      medium === 'video'
+                        ? 'border-[#09090B] bg-[#09090B] text-white'
+                        : 'border-[#09090B]/[0.12] bg-white text-[#09090B] hover:bg-[#FAFAFA]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="medium"
+                      value="video"
+                      checked={medium === 'video'}
+                      onChange={() => changeMedium('video')}
+                      className="sr-only"
+                    />
+                    <span className="text-sm font-semibold">{sCopy.mediumVideoTitle}</span>
+                    <span className={`text-xs leading-relaxed ${medium === 'video' ? 'text-white/75' : 'text-[#71717A]'}`}>
+                      {sCopy.mediumVideoBody}
+                    </span>
+                  </label>
+
+                  <label
+                    data-recipe-medium="image"
+                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border p-4 transition-colors ${
+                      medium !== 'video'
+                        ? 'border-[#09090B] bg-[#09090B] text-white'
+                        : 'border-[#09090B]/[0.12] bg-white text-[#09090B] hover:bg-[#FAFAFA]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="medium"
+                      value="image"
+                      checked={medium === 'image'}
+                      onChange={() => changeMedium('image')}
+                      className="sr-only"
+                    />
+                    <span className="text-sm font-semibold">{sCopy.mediumImageTitle}</span>
+                    <span className={`text-xs leading-relaxed ${medium !== 'video' ? 'text-white/75' : 'text-[#71717A]'}`}>
+                      {sCopy.mediumImageBody}
+                    </span>
+                  </label>
+                </div>
+
+                <div className={medium !== 'video' ? 'flex flex-wrap items-center gap-2 pt-1' : 'hidden'}>
+                  <span className="text-xs text-[#71717A]">{sCopy.imageFormatLabel}:</span>
+                  <button
+                    type="button"
+                    onClick={() => changeMedium('image')}
+                    className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                      medium === 'image' ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
+                    }`}
+                  >
+                    {sCopy.imageSingle}
+                  </button>
+                  <label
+                    data-recipe-medium="carousel"
+                    className={`inline-flex min-h-8 cursor-pointer items-center rounded-full border px-3 text-xs font-medium ${
+                      medium === 'carousel' ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="medium"
+                      value="carousel"
+                      checked={medium === 'carousel'}
+                      onChange={() => changeMedium('carousel')}
+                      className="sr-only"
+                    />
+                    {sCopy.imageCarousel}
+                  </label>
+                </div>
+              </div>
+
+              {medium === 'video' ? (
+                <p
+                  data-video-maker-desktop-only
+                  className="rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3 text-xs leading-relaxed text-[#52525B] lg:hidden"
+                >
+                  {locale === 'en'
+                    ? 'Video template authoring (reference video/audio & multi-cut timelines) is optimized for desktop web; image templates can be authored anywhere.'
+                    : '레퍼런스 영상·오디오와 멀티 클립을 다루는 영상 템플릿 제작은 데스크톱 웹에 최적화되어 있어요. 이미지 템플릿은 모바일에서도 바로 만들 수 있습니다.'}
+                </p>
+              ) : null}
+
+              {/* 2. Target Audience Look 3-way selector (female | male | any) */}
+              <div role="radiogroup" aria-label={sCopy.lookHeading} className="space-y-2 border-t border-hairline pt-4">
+                <p className="text-sm font-semibold text-[#09090B]">{sCopy.lookHeading}</p>
+                <div className="flex flex-wrap gap-2">
+                  {(['female', 'male', 'any'] as const satisfies readonly TemplateAudience[]).map((value) => (
+                    <label
+                      key={value}
+                      data-recipe-look={value}
+                      className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-5 text-sm font-medium transition-colors ${
+                        look === value
+                          ? 'border-[#09090B] bg-[#09090B] text-white'
+                          : 'border-[#09090B]/[0.14] bg-white text-[#52525B] hover:text-[#09090B]'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="look"
+                        value={value}
+                        checked={look === value}
+                        onChange={() => setLook(value)}
+                        className="sr-only"
+                      />
+                      {lookLabel(value)}
+                    </label>
+                  ))}
+                </div>
+                <span className={HINT}>{sCopy.lookHint}</span>
+              </div>
+
+              {offered.length > 1 ? (
+                <div role="radiogroup" aria-label={copy.cast} data-recipe-cast-picker className="space-y-2 border-t border-hairline pt-4">
+                  <p className="text-sm font-semibold text-[#09090B]">{copy.cast}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {offered.map((c) => (
+                      <label
+                        key={c}
+                        data-recipe-cast={c}
+                        className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm ${
+                          cast === c ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="cast"
+                          value={c}
+                          checked={cast === c}
+                          onChange={() => setCast(c)}
+                          className="sr-only"
+                        />
+                        {c === 'solo'
+                          ? copy.castSolo
+                          : c === 'pet'
+                            ? copy.castPet
+                            : c === 'pet_with_me'
+                              ? copy.castPetWithMe
+                              : copy.castCouple}
+                      </label>
+                    ))}
+                  </div>
+                  <span className={HINT}>{copy.castHint}</span>
+                </div>
+              ) : null}
+
+              {/* 3. Single primary title + bilingual auto-translation */}
+              <div className="space-y-3 border-t border-hairline pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="studio-primary-title" className="text-sm font-semibold text-[#09090B]">
+                    {sCopy.primaryTitleLabel}
+                  </label>
+                  <button
+                    type="button"
+                    data-recipe-translate-title
+                    disabled={disabled || translating || primaryTitle.trim().length < 2}
+                    onClick={() => void translateTitleNow(primaryTitle, true)}
+                    className="inline-flex min-h-8 items-center rounded-full border border-[#09090B]/[0.14] px-3 text-xs font-medium text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40"
+                  >
+                    {translating ? sCopy.translating : sCopy.translateCta}
+                  </button>
+                </div>
+                <input
+                  id="studio-primary-title"
+                  data-recipe-primary-title
+                  value={primaryTitle}
+                  onChange={(e) => handlePrimaryTitleChange(e.target.value)}
+                  onBlur={() => {
+                    if (primaryTitle.trim().length >= 2 && !counterpartEditedRef.current) {
+                      void translateTitleNow(primaryTitle, false);
+                    }
+                  }}
+                  minLength={2}
+                  maxLength={120}
+                  placeholder={sCopy.primaryTitlePlaceholder}
+                  className={FIELD}
+                />
+                {translateHint ? <p className="text-xs text-[#52525B]">{translateHint}</p> : null}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCounterpart((v) => !v)}
+                    className="text-xs text-[#71717A] underline underline-offset-4 hover:text-[#09090B]"
+                  >
+                    {showCounterpart ? sCopy.hideCounterpart : sCopy.showCounterpart}
+                  </button>
+                  {!showCounterpart && (primaryIsKorean ? title : titleKo) ? (
+                    <span className="text-xs text-[#52525B]">
+                      {primaryIsKorean ? title : titleKo}
+                    </span>
+                  ) : null}
+                </div>
+
+                {showCounterpart ? (
+                  <label className="block text-xs text-[#52525B]">
+                    {primaryIsKorean ? sCopy.counterpartTitleLabelEn : sCopy.counterpartTitleLabelKo}
+                    <input
+                      data-recipe-counterpart-title
+                      value={primaryIsKorean ? title : titleKo}
+                      onChange={(e) => {
+                        counterpartEditedRef.current = true;
+                        if (primaryIsKorean) setTitle(e.target.value);
+                        else setTitleKo(e.target.value);
+                      }}
+                      maxLength={120}
+                      className={FIELD}
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </section>
+
+            {/* 4. Drag-and-drop Example result upload (works even before typing title) */}
+            <section className={PANEL}>
+              <div className="space-y-1">
+                <h3 className="text-lg font-semibold text-[#09090B]">{sCopy.exampleCardTitle}</h3>
+                <p className="text-xs leading-relaxed text-[#71717A]">{sCopy.exampleCardBody}</p>
+              </div>
+
+              <div
+                data-example-dropzone
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragTarget('example');
+                }}
+                onDragLeave={() => setDragTarget(null)}
+                onDrop={(e) => handleDrop('example', e)}
+                className={`rounded-2xl border-2 border-dashed p-5 text-center transition-colors ${
+                  dragTarget === 'example'
+                    ? 'border-[#09090B] bg-[#F4F4F5]'
+                    : 'border-[#09090B]/[0.16] bg-[#FAFAFA]'
+                }`}
+              >
+                {exampleFile ? (
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="w-full max-w-xs">
+                      <FileThumb file={exampleFile} alt={copy.exampleUploaded} large />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
+                      <label className={`${BUTTON_OUTLINE} min-h-9 cursor-pointer px-4 text-xs`}>
+                        {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.exampleReplace}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                          className="sr-only"
+                          onChange={(e) => handleFileInput('example', e)}
+                        />
+                      </label>
+                      {!isPublished ? (
+                        <button
+                          type="button"
+                          onClick={() => void removeFile(exampleFile.id)}
+                          className="underline underline-offset-4 text-[#52525B]"
+                        >
+                          {copy.removeFile}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer flex-col items-center gap-2 py-4">
+                    <span className="text-sm font-semibold text-[#09090B]">
+                      {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.exampleDropTitle}
+                    </span>
+                    <span className="text-xs text-[#71717A]">{sCopy.exampleDropHint}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                      className="sr-only"
+                      onChange={(e) => handleFileInput('example', e)}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <details className="text-xs text-[#52525B]">
+                <summary className="cursor-pointer py-1 underline underline-offset-4">{sCopy.exampleUrlToggle}</summary>
+                <label className="mt-2 block text-sm">
+                  {copy.exampleUrl}
+                  <input
+                    type="url"
+                    inputMode="url"
+                    value={example}
+                    onChange={(e) => setExample(e.target.value)}
+                    maxLength={2048}
+                    className={FIELD}
+                  />
+                </label>
+              </details>
+            </section>
           </fieldset>
-          <label className="block text-sm" data-recipe-intro-field>{copy.intro}
-            <textarea value={notes.intro} onChange={(e) => setNotes({ ...notes, intro: e.target.value })} rows={3} maxLength={INTRO_MAX} className={FIELD} />
-            <span className={HINT}>{copy.introHint}</span>
-          </label>
-          <label className="block text-sm" data-recipe-outro-field>{copy.outro}
-            <textarea value={notes.outro} onChange={(e) => setNotes({ ...notes, outro: e.target.value })} rows={2} maxLength={OUTRO_MAX} className={FIELD} />
-            <span className={HINT}>{copy.outroHint}</span>
-          </label>
-          <fieldset className="space-y-2"><legend className="text-sm">{copy.presentation}</legend>
-            {(['make-first', 'story-first'] as const).map((p) => <label key={p} className="flex items-center gap-3 text-sm"><input type="radio" name="presentation" checked={presentation === p} onChange={() => setPresentation(p)} />{p === 'make-first' ? copy.makeFirst : copy.storyFirst}</label>)}
-          </fieldset>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setActiveStep(2)}
+              className="audience-button px-6 text-sm"
+            >
+              {sCopy.nextStep}: {sCopy.step2} →
+            </button>
+          </div>
         </section>
 
-        <section data-recipe-price className={PANEL}>
-          {quote ? <>
-            <label className="block text-sm">{copy.priceLabel}
-              <input type="number" inputMode="numeric" data-recipe-price-input min={quote.floorKrw} max={quote.floorKrw + ROYALTY_MAX_KRW} step={ROYALTY_STEP_KRW}
-                value={priceText ?? String(quote.proposedKrw)} onChange={(e) => changePrice(e.target.value)} onBlur={() => { if (!priceIssue) setPriceText(null); }}
-                aria-invalid={priceIssue ? true : undefined} className={`${FIELD} tabular-nums`} />
-            </label>
-            <p className={HINT}><span data-recipe-price-base={quote.floorKrw} className="tabular-nums">{interpolate(copy.priceBase, { amount: won(quote.floorKrw) })}</span> · {copy.priceBaseHint}</p>
-            {priceIssue ? <p role="alert" className="text-sm text-accent">{priceIssue}</p> : null}
-            {company
-              ? <p data-recipe-earning="company" className="text-sm">{copy.earningCompany}</p>
-              : earning ? <div data-recipe-earning={earning.creator} className="space-y-1 border-t border-hairline pt-4">
-                <p className="font-display text-[1.6rem] leading-none font-black tabular-nums">{interpolate(copy.earningOne, { amount: won(earning.creator) })}</p>
-                <p className="text-sm tabular-nums opacity-80">{interpolate(copy.earningMany, { n: (100).toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US'), amount: won(earning.creator * 100) })}</p>
-                <p className={HINT}>{copy.earningRaise}</p>
-                <p className={HINT}>{copy.earningRule} {copy.earningEstimate} {copy.earningSettle}</p>
-              </div> : null}
-          </> : <p className="text-sm">{copy.priceUnknown}</p>}
+        {/* =================================================================
+            STEP 2: Reference Assets + Steps Workbench + Multi-Clip BGM + Finishing + Keyframes
+           ================================================================= */}
+        <section data-studio-step="2" className={activeStep === 2 ? 'space-y-6' : 'hidden'}>
+          <div className="space-y-1">
+            <h2 className="text-xl font-semibold text-[#09090B]">{sCopy.step2Title}</h2>
+            <p className="text-xs leading-relaxed text-[#71717A]">{sCopy.step2Body}</p>
+          </div>
+
+          <fieldset disabled={disabled} className="space-y-6">
+            <section data-recipe-files className={PANEL}>
+              <h3 className="text-lg font-semibold">{copy.files}</h3>
+              <p className="text-xs leading-relaxed opacity-60">{copy.filesHint}</p>
+
+              {references.length ? (
+                <ul className="flex flex-wrap gap-3">
+                  {references.map((f, i) => (
+                    <li key={f.id} data-recipe-file={f.id} className="space-y-1 text-xs">
+                      <FileThumb file={f} alt={label.reference(i + 1)} />
+                      <p>
+                        {label.reference(i + 1)} ·{' '}
+                        {f.kind === 'image'
+                          ? copy.fileImage
+                          : f.kind === 'audio'
+                            ? sCopy.refAudioBadge
+                            : copy.fileVideo}
+                        {f.containsPerson ? ` · ${sCopy.refPersonBadge}` : ''}
+                      </p>
+                      <button type="button" onClick={() => void removeFile(f.id)} className="underline underline-offset-4">
+                        {copy.removeFile}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#52525B]">
+                <input
+                  type="checkbox"
+                  data-ref-contains-person
+                  checked={containsPerson}
+                  onChange={(e) => setContainsPerson(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#09090B]"
+                />
+                <span>
+                  {locale === 'en'
+                    ? 'Contains person face (view-only, original download disabled)'
+                    : '인물 얼굴 포함 (화면 보기만 허용·원본 다운로드 제외)'}
+                </span>
+              </label>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragTarget('reference');
+                }}
+                onDragLeave={() => setDragTarget(null)}
+                onDrop={(e) => handleDrop('reference', e)}
+                className={`rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
+                  dragTarget === 'reference'
+                    ? 'border-[#09090B] bg-[#F4F4F5]'
+                    : 'border-[#09090B]/[0.14] bg-[#FAFAFA]'
+                }`}
+              >
+                <label className="flex cursor-pointer flex-col items-center gap-1.5 py-2">
+                  <span className="text-xs font-semibold text-[#09090B]">
+                    {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.refDropTitle}
+                  </span>
+                  <span className="text-[11px] text-[#71717A]">{sCopy.refDropHint}</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,audio/mpeg,audio/wav,audio/mp4,audio/aac"
+                    className="sr-only"
+                    onChange={(e) => handleFileInput('reference', e)}
+                  />
+                </label>
+              </div>
+            </section>
+          </fieldset>
+
+          {medium === 'video' && videoStepCount > 1 ? (
+            <div
+              data-recipe-stitched-banner
+              className="rounded-2xl border border-[#09090B]/[0.12] bg-[#FAFAFA] px-4 py-3 text-xs text-[#09090B]"
+            >
+              <p className="font-semibold">
+                {interpolate(sCopy.stitchedBadge, { n: String(videoStepCount) })}
+              </p>
+              <p className="mt-0.5 text-[#71717A]">{sCopy.stitchedHint}</p>
+            </div>
+          ) : null}
+
+          <RecipeStepsWorkbench
+            copy={copy}
+            locale={locale}
+            medium={medium}
+            disabled={disabled}
+            steps={steps}
+            guideCards={guideCards}
+            recipe={recipe}
+            engines={engines}
+            aspects={aspects}
+            tokensForStep={(stepIndex) => [
+              ...castTokens(cast, label),
+              ...references.flatMap((file, i) => (file.kind === 'audio' ? [] : [label.reference(i + 1)])),
+              ...steps
+                .slice(0, stepIndex)
+                .filter((s) => s.kind === 'image')
+                .map((_, i) => label.step(i + 1)),
+            ]}
+            clipTokens={[
+              ...castTokens(cast, label),
+              ...references.flatMap((file, i) => (file.kind !== 'audio' && `ref${i + 1}` in recipe.slots ? [label.reference(i + 1)] : [])),
+              ...steps.filter((s) => s.kind === 'image').map((_, i) => label.step(i + 1)),
+            ]}
+            stepSentLength={(index) => sentLength(recipe, index)}
+            textareasRef={textareas}
+            onUpdateStep={update}
+            onRemoveStep={(index) => setSteps((current) => current.filter((_, i) => i !== index))}
+            onAddImageStep={() => setSteps((current) => [newStep('image'), ...current])}
+            onAddVideoStep={() => {
+              setUseStitchedSegments(true);
+              setSteps((current) => [...current, newStep('video')]);
+            }}
+            canAddVideoStep={videoStepCount < MAX_VIDEO_SEGMENTS}
+            addVideoStepLabel={sCopy.addVideoStep}
+            onAddFrame={() => setSteps((current) => [...current, newStep('image')])}
+            onInsertStepToken={insert}
+            onChangeGuideCards={setGuideCards}
+          />
+
+          {medium === 'video' ? (
+            <fieldset disabled={disabled} className="space-y-6">
+              <section data-recipe-bgm className={PANEL}>
+                <h3 className="text-base font-semibold text-[#09090B]">{sCopy.bgmHeading}</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    {sCopy.bgmSelectLabel}
+                    <select
+                      data-recipe-bgm-select
+                      value={effectiveAudioRefIndex ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const next = raw ? Number(raw) : null;
+                        setAudioRefIndex(next);
+                        if (next) setUseStitchedSegments(true);
+                      }}
+                      className={FIELD}
+                    >
+                      <option value="">{sCopy.bgmNone}</option>
+                      {audioReferences.map(({ index }) => (
+                        <option key={index} value={index}>
+                          {label.reference(index)} · {sCopy.refAudioBadge}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-sm">
+                    {sCopy.bgmStartLabel}
+                    <input
+                      type="number"
+                      min={0}
+                      max={600}
+                      step="0.5"
+                      disabled={!effectiveAudioRefIndex}
+                      value={audioStartSeconds}
+                      onChange={(e) => setAudioStartSeconds(Math.max(0, Math.min(600, Number(e.target.value) || 0)))}
+                      className={`${FIELD} tabular-nums`}
+                    />
+                  </label>
+                </div>
+                <p className={HINT}>{sCopy.bgmHint}</p>
+              </section>
+
+              <FormatPostProcessCard
+                copy={sCopy.postProcess}
+                value={postProcessSpec}
+                disabled={disabled}
+                maxDurationSeconds={Math.max(30, totalVideoDuration)}
+                onChange={setPostProcessSpec}
+              />
+
+              <KeyframePicker
+                formatId={formatId}
+                durationSeconds={totalVideoDuration}
+                title={locale === 'ko' && titleKo.trim() ? titleKo : title}
+                initialKeyframes={draft?.keyframes ?? null}
+                exampleVideoSrc={exampleFile?.kind === 'video' ? `/api/makers/files/${exampleFile.id}` : null}
+                locale={locale}
+                disabled={disabled}
+                onBeforeSave={() => save(true)}
+              />
+            </fieldset>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button type="button" onClick={() => setActiveStep(1)} className={BUTTON_OUTLINE}>
+              ← {sCopy.prevStep}
+            </button>
+            <button type="button" onClick={() => setActiveStep(3)} className="audience-button px-6 text-sm">
+              {sCopy.nextStep}: {sCopy.step3} →
+            </button>
+          </div>
         </section>
-      </fieldset>
 
-      <section data-recipe-issues className={PANEL}>
-        <h2 className="text-lg font-semibold">{copy.checks}</h2>
-        {checked.ok ? <p className="text-sm">{copy.checksOk}</p> : <ul className="list-disc space-y-1 pl-5 text-sm">{[...new Set(checked.issues.map(issueText))].map((text) => <li key={text}>{text}</li>)}</ul>}
-        <div className="flex flex-wrap items-center gap-3 border-t border-hairline pt-4">
-          <span className="text-sm opacity-70">{copy.json}</span>
-          <button type="button" onClick={exportJson} className={BUTTON_OUTLINE}>{copy.exportJson}</button>
-          <label className={`${BUTTON_OUTLINE} cursor-pointer ${disabled ? 'pointer-events-none opacity-40' : ''}`}>{copy.importJson}<input type="file" accept="application/json,.json" className="sr-only" disabled={disabled} onChange={(e) => void importJson(e)} /></label>
-        </div>
-      </section>
+        {/* =================================================================
+            STEP 3: Disclosure & Intro + Price & Earnings + Checks + Test Render + CTA
+           ================================================================= */}
+        <section data-studio-step="3" className={activeStep === 3 ? 'space-y-6' : 'hidden'}>
+          <div className="space-y-1">
+            <h2 className="text-xl font-semibold text-[#09090B]">{sCopy.step3Title}</h2>
+            <p className="text-xs leading-relaxed text-[#71717A]">{sCopy.step3Body}</p>
+          </div>
 
-      {editable ? <section className={PANEL}>
-        <label className="flex items-start gap-3 text-sm leading-relaxed"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-1" disabled={!ready} />{copy.rights}</label>
-        <div className="flex flex-wrap gap-3">
-          <button type="button" disabled={!ready || !!busy} onClick={() => void run('save', () => save())} className={BUTTON_OUTLINE}>{busy === 'save' ? copy.saving : copy.save}</button>
-          {selfPublish
-            ? <button type="button" data-recipe-publish disabled={!ready || !!busy || !rights || !checked.ok || !exampleFile || !publishReady} onClick={() => void publish()} className={BUTTON}>{busy === 'publish' ? copy.publishing : copy.publish}</button>
-            : <button type="button" data-recipe-submit disabled={!ready || !!busy || !rights || !checked.ok} onClick={() => void submit()} className={BUTTON}>{busy === 'submit' ? copy.submitting : copy.submit}</button>}
+          <fieldset disabled={disabled} className="space-y-6">
+            <section className={PANEL}>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold">{copy.disclosure}</legend>
+                <label className="flex items-center gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={disclosure.prompts}
+                    onChange={(e) => setDisclosure({ ...disclosure, prompts: e.target.checked })}
+                  />
+                  {copy.disclosurePrompts}
+                </label>
+                <label className="flex items-center gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={disclosure.assets}
+                    onChange={(e) => setDisclosure({ ...disclosure, assets: e.target.checked })}
+                  />
+                  {copy.disclosureAssets}
+                </label>
+                <span className={HINT}>{copy.disclosureHint}</span>
+              </fieldset>
+              <label className="block text-sm" data-recipe-intro-field>
+                {copy.intro}
+                <textarea
+                  value={notes.intro}
+                  onChange={(e) => setNotes({ ...notes, intro: e.target.value })}
+                  rows={3}
+                  maxLength={INTRO_MAX}
+                  className={FIELD}
+                />
+                <span className={HINT}>{copy.introHint}</span>
+              </label>
+              <label className="block text-sm" data-recipe-outro-field>
+                {copy.outro}
+                <textarea
+                  value={notes.outro}
+                  onChange={(e) => setNotes({ ...notes, outro: e.target.value })}
+                  rows={2}
+                  maxLength={OUTRO_MAX}
+                  className={FIELD}
+                />
+                <span className={HINT}>{copy.outroHint}</span>
+              </label>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold">{copy.presentation}</legend>
+                {(['make-first', 'story-first'] as const).map((p) => (
+                  <label key={p} className="flex items-center gap-3 text-sm">
+                    <input
+                      type="radio"
+                      name="presentation"
+                      checked={presentation === p}
+                      onChange={() => setPresentation(p)}
+                    />
+                    {p === 'make-first' ? copy.makeFirst : copy.storyFirst}
+                  </label>
+                ))}
+              </fieldset>
+            </section>
+
+            <section data-recipe-price className={PANEL}>
+              {quote ? (
+                <>
+                  <label className="block text-sm font-semibold">
+                    {copy.priceLabel}
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      data-recipe-price-input
+                      min={quote.floorKrw}
+                      max={quote.floorKrw + ROYALTY_MAX_KRW}
+                      step={ROYALTY_STEP_KRW}
+                      value={priceText ?? String(quote.proposedKrw)}
+                      onChange={(e) => changePrice(e.target.value)}
+                      onBlur={() => {
+                        if (!priceIssue) setPriceText(null);
+                      }}
+                      aria-invalid={priceIssue ? true : undefined}
+                      className={`${FIELD} tabular-nums`}
+                    />
+                  </label>
+                  <p className={HINT}>
+                    <span data-recipe-price-base={quote.floorKrw} className="tabular-nums">
+                      {interpolate(copy.priceBase, { amount: won(quote.floorKrw) })}
+                    </span>{' '}
+                    · {copy.priceBaseHint}
+                  </p>
+                  {priceIssue ? (
+                    <p role="alert" className="text-sm text-[#09090B] font-medium">
+                      {priceIssue}
+                    </p>
+                  ) : null}
+                  {company ? (
+                    <p data-recipe-earning="company" className="text-sm">
+                      {copy.earningCompany}
+                    </p>
+                  ) : earning ? (
+                    <div data-recipe-earning={earning.creator} className="space-y-1 border-t border-hairline pt-4">
+                      <p className="font-display text-[1.6rem] leading-none font-black tabular-nums">
+                        {interpolate(copy.earningOne, { amount: won(earning.creator) })}
+                      </p>
+                      <p className="text-sm tabular-nums opacity-80">
+                        {interpolate(copy.earningMany, {
+                          n: (100).toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US'),
+                          amount: won(earning.creator * 100),
+                        })}
+                      </p>
+                      <p className={HINT}>{copy.earningRaise}</p>
+                      <p className={HINT}>
+                        {copy.earningRule} {copy.earningEstimate} {copy.earningSettle}
+                      </p>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-sm">{copy.priceUnknown}</p>
+              )}
+            </section>
+          </fieldset>
+
+          <section data-recipe-issues className={PANEL}>
+            <h3 className="text-lg font-semibold">{copy.checks}</h3>
+            {checked.ok ? (
+              <p className="text-sm">{copy.checksOk}</p>
+            ) : (
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {[...new Set(checked.issues.map(issueText))].map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section data-recipe-test className={PANEL}>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-lg font-semibold">{copy.test}</h3>
+              <span className="text-xs tabular-nums opacity-70">{interpolate(copy.testLeft, { n: String(testsLeft) })}</span>
+            </div>
+            <p className="text-xs leading-relaxed opacity-60">{interpolate(copy.testHint, { limit: String(testLimit) })}</p>
+            {untestable ? (
+              <p data-recipe-test-video-only className="text-sm">
+                {copy.testVideoOnly}
+              </p>
+            ) : null}
+            {!hasSelfie ? (
+              <p className="text-sm">
+                {copy.testNeedsSelfie}{' '}
+                <a href={selfieHref} className="underline underline-offset-4">
+                  {copy.selfieLink}
+                </a>
+              </p>
+            ) : null}
+            <button
+              type="button"
+              data-recipe-test-start
+              disabled={
+                !ready ||
+                !!busy ||
+                !hasSelfie ||
+                !testsLeft ||
+                !checked.ok ||
+                untestable ||
+                (status !== null && status !== 'draft' && status !== 'submitted')
+              }
+              onClick={() => void testRender()}
+              className={BUTTON}
+            >
+              {busy === 'test' ? copy.saving : copy.testCta}
+            </button>
+            {tests.length ? (
+              <ul className="space-y-3">
+                {tests.map((test) => (
+                  <li key={test.id} data-recipe-test-render={test.id} data-status={test.status} className="space-y-2 border-t border-hairline pt-3 text-sm">
+                    <p className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span>{copy.testStatus[test.status as keyof Copy['testStatus']] ?? test.status}</span>
+                      <a href={`/renders/${test.id}`} className="text-xs underline underline-offset-4">
+                        {copy.testOpen}
+                      </a>
+                    </p>
+                    {test.status === 'succeeded' && test.outputs ? (
+                      <ul className="flex flex-wrap gap-2">
+                        {Array.from({ length: test.outputs }, (_, n) => (
+                          <li key={n}>
+                            <a href={`/api/makers/renders/${test.id}/${n}`} target="_blank" rel="noopener noreferrer" className="text-xs underline underline-offset-4">
+                              {interpolate(copy.testFrame, { n: String(n + 1) })}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs opacity-60">{copy.testNone}</p>
+            )}
+          </section>
+
+          {editable ? (
+            <section className={PANEL}>
+              {isPublished ? (
+                <p className="text-xs text-[#71717A]">{sCopy.publishedRightsPrechecked}</p>
+              ) : null}
+              <label className="flex items-start gap-3 text-sm leading-relaxed">
+                <input
+                  type="checkbox"
+                  checked={rights}
+                  onChange={(e) => setRights(e.target.checked)}
+                  className="mt-1"
+                  disabled={!ready}
+                />
+                {copy.rights}
+              </label>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={() => setActiveStep(2)} className={BUTTON_OUTLINE}>
+                  ← {sCopy.prevStep}
+                </button>
+                {isPublished ? (
+                  <button
+                    type="button"
+                    data-recipe-update-published
+                    disabled={!ready || !!busy || !rights || !checked.ok || !exampleFile}
+                    onClick={() => void updatePublished()}
+                    className="audience-button px-6 text-sm disabled:opacity-40"
+                  >
+                    {busy === 'update' ? copy.updatingPublished : copy.updatePublished}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!ready || !!busy}
+                      onClick={() => void run('save', () => save())}
+                      className={BUTTON_OUTLINE}
+                    >
+                      {busy === 'save' ? copy.saving : copy.save}
+                    </button>
+                    {selfPublish ? (
+                      <button
+                        type="button"
+                        data-recipe-publish
+                        disabled={!ready || !!busy || !rights || !checked.ok || !exampleFile || !publishReady}
+                        onClick={() => void publish()}
+                        className="audience-button px-6 text-sm disabled:opacity-40"
+                      >
+                        {busy === 'publish' ? copy.publishing : copy.publish}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        data-recipe-submit
+                        disabled={!ready || !!busy || !rights || !checked.ok}
+                        onClick={() => void submit()}
+                        className="audience-button px-6 text-sm disabled:opacity-40"
+                      >
+                        {busy === 'submit' ? copy.submitting : copy.submit}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              {selfPublish && !isPublished ? <p className={HINT}>{copy.publishHint}</p> : null}
+            </section>
+          ) : null}
+        </section>
+      </div>
+
+      {/* Right Sticky Sidebar: AI Copilot | Live Preview */}
+      <aside className="space-y-4 lg:sticky lg:top-24">
+        <div
+          role="tablist"
+          className="grid grid-cols-2 rounded-full border border-[#09090B]/[0.08] bg-[#F4F4F5] p-1 text-xs font-semibold"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarTab === 'copilot'}
+            data-studio-sidebar-tab="copilot"
+            onClick={() => setSidebarTab('copilot')}
+            className={`min-h-9 rounded-full transition-colors ${
+              sidebarTab === 'copilot' ? 'bg-[#09090B] text-white' : 'text-[#52525B] hover:text-[#09090B]'
+            }`}
+          >
+            {sCopy.tabCopilot}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarTab === 'preview'}
+            data-studio-sidebar-tab="preview"
+            onClick={() => setSidebarTab('preview')}
+            className={`min-h-9 rounded-full transition-colors ${
+              sidebarTab === 'preview' ? 'bg-[#09090B] text-white' : 'text-[#52525B] hover:text-[#09090B]'
+            }`}
+          >
+            {sCopy.tabPreview}
+          </button>
         </div>
-        {selfPublish ? <p className={HINT}>{copy.publishHint}</p> : null}
-      </section> : null}
+
+        <div className={sidebarTab === 'copilot' ? '' : 'hidden'}>
+          <FormatCopilotPanel
+            copy={sCopy.copilot}
+            locale={locale === 'en' ? 'en' : 'ko'}
+            disabled={disabled}
+            canUndo={undoSnapshot !== null}
+            onApplyPatch={applyCopilotPatch}
+            onUndoPatch={undoCopilotPatch}
+            currentState={{
+              title: title || primaryTitle,
+              titleKo: titleKo || undefined,
+              medium,
+              look,
+              steps: steps.map((s) => ({
+                kind: s.kind,
+                engine: s.engine,
+                text: s.text,
+                aspect: s.aspect,
+                duration: s.duration,
+                resolution: s.resolution,
+              })),
+              references: references.map((file, i) => ({
+                index: i + 1,
+                kind: file.kind,
+                containsPerson: Boolean(file.containsPerson),
+              })),
+            }}
+          />
+        </div>
+
+        <section
+          data-recipe-preview
+          data-presentation={presentation}
+          className={sidebarTab === 'preview' ? PANEL : 'hidden'}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{copy.preview}</h2>
+            <span className="rounded-full bg-[#F4F4F5] px-2.5 py-0.5 text-[11px] font-medium text-[#52525B]">
+              {lookLabel(look)}
+            </span>
+          </div>
+          <p className="text-xs opacity-60">{copy.previewHint}</p>
+          <p className="font-display text-[1.6rem] leading-[0.95] font-black uppercase">
+            {(locale === 'ko' && (titleKo || primaryTitle)) || title || '—'}
+          </p>
+          {presentation === 'story-first' ? (
+            <>
+              {howBlock}
+              {exampleBlock}
+              {makeBlock}
+            </>
+          ) : (
+            <>
+              {exampleBlock}
+              {makeBlock}
+              {howBlock}
+            </>
+          )}
+        </section>
+      </aside>
     </div>
-
-    <aside className="space-y-6 lg:sticky lg:top-24">
-      <section data-recipe-preview data-presentation={presentation} className={PANEL}>
-        <h2 className="text-lg font-semibold">{copy.preview}</h2>
-        <p className="text-xs opacity-60">{copy.previewHint}</p>
-        <p className="font-display text-[1.6rem] leading-[0.95] font-black uppercase">{(locale === 'ko' && titleKo) || title || '—'}</p>
-        {presentation === 'story-first' ? <>{howBlock}{exampleBlock}{makeBlock}</> : <>{exampleBlock}{makeBlock}{howBlock}</>}
-      </section>
-      <section data-recipe-test className={PANEL}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">{copy.test}</h2><span className="text-xs tabular-nums opacity-70">{interpolate(copy.testLeft, { n: String(testsLeft) })}</span></div>
-        <p className="text-xs leading-relaxed opacity-60">{interpolate(copy.testHint, { limit: String(testLimit) })}</p>
-        {untestable ? <p data-recipe-test-video-only className="text-sm">{copy.testVideoOnly}</p> : null}
-        {!hasSelfie ? <p className="text-sm">{copy.testNeedsSelfie} <a href={selfieHref} className="underline underline-offset-4">{copy.selfieLink}</a></p> : null}
-        <button type="button" data-recipe-test-start disabled={!ready || !!busy || !hasSelfie || !testsLeft || !checked.ok || untestable || (status !== null && status !== 'draft' && status !== 'submitted')} onClick={() => void testRender()} className={BUTTON}>{busy === 'test' ? copy.saving : copy.testCta}</button>
-        {tests.length ? <ul className="space-y-3">{tests.map((test) => <li key={test.id} data-recipe-test-render={test.id} data-status={test.status} className="space-y-2 border-t border-hairline pt-3 text-sm">
-          <p className="flex flex-wrap items-baseline justify-between gap-2"><span>{copy.testStatus[test.status as keyof Copy['testStatus']] ?? test.status}</span><a href={`/renders/${test.id}`} className="text-xs underline underline-offset-4">{copy.testOpen}</a></p>
-          {test.status === 'succeeded' && test.outputs ? <ul className="flex flex-wrap gap-2">{Array.from({ length: test.outputs }, (_, n) => <li key={n}><a href={`/api/makers/renders/${test.id}/${n}`} target="_blank" rel="noopener noreferrer" className="text-xs underline underline-offset-4">{interpolate(copy.testFrame, { n: String(n + 1) })}</a></li>)}</ul> : null}
-        </li>)}</ul> : <p className="text-xs opacity-60">{copy.testNone}</p>}
-      </section>
-    </aside>
-  </div>;
+  );
 }
 
 function FileThumb({ file, alt, large = false }: { file: EditorFile; alt: string; large?: boolean }) {
@@ -481,9 +1847,27 @@ function FileThumb({ file, alt, large = false }: { file: EditorFile; alt: string
     return <img src={src} alt={alt} className={`${size} rounded-xl border border-hairline object-cover`} loading="lazy" />;
   }
   if (file.kind === 'audio') {
-    return <audio src={src} aria-label={alt} controls preload="metadata" className={large ? 'w-full' : 'h-12 w-44 rounded-lg border border-hairline'} />;
+    return (
+      <audio
+        src={src}
+        aria-label={alt}
+        controls
+        preload="metadata"
+        className={large ? 'w-full' : 'h-12 w-44 rounded-lg border border-hairline'}
+      />
+    );
   }
-  return <video src={src} aria-label={alt} className={`${size} rounded-xl border border-hairline object-cover`} muted playsInline preload="metadata" controls={large} />;
+  return (
+    <video
+      src={src}
+      aria-label={alt}
+      className={`${size} rounded-xl border border-hairline object-cover`}
+      muted
+      playsInline
+      preload="metadata"
+      controls={large}
+    />
+  );
 }
 
 type Labels = { selfie: string; pet?: string; partner?: string; reference: (n: number) => string; step: (n: number) => string };
@@ -495,17 +1879,32 @@ function castSlots(cast: EditorCast): Array<[string, Record<string, unknown>]> {
   if (cast === 'couple') return [[SELFIE_SLOT, USER_SLOT], [PARTNER_SLOT, { ...USER_SLOT, role: 'partner' }]];
   return [[SELFIE_SLOT, USER_SLOT]];
 }
-/** The customer-photo insert buttons for this cast, in slot order. */
+
 export function castTokens(cast: EditorCast, label: Labels): string[] {
-  return castSlots(cast).map(([name]) => (name === PET_SLOT ? label.pet ?? label.selfie : name === PARTNER_SLOT ? label.partner ?? label.selfie : label.selfie));
+  return castSlots(cast).map(([name]) =>
+    name === PET_SLOT ? label.pet ?? label.selfie : name === PARTNER_SLOT ? label.partner ?? label.selfie : label.selfie,
+  );
 }
 
-/** Editor state → the §7.3 recipe. Inputs are the references a prompt mentions, in order of first mention. */
-export function toRecipe(steps: StepState[], medium: EditorMedium, references: EditorFile[], label: Labels, notes?: RecipeNotes, cast: EditorCast = 'solo', guide?: RecipeGuideStep[]): Recipe {
+export function toRecipe(
+  steps: StepState[],
+  medium: EditorMedium,
+  references: EditorFile[],
+  label: Labels,
+  notes?: RecipeNotes,
+  cast: EditorCast = 'solo',
+  guide?: RecipeGuideStep[],
+  videoOutput?: VideoOutputOptions,
+): Recipe {
   const customer = castSlots(cast);
-  const pairs: Array<[string, string]> = [...customer.map(([name], i) => [castTokens(cast, label)[i]!, name] as [string, string]), ...references.map((_, i) => [label.reference(i + 1), `ref${i + 1}`] as [string, string])];
+  const pairs: Array<[string, string]> = [
+    ...customer.map(([name], i) => [castTokens(cast, label)[i]!, name] as [string, string]),
+    ...references.map((_, i) => [label.reference(i + 1), `ref${i + 1}`] as [string, string]),
+  ];
   let images = 0;
-  steps.forEach((step, i) => { if (step.kind === 'image') pairs.push([label.step(++images), `step${i + 1}`]); });
+  steps.forEach((step, i) => {
+    if (step.kind === 'image') pairs.push([label.step(++images), `step${i + 1}`]);
+  });
   const pattern = new RegExp(pairs.map(([text]) => escape(text)).sort((a, b) => b.length - a.length).join('|'), 'g');
   const names = new Map(pairs);
   const used = new Set<string>();
@@ -517,14 +1916,49 @@ export function toRecipe(steps: StepState[], medium: EditorMedium, references: E
       used.add(name);
       return `{{${name}}}`;
     });
-    const params = step.kind === 'image' ? { aspect: step.aspect } : { aspect: step.aspect, duration: step.duration, resolution: step.resolution };
+    const params =
+      step.kind === 'image'
+        ? { aspect: step.aspect }
+        : { aspect: step.aspect, duration: step.duration, resolution: step.resolution };
     const note = step.note?.trim();
     return { id: `step${i + 1}`, kind: step.kind, engine: step.engine, inputs, prompt, ...(note ? { note } : {}), params };
   });
+
   const slots: Record<string, unknown> = Object.fromEntries(customer);
-  references.forEach((file, i) => { if (used.has(`ref${i + 1}`)) slots[`ref${i + 1}`] = { kind: file.kind, source: 'creator', asset: file.id }; });
-  const output = medium === 'carousel' ? { frames: built.map((s) => s.id) } : { from: built[built.length - 1]?.id ?? 'step1' };
-  const intro = notes?.intro.trim(), outro = notes?.outro.trim();
+  references.forEach((file, i) => {
+    if (used.has(`ref${i + 1}`)) slots[`ref${i + 1}`] = { kind: file.kind, source: 'creator', asset: file.id };
+  });
+
+  const videoSteps = built.filter((s) => s.kind === 'video');
+  const audioRefIndex = videoOutput?.audioRefIndex ?? null;
+  const audioFile = audioRefIndex && audioRefIndex >= 1 ? references[audioRefIndex - 1] : undefined;
+  const hasAudioRef = medium === 'video' && audioFile?.kind === 'audio';
+  const useStitched = medium === 'video' && (Boolean(videoOutput?.useStitchedSegments) || videoSteps.length > 1 || hasAudioRef);
+
+  let output: Record<string, unknown>;
+  if (medium === 'carousel') {
+    output = { frames: built.map((s) => s.id) };
+  } else if (useStitched && videoSteps.length > 0) {
+    const segments = videoSteps.map((s) => ({ from: s.id }));
+    if (hasAudioRef && audioRefIndex) {
+      const audioSlot = `ref${audioRefIndex}`;
+      slots[audioSlot] = { kind: 'audio', source: 'creator', asset: audioFile!.id };
+      output = {
+        segments,
+        audio: audioSlot,
+        ...(videoOutput?.audioStartSeconds && videoOutput.audioStartSeconds > 0
+          ? { audioStartSeconds: videoOutput.audioStartSeconds }
+          : {}),
+      };
+    } else {
+      output = { segments };
+    }
+  } else {
+    output = { from: built[built.length - 1]?.id ?? 'step1' };
+  }
+
+  const intro = notes?.intro.trim();
+  const outro = notes?.outro.trim();
   const written = intro || outro ? { notes: { ...(intro ? { intro } : {}), ...(outro ? { outro } : {}) } } : {};
   const imageStepIds = new Set(built.filter((s) => s.kind === 'image').map((s) => s.id));
   const guidePairs = pairs.filter(([, name]) => name in slots || imageStepIds.has(name));
@@ -551,10 +1985,6 @@ export function toRecipe(steps: StepState[], medium: EditorMedium, references: E
   return { version: 2, slots, steps: built, output, ...written, ...preservedGuide } as unknown as Recipe;
 }
 
-/**
- * A step's length as the recipe rules count it: on an engine with a verified limit (Seedance 2.5), as the engine reads
- * it, its person line included (founder 2026-11-25); elsewhere as written.
- */
 function sentLength(recipe: Recipe, index: number): number {
   const step = recipe.steps[index];
   if (!step) return 0;
@@ -567,21 +1997,39 @@ function sentLength(recipe: Recipe, index: number): number {
   }
 }
 
-/** A stored or imported recipe → editor state, naming each maker file by its place in this draft's files. */
-export function fromRecipe(raw: unknown, files: EditorFile[], label: Labels): { medium: EditorMedium; steps: StepState[]; missingFile: boolean; notes: RecipeNotes; cast: EditorCast; guide?: RecipeGuideStep[] } | null {
+export function fromRecipe(
+  raw: unknown,
+  files: EditorFile[],
+  label: Labels,
+): {
+  medium: EditorMedium;
+  steps: StepState[];
+  missingFile: boolean;
+  notes: RecipeNotes;
+  cast: EditorCast;
+  guide?: RecipeGuideStep[];
+  useStitchedSegments: boolean;
+  audioRefIndex: number | null;
+  audioStartSeconds: number;
+} | null {
   if (raw === null || raw === undefined) return null;
   const checked = parseRecipe(raw);
-  // A draft may be saved mid-edit; read what parses and let the checks list say the rest.
   const recipe = checked.ok ? checked.recipe : lenient(raw);
   if (!recipe) return null;
   const references = files.filter((f) => f.role === 'reference');
   let missingFile = false;
   const imageIndex = new Map<string, number>();
   let images = 0;
-  recipe.steps.forEach((step) => { if (step.kind === 'image') imageIndex.set(step.id, ++images); });
+  recipe.steps.forEach((step) => {
+    if (step.kind === 'image') imageIndex.set(step.id, ++images);
+  });
   const steps = recipe.steps.map((step) => ({
-    kind: step.kind, engine: step.engine, note: typeof step.note === 'string' ? step.note : '',
-    aspect: step.params.aspect, duration: step.kind === 'video' ? step.params.duration : 10, resolution: step.kind === 'video' ? step.params.resolution : '720p' as const,
+    kind: step.kind,
+    engine: step.engine,
+    note: typeof step.note === 'string' ? step.note : '',
+    aspect: step.params.aspect,
+    duration: step.kind === 'video' ? step.params.duration : 10,
+    resolution: step.kind === 'video' ? step.params.resolution : ('720p' as const),
     text: step.prompt.replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, (_m, name: string) => {
       if (name === SELFIE_SLOT) return label.selfie;
       const slot = recipe.slots[name];
@@ -589,27 +2037,81 @@ export function fromRecipe(raw: unknown, files: EditorFile[], label: Labels): { 
       if (slot?.role === 'partner') return label.partner ?? label.selfie;
       if (slot?.source === 'creator') {
         const at = references.findIndex((f) => f.id === slot.asset);
-        if (at < 0) { missingFile = true; return `[?]`; }
+        if (at < 0) {
+          missingFile = true;
+          return `[?]`;
+        }
         return label.reference(at + 1);
       }
       const n = imageIndex.get(name);
       return n ? label.step(n) : `[?]`;
     }),
   }));
-  const notes = { intro: typeof recipe.notes?.intro === 'string' ? recipe.notes.intro : '', outro: typeof recipe.notes?.outro === 'string' ? recipe.notes.outro : '' };
+
+  const notes = {
+    intro: typeof recipe.notes?.intro === 'string' ? recipe.notes.intro : '',
+    outro: typeof recipe.notes?.outro === 'string' ? recipe.notes.outro : '',
+  };
   const roles = Object.values(recipe.slots).map((slot) => slot.role);
-  const cast: EditorCast = roles.includes('partner') ? 'couple' : roles.includes('pet') ? (recipe.slots[SELFIE_SLOT] ? 'pet_with_me' : 'pet') : 'solo';
-  const guide = Array.isArray(recipe.guide) && recipe.guide.length > 0
-    ? recipe.guide.filter((item): item is RecipeGuideStep => typeof item === 'object' && item !== null).map((item) => ({ ...item }))
-    : undefined;
-  return { medium: checked.ok ? recipeMedium(recipe) : 'frames' in recipe.output ? 'carousel' : recipe.steps.some((s) => s.kind === 'video') ? 'video' : 'image', steps, missingFile, notes, cast, ...(guide?.length ? { guide } : {}) };
+  const cast: EditorCast = roles.includes('partner')
+    ? 'couple'
+    : roles.includes('pet')
+      ? recipe.slots[SELFIE_SLOT]
+        ? 'pet_with_me'
+        : 'pet'
+      : 'solo';
+  const guide =
+    Array.isArray(recipe.guide) && recipe.guide.length > 0
+      ? recipe.guide
+          .filter((item): item is RecipeGuideStep => typeof item === 'object' && item !== null)
+          .map((item) => ({ ...item }))
+      : undefined;
+
+  const useStitchedSegments = 'segments' in recipe.output;
+  let audioRefIndex: number | null = null;
+  let audioStartSeconds = 0;
+  if ('segments' in recipe.output && recipe.output.audio) {
+    const audioSlot = recipe.slots[recipe.output.audio];
+    if (audioSlot?.source === 'creator') {
+      const at = references.findIndex((f) => f.id === audioSlot.asset);
+      if (at < 0) missingFile = true;
+      else audioRefIndex = at + 1;
+    }
+    if (typeof recipe.output.audioStartSeconds === 'number') {
+      audioStartSeconds = recipe.output.audioStartSeconds;
+    }
+  }
+
+  return {
+    medium: checked.ok
+      ? recipeMedium(recipe)
+      : 'frames' in recipe.output
+        ? 'carousel'
+        : recipe.steps.some((s) => s.kind === 'video')
+          ? 'video'
+          : 'image',
+    steps,
+    missingFile,
+    notes,
+    cast,
+    ...(guide?.length ? { guide } : {}),
+    useStitchedSegments,
+    audioRefIndex,
+    audioStartSeconds,
+  };
 }
 
 function lenient(raw: unknown): Recipe | null {
   try {
     const value = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Recipe;
-    if (value?.version !== 2 || !Array.isArray(value.steps) || !value.steps.length || typeof value.slots !== 'object' || !value.output) return null;
-    if (value.steps.some((s) => (s.kind !== 'image' && s.kind !== 'video') || typeof s.prompt !== 'string' || !s.params || typeof s.engine !== 'string')) return null;
+    if (value?.version !== 2 || !Array.isArray(value.steps) || !value.steps.length || typeof value.slots !== 'object' || !value.output) {
+      return null;
+    }
+    if (value.steps.some((s) => (s.kind !== 'image' && s.kind !== 'video') || typeof s.prompt !== 'string' || !s.params || typeof s.engine !== 'string')) {
+      return null;
+    }
     return value;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
