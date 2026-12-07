@@ -86,6 +86,9 @@ interface RawRow {
   payment_amount_krw?: number | string | null;
   payment_status?: string | null;
   payment_environment?: string | null;
+  user_locale?: string | null;
+  prompt_title?: string | null;
+  prompt_title_ko?: string | null;
 }
 
 const COLUMNS = 'f.id, f.created_at, f.updated_at, f.render_id, f.user_id, f.reason, f.message, f.status, f.replied_at';
@@ -131,16 +134,16 @@ export async function loadRenderFeedback(sql: SqlRunner, renderId: string): Prom
   return rows[0] ? toFeedback(rows[0]) : null;
 }
 
-export async function listRenderFeedback(sql: SqlRunner, args: { statuses: readonly FeedbackStatus[]; limit: number }): Promise<RenderFeedbackRow[]> {
-  if (args.statuses.length === 0) return [];
-  const { rows } = await sql.query<RawRow>(
-    `select ${COLUMNS},
+const RENDER_FEEDBACK_ROW_SELECT = `select ${COLUMNS},
             j.template_id,
             j.template_slug,
             pi.media as template_media,
+            pi.title as prompt_title,
+            pi.title_ko as prompt_title_ko,
             j.status as render_status,
             j.medium,
             p.email,
+            p.locale as user_locale,
             nullif(btrim(p.display_name), '') as user_name,
             (j.input_key is not null or (bp.input_key is not null and (to_jsonb(bp) ->> 'input_deleted_at') is null)) as has_input,
             (j.status = 'succeeded' and j.result_key is not null and j.result_mime is not null) as has_result,
@@ -158,34 +161,64 @@ export async function listRenderFeedback(sql: SqlRunner, args: { statuses: reado
           where render_id = j.id
           order by created_at desc
           limit 1
-       ) bp on true
+       ) bp on true`;
+
+function mapRenderFeedbackRow(row: RawRow): RenderFeedbackRow {
+  const amount =
+    row.payment_amount_krw === null || row.payment_amount_krw === undefined
+      ? null
+      : Number(row.payment_amount_krw);
+  const preview = resolveAdminTemplatePreview(row.template_id ?? null, row.template_media);
+  return {
+    ...toFeedback(row),
+    templateSlug: row.template_slug ?? '',
+    renderStatus: row.render_status ?? '',
+    medium: row.medium ?? '',
+    email: row.email ?? null,
+    userName: row.user_name ?? null,
+    hasInput: Boolean(row.has_input),
+    hasResult: Boolean(row.has_result),
+    hasPoster: Boolean(row.has_poster),
+    paymentAmountKrw: amount !== null && Number.isFinite(amount) ? amount : null,
+    paymentStatus: row.payment_status ?? null,
+    paymentEnvironment: row.payment_environment ?? null,
+    templateVideoUrl: preview.videoUrl,
+    templatePosterUrl: preview.posterUrl,
+  };
+}
+
+export async function listRenderFeedback(sql: SqlRunner, args: { statuses: readonly FeedbackStatus[]; limit: number }): Promise<RenderFeedbackRow[]> {
+  if (args.statuses.length === 0) return [];
+  const { rows } = await sql.query<RawRow>(
+    `${RENDER_FEEDBACK_ROW_SELECT}
       where f.status = any($1::text[])
       order by f.updated_at desc
       limit $2::int`,
     [args.statuses as string[], args.limit],
   );
-  return rows.map((row) => {
-    const amount = row.payment_amount_krw === null || row.payment_amount_krw === undefined
-      ? null
-      : Number(row.payment_amount_krw);
-    const preview = resolveAdminTemplatePreview(row.template_id ?? null, row.template_media);
-    return {
-      ...toFeedback(row),
-      templateSlug: row.template_slug ?? '',
-      renderStatus: row.render_status ?? '',
-      medium: row.medium ?? '',
-      email: row.email ?? null,
-      userName: row.user_name ?? null,
-      hasInput: Boolean(row.has_input),
-      hasResult: Boolean(row.has_result),
-      hasPoster: Boolean(row.has_poster),
-      paymentAmountKrw: amount !== null && Number.isFinite(amount) ? amount : null,
-      paymentStatus: row.payment_status ?? null,
-      paymentEnvironment: row.payment_environment ?? null,
-      templateVideoUrl: preview.videoUrl,
-      templatePosterUrl: preview.posterUrl,
-    };
-  });
+  return rows.map(mapRenderFeedbackRow);
+}
+
+export async function loadRenderFeedbackById(
+  sql: SqlRunner,
+  id: string,
+): Promise<(RenderFeedbackRow & { locale: 'ko' | 'en'; templateTitle: string }) | null> {
+  if (!z.uuid().safeParse(id).success) return null;
+  const { rows } = await sql.query<RawRow>(
+    `${RENDER_FEEDBACK_ROW_SELECT}
+      where f.id = $1::uuid
+      limit 1`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const base = mapRenderFeedbackRow(row);
+  const locale: 'ko' | 'en' = row.user_locale === 'en' ? 'en' : 'ko';
+  const templateTitle =
+    locale === 'ko' && row.prompt_title_ko?.trim()
+      ? row.prompt_title_ko.trim()
+      : row.prompt_title?.trim() || base.templateSlug || '';
+  return { ...base, locale, templateTitle };
 }
 
 export async function countRenderFeedback(sql: SqlRunner, status: FeedbackStatus): Promise<number> {

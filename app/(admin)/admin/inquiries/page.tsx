@@ -25,7 +25,11 @@ import { AdminPageHeader, StatusPill } from '@/components/admin/patterns';
 import { formatCount, formatKrw } from '@/lib/admin/format';
 import { adminRenderMediaHref } from '@/lib/admin/render-media';
 import { IntakeBriefSummary } from '@/components/brand-workspace/intake-brief-summary';
+import { InquiryReplyComposer } from '@/components/admin/inquiry-reply-composer';
 import { IntakeBriefSchema, type IntakeBrief } from '@/lib/brands/workspace/intake-brief';
+import { isInboundReplyEnabled, type InquiryTargetKind } from '@/lib/inquiries/reply-token';
+import { loadInquiryRepliesByTargets, type InquiryReplyRow } from '@/lib/inquiries/repo';
+import { isDeliverableEmail } from '@/lib/inquiries/service';
 
 interface WorkspaceBriefInboxRow {
   id: string;
@@ -122,6 +126,26 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     page: teamFilters.page,
     pageSize: 50,
   });
+
+  const replyTargets: Array<{ targetKind: InquiryTargetKind; targetId: string }> = [
+    ...open.map((q) => ({ targetKind: 'brand_inquiry' as const, targetId: q.id })),
+    ...closed.map((q) => ({ targetKind: 'brand_inquiry' as const, targetId: q.id })),
+    ...feedback.map((f) => ({ targetKind: 'render_feedback' as const, targetId: f.id })),
+    ...teamInbox.rows.flatMap<{ targetKind: InquiryTargetKind; targetId: string }>((item) => {
+      if (item.kind === 'support_message' && item.organizationId) {
+        return [{ targetKind: 'brand_support', targetId: item.organizationId }];
+      }
+      if (item.kind === 'concierge_escalation' && item.actorUserId) {
+        return [{ targetKind: 'consumer_support', targetId: item.actorUserId }];
+      }
+      return [];
+    }),
+  ];
+  const repliesByTarget = sql === null ? new Map<string, InquiryReplyRow[]>() : await loadInquiryRepliesByTargets(sql, replyTargets);
+  const inboundEnabled = isInboundReplyEnabled();
+  const rCopy = a.inquiryReplies;
+  const brandSnippets = [rCopy.brandSnippets.ack, rCopy.brandSnippets.meeting, rCopy.brandSnippets.proposal];
+  const feedbackSnippets = [rCopy.feedbackSnippets.rerender, rCopy.feedbackSnippets.refund, rCopy.feedbackSnippets.clarify];
   const brandRows = [...open, ...closed];
   const brandMatches = (q: BrandInquiry, selection = filters) => matchesInboxItem('brand', q.status, [q.company, q.contactName, q.email, q.phone, q.message, q.templateSlug].filter(Boolean).join(' '), selection);
   const feedbackMatches = (f: RenderFeedbackRow, selection = filters) => matchesInboxItem('feedback', f.status, [f.userName, f.email, f.templateSlug, f.message, f.renderId, f.userId, dict.renders.feedback.reasons[f.reason]].filter(Boolean).join(' '), selection);
@@ -151,7 +175,66 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         : sCopy.runtimeWebhook
       : interpolate(sCopy.runtimeSkipped, { reason: teamInbox.runtimeConfig.code });
 
-  const TeamNoticeRow = ({ item }: { item: TeamNoticeInboxItem }) => (
+  const ReplyThread = ({ targetKey, rowBack }: { targetKey: string; rowBack: string }) => {
+    const rows = repliesByTarget.get(targetKey) ?? [];
+    if (rows.length === 0) return null;
+    return (
+      <div
+        data-inquiry-replies={targetKey}
+        className="mt-2 flex flex-col gap-2.5 border-l-2 border-hairline pl-3"
+      >
+        <p className="font-mono text-[0.7rem] font-semibold opacity-70">
+          {interpolate(rCopy.threadHeading, { count: rows.length })}
+        </p>
+        {rows.map((r) => (
+          <div key={r.id} data-inquiry-reply={r.direction} className="rounded-[8px] border border-hairline bg-paper p-2.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[0.7rem]">
+              <StatusPill tone={r.direction === 'inbound' ? 'action' : 'done'}>
+                {r.direction === 'inbound' ? rCopy.directionInbound : rCopy.directionOutbound}
+              </StatusPill>
+              <span className="opacity-65">{formatDate(r.sentAt ?? r.createdAt, locale)}</span>
+              {r.direction === 'outbound' ? (
+                <>
+                  <span className="opacity-65">{rCopy.channelLabels[r.channel]}</span>
+                  <StatusPill tone={r.emailStatus === 'failed' ? 'hold' : 'done'}>
+                    {rCopy.emailStatuses[r.emailStatus]}
+                  </StatusPill>
+                  {r.pushSentCount > 0 && (
+                    <span className="opacity-70">{interpolate(rCopy.pushSentBadge, { count: r.pushSentCount })}</span>
+                  )}
+                </>
+              ) : (
+                r.senderEmail && <span className="opacity-70">{r.senderEmail}</span>
+              )}
+            </div>
+            {r.subject && <p className="mt-1 font-mono text-[0.72rem] font-medium opacity-80">{r.subject}</p>}
+            <p className="mt-1 text-[0.82rem] leading-relaxed whitespace-pre-line opacity-90">{r.body}</p>
+            {r.direction === 'outbound' && r.emailStatus === 'failed' && r.recipientEmail && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {r.emailError && <span className="font-mono text-[0.7rem] opacity-65">{r.emailError}</span>}
+                <OpForm op="inquiryReply.retry" back={rowBack}>
+                  <input type="hidden" name="id" value={r.id} />
+                  <button type="submit" className={BUTTON}>
+                    {rCopy.retryEmail}
+                  </button>
+                </OpForm>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const TeamNoticeRow = ({ item }: { item: TeamNoticeInboxItem }) => {
+    const noticeBack = `${teamNoticeHref(filters, teamFilters)}#notice-${item.sourceId}`;
+    const noticeTargetKey =
+      item.kind === 'support_message' && item.organizationId
+        ? `brand_support:${item.organizationId}`
+        : item.kind === 'concierge_escalation' && item.actorUserId
+          ? `consumer_support:${item.actorUserId}`
+          : null;
+    return (
     <li id={`notice-${item.sourceId}`} data-team-notice={item.kind} data-delivery-status={item.status} className="flex flex-col gap-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 max-w-detail">
@@ -216,6 +299,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
           )}
         </div>
       </div>
+      {noticeTargetKey && <ReplyThread targetKey={noticeTargetKey} rowBack={noticeBack} />}
       {(item.kind === 'support_message' || item.kind === 'concierge_escalation') &&
         (item.kind === 'support_message' ? Boolean(item.organizationId) : Boolean(item.actorUserId)) && (
         <OpForm op="support.reply" back={teamBack} className="flex flex-wrap items-center gap-2">
@@ -238,7 +322,8 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         </OpForm>
       )}
     </li>
-  );
+    );
+  };
 
   const budgetLabel: Record<BrandInquiry['budgetBand'], string> = {
     under_3m: b.budgetUnder3m,
@@ -249,51 +334,66 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
   };
   const formatLabel = (slug: string | null) => (slug === 'new' ? b.templateNew : slug === null || slug === 'undecided' ? b.templateUndecided : slug);
 
-  const Row = ({ q }: { q: BrandInquiry }) => (
-    <li id={`inquiry-${q.id}`} data-brand-inquiry={q.status} className="flex flex-wrap items-start justify-between gap-4 py-4">
-      <div className="min-w-0 max-w-detail">
-        <p className="font-mono text-code">
-          <strong>{q.company}</strong> · {q.contactName} ·{' '}
-          <a href={`mailto:${q.email}`} className="text-accent">
-            {q.email}
-          </a>
-          {q.phone ? ` · ${q.phone}` : ''}
-        </p>
-        <p className="mt-1 font-mono text-[0.72rem] opacity-55">
-          {b.inquiryTypeLabel} {b.inquiryTypeOptions[q.inquiryType]} · {b.useCaseLabel} {b.useCaseOptions[q.useCase]}
-        </p>
-        <p className="mt-1 font-mono text-[0.72rem] opacity-55">
-          {a.inquiryBudget} {budgetLabel[q.budgetBand]} · {a.inquiryTemplate} {formatLabel(q.templateSlug)} · {a.inquiryTiming} {q.timing ?? '—'} ·{' '}
-          {formatDate(q.createdAt, locale)}
-          {q.locale === 'en' ? ' · EN' : ''}
-        </p>
-        <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{q.message}</p>
-        <p data-inquiry-slack={deliveryStates.get(q.id) ?? 'untracked'} className="mt-2 font-mono text-[0.72rem] opacity-55">
-          {b.slackDeliveryLabel} · {b.slackDeliveryStatuses[deliveryStates.get(q.id) ?? 'untracked']}
-        </p>
-      </div>
-      <div className="flex items-center gap-2">
-        {q.status === 'new' && (
-          <OpForm op="brandInquiry.status" back={back}>
-            <input type="hidden" name="id" value={q.id} />
-            <input type="hidden" name="status" value="contacted" />
-            <button type="submit" className={BUTTON_PRIMARY}>
-              {a.inquiryMarkContacted}
-            </button>
-          </OpForm>
-        )}
-        {q.status !== 'closed' && (
-          <OpForm op="brandInquiry.status" back={back}>
-            <input type="hidden" name="id" value={q.id} />
-            <input type="hidden" name="status" value="closed" />
-            <button type="submit" className={BUTTON}>
-              {a.inquiryMarkClosed}
-            </button>
-          </OpForm>
-        )}
-      </div>
-    </li>
-  );
+  const Row = ({ q }: { q: BrandInquiry }) => {
+    const rowBack = `${teamNoticeHref(filters, teamFilters)}#inquiry-${q.id}`;
+    return (
+      <li id={`inquiry-${q.id}`} data-brand-inquiry={q.status} className="flex flex-col gap-3 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 max-w-detail">
+            <p className="font-mono text-code">
+              <strong>{q.company}</strong> · {q.contactName} ·{' '}
+              <a href={`mailto:${q.email}`} className="text-accent">
+                {q.email}
+              </a>
+              {q.phone ? ` · ${q.phone}` : ''}
+            </p>
+            <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+              {b.inquiryTypeLabel} {b.inquiryTypeOptions[q.inquiryType]} · {b.useCaseLabel} {b.useCaseOptions[q.useCase]}
+            </p>
+            <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+              {a.inquiryBudget} {budgetLabel[q.budgetBand]} · {a.inquiryTemplate} {formatLabel(q.templateSlug)} · {a.inquiryTiming} {q.timing ?? '—'} ·{' '}
+              {formatDate(q.createdAt, locale)}
+              {q.locale === 'en' ? ' · EN' : ''}
+            </p>
+            <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{q.message}</p>
+            <p data-inquiry-slack={deliveryStates.get(q.id) ?? 'untracked'} className="mt-2 font-mono text-[0.72rem] opacity-55">
+              {b.slackDeliveryLabel} · {b.slackDeliveryStatuses[deliveryStates.get(q.id) ?? 'untracked']}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {q.status === 'new' && (
+              <OpForm op="brandInquiry.status" back={back}>
+                <input type="hidden" name="id" value={q.id} />
+                <input type="hidden" name="status" value="contacted" />
+                <button type="submit" className={BUTTON_PRIMARY}>
+                  {a.inquiryMarkContacted}
+                </button>
+              </OpForm>
+            )}
+            {q.status !== 'closed' && (
+              <OpForm op="brandInquiry.status" back={back}>
+                <input type="hidden" name="id" value={q.id} />
+                <input type="hidden" name="status" value="closed" />
+                <button type="submit" className={BUTTON}>
+                  {a.inquiryMarkClosed}
+                </button>
+              </OpForm>
+            )}
+          </div>
+        </div>
+        <ReplyThread targetKey={`brand_inquiry:${q.id}`} rowBack={rowBack} />
+        <InquiryReplyComposer
+          op="brandInquiry.reply"
+          targetId={q.id}
+          back={rowBack}
+          recipientEmail={isDeliverableEmail(q.email)}
+          inboundEnabled={inboundEnabled}
+          copy={rCopy}
+          snippets={brandSnippets}
+        />
+      </li>
+    );
+  };
 
   const FeedbackRow = ({ f }: { f: RenderFeedbackRow }) => {
     const paymentStatuses = dict.adminConsole.payments.statuses as Record<string, string>;
@@ -435,6 +535,16 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             )}
           </div>
         )}
+        <ReplyThread targetKey={`render_feedback:${f.id}`} rowBack={`${teamNoticeHref(filters, teamFilters)}#feedback-${f.id}`} />
+        <InquiryReplyComposer
+          op="renderFeedback.reply"
+          targetId={f.id}
+          back={`${teamNoticeHref(filters, teamFilters)}#feedback-${f.id}`}
+          recipientEmail={isDeliverableEmail(f.email)}
+          inboundEnabled={inboundEnabled}
+          copy={rCopy}
+          snippets={feedbackSnippets}
+        />
       </li>
     );
   };

@@ -611,6 +611,7 @@ export const adminConsoleEn = {
       allowance_request: "Allowance request",
       plan_request: "Plan request",
       ops_alert: "Ops alert",
+      inquiry_reply: "Customer email reply",
     },
     orgFilterActive: "Org filter #{id} (clear)",
     deliveryStatuses: {
@@ -1754,6 +1755,7 @@ export const adminConsoleKo: typeof adminConsoleEn = {
       allowance_request: "스튜디오 한도 요청",
       plan_request: "B2B 플랜 요청",
       ops_alert: "운영 경보",
+      inquiry_reply: "고객 이메일 회신",
     },
     orgFilterActive: "조직 필터 #{id} (해제)",
     deliveryStatuses: {
