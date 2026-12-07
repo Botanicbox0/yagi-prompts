@@ -11,6 +11,7 @@ import {
   PostProcessSpecSchema,
   computeSafeZoneBox,
   emptyPostProcessSpec,
+  hasActivePostProcess,
   parsePostProcessSpecJson,
   validatePostProcessSpec,
 } from '@/lib/renders/post-process-contract';
@@ -116,6 +117,24 @@ describe('PostProcess contract & safe-zone calibration', () => {
         null,
       ).ok,
     ).toBe(false);
+
+    const audioId = `ast_${'a'.repeat(32)}`;
+    const withAudio = {
+      ...base,
+      enabled: true,
+      audio: {
+        assetId: audioId,
+        mode: 'replace' as const,
+        volume: 1,
+        originalVolume: 0.2,
+        startSec: 0,
+        fadeOutSec: 0.5,
+      },
+    };
+    expect(hasActivePostProcess(withAudio)).toBe(true);
+    expect(validatePostProcessSpec(withAudio, null, { id: audioId, kind: 'audio' })).toEqual({ ok: true });
+    expect(validatePostProcessSpec(withAudio, null, null).ok).toBe(false);
+    expect(validatePostProcessSpec(withAudio, null, { id: audioId, kind: 'image' }).ok).toBe(false);
   });
 });
 
@@ -334,5 +353,118 @@ describe('Render service post-process integration (finish)', () => {
     } finally {
       if (prevUrl !== undefined) process.env.MEDIA_RENDERER_URL = prevUrl;
     }
+  });
+
+  it('passes audioUrl, sets generateAudio:false on replace mode, and runs post-process inside finishRecipe()', async () => {
+    const png = await makePngBytes();
+    const mp3Header = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 10, 0xff, 0xfb, 0x90, 0x64]);
+    const bgm = await storeStudioReferenceBytes(h.sql, store, {
+      label: 'BGM Track',
+      role: 'audio',
+      reusable: true,
+      bytes: mp3Header,
+      createdBy: ADMIN_VIEWER.userId,
+      clientDurationSeconds: 95,
+    });
+    if (!bgm.ok) throw new Error(bgm.code);
+
+    const recipe = {
+      version: 2,
+      slots: {
+        selfie: { kind: 'image', source: 'user', required: true },
+      },
+      steps: [
+        {
+          id: 'shot1',
+          kind: 'video',
+          engine: 'seedance-2.0',
+          inputs: ['selfie'],
+          prompt: '{{selfie}} stands inside a warm loft as sunlight moves across her face.',
+          params: { aspect: '9:16', duration: 5, resolution: '720p' },
+        },
+      ],
+      output: { from: 'shot1' },
+    };
+    await h.sql.query('update prompt_items set recipe = $2::jsonb where id = $1', [templateId, JSON.stringify(recipe)]);
+    await savePromptPostProcessSpec(h.sql, templateId, {
+      ...emptyPostProcessSpec(),
+      enabled: true,
+      audio: {
+        assetId: bgm.asset.id,
+        mode: 'replace',
+        volume: 0.9,
+        originalVolume: 0.25,
+        startSec: 2,
+        fadeOutSec: 1,
+      },
+    });
+
+    const renderStore: RenderStore = {
+      ...store,
+      url: async (key) => `https://r2.example.test/${key}`,
+    };
+
+    const created = await createRenderJob(
+      { sql: h.sql, store: renderStore, mode: 'liveness' },
+      ADMIN_VIEWER,
+      { templateSlug: VIDEO_TEMPLATE, aspect: '9:16', photo: { bytes: png, mime: 'image/png' }, locale: 'ko' },
+    );
+    if (!created.ok) throw new Error(created.code);
+
+    const arkTasksCreated: Array<Record<string, unknown>> = [];
+    let done = false;
+    const ark: ArkClient = {
+      async createVideoTask(input) {
+        arkTasksCreated.push(input as unknown as Record<string, unknown>);
+        return { id: 'cgt-recipe-bgm' };
+      },
+      async getVideoTask(): Promise<ArkTask> {
+        return {
+          id: 'cgt-recipe-bgm',
+          model: 'seedance-2.0',
+          status: done ? 'succeeded' : 'running',
+          videoUrl: done ? 'https://ark.example.test/raw-recipe.mp4' : null,
+          error: null,
+          completionTokens: 900,
+          createdAt: '2026-09-10T00:00:00Z',
+          updatedAt: '2026-09-10T00:00:00Z',
+        };
+      },
+    };
+
+    const ppCalls: Array<{ audioUrl?: string | null }> = [];
+    const fakeRenderer: MediaRendererClient = {
+      async postProcess(input) {
+        ppCalls.push({ audioUrl: input.audioUrl });
+        return { bytes: PROCESSED_MP4_BYTES, mime: 'video/mp4', durationMs: 310, rendererUsed: 'cloud_run' };
+      },
+      async renderMotion() {
+        throw new Error('unused');
+      },
+    };
+
+    const deps: RenderPassDeps = {
+      sql: h.sql,
+      store: renderStore,
+      assets: fakeAssets(),
+      siteUrl: 'https://twings.test',
+      mode: 'liveness',
+      notifier: null,
+      mediaRenderer: fakeRenderer,
+      engines: {
+        ark,
+        fetch: async () =>
+          new Response(RAW_MP4_BYTES, { status: 200, headers: { 'Content-Type': 'video/mp4' } }),
+      },
+    };
+
+    await runRenderPass(deps, { jobId: created.id });
+    expect(arkTasksCreated).toHaveLength(1);
+    done = true;
+    const second = await runRenderPass(deps, { jobId: created.id });
+    expect(second).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(ppCalls).toHaveLength(1);
+    expect(ppCalls[0]!.audioUrl).toBe(`https://r2.example.test/${bgm.asset.storageKey}`);
+    expect(await renderStore.read(`${created.id}/result.mp4`)).toEqual(PROCESSED_MP4_BYTES);
   });
 });

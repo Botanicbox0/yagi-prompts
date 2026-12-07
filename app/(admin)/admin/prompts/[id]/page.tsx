@@ -36,10 +36,12 @@ import { KEYFRAMES_MAX, loadPromptKeyframesBySlug, splitKeyframes } from '@/lib/
 import { parsePromptMedia } from '@/lib/prompts/schemas';
 import { declaredPartKeysOfPrompt, partLabel } from '@/lib/template-director/parts-view';
 import { templateCardStyling, templateCompileSource } from '@/lib/template-director/compile-prompts';
-import { recipeSchemaReady } from '@/lib/recipes/repo';
+import { loadTemplateRecipe, recipeSchemaReady } from '@/lib/recipes/repo';
 import { TemplateStylingPanel } from '@/components/admin/template-styling-panel';
 import { FormatRevisionPanel } from '@/components/admin/format-revision-panel';
 import { TemplateCopilotSidebar } from '@/components/admin/template-copilot-sidebar';
+import { AdminTemplateStudio } from '@/components/admin/admin-template-studio';
+import { buildAdminStudioCopy } from '@/lib/admin/template-studio-copy';
 import { loadFormatRevisionView } from '@/lib/creator-platform/format-revision';
 import { OriginalPostPanel } from '@/components/admin/original-post-panel';
 import { loadOriginalPostView } from '@/lib/creator-platform/original-post';
@@ -133,12 +135,13 @@ export default async function AdminPromptItemPage({
   const row = sql === null ? null : await loadPromptById(sql, id);
   if (row === null) notFound();
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
-  const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked] = await Promise.all([
+  const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked, initialRecipe] = await Promise.all([
     sql === null ? null : loadPromptLook(sql, row.id),
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
     sql !== null && row.source === 'yagi' ? listCompanyMakers(sql).catch(() => []) : [],
     sql !== null && row.source === 'yagi' ? hasLinkedPlatformFormat(sql, row.id).catch(() => false) : false,
+    sql !== null ? loadTemplateRecipe(sql, row.id).catch(() => null) : null,
   ]);
   const [fixedReferences, reusableReferences] =
     sql !== null && referencesSchemaReady
@@ -148,6 +151,15 @@ export default async function AdminPromptItemPage({
         ])
       : [[], []];
   const refVideoSeconds = totalReferenceVideoSeconds(fixedReferences);
+  const initialStage = one(query, 'step') === 'media' ? ('media' as const) : ('workflow' as const);
+  const parsedMedia = parsePromptMedia(row.media);
+  const existingMedia = {
+    ...(parsedMedia.video ? { videoSrc: adminMediaPath(promptAdminRef(row.id, 'video')) } : {}),
+    ...(parsedMedia.poster ? { posterSrc: adminMediaPath(promptAdminRef(row.id, 'poster')) } : {}),
+    ...(parsedMedia.audio ? { audioSrc: adminMediaPath(promptAdminRef(row.id, 'audio')) } : {}),
+    ...(parsedMedia.posterFocus ? { posterFocus: parsedMedia.posterFocus } : {}),
+  };
+  const studioCopy = buildAdminStudioCopy(dict);
 
   const back = adminPromptPath(row.id);
   const banner = (
@@ -160,6 +172,39 @@ export default async function AdminPromptItemPage({
   );
 
   if (row.status === 'pending') {
+    if (row.source === 'yagi') {
+      return (
+        <AdminShell dict={a} locale={locale} active="prompts">
+          <Header row={row} dict={dict} locale={locale} />
+          {banner}
+          {one(query, 'err') === 'invalid' && <LockBlockRefusalNote detail={one(query, 'detail')} dict={dict} />}
+          {one(query, 'err') === 'invalid' && <PromptLengthRefusalNote detail={one(query, 'detail')} dict={dict} />}
+
+          <div data-prompt-workspace className="mt-4 flex flex-col gap-6">
+            <OpForm op="prompt.update" back={back} className="flex flex-col gap-4">
+              <input type="hidden" name="id" value={row.id} />
+              <AdminTemplateStudio
+                mode="edit"
+                initialStage={initialStage}
+                row={row}
+                initialRecipe={initialRecipe}
+                {...(look !== null ? { look } : {})}
+                magi2Open={personalMagi2Open()}
+                fixedReferences={fixedReferences}
+                reusableReferences={reusableReferences}
+                referencesSchemaReady={referencesSchemaReady}
+                initialPostProcessSpec={row.postProcessSpec ?? null}
+                postProcessSchemaReady={postProcessSchemaReady}
+                companyMakers={companyMakers}
+                companyMakerLocked={companyMakerLocked}
+                existingMedia={existingMedia}
+                copy={studioCopy}
+              />
+            </OpForm>
+          </div>
+        </AdminShell>
+      );
+    }
     return (
       <AdminShell dict={a} locale={locale} active="prompts">
         <Header row={row} dict={dict} locale={locale} />
@@ -237,35 +282,6 @@ export default async function AdminPromptItemPage({
             </OpForm>
           </div>
         </Panel>
-
-        {row.source === 'yagi' && (
-          <div data-prompt-workspace className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
-            <Panel title={a.publishedHeading}>
-              <OpForm op="prompt.update" back={back} className="flex flex-col gap-4">
-                <input type="hidden" name="id" value={row.id} />
-                <PromptFields
-                  row={row}
-                  dict={dict}
-                  {...(look !== null ? { look } : {})}
-                  magi2Open={personalMagi2Open()}
-                  fixedReferences={fixedReferences}
-                  reusableReferences={reusableReferences}
-                  referencesSchemaReady={referencesSchemaReady}
-                  initialPostProcessSpec={row.postProcessSpec ?? null}
-                  postProcessSchemaReady={postProcessSchemaReady}
-                  companyMakers={companyMakers}
-                  companyMakerLocked={companyMakerLocked}
-                />
-                <div>
-                  <button type="submit" className={BUTTON_PRIMARY}>
-                    {a.saveEdits}
-                  </button>
-                </div>
-              </OpForm>
-            </Panel>
-            <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
-          </div>
-        )}
       </AdminShell>
     );
   }
@@ -426,41 +442,73 @@ export default async function AdminPromptItemPage({
         </Panel>
       )}
 
-      <div data-prompt-workspace className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
-        <Panel title={row.status === 'archived' ? a.statusLabels.archived : a.publishedHeading}>
-          <OpForm
-            op="prompt.update"
-            back={back}
-            className="flex flex-col gap-4"
-            data-prompt-published={row.slug}
-          >
-            <input type="hidden" name="id" value={row.id} />
-            {/* §3.4.9, rule 3: a recipe template's styling is declared in its steps (the panel below), not in this text. */}
-            <PromptFields
-              row={row}
-              dict={dict}
-              {...(look !== null ? { look } : {})}
-              recipeTemplate={templateCompileSource({ promptText: row.promptText, ...stylingSource }).kind === 'recipe'}
-              magi2Open={personalMagi2Open()}
-              fixedReferences={fixedReferences}
-              reusableReferences={reusableReferences}
-              referencesSchemaReady={referencesSchemaReady}
-              initialPostProcessSpec={row.postProcessSpec ?? null}
-              postProcessSchemaReady={postProcessSchemaReady}
-              companyMakers={companyMakers}
-              companyMakerLocked={companyMakerLocked}
-            />
+      {row.source === 'yagi' && !companyMakerLocked ? (
+        <div data-prompt-workspace className="flex flex-col gap-6">
+          <Panel title={row.status === 'archived' ? a.statusLabels.archived : a.publishedHeading}>
+            <OpForm
+              op="prompt.update"
+              back={back}
+              className="flex flex-col gap-4"
+            >
+              <input type="hidden" name="id" value={row.id} />
+              <AdminTemplateStudio
+                mode="edit"
+                initialStage={initialStage}
+                row={row}
+                initialRecipe={initialRecipe}
+                {...(look !== null ? { look } : {})}
+                magi2Open={personalMagi2Open()}
+                fixedReferences={fixedReferences}
+                reusableReferences={reusableReferences}
+                referencesSchemaReady={referencesSchemaReady}
+                initialPostProcessSpec={row.postProcessSpec ?? null}
+                postProcessSchemaReady={postProcessSchemaReady}
+                companyMakers={companyMakers}
+                companyMakerLocked={companyMakerLocked}
+                existingMedia={existingMedia}
+                copy={studioCopy}
+              />
+            </OpForm>
+            {marksEditor}
+          </Panel>
+        </div>
+      ) : (
+        <div data-prompt-workspace className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_390px]">
+          <Panel title={row.status === 'archived' ? a.statusLabels.archived : a.publishedHeading}>
+            <OpForm
+              op="prompt.update"
+              back={back}
+              className="flex flex-col gap-4"
+              data-prompt-published={row.slug}
+            >
+              <input type="hidden" name="id" value={row.id} />
+              {/* §3.4.9, rule 3: a recipe template's styling is declared in its steps (the panel below), not in this text. */}
+              <PromptFields
+                row={row}
+                dict={dict}
+                {...(look !== null ? { look } : {})}
+                recipeTemplate={templateCompileSource({ promptText: row.promptText, ...stylingSource }).kind === 'recipe'}
+                magi2Open={personalMagi2Open()}
+                fixedReferences={fixedReferences}
+                reusableReferences={reusableReferences}
+                referencesSchemaReady={referencesSchemaReady}
+                initialPostProcessSpec={row.postProcessSpec ?? null}
+                postProcessSchemaReady={postProcessSchemaReady}
+                companyMakers={companyMakers}
+                companyMakerLocked={companyMakerLocked}
+              />
 
-            <div>
-              <button type="submit" className={BUTTON_PRIMARY}>
-                {a.saveEdits}
-              </button>
-            </div>
-          </OpForm>
-          {marksEditor}
-        </Panel>
-        <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
-      </div>
+              <div>
+                <button type="submit" className={BUTTON_PRIMARY}>
+                  {a.saveEdits}
+                </button>
+              </div>
+            </OpForm>
+            {marksEditor}
+          </Panel>
+          <TemplateCopilotSidebar labels={a.templateCopilot} reusableReferences={reusableReferences} />
+        </div>
+      )}
 
       {row.audience !== 'brand' && <TemplateStylingPanel op="prompt.declareStyling" row={row} source={stylingSource} dict={dict} back={back} />}
       {revisionView && (

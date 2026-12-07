@@ -8,6 +8,7 @@ import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import { fixedVideoReferenceUrls } from './template-references';
 import {
   STUDIO_REF_ASSET_ID_RE,
+  STUDIO_REF_AUDIO_MAX_SECONDS,
   STUDIO_REF_AV_MAX_BYTES,
   STUDIO_REF_IMAGE_MAX_BYTES,
   STUDIO_REF_ROLES,
@@ -240,12 +241,13 @@ export async function storeStudioReferenceBytes(
         : sniffed === 'audio/mp4'
           ? probeMp4DurationSeconds(input.bytes)
           : null;
+    const maxDur = kind === 'audio' ? STUDIO_REF_AUDIO_MAX_SECONDS : 60;
     const candidate =
       probed ??
       (typeof input.clientDurationSeconds === 'number' &&
       Number.isFinite(input.clientDurationSeconds) &&
       input.clientDurationSeconds > 0 &&
-      input.clientDurationSeconds <= 60
+      input.clientDurationSeconds <= maxDur
         ? input.clientDurationSeconds
         : null);
     if (candidate !== null) {
@@ -255,6 +257,13 @@ export async function storeStudioReferenceBytes(
           ok: false,
           code: 'too_long',
           detail: `video duration must be ${STUDIO_REF_VIDEO_MIN_SECONDS}–${STUDIO_REF_VIDEO_MAX_SECONDS}s`,
+        };
+      }
+      if (kind === 'audio' && durationSeconds > STUDIO_REF_AUDIO_MAX_SECONDS) {
+        return {
+          ok: false,
+          code: 'too_long',
+          detail: `audio duration must be <= ${STUDIO_REF_AUDIO_MAX_SECONDS}s`,
         };
       }
     }

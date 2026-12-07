@@ -615,10 +615,11 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
         [`${folder}/ast_${'c'.repeat(32)}.jpg`, sha],
       ),
     ).rejects.toThrow();
+    // 0222 widened `duration_seconds` cap from 60 to 120 seconds.
     await expect(
       db.query(
         `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, duration_seconds)
-         values ($1, 'video', 'motion', 'Too long', $2, 'video/mp4', 100, $3, 61.0)`,
+         values ($1, 'video', 'motion', 'Too long', $2, 'video/mp4', 100, $3, 121.0)`,
         [`ast_${'d'.repeat(32)}`, `${folder}/ast_${'d'.repeat(32)}.mp4`, sha],
       ),
     ).rejects.toThrow();
@@ -703,6 +704,63 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
     expect(glue).not.toMatch(/create\s+policy/i);
     for (const file of ['0216_core_admin_mcp_and_post_process.sql', '0217_glue_admin_mcp_and_post_process.sql']) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
+    }
+  });
+
+  it('0222/0223 — expanded studio reference caps (24 refs, 50 MB AV, 120s audio) & idempotent deny-all glue', async () => {
+    const db = await freshDb();
+    const audioId = `ast_${'f'.repeat(32)}`;
+    const promptId = '33333333-3333-4333-8333-333333333333';
+    await db.query(
+      `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, duration_seconds, reusable)
+       values ($1, 'audio', 'audio', 'Long BGM Track', $2, 'audio/mpeg', 52428800, $3, 120, true)`,
+      [audioId, `11111111-1111-4111-8111-111111111111/${audioId}.mp3`, 'd'.repeat(64)],
+    );
+    await expect(
+      db.query(
+        `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, duration_seconds, reusable)
+         values ($1, 'audio', 'audio', 'Over 120s BGM', $2, 'audio/mpeg', 1024, $3, 121, true)`,
+        [`ast_${'e'.repeat(32)}`, `11111111-1111-4111-8111-111111111111/ast_${'e'.repeat(32)}.mp3`, 'e'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into studio_reference_assets (id, kind, role, label, storage_key, mime, bytes, sha256, reusable)
+         values ($1, 'video', 'motion', 'Over 50MB Clip', $2, 'video/mp4', 52428801, $3, true)`,
+        [`ast_${'0'.repeat(32)}`, `11111111-1111-4111-8111-111111111111/ast_${'0'.repeat(32)}.mp4`, '0'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+    await db.query(
+      `insert into prompt_items (id, slug, source, status, models, title, prompt_text, text_visibility, medium)
+       values ($1, 'cap-24-check', 'yagi', 'pending', array['seedance-2.5'], 'Cap 24', 'prompt text ok', 'pro', 'video')`,
+      [promptId],
+    );
+    await db.query(
+      `insert into prompt_item_references (prompt_id, asset_id, position, slot_key, mode)
+       values ($1, $2, 24, '@Audio1', 'reference')`,
+      [promptId, audioId],
+    );
+    await expect(
+      db.query(
+        `insert into prompt_item_references (prompt_id, asset_id, position, slot_key, mode)
+         values ($1, $2, 25, '@Audio2', 'reference')`,
+        [promptId, audioId],
+      ),
+    ).rejects.toThrow();
+
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0222_core_admin_template_studio_v2.sql'), 'utf8'));
+    await db.close();
+
+    const glue = readFileSync(join(MIGRATIONS_DIR, '0223_glue_admin_template_studio_v2.sql'), 'utf8');
+    for (const table of ['studio_reference_assets', 'prompt_item_references', 'render_job_references']) {
+      expect(glue).toContain(`'${table}'`);
+    }
+    expect(glue).toContain('enable row level security');
+    expect(glue).toContain('force row level security');
+    expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
+    expect(glue).not.toMatch(/create\s+policy/i);
+    for (const file of ['0222_core_admin_template_studio_v2.sql', '0223_glue_admin_template_studio_v2.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });
