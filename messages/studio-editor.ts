@@ -83,6 +83,8 @@ export const studioEditorEn = {
       split: 'Split',
       trimStart: 'Cut off the start',
       trimEnd: 'Cut off the end',
+      trimSilence: 'Trim silence',
+      trimSilenceBusy: 'Trimming silence…',
     },
     clip: {
       length: 'Length',
@@ -249,6 +251,7 @@ export const studioEditorEn = {
       box: 'Boxed',
       bold: 'Bold',
       brand: 'Brand typeface and color',
+      kinetic: 'Word highlight',
       sample: 'Captions look like this',
     },
     position: { heading: 'Position', bottom: 'Bottom', center: 'Middle', top: 'Top' },
@@ -475,6 +478,9 @@ export const studioEditorEn = {
     lastCut: 'The film needs at least one cut.',
     full: 'A film can hold up to {max} cuts.',
     curveTooShort: 'The cut is too short for this shape. Make the cut longer, or pick a slower shape.',
+    silenceTrimmed: 'Removed {count} silent pauses ({seconds}s).',
+    silenceNone: 'No long silent pauses found to remove.',
+    silenceNoAudio: 'No spoken audio found in this film.',
   },
   /** The organization's own film (V1): only cutting is real; the rest says so plainly. */
   real: {
@@ -616,6 +622,8 @@ export const studioEditorKo: typeof studioEditorEn = {
       split: '나누기',
       trimStart: '앞부분 잘라내기',
       trimEnd: '뒷부분 잘라내기',
+      trimSilence: '무음 구간 정리',
+      trimSilenceBusy: '무음 정리 중…',
     },
     clip: {
       length: '길이',
@@ -782,6 +790,7 @@ export const studioEditorKo: typeof studioEditorEn = {
       box: '상자',
       bold: '굵게',
       brand: '브랜드 서체와 색',
+      kinetic: '단어 강조',
       sample: '자막은 이렇게 보입니다',
     },
     position: { heading: '위치', bottom: '아래', center: '가운데', top: '위' },
@@ -1013,6 +1022,9 @@ export const studioEditorKo: typeof studioEditorEn = {
     full: '한 영상에는 컷을 {max}개까지 넣을 수 있습니다.',
     // 대표 확인 대기 (Gemma 2패스, 2026-11-24)
     curveTooShort: '컷이 너무 짧아 이 모양을 넣을 수 없습니다. 컷을 늘리거나 더 느린 모양을 골라 주세요.',
+    silenceTrimmed: '무음 구간 {count}곳({seconds}초)을 정리했습니다.',
+    silenceNone: '정리할 긴 무음 구간이 없습니다.',
+    silenceNoAudio: '영상에서 분석할 소리를 찾지 못했습니다.',
   },
   real: {
     filmName: '{name} 영상',

@@ -157,6 +157,7 @@ import { measureSource } from './measure-fps';
 import { createServerProject, listServerProjects, saveServerProject } from './project-sync';
 import { loadShortcutPrefs, loadTracksPrefs, saveShortcutPrefs, saveTracksPrefs } from './shortcut-store';
 import { createSoundPreviewEngine, type SoundAnalysisSnapshot } from './sound-preview';
+import { applyKeepIntervalsToSequence, detectSilenceKeepIntervals, remapTitlesForKeepIntervals } from '@/lib/brand-studio/editor-v2/silence-cut';
 import { encodeMono16kWav, requestAutoTranscription } from './transcribe-client';
 import {
   DEFAULT_EDITOR_LAYOUT,
@@ -515,6 +516,7 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
   });
   const [soundBypass, setSoundBypass] = useState(false);
   const [transcribeError, setTranscribeError] = useState<string | null>(null);
+  const [silenceBusy, setSilenceBusy] = useState(false);
   const soundEngineRef = useRef<ReturnType<typeof createSoundPreviewEngine> | null>(null);
   const serverMetaRef = useRef<{
     projectId: string | null;
@@ -2022,6 +2024,19 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
         const { startSec: segStartSec, endSec: segEndSec, text } = seg;
         const start = Math.max(0, Math.min(curTotal - 1, Math.round(segStartSec * curFps)));
         const end = Math.max(start + 1, Math.min(curTotal, Math.round(segEndSec * curFps)));
+        const words =
+          Array.isArray(seg.words) && seg.words.length > 0
+            ? seg.words
+                .map((w) => {
+                  const { text: rawWordText, startSec: wStartSec, endSec: wEndSec } = w;
+                  const wt = rawWordText.trim().slice(0, 40);
+                  if (!wt) return null;
+                  const wStart = Math.max(start, Math.min(end - 1, Math.round(wStartSec * curFps)));
+                  const wEnd = Math.max(wStart + 1, Math.min(end, Math.round(wEndSec * curFps)));
+                  return { text: wt, start: wStart, end: wEnd };
+                })
+                .filter((w): w is { text: string; start: number; end: number } => Boolean(w))
+            : undefined;
         return {
           id: newId(`cap${i}`),
           text,
@@ -2029,6 +2044,7 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
           end,
           position: 'bottom',
           size: docRef.current.captionSettings.size ?? 'md',
+          ...(words && words.length > 0 ? { words } : {}),
         };
       });
       edit((current) => ({ ...current, captions: nextCaps }));
@@ -2073,6 +2089,82 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     },
     [isReal, soundAnalysis.speechRegions, fps, total, doc.captionSettings.size, edit, say, copy],
   );
+  const trimSilence = useCallback(async () => {
+    if (silenceBusy || isEditLocked()) return;
+    if (docRef.current.sequence.clips.length === 0) return;
+
+    if (!isReal) {
+      const result = applyKeepIntervalsToSequence(
+        docRef.current.sequence,
+        FIXTURE_SPEECH.map((region) => ({ fromSec: region.startSec, toSec: region.endSec })),
+        newId,
+      );
+      if (!result.ok) {
+        say(result.reason === 'clip_limit' ? cutLimitLine(copy) : copy.toast.silenceNone);
+        return;
+      }
+      const compactedTotal = Math.max(1, filmFrames(result.sequence));
+      if (result.inherit.length > 0) remember(result.inherit);
+      change((current) => {
+        const nextDoc = withSequence(current, result.sequence, result.inherit, {
+          linkage: effectiveOverlayLinkageRef.current,
+        });
+        return {
+          ...nextDoc,
+          titles: remapTitlesForKeepIntervals(current.titles, result.keepFrameIntervals, compactedTotal),
+        };
+      });
+      setSelection([]);
+      say(fill(copy.toast.silenceTrimmed, { count: result.pauseCount, seconds: (result.removedFrames / Math.max(1, result.sequence.fps)).toFixed(1) }));
+      return;
+    }
+
+    if (!soundEngineRef.current) {
+      say(copy.toast.silenceNoAudio);
+      return;
+    }
+
+    setSilenceBusy(true);
+    try {
+      const seqNow = docRef.current.sequence;
+      const mixed = await soundEngineRef.current.getMixedVoiceAudio(seqNow);
+      if (!mixed) {
+        say(copy.toast.silenceNoAudio);
+        return;
+      }
+      const wordHints = seqNow.captions.flatMap((c) =>
+        c.words && c.words.length > 0
+          ? c.words.map((w) => ({ fromSec: w.start / Math.max(1, seqNow.fps), toSec: w.end / Math.max(1, seqNow.fps) }))
+          : [],
+      );
+      const { keepIntervals } = detectSilenceKeepIntervals(mixed.channels, mixed.sampleRate, {
+        minSilenceSec: 0.45,
+        ...(wordHints.length > 0 ? { wordSpans: wordHints } : {}),
+      });
+      const result = applyKeepIntervalsToSequence(seqNow, keepIntervals, newId);
+      if (!result.ok) {
+        say(result.reason === 'clip_limit' ? cutLimitLine(copy) : copy.toast.silenceNone);
+        return;
+      }
+      if (seqNow.captions.length > 0) captionsTouchedRef.current = true;
+      const compactedTotal = Math.max(1, filmFrames(result.sequence));
+      if (result.inherit.length > 0) remember(result.inherit);
+      change((current) => {
+        const nextDoc = withSequence(current, result.sequence, result.inherit, {
+          linkage: effectiveOverlayLinkageRef.current,
+        });
+        return {
+          ...nextDoc,
+          titles: remapTitlesForKeepIntervals(current.titles, result.keepFrameIntervals, compactedTotal),
+        };
+      });
+      setSelection([]);
+      say(fill(copy.toast.silenceTrimmed, { count: result.pauseCount, seconds: (result.removedFrames / Math.max(1, result.sequence.fps)).toFixed(1) }));
+    } finally {
+      setSilenceBusy(false);
+    }
+  }, [silenceBusy, isReal, change, say, copy]);
+
   const addCaptionAtPlayhead = useCallback(
     (text?: string) => {
       if (isEditLocked()) return;
@@ -2582,6 +2674,8 @@ export function useEditor(copy: StudioEditorCopy, options: EditorOptions = {}) {
     setLoudnessTier,
     setMusic,
     transcribeError,
+    silenceBusy,
+    trimSilence,
     makeCaptions,
     makeAiCaptions,
     applyScriptPaste,

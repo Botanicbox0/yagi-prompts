@@ -283,6 +283,15 @@ export function captionsAt(sequence: FrameSequence, frame: number): ComposeCapti
     endSec: caption.end / sequence.fps,
     position: caption.position,
     size: caption.size,
+    ...(caption.words && caption.words.length > 0
+      ? {
+          words: caption.words.map((w) => ({
+            text: w.text,
+            startSec: w.start / sequence.fps,
+            endSec: w.end / sequence.fps,
+          })),
+        }
+      : {}),
   }));
 }
 

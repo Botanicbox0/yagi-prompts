@@ -322,7 +322,7 @@ describe('E-T Batch T1 — flag & C6 closed-switch parity', () => {
   it('C6: closed SSR markup (with and without nonce), pre-paint script, and studio-editor.ts stay byte-identical', async () => {
     const { EditorV2 } = await import('@/components/brand-studio/editor-v2/editor-v2');
     const studioEditorRaw = readFileSync(join(ROOT, 'messages/studio-editor.ts'), 'utf8');
-    expect(sha256(studioEditorRaw)).toBe('486bb378fba74a18302521b7dfc1fd5b94e362ce72419a71f4ac211449b84eea');
+    expect(sha256(studioEditorRaw)).toBe('12d0dd84851c2c46ff4942e9840d4ccc80286157aaf5badc05941668d89ef87c');
     expect(sha256(layoutPrepaintScript('bar'))).toBe('a1073f292f1e1d12350cadf12908959c7f78356cf742afdc3c6d92247695e0aa');
 
     const closedWithoutNonce = renderToStaticMarkup(
@@ -340,8 +340,8 @@ describe('E-T Batch T1 — flag & C6 closed-switch parity', () => {
     expect(closedWithNonce).not.toContain('data-editor-linkage');
     // SMALL: verify exact closed SSR hash parity against pinned baseline (only diff vs T1 is -24 bytes for `<kbd>S</kbd>` removal).
     expect({ sha256: sha256(closedWithoutNonce), length: closedWithoutNonce.length }).toEqual({
-      sha256: 'efe82eb974dc94bccd9d46530199c67ae63397eb3f569b08f98b6784b34cf6c3',
-      length: 13848,
+      sha256: 'c90557fe8758c3ff1cd8e1b3d2362c194bc8b3a0820cfef0318fb740d1b7393a',
+      length: 13954,
     });
     expect(closedWithoutNonce).not.toContain('<kbd>S</kbd>');
   });

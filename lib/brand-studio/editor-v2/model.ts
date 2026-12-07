@@ -94,7 +94,7 @@ export interface SpeechRegion {
   endSec: number;
 }
 
-export const CAPTION_STYLE_IDS = ['clean', 'box', 'bold', 'brand'] as const;
+export const CAPTION_STYLE_IDS = ['clean', 'box', 'bold', 'brand', 'kinetic'] as const;
 export type CaptionStyleId = (typeof CAPTION_STYLE_IDS)[number];
 export const SAFE_AREAS = ['none', 'reels', 'shorts', 'tiktok'] as const;
 export type SafeArea = (typeof SAFE_AREAS)[number];

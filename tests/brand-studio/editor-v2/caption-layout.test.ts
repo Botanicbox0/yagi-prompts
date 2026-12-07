@@ -4,6 +4,7 @@ import {
   alignScriptToSpeech,
   captionBottomPercent,
   drawStyledCaptions,
+  resolveCaptionWords,
   splitScriptLines,
 } from '@/lib/brand-studio/editor-v2/caption-layout';
 
@@ -83,5 +84,68 @@ describe('editor-v2 caption layout, SOTA safe zones & canvas parity renderer', (
     expect(strokeText).not.toHaveBeenCalled();
     expect(roundRect).toHaveBeenCalledTimes(1);
     expect(fakeCtx.fillStyle).toBe('#09090B');
+  });
+
+  it('resolves explicit STT word timings & proportional fallback, and paints kinetic #3875C5 active pills', () => {
+    const withWords = {
+      text: '글로벌 AI 플랫폼',
+      startSec: 1.0,
+      endSec: 4.0,
+      words: [
+        { text: '글로벌', startSec: 1.0, endSec: 1.9 },
+        { text: 'AI', startSec: 2.0, endSec: 2.8 },
+        { text: '플랫폼', startSec: 3.0, endSec: 4.0 },
+      ],
+    };
+    expect(resolveCaptionWords(withWords, 2.3).map((w) => [w.text, w.state])).toEqual([
+      ['글로벌', 'spoken'],
+      ['AI', 'active'],
+      ['플랫폼', 'upcoming'],
+    ]);
+
+    const proportional = resolveCaptionWords({ text: '오늘의 브랜드 무드', startSec: 0, endSec: 3.0 }, 2.7);
+    expect(proportional).toHaveLength(3);
+    expect(proportional.map((w) => w.state)).toEqual(['spoken', 'spoken', 'active']);
+
+    const strokeText = vi.fn();
+    const fillText = vi.fn();
+    const roundRect = vi.fn();
+    const fillStyles: unknown[] = [];
+    const fakeCtx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      fill: vi.fn(function (this: { fillStyle: unknown }) {
+        fillStyles.push(this.fillStyle);
+      }),
+      roundRect,
+      fillText,
+      strokeText,
+      measureText: (t: string) => ({ width: t.length * 16 }),
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      fillStyle: '',
+      shadowColor: '',
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+    } as unknown as CanvasRenderingContext2D;
+
+    drawStyledCaptions(
+      fakeCtx,
+      [{ id: 'c-kin', ...withWords, position: 'bottom', size: 'md' }],
+      { styleId: 'kinetic', safeArea: 'reels', lift: true, output: 'burn', size: 'md' },
+      1080,
+      1920,
+      2.3,
+    );
+
+    expect(strokeText).not.toHaveBeenCalled();
+    expect(roundRect).toHaveBeenCalledTimes(4); // 1 outer container + 3 word pills
+    expect(fillText).toHaveBeenCalledTimes(3);
+    expect(fillStyles).toContain('#3875C5');
+    expect(fillStyles).toContain('rgba(56, 117, 197, 0.28)');
+    expect(fillStyles).toContain('rgba(255, 255, 255, 0.06)');
   });
 });

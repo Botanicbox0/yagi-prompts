@@ -47,6 +47,50 @@ export interface MotionRenderSubtitleInput {
   size: 'sm' | 'md' | 'lg';
 }
 
+export interface MotionPresetCaptionWord {
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
+export interface KineticCaptionsMotionPreset {
+  kind: 'kinetic_captions';
+  kicker?: string;
+  lines: Array<{
+    text: string;
+    startSec: number;
+    endSec: number;
+    words?: MotionPresetCaptionWord[];
+  }>;
+}
+
+export interface StatCalloutMotionPreset {
+  kind: 'stat_callout';
+  eyebrow?: string;
+  headline?: string;
+  startSec?: number;
+  endSec?: number;
+  stats: Array<{
+    label: string;
+    value: number;
+    suffix?: string;
+    highlight?: boolean;
+  }>;
+}
+
+export interface BrandOutroMotionPreset {
+  kind: 'brand_outro';
+  title: string;
+  subtitle?: string;
+  startSec?: number;
+  endSec?: number;
+}
+
+export type MotionPresetSpec =
+  | KineticCaptionsMotionPreset
+  | StatCalloutMotionPreset
+  | BrandOutroMotionPreset;
+
 export interface MotionRenderRequest {
   requestId: string;
   aspect: '9:16' | '16:9' | '4:5' | '1:1';
@@ -58,7 +102,10 @@ export interface MotionRenderRequest {
   letterboxBlack?: boolean;
   audioLoudness?: 'keep' | 'reels_music_9lufs' | 'dialogue_14lufs';
   outputResolution?: '720p' | '1080p';
+  durationSec?: number;
   htmlComposition?: string | null;
+  animated?: boolean;
+  motionPreset?: MotionPresetSpec | null;
 }
 
 export interface MediaRenderResult {

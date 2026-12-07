@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ORG = '00000000-0000-4000-8000-0000000000aa';
 
@@ -117,7 +117,14 @@ describe('POST /api/brand-studio/editor-transcribe', () => {
     expect((await POST(buildAudioRequest({ organizationId: ORG }))).status).toBe(503);
   });
 
-  it('returns trimmed & clamped STT segments on success', async () => {
+  afterEach(() => {
+    delete process.env.STT_WORKER_URL;
+    delete process.env.STT_WORKER_SECRET;
+    vi.unstubAllGlobals();
+  });
+
+  it('returns trimmed & clamped STT segments on success without maxItems in Gemini schema', async () => {
+    mocks.callGeminiJson.mockClear();
     const res = await POST(buildAudioRequest({ organizationId: ORG }));
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -128,5 +135,75 @@ describe('POST /api/brand-studio/editor-transcribe', () => {
         { startSec: 3.1, endSec: 10, text: '클램프 테스트' },
       ],
     });
+    const callArg = (mocks.callGeminiJson.mock.calls as unknown[][]).at(-1)?.[2] as
+      | { schema?: { properties?: { segments?: Record<string, unknown> } } }
+      | undefined;
+    expect(callArg?.schema?.properties?.segments).toBeDefined();
+    expect(callArg?.schema?.properties?.segments).not.toHaveProperty('maxItems');
+  });
+
+  it('routes to Faster-Whisper STT worker with Bearer secret and returns word timings', async () => {
+    process.env.STT_WORKER_URL = 'https://stt.example.test';
+    process.env.STT_WORKER_SECRET = 'sec-worker-1234567890';
+    mocks.callGeminiJson.mockClear();
+
+    const fetchStub = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          segments: [
+            {
+              startSec: 0.1,
+              endSec: 2.0,
+              text: '빠른 자막',
+              words: [
+                { text: '빠른', startSec: 0.1, endSec: 0.9 },
+                { text: '자막', startSec: 1.0, endSec: 2.0 },
+              ],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchStub);
+
+    const res = await POST(buildAudioRequest({ organizationId: ORG }));
+    expect(res.status).toBe(200);
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    const [url, init] = (fetchStub.mock.calls as unknown[][])[0] as [string, RequestInit];
+    expect(url).toBe('https://stt.example.test/v1/transcribe');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sec-worker-1234567890');
+    expect(mocks.callGeminiJson).not.toHaveBeenCalled();
+
+    const body = await res.json();
+    expect(body).toEqual({
+      ok: true,
+      segments: [
+        {
+          startSec: 0.1,
+          endSec: 2.0,
+          text: '빠른 자막',
+          words: [
+            { text: '빠른', startSec: 0.1, endSec: 0.9 },
+            { text: '자막', startSec: 1.0, endSec: 2.0 },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('falls back gracefully to Gemini STT when STT worker returns HTTP 500', async () => {
+    process.env.STT_WORKER_URL = 'https://stt.example.test';
+    process.env.STT_WORKER_SECRET = 'sec-worker-1234567890';
+    mocks.callGeminiJson.mockClear();
+
+    const fetchStub = vi.fn(async () => new Response('worker error', { status: 500 }));
+    vi.stubGlobal('fetch', fetchStub);
+
+    const res = await POST(buildAudioRequest({ organizationId: ORG }));
+    expect(res.status).toBe(200);
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(mocks.callGeminiJson).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error ESM service module without declaration file
 import { buildMotionTimelineFfmpegArgs, targetDimensionsForAspect } from '../../services/media-renderer/render-ffmpeg.mjs';
+// @ts-expect-error ESM service module without declaration file
+import { MOTION_PRESET_IDS, buildMotionHtmlDocument, buildMotionPresetDocument } from '../../services/media-renderer/render-motion.mjs';
 
 describe('media-renderer FFmpeg timeline builder', () => {
   it('routes BGM directly without anullsrc amix attenuation when all clips are muted', () => {
@@ -51,5 +53,76 @@ describe('media-renderer FFmpeg timeline builder', () => {
     const filter = args[args.indexOf('-filter_complex') + 1]!;
     expect(filter).toContain('scale=1080:1920');
     expect(filter).toContain('amix=inputs=2');
+  });
+
+  it('buildMotionPresetDocument renders valid HyperFrames documents for all presets and escapes HTML', () => {
+    expect(MOTION_PRESET_IDS).toEqual(['kinetic_captions', 'stat_callout', 'brand_outro']);
+
+    const kineticDoc = buildMotionPresetDocument(
+      {
+        kind: 'kinetic_captions',
+        kicker: 'BRAND <script>',
+        lines: [{ startSec: 0.2, endSec: 2.5, text: '첫 문장 <script>alert(1)</script>' }],
+      },
+      { width: 1080, height: 1920, durationSec: 8 },
+    );
+    expect(kineticDoc).toContain('data-composition-id="twings-motion"');
+    expect(kineticDoc).toContain('data-start="0"');
+    expect(kineticDoc).toContain('font-size: 33px');
+    expect(kineticDoc).toContain('BRAND &lt;script&gt;');
+    expect(kineticDoc).toContain('\\u003cscript>alert(1)\\u003c/script>');
+
+    const statDoc = buildMotionPresetDocument(
+      {
+        kind: 'stat_callout',
+        eyebrow: 'GROWTH',
+        headline: 'Campaign impact',
+        stats: [{ label: 'Views', value: 200, suffix: '만+' }],
+      },
+      { width: 1080, height: 1920, durationSec: 6 },
+    );
+    expect(statDoc).toContain('p2-card');
+    expect(statDoc).toContain('endArray');
+    expect(statDoc).toContain('[200]');
+
+    const outroDoc = buildMotionPresetDocument(
+      {
+        kind: 'brand_outro',
+        title: 'TWINGS STUDIO',
+        subtitle: 'All in one',
+      },
+      { width: 1080, height: 1920, durationSec: 5 },
+    );
+    expect(outroDoc).toContain('stroke-dasharray="100 120"');
+    expect(outroDoc).toContain('TWINGS STUDIO');
+    expect(outroDoc).toContain('All in one');
+  });
+
+  it('buildMotionHtmlDocument passes full HTML documents through without wrapping .hf-safe', () => {
+    const fullDoc = '<!doctype html><html><body><div id="root">custom</div></body></html>';
+    expect(buildMotionHtmlDocument({ html: fullDoc, width: 1080, height: 1920 })).toBe(fullDoc);
+  });
+
+  it('buildMotionTimelineFfmpegArgs wires PNG frame-sequence overlays with eof_action=pass', () => {
+    const args = buildMotionTimelineFfmpegArgs({
+      clipEntries: [],
+      overlayEntries: [],
+      motionOverlayFramesPattern: '/tmp/frames/frame_%04d.png',
+      motionOverlayFps: 30,
+      durationSec: 4,
+      aspect: '9:16',
+      outputResolution: '1080p',
+      fps: 30,
+      outputPath: '/tmp/out-anim.mp4',
+    });
+
+    const rateIdx = args.indexOf('-framerate');
+    expect(rateIdx).toBeGreaterThan(-1);
+    expect(args[rateIdx + 1]).toBe('30');
+    expect(args[rateIdx + 2]).toBe('-i');
+    expect(args[rateIdx + 3]).toBe('/tmp/frames/frame_%04d.png');
+    const filter = args[args.indexOf('-filter_complex') + 1]!;
+    expect(filter).toContain('overlay=0:0:eof_action=pass');
+    expect(filter).not.toContain('overlay=0:0:shortest=1');
   });
 });

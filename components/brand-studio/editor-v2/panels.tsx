@@ -1010,6 +1010,9 @@ function CutPanel({ api }: { api: EditorApi }) {
           <button type="button" className={styles.fixBtn} onClick={api.splitAtPlayhead} disabled={cannotCut}>{c.quick.split}<KeyCaps api={api} action="split" /></button>
           <button type="button" className={styles.fixBtn} onClick={() => api.trimToPlayhead('start')} disabled={cannotCut}>{c.quick.trimStart}<KeyCaps api={api} action="trimStart" /></button>
           <button type="button" className={styles.fixBtn} onClick={() => api.trimToPlayhead('end')} disabled={cannotCut}>{c.quick.trimEnd}<KeyCaps api={api} action="trimEnd" /></button>
+          <button type="button" className={styles.fixBtn} onClick={() => void api.trimSilence()} disabled={cannotCut || api.silenceBusy} data-editor-trim-silence>
+            {api.silenceBusy ? c.quick.trimSilenceBusy : c.quick.trimSilence}
+          </button>
         </div>
       </Section>
       <details className={styles.fine} data-editor-keys>
@@ -1290,16 +1293,29 @@ function CaptionsPanel({ api }: { api: EditorApi }) {
       </Section>
       <Section title={c.style.heading}>
         <ul className={styles.styleGrid}>
-          {CAPTION_STYLE_IDS.map((id) => (
-            <li key={id}>
-              <button type="button" className={styles.styleTile} aria-pressed={settings.styleId === id} onClick={() => api.setCaptionSettings({ styleId: id })} data-editor-caption-style={id}>
-                <span style={poster ? { backgroundImage: `url(${poster})` } : undefined}>
-                  <em className={styles.caption} data-style={id} data-position="tile">{c.style.sample}</em>
-                </span>
-                <strong>{c.style[id]}</strong>
-              </button>
-            </li>
-          ))}
+          {CAPTION_STYLE_IDS.map((id) => {
+            const sampleWords = id === 'kinetic' ? c.style.sample.trim().split(/\s+/).filter(Boolean) : [];
+            return (
+              <li key={id}>
+                <button type="button" className={styles.styleTile} aria-pressed={settings.styleId === id} onClick={() => api.setCaptionSettings({ styleId: id })} data-editor-caption-style={id}>
+                  <span style={poster ? { backgroundImage: `url(${poster})` } : undefined}>
+                    {id === 'kinetic' && sampleWords.length > 0 ? (
+                      <em className={styles.caption} data-style={id} data-position="tile">
+                        {sampleWords.map((word, idx) => (
+                          <span key={idx} className={styles.kineticWord} data-state={idx === sampleWords.length - 1 ? 'active' : 'upcoming'}>
+                            {word}
+                          </span>
+                        ))}
+                      </em>
+                    ) : (
+                      <em className={styles.caption} data-style={id} data-position="tile">{c.style.sample}</em>
+                    )}
+                  </span>
+                  <strong>{c.style[id]}</strong>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </Section>
       <Section title={c.size.heading}>

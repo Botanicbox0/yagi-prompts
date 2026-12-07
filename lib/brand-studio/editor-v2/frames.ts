@@ -69,6 +69,12 @@ export interface FrameClip {
   muted: boolean;
 }
 
+export interface FrameCaptionWord {
+  text: string;
+  start: number;
+  end: number;
+}
+
 export interface FrameCaption {
   id: string;
   text: string;
@@ -78,6 +84,7 @@ export interface FrameCaption {
   end: number;
   position: CaptionPosition;
   size: CaptionSize;
+  words?: FrameCaptionWord[];
 }
 
 export interface FrameSequence {
@@ -495,7 +502,7 @@ export function addCaption(seq: FrameSequence, caption: FrameCaption): FrameSequ
 export function updateCaption(
   seq: FrameSequence,
   id: string,
-  change: Partial<Pick<FrameCaption, 'text' | 'position' | 'size' | 'start' | 'end'>>,
+  change: Partial<Pick<FrameCaption, 'text' | 'position' | 'size' | 'start' | 'end' | 'words'>>,
 ): FrameSequence {
   const target = seq.captions.find((caption) => caption.id === id);
   if (!target) return seq;
@@ -507,13 +514,24 @@ export function updateCaption(
     change.end === undefined
       ? Math.max(start + 1, target.end)
       : clamp(Math.round(change.end), start + 1, Math.max(start + 1, total));
-  const next = { ...target, ...change, text, start, end };
+  const textChanged = text !== target.text;
+  const nextWords = change.words !== undefined ? change.words : textChanged ? undefined : target.words;
+  const next: FrameCaption = {
+    ...target,
+    ...change,
+    text,
+    start,
+    end,
+    ...(nextWords && nextWords.length > 0 ? { words: nextWords } : {}),
+  };
+  if (!nextWords || nextWords.length === 0) delete next.words;
   if (
     next.text === target.text &&
     next.position === target.position &&
     next.size === target.size &&
     next.start === target.start &&
-    next.end === target.end
+    next.end === target.end &&
+    next.words === target.words
   ) {
     return seq;
   }

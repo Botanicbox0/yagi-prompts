@@ -7,9 +7,18 @@
  * - Shorts / TikTok right action rail: x <= 808 (right 25%) in lower/mid frame
  * - Zero `strokeText` on translucent fonts; solid crisp contrast fills
  */
-import type { CaptionSize, ComposeCaption } from '@/lib/brand-studio/compose/timeline';
+import type { CaptionSize, ComposeCaption, ComposeCaptionWord } from '@/lib/brand-studio/compose/timeline';
 import type { FrameCaption } from './frames';
 import type { CaptionSettings, SafeArea, SpeechRegion } from './model';
+
+export type KineticWordState = 'upcoming' | 'active' | 'spoken';
+
+export interface ResolvedCaptionWord {
+  text: string;
+  startSec: number;
+  endSec: number;
+  state: KineticWordState;
+}
 
 export interface SafeZoneMarginsPct {
   top: number;
@@ -147,8 +156,185 @@ export function captionBottomPercent(settings: Pick<CaptionSettings, 'safeArea' 
 }
 
 /**
- * Draws captions onto export canvas matching `preview.tsx` styles (`clean`, `box`, `bold`, `brand`),
- * honoring SOTA safe-zone horizontal margins and lift toggle.
+ * Resolves word-level timings (from STT words when available, or proportional character-weight
+ * split across `[startSec, endSec]` as a deterministic fallback) and classifies each word against `currentSec`.
+ */
+export function resolveCaptionWords(
+  caption: Pick<ComposeCaption, 'text' | 'startSec' | 'endSec' | 'words'>,
+  currentSec?: number,
+): ResolvedCaptionWord[] {
+  const { text: capText, startSec: rawCapStart, endSec: rawCapEnd, words: capWords } = caption;
+  const capFrom = Number.isFinite(rawCapStart) ? Math.max(0, rawCapStart) : 0;
+  const capTo = Number.isFinite(rawCapEnd) ? Math.max(capFrom + 0.05, rawCapEnd) : capFrom + 1;
+
+  let rawWords: Array<{ text: string; from: number; to: number }>;
+  if (Array.isArray(capWords) && capWords.length > 0) {
+    rawWords = capWords
+      .map((w) => {
+        const { text: rawWordText, startSec: rawWStart, endSec: rawWEnd } = w;
+        const text = rawWordText.trim();
+        if (!text) return null;
+        const from = clamp(Number.isFinite(rawWStart) ? rawWStart : capFrom, capFrom, Math.max(capFrom, capTo - 0.02));
+        const to = clamp(Number.isFinite(rawWEnd) ? rawWEnd : capTo, Math.min(capTo, from + 0.02), capTo);
+        return { text, from, to };
+      })
+      .filter((w): w is { text: string; from: number; to: number } => Boolean(w));
+  } else {
+    const tokens = capText.trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return [];
+    const weights = tokens.map((token) => Math.max(1, token.replace(/[.,!?;:'"()[\]]/g, '').length));
+    const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+    const totalDur = Math.max(0.05, capTo - capFrom);
+    let cursor = capFrom;
+    rawWords = tokens.map((token, idx) => {
+      const span = idx === tokens.length - 1 ? capTo - cursor : (totalDur * weights[idx]!) / totalWeight;
+      const from = cursor;
+      const to = idx === tokens.length - 1 ? capTo : Math.min(capTo, from + Math.max(0.02, span));
+      cursor = to;
+      return { text: token, from, to };
+    });
+  }
+
+  if (rawWords.length === 0) return [];
+  if (currentSec === undefined || !Number.isFinite(currentSec)) {
+    return rawWords.map((w, idx) => ({
+      text: w.text,
+      startSec: w.from,
+      endSec: w.to,
+      state: idx === 0 ? 'active' : 'upcoming',
+    }));
+  }
+
+  let activeIdx = rawWords.findIndex((w) => currentSec >= w.from && currentSec < w.to);
+  if (activeIdx === -1 && currentSec >= capFrom && currentSec < capTo) {
+    // Keep the most recently spoken word lightly held only if inside a tiny inter-word gap <= 0.12s;
+    // otherwise fall cleanly to spoken/upcoming without false highlights.
+    for (let i = rawWords.length - 1; i >= 0; i -= 1) {
+      const w = rawWords[i]!;
+      if (currentSec >= w.to && currentSec - w.to <= 0.12) {
+        const next = rawWords[i + 1];
+        if (!next || currentSec < next.from) {
+          activeIdx = i;
+          break;
+        }
+      }
+    }
+  }
+
+  return rawWords.map((w, idx) => ({
+    text: w.text,
+    startSec: w.from,
+    endSec: w.to,
+    state: idx === activeIdx ? 'active' : currentSec >= w.to ? 'spoken' : 'upcoming',
+  }));
+}
+
+function drawKineticCaption(
+  ctx: CanvasRenderingContext2D,
+  caption: ComposeCaption,
+  settings: CaptionSettings,
+  width: number,
+  height: number,
+  safeWidth: number,
+  centerX: number,
+  zone: SafeZoneMarginsPct | null,
+  isVertical: boolean,
+  currentSec?: number,
+): void {
+  const words = resolveCaptionWords(caption, currentSec);
+  if (words.length === 0) return;
+
+  const effSize = settings.size ?? caption.size;
+  const baseRatio = isVertical ? 0.028 : 0.042;
+  const sizeScale = effSize === 'lg' ? 1.18 : effSize === 'sm' ? 0.82 : 1;
+  const fontPx = Math.max(13, Math.round(height * baseRatio * sizeScale));
+
+  ctx.save();
+  ctx.font = `700 ${fontPx}px "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const pillPadX = Math.max(6, Math.round(fontPx * 0.42));
+  const pillPadY = Math.max(4, Math.round(fontPx * 0.24));
+  const pillGap = Math.max(4, Math.round(fontPx * 0.22));
+  const rowGap = Math.max(4, Math.round(fontPx * 0.26));
+  const outerPadX = Math.max(8, Math.round(fontPx * 0.52));
+  const outerPadY = Math.max(6, Math.round(fontPx * 0.42));
+  const pillH = Math.round(fontPx * 1.2) + pillPadY * 2;
+  const maxRowW = Math.max(96, safeWidth - outerPadX * 2);
+
+  type Pill = ResolvedCaptionWord & { pillW: number };
+  const pills: Pill[] = words.map((w) => ({
+    ...w,
+    pillW: Math.min(maxRowW, ctx.measureText(w.text).width + pillPadX * 2),
+  }));
+
+  const rows: Pill[][] = [];
+  let row: Pill[] = [];
+  let rowW = 0;
+  for (const pill of pills) {
+    const needed = row.length === 0 ? pill.pillW : rowW + pillGap + pill.pillW;
+    if (row.length > 0 && needed > maxRowW) {
+      rows.push(row);
+      row = [pill];
+      rowW = pill.pillW;
+    } else {
+      row.push(pill);
+      rowW = needed;
+    }
+  }
+  if (row.length > 0) rows.push(row);
+  const visibleRows = rows.slice(0, 3);
+
+  const rowWidths = visibleRows.map(
+    (r) => r.reduce((sum, p) => sum + p.pillW, 0) + Math.max(0, r.length - 1) * pillGap,
+  );
+  const widest = Math.max(...rowWidths, 0);
+  const boxW = Math.min(safeWidth, widest + outerPadX * 2);
+  const boxH = visibleRows.length * pillH + Math.max(0, visibleRows.length - 1) * rowGap + outerPadY * 2;
+  const boxX = centerX - boxW / 2;
+
+  const topPct = zone ? Math.max(8, zone.top + 1) : 8;
+  const bottomPct = captionBottomPercent(settings, isVertical);
+  const boxY =
+    caption.position === 'top'
+      ? Math.round(height * (topPct / 100))
+      : caption.position === 'center'
+        ? Math.round((height - boxH) / 2)
+        : Math.round(height - boxH - height * (bottomPct / 100));
+
+  ctx.fillStyle = 'rgba(11, 12, 14, 0.84)';
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxW, boxH, Math.round(fontPx * 0.5));
+  ctx.fill();
+
+  visibleRows.forEach((r, rowIdx) => {
+    const rw = rowWidths[rowIdx]!;
+    let cursorX = centerX - rw / 2;
+    const pillY = boxY + outerPadY + rowIdx * (pillH + rowGap);
+    for (const pill of r) {
+      ctx.fillStyle =
+        pill.state === 'active'
+          ? '#3875C5'
+          : pill.state === 'spoken'
+            ? 'rgba(56, 117, 197, 0.28)'
+            : 'rgba(255, 255, 255, 0.06)';
+      ctx.beginPath();
+      ctx.roundRect(cursorX, pillY, pill.pillW, pillH, Math.round(fontPx * 0.34));
+      ctx.fill();
+
+      ctx.fillStyle = pill.state === 'active' ? '#FFFFFF' : pill.state === 'spoken' ? '#F4F4F6' : '#D1D5DB';
+      ctx.fillText(pill.text, cursorX + pill.pillW / 2, pillY + pillH / 2);
+      cursorX += pill.pillW + pillGap;
+    }
+  });
+
+  ctx.restore();
+}
+
+/**
+ * Draws captions onto export canvas matching `preview.tsx` styles (`clean`, `box`, `bold`, `brand`, `kinetic`),
+ * honoring SOTA safe-zone horizontal margins, word-sync progress, and lift toggle.
  */
 export function drawStyledCaptions(
   ctx: CanvasRenderingContext2D,
@@ -156,6 +342,7 @@ export function drawStyledCaptions(
   settings: CaptionSettings,
   width: number,
   height: number,
+  currentSec?: number,
 ): void {
   if (captions.length === 0) return;
   const isVertical = height > width;
@@ -167,6 +354,21 @@ export function drawStyledCaptions(
 
   const sizeSetting = settings.size;
   for (const caption of captions) {
+    if (settings.styleId === 'kinetic') {
+      drawKineticCaption(
+        ctx,
+        caption,
+        { ...settings, size: sizeSetting ?? caption.size },
+        width,
+        height,
+        safeWidth,
+        centerX,
+        zone,
+        isVertical,
+        currentSec,
+      );
+      continue;
+    }
     const effSize = sizeSetting ?? caption.size;
     const baseRatio = isVertical ? 0.031 : 0.046;
     const sizeScale = effSize === 'lg' ? 1.2 : effSize === 'sm' ? 0.8 : 1;

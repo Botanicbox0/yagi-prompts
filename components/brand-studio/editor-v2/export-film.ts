@@ -1453,7 +1453,7 @@ async function videoPass(pass: VideoPass): Promise<{ samples: EncodedVideoSample
         drawImageOverlays(ctx, imageOverlaysAt(extras, entry.frame, anchor), overlayImages, width, height);
         if (burnCaptions) {
           const activeCaptions = captionsAt(sequence, entry.frame);
-          if (captionSettings) drawStyledCaptions(ctx, activeCaptions, captionSettings, width, height);
+          if (captionSettings) drawStyledCaptions(ctx, activeCaptions, captionSettings, width, height, entry.frame / fps);
           else drawCaptionsOverlay(ctx, activeCaptions, width, height);
         }
         const frame = new VideoFrame(canvas, { timestamp: timestampUs(entry.frame, fps), duration: frameDurationUs(entry.frame, fps) });

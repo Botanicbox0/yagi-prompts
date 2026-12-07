@@ -20,6 +20,7 @@ ENV PORT=8080
 WORKDIR /app
 COPY package.json ./
 COPY server.mjs render-ffmpeg.mjs render-motion.mjs ./
+COPY vendor ./vendor
 
 RUN groupadd -r twings && useradd -r -g twings -m twings \
   && chown -R twings:twings /app

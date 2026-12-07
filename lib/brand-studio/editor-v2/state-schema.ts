@@ -19,7 +19,7 @@ import type {
 
 const LOOK_IDS = ['brand', 'clear', 'warm', 'film', 'mono'] as const;
 const DUCK_LEVELS = ['light', 'medium', 'strong'] as const;
-const CAPTION_STYLE_IDS = ['clean', 'box', 'bold', 'brand'] as const;
+const CAPTION_STYLE_IDS = ['clean', 'box', 'bold', 'brand', 'kinetic'] as const;
 const SAFE_AREAS = ['none', 'reels', 'shorts', 'tiktok'] as const;
 const CAPTION_OUTPUTS = ['burn', 'file', 'both'] as const;
 const TITLE_PRESETS = ['big', 'lower', 'end'] as const;

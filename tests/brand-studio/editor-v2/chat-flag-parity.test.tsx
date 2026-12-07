@@ -28,13 +28,13 @@ const USER = '11111111-1111-4111-8111-111111111111';
  * - `pageSamplePropsNoCopy` / `pageRealPropsNoCopy`: closed page.tsx prop hashes at `5b0a84aa`
  */
 const STEP0 = {
-  studioEditorTs: { sha256: '486bb378fba74a18302521b7dfc1fd5b94e362ce72419a71f4ac211449b84eea', length: 39548 },
+  studioEditorTs: { sha256: '12d0dd84851c2c46ff4942e9840d4ccc80286157aaf5badc05941668d89ef87c', length: 40079 },
   prepaintScriptBar: { sha256: 'a1073f292f1e1d12350cadf12908959c7f78356cf742afdc3c6d92247695e0aa', length: 1971 },
   // Updated in E-T Fix Round 1 after removing bare `KeyS` from `EVERYDAY.split` (exact -24 bytes = 2 × `<kbd>S</kbd>` across all 4 surfaces).
-  sampleKo: { sha256: 'e870117f2021d664f2bfae0d923df91996a0cfe3c79360eacae6a2cea2059f9c', length: 42126 },
-  realKo: { sha256: '8fd005ea7411f3c985b6f7f84f36c126ce8d0d40edc9e10ddb9226d38dec1cfe', length: 14436 },
-  sampleEn: { sha256: '704e0bbe04b357e4c4497fa3a09de12a87f03028958fc66b34bda2a1c5fffc00', length: 43065 },
-  realEn: { sha256: 'cc5de30323113b84edf2486c67b58d57645acd0c0918fe61b0e5f121c1a2251d', length: 15055 },
+  sampleKo: { sha256: '664e8e5ae0e8aa9efc21d12112e6fab3564198c4b6d4288a552a907dfcdde52d', length: 42220 },
+  realKo: { sha256: '81572517a2695382b9803f7201ba8a7501c3e77b4c585d95032f6ada3c4d221f', length: 14542 },
+  sampleEn: { sha256: '9223f3ebdcb89657254554ecd00d4691069fbcf14a3f594f24e3f34a62274c4a', length: 43163 },
+  realEn: { sha256: '2d1d68adeb562ec9b4def27237b50f62b897ad54fa6b78eb62c257593033e3cc', length: 15165 },
   pageSamplePropsNoCopy: { sha256: '13635d4d52f27db308d83b021a9f1d99c9b5d0568b44570579e0cc13354898c9', length: 293 },
   pageRealPropsNoCopy: { sha256: 'dfe502af0c585d38f0869cb8838803ad067629b6ff984b9bb1fbba1496b66d16', length: 1798 },
 } as const;
