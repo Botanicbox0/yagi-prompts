@@ -1,5 +1,13 @@
 import { Resend } from 'resend';
-import type { EmailMessage, Mailer, MailerConfig, SendOutcome } from './mailer';
+import {
+  resendApiKeyFromEnv,
+  type EmailMessage,
+  type InboundEmailClient,
+  type InboundReceivedEmail,
+  type Mailer,
+  type MailerConfig,
+  type SendOutcome,
+} from './mailer';
 
 /**
  * The live half of the §3.5 boundary — the ONLY file that imports the `resend` SDK.
@@ -49,6 +57,16 @@ function classify(error: ResendErrorLike): SendOutcome {
   return { ok: false, retryable, error: `${name}: ${message}` };
 }
 
+export class InboundEmailFetchError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'InboundEmailFetchError';
+  }
+}
+
 export function createLiveMailer(config: MailerConfig): Mailer {
   const client = new Resend(config.apiKey);
 
@@ -58,6 +76,15 @@ export function createLiveMailer(config: MailerConfig): Mailer {
 
     async send(message: EmailMessage): Promise<SendOutcome> {
       try {
+        const mergedHeaders: Record<string, string> = {
+          ...(message.headers ?? {}),
+          ...(message.unsubscribeUrl
+            ? {
+                'List-Unsubscribe': `<${message.unsubscribeUrl}>`,
+                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+              }
+            : {}),
+        };
         const { data, error } = await client.emails.send(
           {
             from: config.from,
@@ -65,12 +92,8 @@ export function createLiveMailer(config: MailerConfig): Mailer {
             subject: message.subject,
             html: message.html,
             text: message.text,
-            // RFC 8058: the mail client renders its own unsubscribe control, and pressing it is
-            // a POST the signed GET link also honours (§3.5 "one-click unsubscribe"). A one-off
-            // invitation has no list to leave and carries no header.
-            ...(message.unsubscribeUrl
-              ? { headers: { 'List-Unsubscribe': `<${message.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
-              : {}),
+            ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+            ...(Object.keys(mergedHeaders).length > 0 ? { headers: mergedHeaders } : {}),
           },
           // resend@6 spreads request options into its `fetch` call, so the signal really aborts the
           // HTTP request even though its `PostOptions` type does not list it.
@@ -85,4 +108,47 @@ export function createLiveMailer(config: MailerConfig): Mailer {
       }
     },
   };
+}
+
+export function createLiveInboundEmailClient(apiKey: string): InboundEmailClient {
+  const client = new Resend(apiKey);
+  return {
+    async get(emailId: string): Promise<InboundReceivedEmail | null> {
+      let res;
+      try {
+        res = await client.emails.receiving.get(emailId);
+      } catch (err) {
+        throw new InboundEmailFetchError(`transport: ${String(err)}`, true);
+      }
+      if (res.error) {
+        const err = res.error as ResendErrorLike;
+        if (err.statusCode === 404 || err.name === 'not_found') return null;
+        const classified = classify(err);
+        throw new InboundEmailFetchError(
+          classified.ok ? 'unknown_error' : classified.error,
+          classified.ok ? false : classified.retryable,
+        );
+      }
+      const d = res.data;
+      if (!d) return null;
+      return {
+        id: d.id,
+        from: d.from,
+        to: d.to ?? [],
+        replyTo: d.reply_to ?? [],
+        receivedFor: d.received_for ?? [],
+        subject: d.subject ?? '',
+        text: d.text ?? null,
+        html: d.html ?? null,
+        headers: d.headers ?? null,
+        messageId: d.message_id ?? '',
+        createdAt: d.created_at ?? '',
+      };
+    },
+  };
+}
+
+export function inboundEmailClientFromEnv(env: NodeJS.ProcessEnv = process.env): InboundEmailClient | null {
+  const apiKey = resendApiKeyFromEnv(env);
+  return apiKey === null ? null : createLiveInboundEmailClient(apiKey);
 }

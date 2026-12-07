@@ -40,6 +40,28 @@ export interface EmailMessage {
    * mailer hands it to the HTTP request, so an aborted send never reports success.
    */
   signal?: AbortSignal;
+  /** Optional Reply-To address for threaded customer conversations (e.g. HMAC inbound token or studio inbox). */
+  replyTo?: string;
+  /** Optional custom SMTP headers (`In-Reply-To`, `References`, etc.). */
+  headers?: Record<string, string>;
+}
+
+export interface InboundReceivedEmail {
+  id: string;
+  from: string;
+  to: string[];
+  replyTo: string[];
+  receivedFor: string[];
+  subject: string;
+  text: string | null;
+  html: string | null;
+  headers: Record<string, string> | null;
+  messageId: string;
+  createdAt: string;
+}
+
+export interface InboundEmailClient {
+  get(emailId: string): Promise<InboundReceivedEmail | null>;
 }
 
 export type SendOutcome =
@@ -85,11 +107,16 @@ function filled(value: string | undefined, min = 12): value is string {
  * equivalent of the 503 the billing routes answer with — a deployment that is not wired up says so
  * and changes no state.
  */
-export function mailerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): MailerConfig | null {
+export function resendApiKeyFromEnv(env: NodeJS.ProcessEnv = process.env): string | null {
   const apiKey = env.RESEND_API_KEY;
+  return filled(apiKey) ? apiKey.trim() : null;
+}
+
+export function mailerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): MailerConfig | null {
+  const apiKey = resendApiKeyFromEnv(env);
   const from = env.NOTIFY_FROM_EMAIL;
-  if (!filled(apiKey) || !filled(from, 6) || !from.includes('@')) return null;
-  return { apiKey: apiKey.trim(), from: from.trim() };
+  if (apiKey === null || !filled(from, 6) || !from.includes('@')) return null;
+  return { apiKey, from: from.trim() };
 }
 
 export function isNotifyConfigured(env: NodeJS.ProcessEnv = process.env): boolean {

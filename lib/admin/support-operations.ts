@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { sendBrandSupport } from '@/lib/brands/workspace/service';
+import { notifyCustomerOfSupportReply } from '@/lib/inquiries/service';
 import { sendConsumerSupportReply } from '@/lib/support/concierge-service';
 import {
   boundErrorCode,
@@ -10,7 +11,7 @@ import {
   sendTeamNoticePayload,
   tableExists,
 } from '@/lib/brands/team-notice-outbox';
-import { adminUrl } from '@/lib/seo/site-url';
+import { adminUrl, siteUrl } from '@/lib/seo/site-url';
 import type { AdminOperation } from './operations';
 import { fail, ok, type AdminContext, type AdminOutcome } from './context';
 import * as f from './form';
@@ -237,6 +238,36 @@ const SupportReplySchema = z
  * Stores the studio reply in `brand_support_messages` or `consumer_support_messages`, and when
  * the notice was delivered via `bot` transport mirrors the reply into that Slack thread.
  */
+function scheduleMirrorAndCustomerNotify(
+  ctx: AdminContext,
+  mirrorTarget: Parameters<typeof mirrorAdminReplyToSlackThread>[1],
+  notifyTarget: { targetType: 'brand' | 'consumer'; targetId: string; body: string; requestId?: string },
+  options?: { env?: Record<string, string | undefined>; fetcher?: typeof fetch },
+): Promise<void> | void {
+  const task = async () => {
+    await mirrorAdminReplyToSlackThread(ctx.sql, mirrorTarget, options);
+    try {
+      await notifyCustomerOfSupportReply(
+        {
+          sql: ctx.sql,
+          mailer: ctx.mail?.mailer ?? null,
+          siteUrl: ctx.mail?.siteUrl ?? siteUrl(),
+          ...(options?.env ? { env: options.env } : {}),
+        },
+        ctx.viewer,
+        notifyTarget,
+      );
+    } catch {
+      // Customer email/push notification runs best-effort after durable support message save.
+    }
+  };
+  if (ctx.defer) {
+    ctx.defer(task);
+    return;
+  }
+  return task();
+}
+
 export async function runSupportReplyOperation(
   ctx: AdminContext,
   input: SupportReplyInput,
@@ -267,20 +298,22 @@ export async function runSupportReplyOperation(
               : 'invalid';
       return fail(code, res.code);
     }
-    const mirror = async () => {
-      await mirrorAdminReplyToSlackThread(
-        ctx.sql,
-        {
-          targetType: 'brand',
-          organizationId: input.organizationId,
-          deliveryId: input.deliveryId || undefined,
-          body: input.body,
-        },
-        options,
-      );
-    };
-    if (ctx.defer) ctx.defer(mirror);
-    else await mirror();
+    await scheduleMirrorAndCustomerNotify(
+      ctx,
+      {
+        targetType: 'brand',
+        organizationId: input.organizationId,
+        deliveryId: input.deliveryId || undefined,
+        body: input.body,
+      },
+      {
+        targetType: 'brand',
+        targetId: input.organizationId,
+        body: input.body,
+        requestId: input.requestId,
+      },
+      options,
+    );
     return ok('saved', { detail: 'replied' });
   }
 
@@ -295,20 +328,22 @@ export async function runSupportReplyOperation(
       res.code,
     );
   }
-  const mirror = async () => {
-    await mirrorAdminReplyToSlackThread(
-      ctx.sql,
-      {
-        targetType: 'consumer',
-        userId: input.userId,
-        deliveryId: input.deliveryId || undefined,
-        body: input.body,
-      },
-      options,
-    );
-  };
-  if (ctx.defer) ctx.defer(mirror);
-  else await mirror();
+  await scheduleMirrorAndCustomerNotify(
+    ctx,
+    {
+      targetType: 'consumer',
+      userId: input.userId,
+      deliveryId: input.deliveryId || undefined,
+      body: input.body,
+    },
+    {
+      targetType: 'consumer',
+      targetId: input.userId,
+      body: input.body,
+      requestId: input.requestId,
+    },
+    options,
+  );
   return ok('saved', { detail: 'replied' });
 }
 

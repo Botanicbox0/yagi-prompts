@@ -15,6 +15,7 @@ export const TEAM_NOTICE_KINDS = [
   'allowance_request',
   'plan_request',
   'ops_alert',
+  'inquiry_reply',
 ] as const;
 
 export type TeamNoticeKind = (typeof TEAM_NOTICE_KINDS)[number];
@@ -40,6 +41,7 @@ export const TEAM_NOTICE_KIND_LABELS: Record<TeamNoticeKind, string> = {
   allowance_request: '스튜디오 한도 요청',
   plan_request: 'B2B 플랜 요청',
   ops_alert: '운영 경보',
+  inquiry_reply: '고객 이메일 회신',
 };
 
 const BILLING_PLAN_QUESTION_LABEL = 'B2B 플랜 문의';
@@ -219,6 +221,9 @@ export function formatTeamNoticeSlackText(input: {
     lines.push(`• *문의 번호:* \`#${slackSafe(ref)}\` (${who})`);
   } else if (input.kind === 'ops_alert') {
     lines.push('• *유형:* 시스템 운영 경보');
+  } else if (input.kind === 'inquiry_reply') {
+    const who = slackSafe(flatLine(input.actorDisplayName || '고객', 80));
+    lines.push(`• *회신 발신:* ${who}`);
   } else {
     const who = slackSafe(flatLine(input.actorDisplayName || '브랜드 담당자', 80));
     lines.push(`• *작성자:* ${who}`);
@@ -267,10 +272,10 @@ export interface EnqueueTeamNoticeResult {
 }
 
 /**
- * Checks whether `team_notice_deliveries` exists and permits `kind = 'ops_alert'` (0180 applied).
- * Returns false quietly on pre-0178 or pre-0180 schemas so alert callers can skip without throwing.
+ * Checks whether `team_notice_deliveries` exists and permits `kind` (0180/0222 deploy-order safety).
+ * Returns false quietly on older schemas so callers can skip or fall back without throwing.
  */
-export async function opsAlertKindAllowed(sql: SqlRunner): Promise<boolean> {
+async function teamNoticeKindAllowed(sql: SqlRunner, kind: TeamNoticeKind): Promise<boolean> {
   if (!(await tableExists(sql, 'team_notice_deliveries'))) return false;
   try {
     const { rows } = await sql.query<{ def: string }>(
@@ -287,10 +292,18 @@ export async function opsAlertKindAllowed(sql: SqlRunner): Promise<boolean> {
           )`,
     );
     if (rows.length === 0) return true;
-    return rows.every((row) => String(row.def ?? '').includes("'ops_alert'"));
+    return rows.every((row) => String(row.def ?? '').includes(`'${kind}'`));
   } catch {
     return false;
   }
+}
+
+export function opsAlertKindAllowed(sql: SqlRunner): Promise<boolean> {
+  return teamNoticeKindAllowed(sql, 'ops_alert');
+}
+
+export function inquiryReplyKindAllowed(sql: SqlRunner): Promise<boolean> {
+  return teamNoticeKindAllowed(sql, 'inquiry_reply');
 }
 
 /**

@@ -2232,6 +2232,10 @@ async function main(): Promise<void> {
   expectEqual('brand production refuses anonymous status', (await get('/api/brand-production/00000000-0000-4000-8000-000000000000')).status, 404);
   expectEqual('brand production refuses anonymous output', (await get('/api/brand-production/00000000-0000-4000-8000-000000000000/media')).status, 404);
 
+  const inboundWebhook = await postJson('/api/inbound/email', { type: 'email.received', data: { email_id: 'probe' } });
+  expectOneOf('inbound email webhook refuses unsigned or unconfigured requests', inboundWebhook.status, [401, 404]);
+  expectPresent('inbound email webhook is private', inboundWebhook.cacheControl ?? '', 'no-store');
+
   // --- docs/TEMPLATES-IA.md §8: the render queue --------------------------
   await sweepRenders();
 
