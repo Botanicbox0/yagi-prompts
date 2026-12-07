@@ -8,12 +8,13 @@ import { getCampaignCatalog } from '@/lib/campaigns/public-catalog';
 import { campaignApplyPath, campaignsHref } from '@/lib/campaigns/links';
 import { acceptsApplications } from '@/lib/campaigns/state';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
-import { promptHref, templateHref } from '@/lib/prompts/links';
+import { templateHref } from '@/lib/prompts/links';
 import { RENDER_PIPELINE_PUBLIC } from '@/lib/flags';
 import { campaignMetadata, unresolvedCampaignMetadata } from '@/lib/seo/campaign-metadata';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { Markdown } from '@/components/playbook/markdown';
 import { CampaignSteps } from '@/components/campaigns/rails';
+import { CampaignReelPreview } from '@/components/campaigns/reel-preview';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FaqSection } from '@/lib/seo/faq-section';
@@ -23,8 +24,7 @@ import { campaignServiceStructuredData } from '@/lib/seo/structured-data';
 
 /**
  * `/[locale]/campaigns/[slug]` — docs/CAMPAIGNS.md §6, the detail: brief, the format's example
- * film, the payout rule as a sentence, the posting requirements, the timeline, and one door —
- * "apply", which is the login-gated (app) route.
+ * film, posting requirements, timeline, and one primary door ("apply").
  */
 export const revalidate = 3600;
 
@@ -96,75 +96,71 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
       />
 
       <main id="main" data-section data-theme="light" className="section">
-        <div className="audience-shell pt-24 pb-20 lg:pt-32 lg:pb-28">
+        <div className="audience-shell pt-24 pb-20 lg:pt-30 lg:pb-28">
           <a
             href={campaignsHref(locale)}
-            className="inline-flex min-h-11 items-center text-sm font-medium text-[#52525B] transition-colors hover:text-[#09090B]"
+            className="inline-flex min-h-11 items-center text-[13px] font-medium text-[#52525B] transition-colors duration-[160ms] hover:text-[#09090B]"
           >
             ← {c.eyebrow}
           </a>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+          <p className="mt-4 flex flex-wrap items-center gap-x-2 text-[13px] tabular-nums text-[#71717A]">
             <span
               data-status-chip={campaign.status}
-              className={
-                open
-                  ? 'rounded-full bg-[#FFE0F1] px-3 py-1 font-semibold text-[#09090B]'
-                  : 'rounded-full bg-[#F4F4F5] px-3 py-1 font-medium text-[#52525B]'
-              }
+              className={open ? 'font-semibold text-[#CC1573]' : 'font-semibold text-[#09090B]'}
             >
               {labels.status[campaign.status]}
             </span>
-            <span className="rounded-full border border-[#09090B]/[0.08] bg-white px-3 py-1 font-medium text-[#09090B]">
-              {labels.hostedBy} · {campaign.hostName}
-            </span>
-            <span className="rounded-full bg-[#F4F4F5] px-3 py-1 font-medium text-[#52525B]">
-              {labels.hostKind[campaign.hostKind]}
-            </span>
-          </div>
+            <span aria-hidden="true">·</span>
+            <span className="font-medium text-[#09090B]">{campaign.hostName}</span>
+            <span aria-hidden="true">·</span>
+            <span>{labels.hostKind[campaign.hostKind]}</span>
+          </p>
 
-          <h1 className="audience-title mt-5 max-w-3xl whitespace-pre-line text-[#09090B]">
+          <h1 className="audience-title mt-3 max-w-3xl whitespace-pre-line text-[#09090B]">
             {title}
           </h1>
-          <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#52525B]">{summary}</p>
+          <p className="mt-4 max-w-[58ch] text-[15px] leading-[1.55] text-[#52525B]">{summary}</p>
 
-          <div data-campaign-facts className="mt-8 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-[16px] bg-[#F4F4F5] p-5">
-              <p className="text-xs font-medium text-[#71717A]">{c.slotsLabel}</p>
-              <p className="mt-2 text-xl font-semibold tracking-[-0.02em] tabular-nums text-[#09090B]">
+          <dl data-campaign-facts className="mt-8 grid gap-6 border-y border-[#09090B]/[0.08] py-5 sm:grid-cols-3">
+            <div>
+              <dt className="text-[13px] font-medium text-[#71717A]">{c.slotsLabel}</dt>
+              <dd className="mt-1.5 text-[15px] font-semibold tabular-nums text-[#09090B]">
                 {interpolate(labels.slotsLine, { left: String(slotsLeft), slots: String(campaign.slots) })}
-              </p>
+              </dd>
             </div>
-            <div className="rounded-[16px] bg-[#F4F4F5] p-5">
-              <p className="text-xs font-medium text-[#71717A]">{c.timelineHeading}</p>
-              <p className="mt-2 text-sm font-medium tabular-nums text-[#09090B]">
+            <div>
+              <dt className="text-[13px] font-medium text-[#71717A]">{c.timelineHeading}</dt>
+              <dd className="mt-1.5 text-[15px] font-medium tabular-nums text-[#09090B]">
                 {closeDate ? interpolate(labels.applyBy, { date: closeDate }) : '—'}
-              </p>
-              <p className="mt-1 text-sm tabular-nums text-[#52525B]">
-                {postDate ? interpolate(labels.postBy, { date: postDate }) : '—'}
-              </p>
+              </dd>
+              {postDate ? (
+                <dd className="mt-0.5 text-[13px] tabular-nums text-[#52525B]">
+                  {interpolate(labels.postBy, { date: postDate })}
+                </dd>
+              ) : null}
             </div>
-            <div className="rounded-[16px] bg-[#F4F4F5] p-5">
-              <p className="text-xs font-medium text-[#71717A]">{c.reqPlatforms}</p>
-              <p className="mt-2 text-sm font-medium text-[#09090B]">
+            <div>
+              <dt className="text-[13px] font-medium text-[#71717A]">{c.reqPlatforms}</dt>
+              <dd className="mt-1.5 text-[15px] font-medium text-[#09090B]">
                 {campaign.platforms.map((p) => labels.platform[p]).join(' · ')} · {labels.deliverable[campaign.deliverable]}
-              </p>
+              </dd>
             </div>
-          </div>
+          </dl>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-8">
             {open && slotsLeft > 0 ? (
               <a
                 href={campaignApplyPath(campaign.slug)}
                 data-campaign-apply
-                className="audience-button text-sm"
+                className="audience-button text-[15px]"
               >
                 {labels.applyCta}
               </a>
             ) : (
               <span
                 data-campaign-apply="closed"
-                className="inline-flex min-h-11 items-center rounded-full border border-[#09090B]/[0.08] bg-[#F4F4F5] px-5 py-2.5 text-sm font-medium text-[#71717A]"
+                className="inline-flex min-h-11 items-center rounded-full bg-[#F4F4F5] px-5 py-2.5 text-[15px] font-medium text-[#71717A]"
               >
                 {slotsLeft === 0 && open ? c.slotsFullNotice : labels.applyClosed}
               </span>
@@ -172,56 +168,50 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
           </div>
 
           {style && (
-            <section data-campaign-format className="mt-14 border-t border-[#09090B]/[0.08] pt-12">
-              <h2 className="audience-heading text-[#09090B]">{c.formatHeading}</h2>
-              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#52525B] sm:text-base">
+            <section data-campaign-format className="mt-16 border-t border-[#09090B]/[0.08] pt-12">
+              <h2 className="text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B]">
+                {c.formatHeading}
+              </h2>
+              <p className="mt-2.5 max-w-[58ch] text-[15px] leading-[1.55] text-[#52525B]">
                 {RENDER_PIPELINE_PUBLIC ? c.formatBody : c.formatBodyClosed}
               </p>
-              <div className="mt-6 grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start">
+              <div className="mt-8 grid items-center gap-8 lg:grid-cols-12 lg:gap-10">
                 <div
-                  className={`w-full overflow-hidden rounded-[20px] border border-[#09090B]/[0.08] bg-[#F4F4F5] ${
-                    isPortraitFormat ? 'max-w-[320px]' : 'max-w-[560px]'
+                  className={`w-full overflow-hidden rounded-[16px] bg-[#F4F4F5] ${
+                    isPortraitFormat ? 'lg:col-span-5 lg:max-w-[360px]' : 'lg:col-span-7'
                   }`}
                   style={{ aspectRatio: formatRatio }}
                 >
                   {style.video ? (
-                    <video
-                      src={style.video.src}
-                      {...(style.poster ? { poster: style.poster.src } : {})}
-                      controls
-                      muted
-                      loop
-                      playsInline
-                      preload="metadata"
-                      className="h-full w-full object-cover"
+                    <CampaignReelPreview
+                      videoSrc={style.video.src}
+                      posterSrc={style.poster?.src ?? ''}
+                      title={localize({ en: style.title, ko: style.titleKo ?? style.title }, locale)}
+                      ratio={formatRatio}
+                      autoPlay
+                      className="rounded-[16px]"
                     />
                   ) : style.poster ? (
                     // eslint-disable-next-line @next/next/no-img-element -- public bucket object
                     <img
                       src={style.poster.src}
                       alt={localize({ en: style.title, ko: style.titleKo ?? style.title }, locale)}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover object-[50%_20%]"
                     />
                   ) : null}
                 </div>
-                <div className="rounded-[20px] border border-[#09090B]/[0.08] bg-white p-6">
-                  <p className="text-xs font-medium text-[#71717A]">{c.seeStyle}</p>
-                  <p className="audience-subheading mt-2 text-xl text-[#09090B]">
+                <div className={isPortraitFormat ? 'lg:col-span-7' : 'lg:col-span-5'}>
+                  <p className="text-[13px] font-medium text-[#71717A]">{c.seeStyle}</p>
+                  <p className="mt-2 text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B]">
                     {locale === 'ko' && style.titleKo ? style.titleKo : style.title}
                   </p>
-                  <div className="mt-6 flex flex-wrap gap-3">
+                  <div className="mt-6">
                     <a
                       href={`${templateHref(locale, style.slug)}#make`}
                       data-campaign-make
-                      className="audience-button-quiet text-sm"
+                      className="audience-button-quiet text-[15px]"
                     >
                       {RENDER_PIPELINE_PUBLIC ? c.makeItCta : c.makeItCtaClosed}
-                    </a>
-                    <a
-                      href={promptHref(locale, style.slug)}
-                      className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
-                    >
-                      {dict.studio.seePrompt}
                     </a>
                   </div>
                 </div>
@@ -230,41 +220,45 @@ export default async function CampaignDetailPage({ params }: RouteParams) {
           )}
 
           {brief && (
-            <section data-campaign-brief className="mt-14 border-t border-[#09090B]/[0.08] pt-12">
-              <h2 className="audience-heading text-[#09090B]">{c.briefHeading}</h2>
-              <article className="mt-5 max-w-2xl text-sm leading-relaxed text-[#52525B] sm:text-base">
+            <section data-campaign-brief className="mt-16 border-t border-[#09090B]/[0.08] pt-12">
+              <h2 className="text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B]">
+                {c.briefHeading}
+              </h2>
+              <article className="mt-5 max-w-[60ch] text-[15px] leading-[1.55] text-[#52525B]">
                 <Markdown source={brief} />
               </article>
             </section>
           )}
 
-          <section data-campaign-requirements className="mt-14 border-t border-[#09090B]/[0.08] pt-12">
-            <h2 className="audience-heading text-[#09090B]">{c.requirementsHeading}</h2>
-            <dl className="mt-6 grid max-w-2xl gap-3 sm:grid-cols-2">
+          <section data-campaign-requirements className="mt-16 border-t border-[#09090B]/[0.08] pt-12">
+            <h2 className="text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B]">
+              {c.requirementsHeading}
+            </h2>
+            <dl className="mt-8 grid max-w-3xl gap-x-10 gap-y-6 sm:grid-cols-2">
               {campaign.requirements.disclosure && (
-                <div className="rounded-[16px] bg-[#F4F4F5] p-4">
-                  <dt className="text-xs font-medium text-[#71717A]">{c.reqDisclosureLabel}</dt>
-                  <dd className="mt-1.5 text-sm font-semibold text-[#09090B]">{c.reqDisclosure}</dd>
+                <div className="border-t border-[#09090B]/15 pt-4">
+                  <dt className="text-[13px] font-medium text-[#71717A]">{c.reqDisclosureLabel}</dt>
+                  <dd className="mt-1.5 text-[15px] font-semibold text-[#09090B]">{c.reqDisclosure}</dd>
                 </div>
               )}
-              <div className="rounded-[16px] bg-[#F4F4F5] p-4">
-                <dt className="text-xs font-medium text-[#71717A]">{c.reqPlatforms}</dt>
-                <dd className="mt-1.5 text-sm font-medium text-[#09090B]">
+              <div className="border-t border-[#09090B]/15 pt-4">
+                <dt className="text-[13px] font-medium text-[#71717A]">{c.reqPlatforms}</dt>
+                <dd className="mt-1.5 text-[15px] font-medium text-[#09090B]">
                   {campaign.platforms.map((p) => labels.platform[p]).join(', ')}
                 </dd>
               </div>
               {campaign.requirements.hashtags.length > 0 && (
-                <div className="rounded-[16px] bg-[#F4F4F5] p-4">
-                  <dt className="text-xs font-medium text-[#71717A]">{c.reqHashtags}</dt>
-                  <dd className="mt-1.5 text-sm font-medium text-[#09090B]">
+                <div className="border-t border-[#09090B]/15 pt-4">
+                  <dt className="text-[13px] font-medium text-[#71717A]">{c.reqHashtags}</dt>
+                  <dd className="mt-1.5 text-[15px] font-medium text-[#09090B]">
                     {campaign.requirements.hashtags.map((tag) => `#${tag}`).join(' ')}
                   </dd>
                 </div>
               )}
               {campaign.requirements.mentions.length > 0 && (
-                <div className="rounded-[16px] bg-[#F4F4F5] p-4">
-                  <dt className="text-xs font-medium text-[#71717A]">{c.reqMentions}</dt>
-                  <dd className="mt-1.5 text-sm font-medium text-[#09090B]">
+                <div className="border-t border-[#09090B]/15 pt-4">
+                  <dt className="text-[13px] font-medium text-[#71717A]">{c.reqMentions}</dt>
+                  <dd className="mt-1.5 text-[15px] font-medium text-[#09090B]">
                     {campaign.requirements.mentions.map((m) => `@${m}`).join(' ')}
                   </dd>
                 </div>

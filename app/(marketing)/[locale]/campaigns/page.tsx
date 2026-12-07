@@ -10,7 +10,7 @@ import { CampaignRail, CampaignSteps, CampaignsEmptyState } from '@/components/c
 import { CampaignHeroShowcase, CreatorCampaignHub } from '@/components/campaigns/creator-campaign-hub';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { brandsHref } from '@/lib/campaigns/links';
-import { OPEN_CAMPAIGNS_PATH, influencersOpen } from '@/lib/influencers/rules';
+import { influencersOpen } from '@/lib/influencers/rules';
 import { FaqSection } from '@/lib/seo/faq-section';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 
@@ -41,7 +41,7 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
   const labels = campaignLabels(dict);
   const styles = new Map([...prompts.yagi, ...prompts.community].map((card) => [card.slug, card]));
   const now = Date.now();
-  const heroPrimaryHref = catalog.totals.live > 0 ? '#creators' : OPEN_CAMPAIGNS_PATH;
+  const hasLive = catalog.totals.live > 0;
   const influencersReady = influencersOpen();
 
   return (
@@ -49,58 +49,37 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
       <MarketingNav locale={locale} dict={dict} rest="/campaigns" />
       <main id="main" data-campaigns>
         <section data-section data-theme="light" className="section">
-          <div className="audience-shell pt-24 pb-16 lg:pt-32 lg:pb-24">
-            {/* 1. Hero: 3-second value proposition + real 9:16 brand campaign reels */}
-            <header
-              data-campaigns-hero
-              className="grid items-center gap-10 lg:grid-cols-[1.06fr_0.94fr] lg:gap-12"
-            >
-              <div className="min-w-0">
-                <p className="audience-eyebrow text-[#52525B]">{hub.heroEyebrow}</p>
-                <h1 className="audience-title mt-3 whitespace-pre-line text-[#09090B]">
-                  {hub.heroTitle}
-                </h1>
-                <p className="mt-4 max-w-xl text-base leading-relaxed text-[#52525B]">
-                  {hub.heroBody}
-                </p>
+          <div className="audience-shell pt-24 pb-16 lg:pt-30 lg:pb-24">
+            {/* 1. Wide editorial masthead: zero eyebrow, concise copy, single primary pink CTA */}
+            <header data-campaigns-hero className="max-w-4xl">
+              <h1 className="audience-title whitespace-pre-line text-[#09090B]">
+                {hub.heroTitle}
+              </h1>
+              <p className="mt-4 max-w-[54ch] text-[15px] leading-[1.55] text-[#52525B]">
+                {hub.heroBody}
+              </p>
 
-                <div className="mt-7 flex flex-wrap items-center gap-3">
-                  <a href={heroPrimaryHref} className="audience-button text-sm">
-                    {hub.heroPrimaryCta}
-                  </a>
-                  <a
-                    href="/campaigns/mine"
-                    data-my-campaigns
-                    className="audience-button-quiet text-sm"
-                  >
-                    {hub.heroSecondaryCta}
-                  </a>
-                </div>
-
-                <ul
-                  className="mt-7 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-medium text-[#52525B] tabular-nums"
-                  aria-label={hub.heroEyebrow}
-                >
-                  <li>{hub.heroChips.selfie}</li>
-                  <li aria-hidden="true" className="text-[#71717A]">·</li>
-                  <li>{hub.heroChips.channel}</li>
-                  <li aria-hidden="true" className="text-[#71717A]">·</li>
-                  <li className="text-[#09090B]">{hub.heroChips.proof}</li>
-                </ul>
+              <div className="mt-6">
+                <a href="#creators" className="audience-button text-[15px]">
+                  {hasLive ? hub.heroPrimaryCta : hub.heroEmptyCta}
+                </a>
               </div>
-
-              <CampaignHeroShowcase copy={hub} />
             </header>
 
-            {/* 2. Live campaigns (immediately visible when active, or quiet readiness banner) */}
-            <section id="creators" data-creators className="mt-14 scroll-mt-24 lg:mt-18">
-              {catalog.totals.live === 0 ? (
-                <CampaignsEmptyState
-                  title={c.emptyTitle}
-                  body={c.emptyBody}
-                  cta={c.emptyCta}
-                  href="/account"
-                />
+            {/* 2. Active campaigns OR quiet readiness notice + TWINGS × @yunseolfromseoul sample stage */}
+            <section id="creators" data-creators className="mt-10 scroll-mt-24 lg:mt-12">
+              {!hasLive ? (
+                <>
+                  <CampaignsEmptyState
+                    title={c.emptyTitle}
+                    body={c.emptyBody}
+                    cta={c.emptyCta}
+                    href="/account"
+                    secondaryHref="/campaigns/mine"
+                    secondaryLabel={hub.heroSecondaryCta}
+                  />
+                  <CampaignHeroShowcase locale={locale} copy={hub} />
+                </>
               ) : (
                 <>
                   <CampaignRail
@@ -112,6 +91,7 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
                     locale={locale}
                     labels={labels}
                     now={now}
+                    headerAction={{ href: '/campaigns/mine', label: hub.heroSecondaryCta }}
                   />
                   <CampaignRail
                     id="running"
@@ -122,32 +102,37 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
                     locale={locale}
                     labels={labels}
                     now={now}
+                    headerAction={
+                      split.recruiting.length === 0
+                        ? { href: '/campaigns/mine', label: hub.heroSecondaryCta }
+                        : undefined
+                    }
                   />
                 </>
               )}
             </section>
 
-            {/* 3. Real 9:16 format showcase + 2 truthful audience tracks */}
+            {/* 3. Pure 4:5 format showcase + 2 hairline audience tracks */}
             <CreatorCampaignHub
               locale={locale}
               copy={hub}
               influencersReady={influencersReady}
             />
 
-            {/* 4. Single unified 4-step process */}
+            {/* 4. 4-step editorial sequence */}
             <CampaignSteps
               heading={hub.stepsHeading}
               steps={[hub.steps.step1, hub.steps.step2, hub.steps.step3, hub.steps.step4]}
             />
 
-            {/* 5. Quiet brand entry */}
+            {/* 5. Quiet brand referral divider */}
             <aside
               id="brands"
               data-legacy-brand-entry
-              className="mt-14 flex flex-col justify-between gap-4 rounded-[20px] border border-[#09090B]/[0.08] bg-[#F4F4F5] p-6 sm:flex-row sm:items-center sm:p-8 lg:mt-18"
+              className="mt-16 flex flex-col justify-between gap-4 border-t border-[#09090B]/[0.08] pt-8 sm:flex-row sm:items-center lg:mt-20"
             >
-              <p className="text-sm font-medium text-[#09090B]">{dict.brandLanding.legacyBrandLink}</p>
-              <a href={brandsHref(locale)} className="audience-button-quiet shrink-0 text-sm">
+              <p className="text-[15px] font-medium text-[#09090B]">{dict.brandLanding.legacyBrandLink}</p>
+              <a href={brandsHref(locale)} className="audience-button-quiet shrink-0 text-[15px]">
                 {dict.brandLanding.legacyBrandCta}
               </a>
             </aside>

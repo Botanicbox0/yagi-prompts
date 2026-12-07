@@ -1,5 +1,6 @@
 import type { Locale } from '@/lib/i18n/config';
 import { OPEN_CAMPAIGNS_PATH, SOCIAL_PATH } from '@/lib/influencers/rules';
+import { templateHref } from '@/lib/prompts/links';
 import { campaignHubEn, campaignHubKo, type CampaignHubCopy } from '@/messages/campaign-hub';
 import { CampaignReelPreview } from './reel-preview';
 
@@ -9,81 +10,91 @@ export interface CreatorCampaignHubProps {
   influencersReady?: boolean;
 }
 
-const HERO_REELS = [
-  {
-    key: 'lookbook' as const,
-    videoSrc: '/reel/brands/house-runway-1080p.mp4',
-    posterSrc: '/reel/brands/house-runway-1080p.jpg',
-    offsetClass: 'mt-0',
-    autoPlay: true,
-  },
-  {
-    key: 'editorial' as const,
-    videoSrc: '/reel/landing/v7/feed-blue.mp4',
-    posterSrc: '/reel/landing/v7/feed-blue.jpg',
-    offsetClass: 'sm:mt-6',
-    autoPlay: true,
-  },
-  {
-    key: 'trend' as const,
-    videoSrc: '/reel/campaigns/retro-phone-01.mp4',
-    posterSrc: '/reel/campaigns/retro-phone-01.jpg',
-    offsetClass: 'mt-0',
-    autoPlay: false,
-  },
-] as const;
+const EXAMPLE_CAMPAIGN_TEMPLATE_SLUG = 'sakuranbo-pixel-cherry-cube';
+const EXAMPLE_CAMPAIGN_MEDIA = {
+  videoSrc: '/reel/campaigns/sakuranbo-yunseol.mp4',
+  posterSrc: '/reel/campaigns/sakuranbo-yunseol.jpg',
+};
 
 const FORMAT_EXAMPLES = [
   {
     key: 'fashion' as const,
     videoSrc: '/reel/landing/v7/film-runway.mp4',
     posterSrc: '/reel/landing/v7/film-runway.jpg',
-    autoPlay: true,
   },
   {
     key: 'beauty' as const,
     videoSrc: '/reel/landing/entry-zip.mp4',
     posterSrc: '/reel/landing/entry-zip.jpg',
-    autoPlay: true,
   },
   {
     key: 'trend' as const,
-    videoSrc: '/reel/campaigns/retro-phone-02.mp4',
-    posterSrc: '/reel/campaigns/retro-phone-02.jpg',
-    autoPlay: false,
+    videoSrc: '/reel/campaigns/retro-phone-01.mp4',
+    posterSrc: '/reel/campaigns/retro-phone-01.jpg',
   },
 ] as const;
 
-/** Real 9:16 triptych shown beside the hero headline on `/{locale}/campaigns`. */
-export function CampaignHeroShowcase({ copy }: { copy: CampaignHubCopy }) {
+/**
+ * Sample TWINGS promotion campaign stage (`사쿠란보 픽셀 체리 큐브` · `@yunseolfromseoul`) shown
+ * when no live public campaign is recruiting, keeping honest `sample` labeling and true 16:9 ratio.
+ */
+export function CampaignHeroShowcase({
+  locale = 'ko',
+  copy,
+}: {
+  locale?: Locale;
+  copy: CampaignHubCopy;
+}) {
+  const ex = copy.exampleCampaign;
   return (
-    <div
+    <article
       data-campaign-hero-media
-      className="grid grid-cols-3 items-start gap-2.5 sm:gap-3.5"
+      data-campaign-example="sakuranbo-yunseol"
+      className="mt-8 grid items-center gap-8 lg:grid-cols-12 lg:gap-10"
     >
-      {HERO_REELS.map((item) => {
-        const meta = copy.heroReels[item.key];
-        return (
-          <div key={item.key} className={item.offsetClass}>
-            <CampaignReelPreview
-              videoSrc={item.videoSrc}
-              posterSrc={item.posterSrc}
-              title={meta.title}
-              badge={meta.badge}
-              ratio="9 / 16"
-              autoPlay={item.autoPlay}
-            />
-          </div>
-        );
-      })}
-    </div>
+      <div className="lg:col-span-7">
+        <CampaignReelPreview
+          videoSrc={EXAMPLE_CAMPAIGN_MEDIA.videoSrc}
+          posterSrc={EXAMPLE_CAMPAIGN_MEDIA.posterSrc}
+          title={ex.title}
+          ratio="16 / 9"
+          autoPlay
+          objectPosition="50% 25%"
+          className="rounded-[16px]"
+        />
+      </div>
+
+      <div className="min-w-0 lg:col-span-5">
+        <p className="text-[13px] font-semibold text-[#CC1573]">{ex.label}</p>
+        <h3 className="mt-2.5 text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B] [text-wrap:balance]">
+          {ex.title}
+        </h3>
+        <p className="mt-3 max-w-[50ch] text-[15px] leading-[1.55] text-[#52525B]">
+          {ex.summary}
+        </p>
+
+        <div className="mt-5 space-y-1.5 border-t border-[#09090B]/[0.08] pt-4 text-[13px] tabular-nums text-[#52525B]">
+          <p className="font-medium text-[#09090B]">{ex.creatorLine}</p>
+          <p>{ex.requirementsLine}</p>
+        </div>
+
+        <div className="mt-6">
+          <a
+            href={templateHref(locale, EXAMPLE_CAMPAIGN_TEMPLATE_SLUG)}
+            className="audience-button-quiet text-[15px]"
+          >
+            {ex.cta}
+          </a>
+        </div>
+      </div>
+    </article>
   );
 }
 
 /**
- * Campaign explanation block below the live listing:
- * 1) 3 real 9:16 brand format examples (zero fake simulator)
- * 2) 2 truthful participation tracks aligned with `campaigns.audience` (`public` vs `influencer`/`invited`)
+ * Campaign guide below the active/sample stage:
+ * 1) 3 pure 4:5 portrait format tiles (zero card-in-card borders, zero overlay chips)
+ * 2) 2 architectural hairline participation tracks (`open` vs `influencer`/`invited`)
  */
 export function CreatorCampaignHub({
   locale,
@@ -94,110 +105,102 @@ export function CreatorCampaignHub({
 
   return (
     <div data-creator-campaign-hub className="mt-16 space-y-16 lg:mt-20 lg:space-y-20">
-      {/* 1. Real 9:16 Brand Format Showcase */}
+      {/* 1. Pure 4:5 Portrait Format Examples */}
       <section
         data-campaign-format-preview
         aria-labelledby="campaign-formats-heading"
         className="border-t border-[#09090B]/[0.08] pt-12 lg:pt-14"
       >
         <div className="max-w-2xl">
-          <p className="audience-eyebrow text-[#52525B]">{copy.formatsEyebrow}</p>
           <h2
             id="campaign-formats-heading"
-            className="audience-heading mt-3 text-[#09090B]"
+            className="text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B]"
           >
             {copy.formatsHeading}
           </h2>
-          <p className="mt-3 text-sm leading-relaxed text-[#52525B] sm:text-base">
+          <p className="mt-2.5 max-w-[58ch] text-[15px] leading-[1.55] text-[#52525B]">
             {copy.formatsSubcopy}
           </p>
         </div>
 
-        <div className="mt-8 grid gap-5 sm:grid-cols-3">
+        <div className="mt-8 grid gap-x-5 gap-y-8 sm:grid-cols-3">
           {FORMAT_EXAMPLES.map((item) => {
             const detail = copy.formats[item.key];
             return (
-              <article
+              <figure
                 key={item.key}
                 data-campaign-format-card={item.key}
-                className="flex flex-col overflow-hidden rounded-[20px] border border-[#09090B]/[0.08] bg-white p-3.5"
+                className="flex flex-col"
               >
                 <CampaignReelPreview
                   videoSrc={item.videoSrc}
                   posterSrc={item.posterSrc}
                   title={detail.title}
-                  badge={detail.tag}
                   ratio="4 / 5"
-                  autoPlay={item.autoPlay}
+                  autoPlay={false}
                 />
-                <div className="px-1.5 pt-4 pb-1.5">
-                  <h3 className="audience-subheading text-base text-[#09090B] sm:text-lg">
+                <figcaption className="pt-3.5">
+                  <h3 className="text-[15px] leading-[1.4] font-semibold tracking-[-0.015em] text-[#09090B]">
                     {detail.title}
                   </h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#52525B]">
+                  <p className="mt-1 text-[15px] leading-[1.55] text-[#52525B]">
                     {detail.line}
                   </p>
-                </div>
-              </article>
+                </figcaption>
+              </figure>
             );
           })}
         </div>
       </section>
 
-      {/* 2. Two Truthful Audience Tracks (mirrored with brand.twings.app & DB audience) */}
+      {/* 2. Two Participation Tracks (Hairline Editorial Split, Zero Box Cages / Dead Buttons) */}
       <section
         data-campaign-tracks
         aria-labelledby="campaign-tracks-heading"
         className="border-t border-[#09090B]/[0.08] pt-12 lg:pt-14"
       >
         <div className="max-w-2xl">
-          <p className="audience-eyebrow text-[#52525B]">{copy.tracksEyebrow}</p>
           <h2
             id="campaign-tracks-heading"
-            className="audience-heading mt-3 text-[#09090B]"
+            className="text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B]"
           >
             {copy.tracksHeading}
           </h2>
-          <p className="mt-3 text-sm leading-relaxed text-[#52525B] sm:text-base">
+          <p className="mt-2.5 max-w-[56ch] text-[15px] leading-[1.55] text-[#52525B]">
             {copy.tracksSubcopy}
           </p>
         </div>
 
-        <div className="mt-8 grid gap-5 lg:grid-cols-2">
+        <div className="mt-8 grid gap-x-10 gap-y-10 lg:grid-cols-2">
           <article
             data-campaign-track="open"
-            className="flex flex-col justify-between rounded-[20px] border border-[#09090B]/[0.08] bg-[#F4F4F5] p-6 sm:p-8"
+            className="flex flex-col justify-between border-t border-[#09090B]/15 pt-6"
           >
             <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#09090B]">
-                  {copy.tracks.open.badge}
-                </span>
-                <span className="text-xs font-medium tabular-nums text-[#52525B]">
-                  {copy.tracks.open.limit}
-                </span>
-              </div>
-              <h3 className="audience-subheading mt-5 text-xl text-[#09090B] sm:text-2xl">
+              <p className="text-[13px] font-medium tabular-nums text-[#71717A]">
+                {copy.tracks.open.meta}
+              </p>
+              <h3 className="mt-2 text-[15px] leading-[1.4] font-semibold tracking-[-0.015em] text-[#09090B]">
                 {copy.tracks.open.title}
               </h3>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#52525B]">
+              <p className="mt-2 max-w-[54ch] text-[15px] leading-[1.55] text-[#52525B]">
                 {copy.tracks.open.body}
               </p>
-              <ul className="mt-5 space-y-2 border-t border-[#09090B]/[0.08] pt-4 text-sm text-[#09090B]">
+              <ul className="mt-4 space-y-1.5 text-[15px] leading-[1.55] text-[#09090B]">
                 <li className="flex items-start gap-2.5">
-                  <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#09090B]" />
+                  <span aria-hidden="true" className="mt-[9px] size-1.5 shrink-0 rounded-full bg-[#09090B]" />
                   <span>{copy.tracks.open.point1}</span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#09090B]" />
+                  <span aria-hidden="true" className="mt-[9px] size-1.5 shrink-0 rounded-full bg-[#09090B]" />
                   <span>{copy.tracks.open.point2}</span>
                 </li>
               </ul>
             </div>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-6">
               <a
                 href="/identity/selfie"
-                className="audience-button-quiet text-sm"
+                className="audience-button-quiet text-[15px]"
               >
                 {copy.tracks.open.cta}
               </a>
@@ -206,72 +209,71 @@ export function CreatorCampaignHub({
 
           <article
             data-campaign-track="influencer"
-            className="flex flex-col justify-between rounded-[20px] border border-[#09090B]/[0.08] bg-white p-6 sm:p-8"
+            className="flex flex-col justify-between border-t border-[#09090B]/15 pt-6"
           >
             <div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-[#F4F4F5] px-3 py-1 text-xs font-semibold text-[#09090B]">
-                    {copy.tracks.influencer.badge}
-                  </span>
-                  {!influencersReady ? (
-                    <span
-                      data-influencer-soon
-                      className="rounded-full bg-[#FFE0F1] px-2.5 py-1 text-[11px] font-semibold text-[#09090B]"
-                    >
+              <p className="flex flex-wrap items-center gap-x-2 text-[13px] font-medium tabular-nums text-[#71717A]">
+                <span>{copy.tracks.influencer.meta}</span>
+                {!influencersReady ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span data-influencer-soon className="font-semibold text-[#CC1573]">
                       {copy.tracks.influencer.soonBadge}
                     </span>
-                  ) : null}
-                </div>
-                <span className="text-xs font-medium tabular-nums text-[#52525B]">
-                  {copy.tracks.influencer.limit}
-                </span>
-              </div>
-              <h3 className="audience-subheading mt-5 text-xl text-[#09090B] sm:text-2xl">
+                  </>
+                ) : null}
+              </p>
+              <h3 className="mt-2 text-[15px] leading-[1.4] font-semibold tracking-[-0.015em] text-[#09090B]">
                 {copy.tracks.influencer.title}
               </h3>
-              <p className="mt-2.5 text-sm leading-relaxed text-[#52525B]">
+              <p className="mt-2 max-w-[54ch] text-[15px] leading-[1.55] text-[#52525B]">
                 {copy.tracks.influencer.body}
               </p>
-              <ul className="mt-5 space-y-2 border-t border-[#09090B]/[0.08] pt-4 text-sm text-[#09090B]">
+              <ul className="mt-4 space-y-1.5 text-[15px] leading-[1.55] text-[#09090B]">
                 <li className="flex items-start gap-2.5">
-                  <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#09090B]" />
+                  <span aria-hidden="true" className="mt-[9px] size-1.5 shrink-0 rounded-full bg-[#09090B]" />
                   <span>{copy.tracks.influencer.point1}</span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-[#09090B]" />
+                  <span aria-hidden="true" className="mt-[9px] size-1.5 shrink-0 rounded-full bg-[#09090B]" />
                   <span>{copy.tracks.influencer.point2}</span>
                 </li>
               </ul>
             </div>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-4">
               {influencersReady ? (
                 <a
                   href={SOCIAL_PATH}
                   data-social-connect-cta
-                  className="audience-button-quiet text-sm"
+                  className="audience-button-quiet text-[15px]"
                 >
                   {copy.tracks.influencer.cta}
                 </a>
               ) : (
-                <span
-                  data-social-coming-soon
-                  className="inline-flex min-h-11 items-center rounded-full border border-[#09090B]/[0.08] bg-[#F4F4F5] px-4 py-2 text-sm font-medium text-[#52525B]"
+                <a
+                  href={OPEN_CAMPAIGNS_PATH}
+                  className="audience-button-quiet text-[15px]"
                 >
-                  {copy.tracks.influencer.comingSoonCta}
-                </span>
+                  {copy.tracks.influencer.secondaryCta}
+                </a>
               )}
-              <a
-                href={OPEN_CAMPAIGNS_PATH}
-                className="inline-flex min-h-11 items-center px-2 text-sm font-medium text-[#09090B] underline underline-offset-4 transition-opacity hover:opacity-70"
-              >
-                {copy.tracks.influencer.secondaryCta}
-              </a>
+              {!influencersReady ? (
+                <span data-social-coming-soon className="text-[13px] font-medium text-[#71717A]">
+                  {copy.tracks.influencer.comingSoonNote}
+                </span>
+              ) : (
+                <a
+                  href={OPEN_CAMPAIGNS_PATH}
+                  className="text-[13px] font-semibold text-[#CC1573] underline-offset-4 hover:underline"
+                >
+                  {copy.tracks.influencer.secondaryCta}
+                </a>
+              )}
             </div>
           </article>
         </div>
 
-        <p className="mt-6 text-xs text-[#71717A]">{copy.proofFootnote}</p>
+        <p className="mt-8 text-[13px] tabular-nums text-[#71717A]">{copy.proofFootnote}</p>
       </section>
     </div>
   );

@@ -185,19 +185,19 @@ export function SiteNav({
       >
         <nav
           aria-label={labels.primary}
-          className="mx-auto flex h-full max-w-shell items-center justify-between px-gutter"
+          className="mx-auto flex h-full max-w-shell items-center justify-between gap-2 px-4 sm:px-gutter"
         >
           {/* No aria-label: the wordmark's own `aria-label` IS the accessible name (2026-08-16 —
               the mark became the logotype, so the text beside it would have been the same word
               twice). */}
-          <div className="flex min-w-0 items-center gap-2 min-[360px]:gap-3 sm:gap-5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-5">
             <a href={audience === 'brand' ? `/${locale}/brands` : `/${locale}`} className="flex min-h-10 shrink-0 items-center" title={labels.brand}>
-              <TwingsLogo size={16} className="[&_[data-twings-mark]]:hidden min-[360px]:[&_[data-twings-mark]]:inline-block" />
+              <TwingsLogo size={16} className="[&_[data-twings-mark]]:hidden min-[440px]:[&_[data-twings-mark]]:inline-block" />
             </a>
             {modeLinks}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-4">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:gap-4">
           <div className="hidden items-center gap-5 lg:flex">
             {links.map((link) => (
               <a
@@ -261,7 +261,7 @@ export function SiteNav({
             <a
               href="/renders"
               data-nav-results-mobile
-              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] px-2.5 py-1 text-[11px] font-semibold text-[#09090B] lg:hidden"
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] px-2.5 py-1 text-xs font-semibold text-[#09090B] lg:hidden"
             >
               {(creatorSession.activeRenders ?? 0) > 0 && (
                 <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-[#FF58AE] motion-reduce:animate-none" />
@@ -282,10 +282,19 @@ export function SiteNav({
             aria-expanded={open}
             aria-controls="nav-overlay"
             aria-label={audience === 'creator' && creatorSession.signedIn && accountLabels ? `${creatorSession.displayName ?? accountLabels.fallbackName} · ${labels.menu}` : labels.menu}
-            className="ml-2 min-h-11 min-w-11 shrink-0 text-xs font-medium lg:hidden"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center text-xs font-medium lg:hidden"
           >
             {audience === 'creator' && creatorSession.signedIn && accountLabels
-              ? <span data-creator-mobile-account aria-hidden="true" className="relative mx-auto flex size-9 items-center justify-center rounded-full bg-[#FF58AE] text-xs font-bold text-[#09090B]">{Array.from(creatorSession.displayName ?? accountLabels.fallbackName)[0]?.toUpperCase()}<span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white bg-[#FF58AE]" /></span>
+              ? (
+                <span data-creator-mobile-account aria-hidden="true" className="inline-flex items-center gap-1.5 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] py-1 pr-2.5 pl-1">
+                  <span className="flex size-7 items-center justify-center rounded-full bg-[#FF58AE] text-xs font-bold text-[#09090B]">
+                    {Array.from(creatorSession.displayName ?? accountLabels.fallbackName)[0]?.toUpperCase()}
+                  </span>
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="size-3.5 text-[#09090B]">
+                    <path d="M2.5 5h11M2.5 8h11M2.5 11h11" />
+                  </svg>
+                </span>
+              )
               : <TextSwap>{labels.menu}</TextSwap>}
           </button>
           </div>

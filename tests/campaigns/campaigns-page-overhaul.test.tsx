@@ -94,6 +94,8 @@ describe('campaigns listing & detail overhaul', () => {
       'public/reel/landing/entry-zip.jpg',
       'public/reel/campaigns/retro-phone-02.mp4',
       'public/reel/campaigns/retro-phone-02.jpg',
+      'public/reel/campaigns/sakuranbo-yunseol.mp4',
+      'public/reel/campaigns/sakuranbo-yunseol.jpg',
     ];
     for (const rel of assets) {
       expect(existsSync(join(process.cwd(), rel)), rel).toBe(true);
@@ -162,6 +164,53 @@ describe('campaigns listing & detail overhaul', () => {
     expect(html).toContain('data-card-slots');
     expect(html).not.toContain('data-campaigns-empty');
     expect(html).not.toContain('원고료: ');
+    expect(html).not.toContain('—');
+  });
+
+  it('renders live TWINGS Sakuranbo 16:9 campaign lead stage without 4:5 crop or overlay pills', async () => {
+    const sakuranbo = makeCampaign({
+      id: '00000000-0000-4000-8000-000000000109',
+      slug: 'twings-sakuranbo-promo',
+      title: { ko: 'TWINGS 사쿠란보 댄스 릴스 캠페인', en: 'TWINGS Sakuranbo Dance Reels Campaign' },
+      hostName: 'TWINGS',
+      hostKind: 'platform',
+      styleSlug: 'sakuranbo-pixel-cherry-cube',
+      slots: 15,
+      slotsTaken: 4,
+    });
+    const style = {
+      ...makeStyle(),
+      id: '00000000-0000-4000-8000-000000000209',
+      slug: 'sakuranbo-pixel-cherry-cube',
+      title: 'Sakuranbo Pixel Cherry Cube',
+      titleKo: '사쿠란보 · Pixel Cherry Cube',
+      poster: { src: '/reel/campaigns/sakuranbo-yunseol.jpg', w: 1280, h: 720 },
+      video: { src: '/reel/campaigns/sakuranbo-yunseol.mp4', w: 1280, h: 720 },
+    } as PromptCard;
+
+    mocks.getCampaignCatalog.mockResolvedValue({
+      campaigns: [sakuranbo],
+      totals: { live: 1, recruiting: 1 },
+    });
+    mocks.getPromptCatalog.mockResolvedValue({
+      ...EMPTY_PROMPT_CATALOG,
+      yagi: [style],
+    });
+
+    const listingEl = await CampaignsListingPage({ params: Promise.resolve({ locale: 'ko' }) });
+    const listingHtml = renderToStaticMarkup(listingEl);
+    expect(listingHtml).toContain('data-campaign-lead');
+    expect(listingHtml).toContain('data-campaign-card="twings-sakuranbo-promo"');
+    expect(listingHtml).toContain('aspect-ratio:1280 / 720');
+    expect(listingHtml).not.toContain('aspect-[4/5]');
+    expect(listingHtml).not.toContain('—');
+
+    const detailEl = await CampaignDetailPage({
+      params: Promise.resolve({ locale: 'ko', slug: sakuranbo.slug }),
+    });
+    const detailHtml = renderToStaticMarkup(detailEl);
+    expect(detailHtml).toContain('aspect-ratio:1280 / 720');
+    expect(detailHtml).not.toContain('—');
   });
 
   it('renders modernized CampaignDetailPage wrapped in PersonalIdentity', async () => {
@@ -227,6 +276,8 @@ describe('campaigns listing & detail overhaul', () => {
 
     const heroHtml = renderToStaticMarkup(<CampaignHeroShowcase copy={dict.campaigns.hub} />);
     expect(heroHtml).toContain('data-campaign-hero-media');
+    expect(heroHtml).toContain('data-campaign-example="sakuranbo-yunseol"');
+    expect(heroHtml).not.toContain('—');
 
     const hubHtml = renderToStaticMarkup(<CreatorCampaignHub locale="ko" influencersReady />);
     expect(hubHtml).toContain('data-creator-campaign-hub');
