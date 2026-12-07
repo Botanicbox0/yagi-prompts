@@ -173,8 +173,8 @@ async function runRecipeManifest(templatePath: string, rawJson: Record<string, u
       const client = new Client({ connectionString: process.env.DATABASE_URL });
       await client.connect();
       sql = runnerFor((text, params) => client.query(text, params));
-      const { createSupabaseStorageDriver } = await import('@/lib/storage/supabase-driver');
-      storage = createSupabaseStorageDriver();
+      const { getStorage } = await import('@/lib/storage');
+      storage = await getStorage();
       finish = () => client.end();
     }
     try {
@@ -266,8 +266,8 @@ async function main(): Promise<void> {
       const client = new Client({ connectionString: process.env.DATABASE_URL });
       await client.connect();
       sql = runnerFor((text, params) => client.query(text, params));
-      const { createSupabaseStorageDriver } = await import('@/lib/storage/supabase-driver');
-      storage = createSupabaseStorageDriver();
+      const { getStorage } = await import('@/lib/storage');
+      storage = await getStorage();
       finish = () => client.end();
     }
     try {

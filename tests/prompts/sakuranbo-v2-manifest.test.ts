@@ -8,7 +8,7 @@ import { administerPlatform } from '@/lib/creator-platform/admin';
 import { saveMakerProfile } from '@/lib/makers/profile';
 import { loadPromptCatalog } from '@/lib/prompts/catalog';
 import { buildMakerRecipeFilm, registerMakerRecipeFilm, type FilmMedia } from '@/lib/prompts/maker-film';
-import { loadPromptBySlug } from '@/lib/prompts/repo';
+import { loadPromptBySlug, loadPromptLook } from '@/lib/prompts/repo';
 import { loadPublicRecipe } from '@/lib/recipes/public';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
 import { engineStepPrompt } from '@/lib/recipes/schema';
@@ -46,6 +46,7 @@ describe('Sakuranbo V2 manifest & privacy/revenue contract', () => {
     const { film } = built;
     expect(film.slug).toBe('sakuranbo-pixel-cherry-cube');
     expect(film.handle).toBe('yunseolfromseoul');
+    expect(film.look).toBe('female');
     expect(film.price_krw).toBe(11400);
     expect(film.price_1080_krw).toBe(27900);
     expect(film.royalty_krw).toBe(0);
@@ -150,6 +151,7 @@ describe('Sakuranbo V2 manifest & privacy/revenue contract', () => {
       expect(row.priceKrw).toBe(11400);
       expect(row.price1080Krw).toBe(27900);
       expect(row.runtimeSeconds).toBe(22);
+      expect(await loadPromptLook(harness.sql, row.id)).toBe('female');
 
       const storedRecipe = await loadTemplateRecipe(harness.sql, row.id);
       expect(storedRecipe?.steps).toHaveLength(2);
@@ -163,12 +165,12 @@ describe('Sakuranbo V2 manifest & privacy/revenue contract', () => {
 
       // 6 assets stored cleanly in platform_format_assets
       const formatRow = (
-        await harness.sql.query<{ id: string; status: string; royalty_krw: number }>(
-          'select id, status, royalty_krw from platform_formats where template_id = $1',
+        await harness.sql.query<{ id: string; status: string; royalty_krw: number; look: string }>(
+          'select id, status, royalty_krw, look from platform_formats where template_id = $1',
           [row.id],
         )
       ).rows[0]!;
-      expect(formatRow).toMatchObject({ status: 'accepted', royalty_krw: 0 });
+      expect(formatRow).toMatchObject({ status: 'accepted', royalty_krw: 0, look: 'female' });
       const assetCount = (
         await harness.sql.query<{ n: number }>('select count(*)::int as n from platform_format_assets where format_id = $1', [formatRow.id])
       ).rows[0]!.n;

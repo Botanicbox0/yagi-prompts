@@ -62,6 +62,23 @@ describe('seedanceReferenceRequest', () => {
     expect(() => seedanceReferenceRequest({ ...ok, resolution: '480p' as never })).toThrow(/resolution/);
     expect(() => seedanceReferenceRequest({ ...ok, prompt: '   ' })).toThrow(/prompt/);
   });
+
+  it('defaults generate_audio to true and forwards explicit false for external BGM mux recipes', () => {
+    expect(
+      seedanceReferenceRequest({ prompt: 'p', resolution: '720p', ratio: '16:9', seconds: 10, referenceImages: [A] }).body
+        .generate_audio,
+    ).toBe(true);
+    expect(
+      seedanceReferenceRequest({
+        prompt: 'p',
+        resolution: '720p',
+        ratio: '16:9',
+        seconds: 10,
+        generateAudio: false,
+        referenceImages: [A],
+      }).body.generate_audio,
+    ).toBe(false);
+  });
 });
 
 describe('toSunraReferenceSyntax', () => {

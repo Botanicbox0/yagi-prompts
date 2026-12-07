@@ -13,7 +13,7 @@ import type { StorageDriver } from '@/lib/storage';
 import { checkLockBlock } from '@/lib/template-director/locks';
 import { checkStylingBlock } from '@/lib/template-director/styling';
 import { promptStagingKey, publishPromptMedia, sha256Hex } from './media';
-import { insertPrompt, slugExists } from './repo';
+import { insertPrompt, setPromptLook, slugExists } from './repo';
 import { PROMPT_TITLE_MAX, SlugSchema, USE_CASES } from './schemas';
 
 /**
@@ -169,6 +169,7 @@ export const MakerRecipeFilmSchema = z.object({
   title_en: z.string().trim().min(1).max(PROMPT_TITLE_MAX),
   title_ko: z.string().trim().min(1).max(120),
   handle: z.string().regex(/^[a-z0-9_]{3,20}$/),
+  look: z.enum(['female', 'male', 'any']).optional(),
   price_krw: z.number().int().min(100).max(1_000_000),
   price_1080_krw: z.number().int().min(100).max(1_000_000).optional(),
   royalty_krw: z.number().refine(isRoyalty, 'royalty'),
@@ -401,6 +402,19 @@ export async function registerMakerRecipeFilm(
       cast: recipeCast(finalRecipe),
       publishedAt: 'now',
     });
+
+    if (film.look) {
+      await setPromptLook(tx, templateId, film.look);
+      const hasFormatLook = await tx.query<{ ready: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'platform_formats' and column_name = 'look'
+         ) as ready`,
+      );
+      if (hasFormatLook.rows[0]?.ready) {
+        await tx.query('update platform_formats set look = $2 where id = $1', [formatId, film.look]);
+      }
+    }
 
     // Freeze recipe and disclosure before linking platform_formats.template_id (0059 guard).
     await tx.query('update prompt_items set recipe = $2::jsonb, disclosure = $3::jsonb, presentation = $4 where id = $1', [
