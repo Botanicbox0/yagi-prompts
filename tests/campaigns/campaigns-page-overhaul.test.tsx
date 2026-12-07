@@ -217,7 +217,8 @@ describe('campaigns listing & detail overhaul', () => {
       <CampaignSteps heading={dict.campaigns.hub.stepsHeading} steps={[dict.campaigns.hub.steps.step1, dict.campaigns.hub.steps.step2, dict.campaigns.hub.steps.step3, dict.campaigns.hub.steps.step4]} />,
     );
     expect(stepsHtml).toContain('data-campaign-steps');
-    expect(stepsHtml).toContain('04');
+    expect(stepsHtml).toContain('검수 후 정산');
+    expect(stepsHtml).not.toContain('>04<');
 
     const railHtml = renderToStaticMarkup(
       <CampaignRail id="recruiting" heading={dict.campaigns.railRecruiting} lede={dict.campaigns.railRecruitingLede} cards={[card]} styles={new Map([[style.slug, style]])} locale="ko" labels={labels} now={Date.now()} />,

@@ -210,8 +210,8 @@ describe('Maker Hub Phase 1 — flag-off parity', () => {
     expect(nav.links.map((item) => item.href)).toEqual([
       '/ko/video',
       '/ko/image',
-      '/ko/direct',
       '/ko/campaigns',
+      '/ko/direct',
       '/ko/pricing',
     ]);
     expect(nav.links.some((item) => item.href.includes('/blog'))).toBe(false);
@@ -270,8 +270,8 @@ describe('Maker Hub Phase 1 — doors (flag on)', () => {
     expect(koNav.links.map((item) => item.href)).toEqual([
       '/ko/video',
       '/ko/image',
-      '/ko/direct',
       '/ko/campaigns',
+      '/ko/direct',
       '/ko/blog',
       '/ko/pricing',
     ]);

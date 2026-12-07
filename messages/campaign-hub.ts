@@ -115,8 +115,8 @@ export const campaignHubKo: CampaignHubCopy = {
     },
     trend: {
       tag: '트렌드 · 숏폼',
-      title: '제품 후킹 · 세로 릴스',
-      line: '피드에서 시선을 잡는 짧은 세로 포맷으로 오가닉 확산을 노립니다.',
+      title: '제품 집중 · 세로 릴스',
+      line: '짧은 세로 포맷으로 피드에서 제품과 인물을 또렷하게 보여줍니다.',
     },
   },
   tracksEyebrow: '참여 트랙 2가지',

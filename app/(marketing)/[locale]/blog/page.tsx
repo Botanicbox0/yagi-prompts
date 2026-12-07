@@ -133,7 +133,7 @@ export default async function BlogFeedPage({ params }: { params: Promise<Params>
             {directoryMakers.length > 0 ? (
               <section data-blog-feed-makers className="mt-16 border-t border-[#09090B]/[0.08] pt-10">
                 <div className="flex items-baseline justify-between gap-4">
-                  <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-[#09090B] sm:text-2xl">
+                  <h2 className="audience-heading text-[#09090B]">
                     {t.feedMakersHeading}
                   </h2>
                   <a

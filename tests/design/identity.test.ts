@@ -58,7 +58,7 @@ describe('TWINGS design identity', () => {
     for (const page of ['page.tsx', 'video/page.tsx', 'image/page.tsx', 'pricing/page.tsx', 'direct/page.tsx', 't/[slug]/page.tsx', 'faq/page.tsx', 'creators/page.tsx', 'makers/[handle]/page.tsx', 'campaigns/page.tsx', 'campaigns/[slug]/page.tsx']) {
       expect(readFileSync(join(process.cwd(), 'app', '(marketing)', '[locale]', page), 'utf8'), page).toContain('<PersonalIdentity>');
     }
-    for (const appPage of ['creators/workspace/page.tsx', 'creators/workspace/formats/[id]/page.tsx']) {
+    for (const appPage of ['creators/workspace/page.tsx', 'creators/workspace/formats/[id]/page.tsx', 'renders/page.tsx', 'identity/selfie/page.tsx']) {
       expect(readFileSync(join(process.cwd(), 'app', '(app)', appPage), 'utf8'), appPage).toContain('<PersonalIdentity>');
     }
   });
@@ -75,6 +75,8 @@ describe('TWINGS design identity', () => {
     for (const studioFile of [
       'components/app/app-header.tsx',
       'components/app/app-account-menu.tsx',
+      'components/identity/selfie-photo-guide.tsx',
+      'components/renders/render-gallery.tsx',
       'components/recipes/format-copilot-panel.tsx',
       'components/recipes/format-post-process-card.tsx',
       'components/recipes/recipe-editor.tsx',

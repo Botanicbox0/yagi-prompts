@@ -77,16 +77,15 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
                   </a>
                 </div>
 
-                <ul className="mt-7 flex flex-wrap gap-2" aria-label={hub.heroEyebrow}>
-                  <li className="rounded-full bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-medium text-[#09090B]">
-                    {hub.heroChips.selfie}
-                  </li>
-                  <li className="rounded-full bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-medium text-[#09090B]">
-                    {hub.heroChips.channel}
-                  </li>
-                  <li className="rounded-full bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-medium text-[#09090B]">
-                    {hub.heroChips.proof}
-                  </li>
+                <ul
+                  className="mt-7 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-medium text-[#52525B] tabular-nums"
+                  aria-label={hub.heroEyebrow}
+                >
+                  <li>{hub.heroChips.selfie}</li>
+                  <li aria-hidden="true" className="text-[#71717A]">·</li>
+                  <li>{hub.heroChips.channel}</li>
+                  <li aria-hidden="true" className="text-[#71717A]">·</li>
+                  <li className="text-[#09090B]">{hub.heroChips.proof}</li>
                 </ul>
               </div>
 

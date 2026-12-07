@@ -8,8 +8,8 @@ export type CreatorSessionMaker = {
 
 export type CreatorSession =
   | { signedIn: false }
-  /** `look` and `maker` are present only when the endpoint sent them. */
-  | { signedIn: true; displayName: string | null; look?: TemplateLook | null; maker?: CreatorSessionMaker };
+  /** `look`, `maker`, and `activeRenders` are present only when the endpoint sent them. */
+  | { signedIn: true; displayName: string | null; look?: TemplateLook | null; maker?: CreatorSessionMaker; activeRenders?: number };
 export const ANONYMOUS_SESSION: CreatorSession = { signedIn: false };
 
 /** A narrow display projection, never usable as authorization for a private page or mutation. */
@@ -22,10 +22,21 @@ export function parseCreatorSession(value: unknown): CreatorSession {
     makerRaw && typeof makerRaw === 'object' && 'active' in makerRaw && makerRaw.active === true
       ? { active: true, handle: 'handle' in makerRaw ? makerHandleOf(makerRaw.handle) : null }
       : undefined;
-  if (!('look' in value)) return maker ? { signedIn: true, displayName, maker } : { signedIn: true, displayName };
+  const activeRenders =
+    'activeRenders' in value &&
+    typeof value.activeRenders === 'number' &&
+    Number.isInteger(value.activeRenders) &&
+    value.activeRenders > 0
+      ? value.activeRenders
+      : undefined;
+  const extras = {
+    ...(maker ? { maker } : {}),
+    ...(activeRenders !== undefined ? { activeRenders } : {}),
+  };
+  if (!('look' in value)) return { signedIn: true, displayName, ...extras };
   // A closed vocabulary: anything but the two styles reads as "not chosen".
   const look = isTemplateLook(value.look) ? value.look : null;
-  return maker ? { signedIn: true, displayName, look, maker } : { signedIn: true, displayName, look };
+  return { signedIn: true, displayName, look, ...extras };
 }
 
 interface SessionEnvironment {

@@ -61,7 +61,7 @@ export const DIRECT_SCENE_WORDING_CANDIDATES: readonly TabWordingCandidate[] = [
   {
     id: 'freestyle-yourself',
     recommended: true,
-    navKo: '나만의 영상 제작하기',
+    navKo: '나만의 영상 만들기',
     navEn: 'Make Your Own Video',
     headlineKo: '저장해 둔 영상으로 내 장면을 만들고, 템플릿으로 올려 수익을 적립하세요',
     headlineEn: 'Make Your Own Video — Turn any reference clip into your scene and earn when others use your template',

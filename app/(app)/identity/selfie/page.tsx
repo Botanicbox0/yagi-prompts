@@ -7,6 +7,7 @@ import { IDENTITY_SELFIE_PATH, safeNextPath } from '@/lib/identity/links';
 import { selfieLibrary, selfieLimit, type SelfieLibrary } from '@/lib/identity/selfie-service';
 import { templatesHref } from '@/lib/prompts/links';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { SelfieLibraryPanel } from '@/components/identity/selfie-grid';
 
 /**
@@ -38,23 +39,25 @@ export default async function SelfiePage({ searchParams }: { searchParams: Promi
     if (sql) library = await selfieLibrary(sql, viewer.userId, selfieLimit());
   } catch { /* Missing cloud migration: the page says so instead of a 500. */ }
   return (
-    <div data-section data-theme="light" className="section min-h-screen">
-      <AppHeader locale={locale} dict={dict} rest={IDENTITY_SELFIE_PATH} />
-      <main id="main" data-identity-selfie className="mx-auto w-full max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
-        <h1 className="max-w-[18ch] font-display text-[clamp(2rem,5vw,3.2rem)] leading-[0.95] font-black uppercase">{copy.title}</h1>
-        <p className="mt-4 max-w-[46ch] text-body leading-relaxed opacity-70">{copy.intro}</p>
-        <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] lg:items-start">
-          <div className="border border-hairline p-5 sm:p-6">
-            {library
-              ? <SelfieLibraryPanel copy={copy} locale={locale} variant="page" initial={library} startEditing={change || add} signinHref={`/auth/signin?next=${encodeURIComponent(herePath)}&locale=${locale}`} continueHref={next ?? templatesHref(locale, 'video')} continueLabel={next ? copy.continue : copy.browse} />
-              : <p role="status" className="text-sm leading-relaxed">{copy.unavailable}</p>}
+    <PersonalIdentity>
+      <div data-section data-theme="light" className="section min-h-screen">
+        <AppHeader locale={locale} dict={dict} rest={IDENTITY_SELFIE_PATH} />
+        <main id="main" data-identity-selfie className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
+          <h1 className="audience-title max-w-[20ch] text-[#09090B]">{copy.title}</h1>
+          <p className="mt-4 max-w-[52ch] text-base leading-relaxed text-[#52525B]">{copy.intro}</p>
+          <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)] lg:items-start">
+            <div className="rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
+              {library
+                ? <SelfieLibraryPanel copy={copy} locale={locale} variant="page" initial={library} startEditing={change || add} signinHref={`/auth/signin?next=${encodeURIComponent(herePath)}&locale=${locale}`} continueHref={next ?? templatesHref(locale, 'video')} continueLabel={next ? copy.continue : copy.browse} />
+                : <p role="status" className="text-sm leading-relaxed text-[#52525B]">{copy.unavailable}</p>}
+            </div>
+            <aside className="text-sm leading-relaxed text-[#52525B]">
+              <p>{copy.identityNote}</p>
+              <p className="mt-6"><a href="/account" className="font-medium text-[#09090B] underline underline-offset-4 hover:opacity-70">← {copy.back}</a></p>
+            </aside>
           </div>
-          <aside className="text-sm leading-relaxed opacity-70">
-            <p>{copy.identityNote}</p>
-            <p className="mt-6"><a href="/account" className="underline underline-offset-4">← {copy.back}</a></p>
-          </aside>
-        </div>
-      </main>
-    </div>
+        </main>
+      </div>
+    </PersonalIdentity>
   );
 }

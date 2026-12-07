@@ -8,6 +8,7 @@ import { CONCIERGE_UID_COOKIE, conciergeUserScopeKey } from '@/lib/support/conci
 import { templateLookOpen } from '@/lib/flags';
 import { makerBlogOpen } from '@/lib/posts/flag';
 import { makerHandleOf } from '@/lib/makers/profile';
+import { MAKER_SANDBOX_ID } from '@/lib/recipes/repo';
 import type { TemplateLook } from '@/lib/template-look/look';
 import { requestHasLookCookie, syncLookCookie, writeLookCookie } from '@/lib/template-look/cookie';
 import { loadViewerLook, templateLookSchemaReady } from '@/lib/template-look/repo';
@@ -65,6 +66,25 @@ async function viewerMakerField(userId: string): Promise<{ maker?: { active: tru
   }
 }
 
+async function viewerActiveRendersField(userId: string): Promise<{ activeRenders?: number }> {
+  try {
+    const sql = await getSqlRunner();
+    if (sql === null) return {};
+    const { rows } = await sql.query<{ n: number }>(
+      `select count(*)::int as n
+         from render_jobs
+        where user_id = $1
+          and status in ('held', 'queued', 'running')
+          and template_id <> $2`,
+      [userId, MAKER_SANDBOX_ID],
+    );
+    const n = Number(rows[0]?.n ?? 0);
+    return Number.isFinite(n) && n > 0 ? { activeRenders: n } : {};
+  } catch {
+    return {};
+  }
+}
+
 /** A private client island can personalize the nav without putting identity in cached HTML. */
 export async function GET(request: Request): Promise<Response> {
   if (resolveSurface(new URL(request.url), request.headers) !== 'consumer') return new Response(null, { status: 404, headers });
@@ -86,11 +106,15 @@ export async function GET(request: Request): Promise<Response> {
     if (!user) return anonSessionResponse(request);
     // An unavailable profile store must not make a valid Google/Kakao session look signed out.
   }
-  const [lookField, makerField] = await Promise.all([
+  const [lookField, makerField, activeRendersField] = await Promise.all([
     viewerLookField(userId),
     viewerMakerField(userId),
+    viewerActiveRendersField(userId),
   ]);
-  const response = NextResponse.json({ signedIn: true, displayName, ...lookField, ...makerField }, { headers });
+  const response = NextResponse.json(
+    { signedIn: true, displayName, ...lookField, ...makerField, ...activeRendersField },
+    { headers },
+  );
   response.cookies.set(CONCIERGE_UID_COOKIE, conciergeUserScopeKey(userId), {
     path: '/',
     sameSite: 'lax',

@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { TwingsStudio, type StudioLabels, type StudioStyle } from '@/components/twings/studio';
+import { SelfiePhotoGuide } from '@/components/identity/selfie-photo-guide';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import type { PublicTemplateLocks } from '@/lib/template-director/locks';
 import type { PublicTemplateStyling } from '@/lib/template-director/styling';
@@ -60,9 +61,6 @@ export function BlogMakeProvider({
   closeLabel,
   aiLimitNote,
   refundNote,
-  photoGuideHeading,
-  photoGuideBody,
-  photoGuideExamples,
   studioLabels,
   selfieCopy,
   castCopy,
@@ -79,9 +77,9 @@ export function BlogMakeProvider({
   closeLabel: string;
   aiLimitNote: string;
   refundNote: string;
-  photoGuideHeading: string;
-  photoGuideBody: string;
-  photoGuideExamples: ReadonlyArray<{ id: string; src: string; label: string; crop: string }>;
+  photoGuideHeading?: string;
+  photoGuideBody?: string;
+  photoGuideExamples?: ReadonlyArray<{ id: string; src: string; label: string; crop: string }>;
   studioLabels: StudioLabels;
   selfieCopy: Dictionary['selfie'];
   castCopy: Dictionary['cast']['photo'];
@@ -224,31 +222,7 @@ export function BlogMakeProvider({
                   </div>
                   {!activeEntry.petOnly ? (
                     <section className="mt-5 rounded-[16px] bg-[#F4F4F5] p-4 sm:p-5">
-                      <h2 className="text-xs font-semibold text-[#09090B]">{photoGuideHeading}</h2>
-                      <p className="mt-2 text-xs leading-relaxed text-[#52525B]">{photoGuideBody}</p>
-                      <ul className="mt-3 grid grid-cols-3 gap-2.5">
-                        {photoGuideExamples.map((example) => (
-                          <li key={example.id}>
-                            <figure>
-                              <div className="aspect-[4/5] overflow-hidden rounded-xl bg-black/5">
-                                {/* eslint-disable-next-line @next/next/no-img-element -- static portrait guide */}
-                                <img
-                                  src={example.src}
-                                  alt=""
-                                  width={160}
-                                  height={200}
-                                  loading="lazy"
-                                  className={`h-full w-full object-cover ${example.crop}`}
-                                />
-                              </div>
-                              <figcaption className="mt-1.5 flex items-center gap-1 text-xs font-medium text-[#09090B]">
-                                <span aria-hidden="true">✓</span>
-                                {example.label}
-                              </figcaption>
-                            </figure>
-                          </li>
-                        ))}
-                      </ul>
+                      <SelfiePhotoGuide copy={selfieCopy} variant="compact" />
                     </section>
                   ) : null}
                 </section>

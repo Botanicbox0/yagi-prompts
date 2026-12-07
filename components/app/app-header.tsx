@@ -1,35 +1,50 @@
 import type { Locale } from '@/lib/i18n/config';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import { brandsHref, campaignsHref } from '@/lib/campaigns/links';
-import { CREATOR_WORKSPACE_PATH } from '@/lib/creator-platform/links';
+import { personalNavLinks, type PersonalNavKey } from '@/lib/navigation/audience';
 import { makerBlogOpen } from '@/lib/posts/flag';
 import { templatesHref } from '@/lib/prompts/links';
 import { TwingsLogo } from '@/components/brand/twings-mark';
 import { LocaleToggle } from '@/components/locale-toggle';
 import { AppAccountMenu } from './app-account-menu';
 
+function isTabActive(key: PersonalNavKey, rest: string): boolean {
+  switch (key) {
+    case 'video':
+      return rest.startsWith('/video');
+    case 'image':
+      return rest.startsWith('/image');
+    case 'campaigns':
+      return rest.startsWith('/campaigns');
+    case 'direct':
+      return rest.startsWith('/direct') || rest.startsWith('/creators');
+    case 'blog':
+      return rest.startsWith('/blog');
+    case 'pricing':
+      return rest.startsWith('/pricing');
+  }
+}
+
 /**
  * Unified top navigation for authenticated personal app routes (`/renders`, `/account`,
- * `/creators/workspace`, `/creators/workspace/formats/*`), matching `SiteNav` (`PersonalIdentity`)
- * so jumping between personal marketing pages and Creator Studio never breaks chrome continuity.
+ * `/creators/workspace`, `/creators/workspace/formats/*`, `/identity/selfie`), matching `SiteNav`
+ * (`비디오 · 이미지 · 캠페인 · 나만의 영상 만들기 · 블로그 · 요금제` + `내 결과물`) so jumping
+ * between marketing pages and app routes never changes top-level tabs.
  */
 export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictionary; rest: string }) {
-  const studioLabel = locale === 'ko' ? '스튜디오' : 'Studio';
   const signInTarget = rest.startsWith('/') ? rest : '/account';
   const signInHref = `/auth/signin?next=${encodeURIComponent(signInTarget)}&locale=${locale}`;
 
-  const links = [
+  const links = personalNavLinks(locale, dict).map((item) => ({
+    ...item,
+    active: isTabActive(item.key, rest),
+  }));
+
+  const mobileLinks = [
     { href: templatesHref(locale, 'video'), label: dict.nav.video, active: rest.startsWith('/video') },
     { href: templatesHref(locale, 'image'), label: dict.nav.image, active: rest.startsWith('/image') },
     { href: campaignsHref(locale), label: dict.nav.campaigns, active: rest.startsWith('/campaigns') },
-    { href: CREATOR_WORKSPACE_PATH, label: studioLabel, active: rest.startsWith('/creators') },
-    { href: '/renders', label: dict.audience.myWork, active: rest.startsWith('/renders') },
-  ];
-
-  const mobileLinks = [
-    { href: `/${locale}/video`, label: dict.audience.browse, active: rest.startsWith('/video') || rest.startsWith('/image') },
-    { href: `/${locale}/campaigns`, label: dict.nav.campaigns, active: rest.startsWith('/campaigns') },
-    { href: CREATOR_WORKSPACE_PATH, label: studioLabel, active: rest.startsWith('/creators') },
+    { href: `/${locale}/direct`, label: dict.nav.direct, active: rest.startsWith('/direct') || rest.startsWith('/creators') },
     { href: '/renders', label: dict.audience.myWork, active: rest.startsWith('/renders') },
     { href: '/account', label: dict.nav.account, active: rest.startsWith('/account'), account: true },
   ];
@@ -85,7 +100,7 @@ export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictio
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-5">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-4">
           <nav aria-label={dict.nav.primary} className="hidden items-center gap-5 lg:flex">
             {links.map((link) => (
               <a
@@ -103,14 +118,14 @@ export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictio
             ))}
           </nav>
           <LocaleToggle current={locale} rest={rest} prefixed={false} />
-          <AppAccountMenu labels={accountLabels} signInHref={signInHref} />
+          <AppAccountMenu labels={accountLabels} signInHref={signInHref} rendersCurrent={rest.startsWith('/renders')} />
         </div>
       </div>
 
       <nav
         aria-label={dict.nav.primary}
         data-app-mobile-nav
-        className="grid grid-cols-5 border-t border-[#09090B]/[0.08] bg-white px-2 lg:hidden"
+        className="flex items-center gap-1 overflow-x-auto border-t border-[#09090B]/[0.08] bg-white px-2 lg:hidden"
       >
         {mobileLinks.map((link) => (
           <a
@@ -118,7 +133,7 @@ export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictio
             href={link.href}
             aria-current={link.active ? 'page' : undefined}
             data-app-account={link.account ? '' : undefined}
-            className="flex min-h-12 items-center justify-center px-1 text-center text-xs text-[#52525B] aria-[current=page]:border-b-2 aria-[current=page]:border-[#09090B] aria-[current=page]:font-semibold aria-[current=page]:text-[#09090B]"
+            className="flex min-h-12 shrink-0 items-center justify-center px-2.5 text-center text-xs whitespace-nowrap text-[#52525B] aria-[current=page]:border-b-2 aria-[current=page]:border-[#09090B] aria-[current=page]:font-semibold aria-[current=page]:text-[#09090B]"
           >
             {link.label}
           </a>

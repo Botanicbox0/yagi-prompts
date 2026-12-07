@@ -35,6 +35,7 @@ import { makerProfileRest } from '@/components/prompts/card-frame';
 import { promptLabels, useCaseLabel } from '@/components/prompts/labels';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { TwingsStudio, type StudioStyle } from '@/components/twings/studio';
+import { SelfiePhotoGuide } from '@/components/identity/selfie-photo-guide';
 import { TemplateLookIsland } from '@/components/template-look/look-island';
 import { LookMismatch } from '@/components/template-look/look-mismatch';
 import { engineOrdersOpen, formatResolutionPrice, offeredResolutions } from '@/lib/twings/resolution';
@@ -329,11 +330,6 @@ export default async function TemplatePage({ params }: RouteParams) {
   const galleryLabels = t.gallery;
   const stageFrames = card.medium === 'image' ? (setSize ? gallery : card.poster ? [card.poster] : null) : null;
   const stageStart = setSize && card.poster ? Math.max(0, gallery.findIndex((frame) => frame.src === card.poster!.src)) : 0;
-  const photoGuideExamples = [
-    { id: 'front', src: '/images/portrait-guide/front-facing.webp', label: dict.studio.photoExamples.front, crop: 'object-[50%_30%]' },
-    { id: 'bright', src: '/images/portrait-guide/clear-face.webp', label: dict.studio.photoExamples.bright, crop: 'object-[50%_20%]' },
-    { id: 'solo', src: '/images/portrait-guide/front-facing.webp', label: dict.studio.photoExamples.solo, crop: 'object-[50%_18%] scale-150' },
-  ];
 
   return (
     <PersonalIdentity>
@@ -601,23 +597,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                         </p>
                         {/* The face photo guide is for a selfie; a pet-only card has its own tips beside the pet photo. */}
                         {!petOnly && <section data-template-photo-guide className="mt-5 rounded-[16px] bg-[#F4F4F5] p-4 sm:p-5">
-                          <h2 className="text-xs font-semibold text-[#09090B]">{dict.selfie.goodExamples}</h2>
-                          <p className="mt-2 text-xs leading-relaxed text-[#52525B]">{dict.studio.signedOutBody}</p>
-                          <ul data-studio-photo-examples className="mt-3 grid grid-cols-3 gap-2.5">
-                            {photoGuideExamples.map((example) => (
-                              <li key={example.id} data-studio-photo-example={example.id}>
-                                <figure>
-                                  <div className="aspect-[4/5] overflow-hidden rounded-xl bg-black/5">
-                                    {/* eslint-disable-next-line @next/next/no-img-element -- the public photo guide */}
-                                    <img src={example.src} alt="" width={160} height={200} loading="lazy" className={`h-full w-full object-cover ${example.crop}`} />
-                                  </div>
-                                  <figcaption className="mt-1.5 flex items-center gap-1 text-xs font-medium text-[#09090B]">
-                                    <span aria-hidden="true" className="text-[#09090B]">✓</span>{example.label}
-                                  </figcaption>
-                                </figure>
-                              </li>
-                            ))}
-                          </ul>
+                          <SelfiePhotoGuide copy={dict.selfie} variant="compact" />
                         </section>}
                       </section>
                     </MakeSheet>

@@ -781,7 +781,7 @@ export function TwingsStudio({
   if (!liveMode && live && shopOpen && !signedIn && labels.signedOutCta) {
     const examples = labels.photoExamples
       ? [
-          { id: 'front', src: '/images/portrait-guide/front-facing.webp', label: labels.photoExamples.front, crop: 'object-[50%_30%]' },
+          { id: 'front', src: '/images/portrait-guide/recommended.webp', label: labels.photoExamples.front, crop: 'object-cover' },
           { id: 'bright', src: '/images/portrait-guide/clear-face.webp', label: labels.photoExamples.bright, crop: 'object-[50%_20%]' },
           { id: 'solo', src: '/images/portrait-guide/front-facing.webp', label: labels.photoExamples.solo, crop: 'object-[50%_18%] scale-150' },
         ]
