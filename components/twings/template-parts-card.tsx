@@ -45,13 +45,15 @@ export interface TemplatePartsCardProps {
 
 export function TemplatePartsCard({ rows, all = false, copy, choices, onChoose, overridden = [], outfitPhoto, mineBlocked = [], disabled = false }: TemplatePartsCardProps) {
   const baseId = useId();
-  if (!all && rows.length === 0) return null;
+  const visibleRows = rows.filter((row) => row.state !== 'photo');
+  if (!all && visibleRows.length === 0) return null;
   const stateWord = (state: PartState): string => (state === 'locked' ? copy.locked : state === 'styled' ? copy.styled : copy.photo);
+  const heading = !all && visibleRows.every((row) => row.state === 'styled') ? (copy.styledHeading ?? copy.heading) : copy.heading;
 
   return (
     <section data-template-parts aria-labelledby={`${baseId}-heading`} className="mt-5 rounded-[16px] bg-[#F4F4F5] p-3">
       <p id={`${baseId}-heading`} className="text-xs font-semibold tracking-tight text-[#09090B]">
-        {copy.heading}
+        {heading}
       </p>
       {all ? (
         <p data-template-parts-all className="mt-2 text-[13px] leading-[1.5] break-keep text-[#09090B]">
@@ -59,7 +61,7 @@ export function TemplatePartsCard({ rows, all = false, copy, choices, onChoose, 
         </p>
       ) : (
         <ul className="mt-2.5 flex flex-col gap-2">
-          {rows.map((row) => {
+          {visibleRows.map((row) => {
             const part = (OWN_STYLE_PARTS as readonly string[]).includes(row.key) ? (row.key as OwnStylePart) : null;
             const choosable = row.choice && part !== null && onChoose !== undefined;
             const isOverridden = overridden.includes(row.key);

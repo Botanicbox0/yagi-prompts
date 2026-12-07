@@ -98,6 +98,13 @@ export interface TemplatePartView {
    * ("템플릿 스타일" or "내 사진 그대로"). The wardrobe has no such choice: a buyer's own outfit is the outfit photo.
    */
   choice: boolean;
+  /** Optional reference asset preview URL (`/template-media/ast_...webp`) shown before/without frame capture. */
+  thumbSrc?: string | null;
+}
+
+/** Customer-facing parts only: hides `photo` ("내 사진 그대로") defaults so only locked or template-styled exceptions appear. */
+export function visibleTemplateParts<T extends { state: PartState }>(parts: readonly T[]): T[] {
+  return parts.filter((part) => part.state !== 'photo');
 }
 
 export interface TemplatePartsViewInput extends DeclaredPartsInput {
@@ -163,6 +170,7 @@ export type StyleChoices = Partial<Record<OwnStylePart, StyleChoice>>;
 /** The make card's words for the parts (templates.fixed and editSheet.style…, composed by the template page). */
 export interface TemplatePartsCopy {
   heading: string;
+  styledHeading?: string;
   lockedAll: string;
   /** State words (templates.fixed). */
   locked: string;

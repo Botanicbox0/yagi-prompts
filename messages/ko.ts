@@ -4426,6 +4426,18 @@ export const ko: Dictionary = {
       transformSet: '셀카 한 장이면 이 {n}컷이 나와요',
       transformImage: '셀카 한 장이면 이 사진의 주인공이 돼요',
       transformVideo: '셀카 한 장이면 이 장면의 주인공이 돼요',
+      transformSetWithAssets: '이 에셋에 내 셀카 한 장을 더해 {n}컷이 나와요',
+      transformImageWithAssets: '이 에셋에 내 셀카 한 장을 더해 완성돼요',
+      transformVideoWithAssets: '이 에셋에 내 셀카 한 장을 더해 완성돼요',
+      assetRoles: {
+        outfit: '의상',
+        dress: '드레스',
+        scene: '배경',
+        character: '캐릭터',
+        prop: '소품',
+        style: '스타일',
+        asset: '에셋',
+      },
     },
     /**
      * docs/PERSONAL-STUDIO.md §3.4.4 (T1a) — the row under the example video: the parts this template fixes. Part names
@@ -4433,6 +4445,7 @@ export const ko: Dictionary = {
      */
     fixed: {
       heading: '이 템플릿에서 정해진 것',
+      styledHeading: '이 템플릿에 적용되는 스타일',
       locked: '바꿀 수 없어요',
       wholeVideo: '영상 전체',
       hint: '누르면 그 장면만 다시 볼 수 있어요.',
@@ -6865,6 +6878,8 @@ export const ko: Dictionary = {
       classificationHeading: '노출 카테고리 · 가격 · 세부 설정',
       advancedMetaToggle: '고급 메타 정보 (슬러그 · 제작 노트 · 원본 링크)',
       aiSuggestPriceNotice: 'AI 추천 가격: 720p {p720} · 1080p {p1080}',
+      marksCalloutTitle: '고정·스타일 항목의 예시 구간 및 설명을 지정할 수 있습니다',
+      marksCalloutCta: '프레임 마크 편집기로 이동 →',
     },
 
     // --- §14 콘테스트 CMS ----------------------------------------------------

@@ -125,6 +125,7 @@ export interface AdminTemplateStudioProps {
   postProcessSchemaReady: boolean;
   companyMakers: CompanyMakerOption[];
   companyMakerLocked: boolean;
+  hasMarksEditor?: boolean;
   existingMedia?: {
     videoSrc?: string;
     posterSrc?: string;
@@ -218,6 +219,7 @@ export function AdminTemplateStudio({
   postProcessSchemaReady,
   companyMakers,
   companyMakerLocked,
+  hasMarksEditor = false,
   existingMedia,
   copy,
 }: AdminTemplateStudioProps) {
@@ -2056,6 +2058,22 @@ export function AdminTemplateStudio({
             {...(existingMedia?.posterFocus ? { existingPosterFocus: existingMedia.posterFocus } : {})}
             {...(existingMedia?.audioSrc ? { existingAudioSrc: existingMedia.audioSrc } : {})}
           />
+          {hasMarksEditor &&
+            (lockCheck.state === 'ok' ||
+              (stylingCheck.state === 'ok' && stylingCheck.styling.styled.length > 0)) && (
+              <div
+                data-studio-marks-callout
+                className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-hairline bg-[var(--surface)]/40 px-3 py-2 text-[12px]"
+              >
+                <span className="font-medium">{ts.marksCalloutTitle}</span>
+                <a
+                  href="#template-marks-panel"
+                  className="font-mono text-[11.5px] font-semibold text-accent underline underline-offset-4"
+                >
+                  {ts.marksCalloutCta}
+                </a>
+              </div>
+            )}
         </section>
 
         {/* Classification, Pricing, Visibility & Publish */}

@@ -253,7 +253,7 @@ export function PromptDetailMedia({
   };
 
   const showBeats = Boolean(hasVideo && keyframes && keyframes.length > 0);
-  const showFixed = Boolean(fixed && (fixed.parts.length > 0 || fixed.all));
+  const showFixed = Boolean(fixed && (fixed.all || fixed.parts.some((part) => part.state !== 'photo')));
 
   const stageContent = (
     <div ref={showBeats ? undefined : hostRef} data-media-host={showBeats ? undefined : true} className={outerClass} style={!aspect && ratio ? { aspectRatio: ratio } : undefined}>
@@ -370,6 +370,7 @@ export function PromptDetailMedia({
         all={fixed.all}
         copy={fixed.copy}
         videoSrc={hasVideo ? video!.src : null}
+        posterSrc={hasPoster ? poster.src : null}
         aspect={aspect}
         activeId={loop?.id ?? null}
         onSelect={selectPart}

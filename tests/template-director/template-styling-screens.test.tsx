@@ -36,6 +36,7 @@ function copyFor(dict: typeof ko | typeof en, medium: 'video' | 'image' = 'video
   const e = dict.editSheet;
   return {
     heading: dict.templates.fixed.heading,
+    styledHeading: dict.templates.fixed.styledHeading,
     lockedAll: e.lockedAll,
     locked: dict.templates.fixed.locked,
     styled: dict.templates.fixed.styled,
@@ -186,18 +187,19 @@ describe('the parts card', () => {
     expect(partRow(html, 'hair')).toContain(ko.editSheet.styleTemplateNote);
   });
 
-  it('a styled wardrobe points to the outfit photo, a photo part is read-only', () => {
+  it('a styled wardrobe points to the outfit photo, and photo-default parts are hidden from the card', () => {
     const rows = rowsFor(null, WITH_OUTFIT);
     const open = renderToStaticMarkup(
       <TemplatePartsCard rows={rows} copy={copyFor(ko)} choices={{}} onChoose={() => undefined} outfitPhoto={{ open: true, attached: false, onAdd: () => undefined }} />,
     );
+    expect(open).toContain(ko.templates.fixed.styledHeading);
     const outfit = partRow(open, 'outfit');
     expect(outfit).toContain(ko.templates.fixed.styled);
     expect(outfit).not.toContain('type="radio"');
     expect(outfit).toContain(ko.editSheet.styleOutfitPhoto);
     expect(outfit).toContain('data-part-outfit-photo-cta');
-    expect(partRow(open, 'makeup')).toContain(ko.templates.fixed.photo);
-    expect(partRow(open, 'makeup')).not.toContain('type="radio"');
+    expect(open).not.toContain('data-template-part="makeup"');
+    expect(open).not.toContain('data-part-state="photo"');
 
     const attached = renderToStaticMarkup(
       <TemplatePartsCard rows={rows} copy={copyFor(ko)} choices={{}} onChoose={() => undefined} outfitPhoto={{ open: true, attached: true }} />,
@@ -209,9 +211,11 @@ describe('the parts card', () => {
     expect(partRow(closed, 'outfit')).not.toContain('data-part-outfit-photo');
   });
 
-  it('everything fixed: one line; nothing declared: nothing at all', () => {
+  it('everything fixed: one line; nothing declared or photo-only: nothing at all', () => {
     expect(renderToStaticMarkup(<TemplatePartsCard rows={[]} all copy={copyFor(ko)} choices={{}} />)).toContain(ko.editSheet.lockedAll);
     expect(renderToStaticMarkup(<TemplatePartsCard rows={[]} copy={copyFor(ko)} choices={{}} />)).toBe('');
+    const photoOnly = rowsFor(null, { styled: [], photo: ['hair', 'makeup'] });
+    expect(renderToStaticMarkup(<TemplatePartsCard rows={photoOnly} copy={copyFor(ko)} choices={{}} />)).toBe('');
   });
 
   it('English, and quiet: no emoji, no pink in the card (pink stays on the pay button)', () => {
@@ -257,18 +261,19 @@ describe('the director panel on a styled template', () => {
 });
 
 describe('the fixed row under the example video', () => {
-  const fixedCopy = { heading: ko.templates.fixed.heading, hint: ko.templates.fixed.hint, wholeVideo: ko.templates.fixed.wholeVideo, locked: ko.templates.fixed.locked, styled: ko.templates.fixed.styled, photo: ko.templates.fixed.photo, lockedAll: ko.editSheet.lockedAll };
+  const fixedCopy = { heading: ko.templates.fixed.heading, styledHeading: ko.templates.fixed.styledHeading, hint: ko.templates.fixed.hint, wholeVideo: ko.templates.fixed.wholeVideo, locked: ko.templates.fixed.locked, styled: ko.templates.fixed.styled, photo: ko.templates.fixed.photo, lockedAll: ko.editSheet.lockedAll };
 
-  it('lists locked, styled and photo parts, each with its state', () => {
+  it('lists locked and styled parts, hiding photo defaults', () => {
     const parts = templatePartsView({ locks: PROP_LOCK, styling: WITH_OUTFIT, marks: [{ index: 0, timeSeconds: 1, endSeconds: 2, part: 'hair', labelKo: '낮은 번' }], copy: ko.editSheet, locale: 'ko' });
     const html = renderToStaticMarkup(<TemplateFixedStrip parts={parts} copy={fixedCopy} videoSrc="/clip.mp4" onSelect={() => undefined} />);
-    for (const [key, state] of [['prop', 'locked'], ['hair', 'styled'], ['outfit', 'styled'], ['makeup', 'photo']] as const) {
+    for (const [key, state] of [['prop', 'locked'], ['hair', 'styled'], ['outfit', 'styled']] as const) {
       const start = html.indexOf(`data-fixed-part="${key}"`);
       const row = html.slice(start, html.indexOf('</li>', start));
       expect(row, key).toContain(`data-fixed-state="${state}"`);
     }
+    expect(html).not.toContain('data-fixed-part="makeup"');
     expect(html).toContain(ko.templates.fixed.styled);
-    expect(html).toContain(ko.templates.fixed.photo);
+    expect(html).not.toContain(ko.templates.fixed.photo);
     // A styled part with a range loops like a locked one.
     expect(html).toMatch(/<button[^>]*data-fixed-item="hair"/);
   });
