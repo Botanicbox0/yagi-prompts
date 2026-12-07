@@ -37,6 +37,7 @@ export interface TeamHomeCampaignOps {
   posts?: readonly HomePerformancePostSummary[];
   upcomingMeetings?: readonly HomeUpcomingMeeting[];
   selfStudioClosed?: boolean;
+  nowIso?: string;
   meetingFormats?: CampaignOpsV2Copy['meetings']['formats'];
   meetingStatuses?: CampaignOpsV2Copy['meetings']['statuses'];
 }
@@ -44,6 +45,7 @@ export interface TeamHomeCampaignOps {
 export interface TeamHomeProject {
   id: string;
   title: string;
+  status?: string;
   stage: RoomStage;
   steps: readonly RoomStep[];
   /** Unread team messages in this project's room, for this person. */
@@ -128,6 +130,7 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
         upcomingMeetings={campaignOps.upcomingMeetings ?? []}
         canRequest={props.canRequest}
         selfStudioClosed={campaignOps.selfStudioClosed}
+        nowIso={campaignOps.nowIso}
         viewerNote={props.viewerNote}
         notice={props.notice}
         news={props.news}

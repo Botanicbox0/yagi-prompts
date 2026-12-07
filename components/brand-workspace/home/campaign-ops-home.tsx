@@ -1,23 +1,33 @@
 /**
- * Krea-inspired Campaign Operations Hub rendered on `/brand/home` in `캠페인 운영` (`team`) mode.
- * Pure server-renderable markup delegating interactive reel playback to `ReelCard` (client island).
+ * Campaign Operations Home rendered on `/brand/home` in `캠페인 운영` (`team`) mode.
+ * State-adaptive server markup delegating interactive hover/focus video playback to `ReelCard`.
  */
 import type { ReactNode } from 'react';
 import type { RoomAlertItem } from '@/components/brand-rooms/seams';
 import { roomHref } from '@/components/brand-rooms/room/visibility';
+import { ReelCard } from '@/components/brand-workspace/campaign-ops/reel-card';
 import { RAIL_ICON } from '@/components/brand-workspace/rail-model';
+import {
+  APPROVED_CAMPAIGN_OPS_MEDIA,
+  formatWaitingAgeKst,
+  resolveHomePrimaryAction,
+  resolveLinearStageDots,
+  resolveOpsProjectBadge,
+  sortPerformancePosts,
+  summarizeCampaignPostsByProject,
+  summarizePerformance,
+} from '@/lib/brands/workspace/ops-home-model';
 import { scopedHref } from '@/lib/brands/workspace/selection';
-import { interpolate } from '@/lib/i18n/format';
 import type { HomeAnnouncement } from '@/lib/brand-news/contracts';
-import type { CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
+import { interpolate } from '@/lib/i18n/format';
 import type { BrandHomeCopy } from '@/messages/brand-home';
+import type { CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
 import type { RoomsChatCopy } from '@/messages/rooms-chat';
 import type { RoomsShellCopy } from '@/messages/rooms-shell';
-import { ReelCard } from '@/components/brand-workspace/campaign-ops/reel-card';
-import { HomeNewsLine, type BrandNewsCopy } from './news-line';
-import type { TeamHomeProject } from './team-home';
 import homeStyles from './home.module.css';
 import s from './campaign-ops-home.module.css';
+import { HomeNewsLine, type BrandNewsCopy } from './news-line';
+import type { TeamHomeProject } from './team-home';
 
 export interface HomePerformancePostSummary {
   id: string;
@@ -54,6 +64,7 @@ export interface CampaignOpsHomeProps {
   upcomingMeetings: readonly HomeUpcomingMeeting[];
   canRequest: boolean;
   selfStudioClosed?: boolean;
+  nowIso?: string;
   viewerNote?: boolean;
   notice?: ReactNode;
   news?: HomeAnnouncement | null;
@@ -71,6 +82,13 @@ export interface CampaignOpsHomeProps {
   };
 }
 
+const PLATFORM_LABEL: Record<HomePerformancePostSummary['platform'], string> = {
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
+  x: 'X',
+  youtube: 'YouTube',
+};
+
 function formatKstDateTime(iso: string, locale: 'ko' | 'en'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
@@ -87,22 +105,29 @@ function formatKstDateTime(iso: string, locale: 'ko' | 'en'): string {
 export function CampaignOpsHome(props: CampaignOpsHomeProps) {
   const { organizationId, organizationName, locale, v2, copy, canRequest } = props;
   const scope = (path: string) => scopedHref(path, { id: organizationId });
-  const heading = interpolate(copy.home.heading, { name: organizationName });
+  const numLocale = locale === 'en' ? 'en-US' : 'ko-KR';
+  const nowDate = props.nowIso ? new Date(props.nowIso) : new Date();
 
   const chats = props.projects.filter((p) => p.unread > 0);
   const waitingCount = props.reviews.length + chats.length;
+  const isActiveBrand =
+    props.projects.length > 0 || props.reviews.length > 0 || props.posts.length > 0 || chats.length > 0;
+  const homeState: 'active' | 'fresh' = isActiveBrand ? 'active' : 'fresh';
+  const primaryAction = resolveHomePrimaryAction({ reviewCount: props.reviews.length, canRequest });
 
-  const totalViews = props.posts.reduce((sum, post) => sum + (post.views ?? 0), 0);
-  const totalEngagement = props.posts.reduce(
-    (sum, post) => sum + (post.likes ?? 0) + (post.comments ?? 0),
-    0,
-  );
-  const latestMeasured = props.posts
-    .map((p) => p.measuredAt)
-    .filter((v): v is string => Boolean(v))
-    .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+  const sortedPosts = sortPerformancePosts(props.posts);
+  const perfSummary = summarizePerformance(sortedPosts);
+  const postsByProject = summarizeCampaignPostsByProject(sortedPosts);
+  const topPosts = sortedPosts.slice(0, 5);
+  const latestMeasured =
+    sortedPosts
+      .map((p) => p.measuredAt)
+      .filter((v): v is string => Boolean(v))
+      .sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
 
-  const subModes: Array<{
+  const campaignIdSet = new Set(props.campaignIds);
+
+  const subModes: ReadonlyArray<{
     key: 'locked_format' | 'freestyle' | 'contest';
     preset: string;
   }> = [
@@ -123,6 +148,579 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
       [alert.kind === 'storyboard' ? 'board' : 'review']: alert.targetId,
     });
 
+  const tracksSection = (
+    <section
+      className={s.section}
+      aria-labelledby="ops-home-doors"
+      data-home-campaign-doors=""
+      data-density={homeState === 'fresh' ? 'rich' : 'compact'}
+    >
+      <div className={s.sectionHeader}>
+        <h2 id="ops-home-doors" className={s.sectionTitle}>
+          {v2.doors.sectionTitle}
+        </h2>
+      </div>
+
+      <div className={s.tracksList}>
+        {/* Track 1: Creator Campaign */}
+        <article className={s.trackRow} data-home-door="campaigns">
+          <div className={s.trackMedia}>
+            <ReelCard
+              poster={APPROVED_CAMPAIGN_OPS_MEDIA.campaignPoster}
+              video={APPROVED_CAMPAIGN_OPS_MEDIA.campaignVideo}
+              alt={v2.doors.campaigns.title}
+              ratio="4 / 5"
+              className={s.trackReel}
+            />
+          </div>
+
+          <div className={s.trackBody}>
+            <div className={s.trackHead}>
+              <h3 className={s.trackTitle}>{v2.doors.campaigns.title}</h3>
+              {homeState === 'fresh' ? (
+                <a href={scope('/brand/campaigns')} className={s.inlineLink}>
+                  {v2.doors.campaigns.viewAll}
+                </a>
+              ) : null}
+            </div>
+
+            <dl className={s.outcomePair}>
+              <div className={s.outcomeItem}>
+                <dt className={s.outcomeTerm}>{v2.doors.prepareLabel}</dt>
+                <dd className={s.outcomeDesc}>{v2.doors.campaigns.prepare}</dd>
+              </div>
+              <div className={s.outcomeItem}>
+                <dt className={s.outcomeTerm}>{v2.doors.receiveLabel}</dt>
+                <dd className={s.outcomeDesc}>{v2.doors.campaigns.receive}</dd>
+              </div>
+            </dl>
+
+            <div className={s.spectrumBlock}>
+              <div className={s.spectrumAxis} aria-hidden="true">
+                <span className={s.spectrumEnd}>{v2.doors.campaigns.spectrumLeft}</span>
+                <span className={s.spectrumRule} />
+                <span className={s.spectrumCenter}>{v2.doors.campaigns.spectrumCenter}</span>
+                <span className={s.spectrumRule} />
+                <span className={s.spectrumEnd}>{v2.doors.campaigns.spectrumRight}</span>
+              </div>
+
+              <div className={s.subModeGrid}>
+                {subModes.map(({ key, preset }) => {
+                  const sub = v2.doors.campaigns.subModes[key];
+                  const href = scope(
+                    `/brand/projects/new?track=creator_campaign&start=ops&mode=${key}&preset=${preset}`,
+                  );
+                  const inner = (
+                    <>
+                      <span className={s.subModeHead}>
+                        <span className={s.subModeTitle}>{sub.title}</span>
+                        {canRequest ? (
+                          <span className={s.hoverArrow} aria-hidden="true">
+                            →
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className={s.subModeDesc}>{sub.desc}</span>
+                    </>
+                  );
+                  return canRequest ? (
+                    <a key={key} href={href} className={s.subModeLink} data-home-submode={key}>
+                      {inner}
+                    </a>
+                  ) : (
+                    <div key={key} className={s.subModeLink} data-home-submode={key}>
+                      {inner}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </article>
+
+        {/* Track 2: Single Film Production */}
+        <article className={s.trackRow} data-home-door="production">
+          <div className={s.trackMedia}>
+            <ReelCard
+              poster={APPROVED_CAMPAIGN_OPS_MEDIA.productionPoster}
+              video={APPROVED_CAMPAIGN_OPS_MEDIA.productionVideo}
+              alt={v2.doors.production.title}
+              ratio="4 / 5"
+              className={s.trackReel}
+            />
+          </div>
+
+          <div className={s.trackBody}>
+            <div className={s.trackHead}>
+              <h3 className={s.trackTitle}>{v2.doors.production.title}</h3>
+            </div>
+
+            <dl className={s.outcomePair}>
+              <div className={s.outcomeItem}>
+                <dt className={s.outcomeTerm}>{v2.doors.prepareLabel}</dt>
+                <dd className={s.outcomeDesc}>{v2.doors.production.prepare}</dd>
+              </div>
+              <div className={s.outcomeItem}>
+                <dt className={s.outcomeTerm}>{v2.doors.receiveLabel}</dt>
+                <dd className={s.outcomeDesc}>{v2.doors.production.receive}</dd>
+              </div>
+            </dl>
+
+            <div className={s.trackActions}>
+              {canRequest ? (
+                <a
+                  href={scope('/brand/projects/new?track=studio_film&start=ops')}
+                  className={s.outlineBtn}
+                >
+                  {v2.doors.production.cta}
+                </a>
+              ) : null}
+              <a href={scope('/brand/production')} className={s.inlineLink}>
+                {v2.doors.production.viewAll}
+              </a>
+            </div>
+          </div>
+        </article>
+
+        {/* Track 3: Brand-Exclusive Template */}
+        <article className={s.trackRow} data-home-door="template">
+          <div className={s.trackMedia}>
+            <div className={s.templateMediaPair}>
+              <ReelCard
+                poster={APPROVED_CAMPAIGN_OPS_MEDIA.templateResultPoster}
+                video={APPROVED_CAMPAIGN_OPS_MEDIA.templateResultVideo}
+                alt={v2.doors.template.title}
+                ratio="4 / 5"
+                className={s.trackReel}
+              />
+              <span className={s.templateRefInset}>
+                <img
+                  src={APPROVED_CAMPAIGN_OPS_MEDIA.templateRef}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  className={s.templateRefImg}
+                />
+              </span>
+            </div>
+          </div>
+
+          <div className={s.trackBody}>
+            <div className={s.trackHead}>
+              <h3 className={s.trackTitle}>{v2.doors.template.title}</h3>
+              <span className={s.pricingNote}>{v2.doors.template.pricingNote}</span>
+            </div>
+
+            <dl className={s.outcomePair}>
+              <div className={s.outcomeItem}>
+                <dt className={s.outcomeTerm}>{v2.doors.prepareLabel}</dt>
+                <dd className={s.outcomeDesc}>{v2.doors.template.prepare}</dd>
+              </div>
+              <div className={s.outcomeItem}>
+                <dt className={s.outcomeTerm}>{v2.doors.receiveLabel}</dt>
+                <dd className={s.outcomeDesc}>{v2.doors.template.receive}</dd>
+              </div>
+            </dl>
+
+            <div className={s.trackActions}>
+              {canRequest ? (
+                <a
+                  href={scope('/brand/projects/new?track=template_build&start=ops')}
+                  className={s.outlineBtn}
+                >
+                  {v2.doors.template.cta}
+                </a>
+              ) : null}
+              {!props.selfStudioClosed ? (
+                <a href={scope('/brand/templates')} className={s.inlineLink}>
+                  {v2.doors.template.viewAll}
+                </a>
+              ) : null}
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+  );
+
+  const meetingsSection = (
+    <section className={s.section} aria-labelledby="ops-home-meetings" data-home-meetings="">
+      {props.upcomingMeetings.length > 0 ? (
+        <>
+          <div className={s.sectionHeader}>
+            <h2 id="ops-home-meetings" className={s.sectionTitle}>
+              {v2.meetingsPanel.title}
+            </h2>
+            <a href={scope('/brand/meetings')} className={s.inlineLink}>
+              {v2.meetingsPanel.bookNew}
+            </a>
+          </div>
+
+          <ul className={s.ledgerList}>
+            {props.upcomingMeetings.slice(0, 4).map((meeting) => {
+              const statusText =
+                props.meetingStatuses[meeting.status as keyof typeof props.meetingStatuses] ?? meeting.status;
+              return (
+                <li key={meeting.id} className={s.ledgerRow}>
+                  <div className={s.rowMain}>
+                    <p className={s.rowTitle}>{formatKstDateTime(meeting.startsAt, locale)}</p>
+                    <p className={s.rowMeta}>
+                      {props.meetingFormats[meeting.format]} · {statusText}
+                      {meeting.topic ? ` · ${meeting.topic}` : ''}
+                    </p>
+                  </div>
+                  {meeting.meetUrl ? (
+                    <a
+                      href={meeting.meetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={s.inlineLink}
+                    >
+                      {v2.meetingsPanel.openMeet} ↗
+                    </a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <div className={s.meetingUtilityRow}>
+          <div className={s.meetingUtilityCopy}>
+            <h2 id="ops-home-meetings" className={s.meetingUtilityTitle}>
+              {v2.meetingsPanel.title}
+            </h2>
+            <p className={s.meetingEmptyText}>{v2.meetingsPanel.empty}</p>
+          </div>
+          <a href={scope('/brand/meetings')} className={s.inlineLink}>
+            {v2.meetingsPanel.bookNew}
+          </a>
+        </div>
+      )}
+    </section>
+  );
+
+  const performanceSection =
+    sortedPosts.length > 0 ? (
+      <section
+        id="ops-home-performance"
+        className={s.section}
+        aria-labelledby="ops-home-performance-heading"
+        data-home-performance-wall=""
+      >
+        <div className={s.sectionHeader}>
+          <h2 id="ops-home-performance-heading" className={s.sectionTitle}>
+            {v2.performanceWall.title}
+          </h2>
+          <div className={s.sectionHeaderRight}>
+            {latestMeasured ? (
+              <span className={s.sectionMeta}>
+                {interpolate(v2.performanceWall.lastMeasured, {
+                  date: formatKstDateTime(latestMeasured, locale),
+                })}
+              </span>
+            ) : null}
+            {sortedPosts.length > 5 ? (
+              <a href={scope('/brand/campaigns')} className={s.inlineLink}>
+                {v2.performanceWall.viewAllPerformance}
+              </a>
+            ) : null}
+          </div>
+        </div>
+
+        <div className={s.kpiStrip}>
+          <div className={s.kpiCell}>
+            <span className={s.kpiLabel}>{v2.performanceWall.postsMetric}</span>
+            <strong className={s.kpiValue}>{perfSummary.totalPosts.toLocaleString(numLocale)}</strong>
+          </div>
+          <div className={s.kpiCell}>
+            <span className={s.kpiLabel}>{v2.performanceWall.viewsMetric}</span>
+            <strong className={s.kpiValue}>{perfSummary.totalViews.toLocaleString(numLocale)}</strong>
+            {perfSummary.hasPartialViews ? (
+              <span className={s.kpiSub}>
+                {interpolate(v2.performanceWall.measuredBasis, {
+                  count: perfSummary.measuredViewsCount.toLocaleString(numLocale),
+                })}
+              </span>
+            ) : null}
+          </div>
+          <div className={s.kpiCell}>
+            <span className={s.kpiLabel}>{v2.performanceWall.engagementMetric}</span>
+            <strong className={s.kpiValue}>{perfSummary.totalReactions.toLocaleString(numLocale)}</strong>
+            {perfSummary.hasPartialReactions ? (
+              <span className={s.kpiSub}>
+                {interpolate(v2.performanceWall.measuredBasis, {
+                  count: perfSummary.measuredReactionsCount.toLocaleString(numLocale),
+                })}
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        <ul className={s.postLedger}>
+          {topPosts.map((post) => {
+            const cleanHandle = post.handle ? `@${post.handle.replace(/^@/, '')}` : null;
+            const identityLabel = cleanHandle
+              ? `${PLATFORM_LABEL[post.platform]} · ${cleanHandle}`
+              : PLATFORM_LABEL[post.platform];
+            const hasReactions = post.likes !== null || post.comments !== null;
+            return (
+              <li key={post.id} className={s.postRow}>
+                <div className={s.postIdentity}>
+                  {post.thumbnailUrl ? (
+                    <span className={s.postThumb}>
+                      <img src={post.thumbnailUrl} alt={post.projectTitle} loading="lazy" decoding="async" />
+                    </span>
+                  ) : null}
+                  <div className={s.postIdentityText}>
+                    <a
+                      href={scope(`/brand/projects/${post.projectId}#performance`)}
+                      className={s.postHandle}
+                    >
+                      {identityLabel}
+                    </a>
+                    <span className={s.postProject}>{post.projectTitle}</span>
+                  </div>
+                </div>
+
+                <dl className={s.postMetrics}>
+                  <div className={s.metricCell}>
+                    <dt className={s.metricLabel}>{v2.performanceWall.viewsLabel}</dt>
+                    <dd className={s.metricNum}>
+                      {post.views !== null ? (
+                        post.views.toLocaleString(numLocale)
+                      ) : (
+                        <span aria-label={v2.performanceWall.unmeasuredLabel}>—</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div className={s.metricCell}>
+                    <dt className={s.metricLabel}>{v2.performanceWall.likesCommentsLabel}</dt>
+                    <dd className={s.metricNum}>
+                      {hasReactions ? (
+                        `${(post.likes ?? 0).toLocaleString(numLocale)} · ${(post.comments ?? 0).toLocaleString(numLocale)}`
+                      ) : (
+                        <span aria-label={v2.performanceWall.unmeasuredLabel}>—</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className={s.postAction}>
+                  <a
+                    href={post.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={s.inlineLink}
+                  >
+                    {v2.performanceWall.openPost} ↗
+                  </a>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    ) : homeState === 'fresh' ? (
+      <section
+        id="ops-home-performance"
+        className={s.section}
+        aria-labelledby="ops-home-showcase-heading"
+        data-home-performance-wall=""
+        data-ops-showcase-sample="true"
+      >
+        <div className={s.sectionHeader}>
+          <h2 id="ops-home-showcase-heading" className={s.sectionTitle}>
+            {v2.performanceWall.showcaseTitle}
+          </h2>
+          <span className={s.samplePill}>{v2.performanceWall.sampleLabel}</span>
+        </div>
+
+        <div className={s.showcaseGrid}>
+          {APPROVED_CAMPAIGN_OPS_MEDIA.showcase.map((item) => {
+            const title = v2.performanceWall.showcaseNames[item.id];
+            return (
+              <div key={item.id} className={s.showcaseItem}>
+                <ReelCard
+                  poster={item.poster}
+                  video={item.video}
+                  alt={title}
+                  ratio="4 / 5"
+                  className={s.showcaseReel}
+                />
+                <div className={s.showcaseMeta}>
+                  <span className={s.showcaseName}>{title}</span>
+                  {canRequest ? (
+                    <a
+                      href={scope(
+                        `/brand/projects/new?track=creator_campaign&start=ops&mode=${item.mode}&preset=${item.preset}`,
+                      )}
+                      className={s.inlineLink}
+                    >
+                      {v2.performanceWall.useFormat}
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    ) : null;
+
+  const waitingSection =
+    waitingCount > 0 ? (
+      <section className={s.section} aria-labelledby="ops-home-waiting" data-home-team-waiting={waitingCount}>
+        <div className={s.sectionHeader}>
+          <h2 id="ops-home-waiting" className={s.sectionTitle}>
+            {v2.waitingTitle} <span className={s.sectionCount}>{waitingCount}</span>
+          </h2>
+        </div>
+
+        <ul className={s.ledgerList}>
+          {props.reviews.slice(0, 6).map((alert, index) => {
+            const waitingAge = formatWaitingAgeKst(alert.updatedAt, nowDate, locale);
+            const metaLine = [alert.projectTitle, alertLine(alert), waitingAge].filter(Boolean).join(' · ');
+            const isPrimary = index === 0 && primaryAction === 'review';
+            return (
+              <li key={alert.id} className={s.ledgerRow}>
+                <div className={s.rowMain}>
+                  <p className={s.rowMeta}>{metaLine}</p>
+                  <p className={s.rowTitle}>{alert.title || alert.projectTitle}</p>
+                </div>
+                <a
+                  href={alertHref(alert)}
+                  className={isPrimary ? 'bs-btn' : s.outlineBtn}
+                  data-variant={isPrimary ? 'solid' : undefined}
+                  data-size={isPrimary ? 'sm' : undefined}
+                  data-home-review={alert.kind}
+                  data-home-primary-review={isPrimary ? '' : undefined}
+                >
+                  {v2.waitingReviewCta}
+                </a>
+              </li>
+            );
+          })}
+          {chats.slice(0, 4).map((project) => (
+            <li key={`chat-${project.id}`} className={s.ledgerRow}>
+              <div className={s.rowMain}>
+                <p className={s.rowMeta}>
+                  {interpolate(copy.overview.todoChatLine, { count: project.unread })}
+                </p>
+                <p className={s.rowTitle}>{project.title}</p>
+              </div>
+              <a
+                href={roomHref(project.id, organizationId, 'chat')}
+                className={s.inlineLink}
+                data-home-chat={project.id}
+              >
+                {v2.waitingOpenCta}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
+  const projectsSection =
+    props.projects.length > 0 ? (
+      <section
+        className={s.section}
+        aria-labelledby="ops-home-projects"
+        data-home-team-projects={props.projects.length}
+      >
+        <div className={s.sectionHeader}>
+          <h2 id="ops-home-projects" className={s.sectionTitle}>
+            {v2.projectsTitle} <span className={s.sectionCount}>{props.totalProjects}</span>
+          </h2>
+          {props.totalProjects > props.projects.length ? (
+            <a href={scope('/brand/rooms')} className={s.inlineLink}>
+              {v2.viewAllProjects}
+            </a>
+          ) : null}
+        </div>
+
+        <ul className={s.ledgerList}>
+          {props.projects.map((project) => {
+            const isCampaign = campaignIdSet.has(project.id);
+            const badgeKey = resolveOpsProjectBadge({ status: project.status, stage: project.stage });
+            const badgeLabel = badgeKey === 'unknown' ? null : v2.badges[badgeKey];
+            const campaignStats = isCampaign ? postsByProject.get(project.id) : undefined;
+            const linear = isCampaign ? null : resolveLinearStageDots(project.stage, project.status);
+            const linearLabel = linear ? v2.linearStages[linear.currentKey] : null;
+
+            return (
+              <li key={project.id} className={s.projectRow}>
+                <div className={s.projectIdentity}>
+                  <a
+                    href={roomHref(project.id, organizationId)}
+                    className={s.projectLink}
+                    data-home-project={project.id}
+                    data-home-project-stage={project.stage}
+                  >
+                    {project.title}
+                  </a>
+                  {badgeLabel ? (
+                    <span className={s.statusBadge} data-ops-badge={badgeKey}>
+                      {badgeLabel}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className={s.projectMiddle}>
+                  {isCampaign ? (
+                    campaignStats && campaignStats.postCount > 0 ? (
+                      <a href="#ops-home-performance" className={s.metricLink}>
+                        {interpolate(v2.campaignPostsStat, {
+                          posts: campaignStats.postCount.toLocaleString(numLocale),
+                          views: campaignStats.totalViews.toLocaleString(numLocale),
+                        })}
+                      </a>
+                    ) : (
+                      <span className={s.quietStat}>{v2.campaignNoPostsYet}</span>
+                    )
+                  ) : linear && linearLabel ? (
+                    <div
+                      className={s.stageDotsWrap}
+                      data-ops-stage={linear.currentKey}
+                      aria-label={interpolate(v2.stageProgressAria, {
+                        step: linear.currentIndex,
+                        label: linearLabel,
+                      })}
+                    >
+                      <span className={s.stageDotsTrack} aria-hidden="true">
+                        {linear.dots.map((dot) => (
+                          <span key={dot.key} className={s.stageDot} data-dot-state={dot.state} />
+                        ))}
+                      </span>
+                      <span className={s.stageLabel}>{linearLabel}</span>
+                      {linear.isRevision ? <span className={s.revisionTag}>{v2.revisionTag}</span> : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className={s.rowActions}>
+                  {isCampaign ? (
+                    <a
+                      href={scope(`/brand/projects/${project.id}`)}
+                      className={s.inlineLink}
+                      data-home-campaign-detail={project.id}
+                    >
+                      {props.campaignDetailLabel}
+                    </a>
+                  ) : null}
+                  <a href={roomHref(project.id, organizationId)} className={s.inlineLink}>
+                    {v2.openRoomCta}
+                  </a>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    ) : null;
+
   return (
     <div
       className={s.opsHome}
@@ -130,6 +728,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
       data-follows-rail-mode=""
       data-home-mode="team"
       data-campaign-ops-home-v2="true"
+      data-home-state={homeState}
       data-home-read-only={canRequest ? undefined : 'true'}
     >
       {props.viewerNote ? (
@@ -142,499 +741,45 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
         <HomeNewsLine organizationId={organizationId} news={props.news} copy={copy.brandNews} />
       ) : null}
 
-      {/* Krea-style Hero Action Banner */}
-      <header className={s.hero}>
-        <div className={s.heroTop}>
-          <div className={s.heroCopy}>
-            <p className={s.heroEyebrow}>
-              {heading} · {v2.eyebrow}
-            </p>
-            <h1 className={s.heroTitle}>{v2.headline}</h1>
-            <p className={s.heroSub}>{v2.subhead}</p>
-          </div>
-          <div className={s.heroActions}>
-            {canRequest ? (
-              <a
-                href={scope('/brand/projects/new?track=creator_campaign&start=ops')}
-                className="bs-btn"
-                data-variant="solid"
-                data-size="md"
-                data-home-action="commission"
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true" className={homeStyles.teamActionIcon}>
-                  <path d={RAIL_ICON.commission} />
-                </svg>
-                <span>{v2.primaryCta}</span>
-              </a>
-            ) : null}
-            <a href={scope('/brand/meetings')} className={s.ghostBtn} data-home-action="meetings">
-              <span>{v2.meetingCta}</span>
-            </a>
-          </div>
+      <header className={s.topBar}>
+        <div className={s.topIdentity}>
+          <p className={s.workspaceLabel}>
+            {organizationName} · {v2.eyebrow}
+          </p>
+          {homeState === 'fresh' ? <p className={s.freshLead}>{v2.freshLead}</p> : null}
         </div>
 
-        <ol className={s.workflowStrip} aria-label={v2.eyebrow}>
-          {v2.workflowStrip.map((stepText) => (
-            <li key={stepText} className={s.workflowStep}>
-              {stepText}
-            </li>
-          ))}
-        </ol>
-
-        <nav className={s.quickBar} aria-label={v2.doors.sectionTitle}>
-          <a href={scope('/brand/campaigns')} className={s.quickPill}>
-            {v2.quickLinks.campaigns}
+        {canRequest ? (
+          <a
+            href={scope('/brand/projects/new?track=creator_campaign&start=ops')}
+            className={primaryAction === 'request' ? 'bs-btn' : s.outlineBtn}
+            data-variant={primaryAction === 'request' ? 'solid' : undefined}
+            data-size={primaryAction === 'request' ? 'sm' : undefined}
+            data-home-action="commission"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true" className={s.btnIcon}>
+              <path d={RAIL_ICON.commission} />
+            </svg>
+            <span>{v2.primaryCta}</span>
           </a>
-          <a href={scope('/brand/production')} className={s.quickPill}>
-            {v2.quickLinks.production}
-          </a>
-          <a href={scope('/brand/meetings')} className={s.quickPill}>
-            {v2.quickLinks.meetings}
-          </a>
-          {!props.selfStudioClosed ? (
-            <a href={scope('/brand/templates')} className={s.quickPill}>
-              {v2.quickLinks.templates}
-            </a>
-          ) : null}
-          <a href={scope('/brand/rooms')} className={s.quickPill}>
-            {v2.quickLinks.rooms}
-          </a>
-        </nav>
+        ) : null}
       </header>
 
-      {/* 3 Primary Product Doors (Krea Action Grid) */}
-      <section className={s.doorsSection} aria-labelledby="ops-home-doors" data-home-campaign-doors="">
-        <div className={s.sectionHeader}>
-          <h2 id="ops-home-doors" className={s.sectionTitle}>
-            {v2.doors.sectionTitle}
-          </h2>
-        </div>
-
-        <div className={s.doorsGrid}>
-          {/* Door 1: Creator Campaign (Locked format / Freestyle / Contest) */}
-          <article className={s.doorCard} data-home-door="campaigns">
-            <div className={s.doorMediaThree}>
-              <img
-                src="/reel/landing/v7/rx-runway-duo.jpg"
-                alt={v2.doors.campaigns.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-              <img
-                src="/reel/landing/v7/rx-beauty-orig.jpg"
-                alt={v2.doors.campaigns.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-              <img
-                src="/reel/campaigns/retro-phone-01.jpg"
-                alt={v2.doors.campaigns.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-            </div>
-
-            <div className={s.doorBody}>
-              <span className={s.doorBadge}>{v2.doors.campaigns.badge}</span>
-              <h3 className={s.doorTitle}>{v2.doors.campaigns.title}</h3>
-              <p className={s.doorDesc}>{v2.doors.campaigns.body}</p>
-              <p className={s.subModesLabel}>{v2.doors.campaigns.subModesLabel}</p>
-              <div className={s.subModesList}>
-                {subModes.map(({ key, preset }) => {
-                  const sub = v2.doors.campaigns.subModes[key];
-                  return (
-                    <a
-                      key={key}
-                      href={scope(
-                        `/brand/projects/new?track=creator_campaign&start=ops&mode=${key}&preset=${preset}`,
-                      )}
-                      className={s.subModeTile}
-                      data-home-submode={key}
-                    >
-                      <span className={s.subModeCopy}>
-                        <span className={s.subModeTitle}>{sub.title}</span>
-                        <span className={s.subModeDesc}>{sub.desc}</span>
-                      </span>
-                      <span className={s.subModeArrow} aria-hidden="true">
-                        →
-                      </span>
-                    </a>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className={s.doorFooter}>
-              <a href={scope('/brand/campaigns')} className={s.sectionLink}>
-                {v2.doors.campaigns.viewAll} →
-              </a>
-            </div>
-          </article>
-
-          {/* Door 2: Single Film Production (Frame-accurate Collaboration Room) */}
-          <article className={s.doorCard} data-home-door="production">
-            <div className={s.doorMediaTwo}>
-              <img
-                src="/reel/brands/house-french-blue-hero-1080p.jpg"
-                alt={v2.doors.production.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-              <img
-                src="/reel/brands/studio-editorial-blue-1080p.jpg"
-                alt={v2.doors.production.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-            </div>
-
-            <div className={s.doorBody}>
-              <span className={s.doorBadge}>{v2.doors.production.badge}</span>
-              <h3 className={s.doorTitle}>{v2.doors.production.title}</h3>
-              <p className={s.doorDesc}>{v2.doors.production.body}</p>
-              <ul className={s.highlightList}>
-                {v2.doors.production.highlights.map((item) => (
-                  <li key={item} className={s.highlightItem}>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className={s.doorFooter}>
-              {canRequest ? (
-                <a
-                  href={scope('/brand/projects/new?track=studio_film&start=ops')}
-                  className={s.doorSecondaryBtn}
-                >
-                  {v2.doors.production.cta} →
-                </a>
-              ) : null}
-              <a href={scope('/brand/production')} className={s.sectionLink}>
-                {v2.doors.production.viewAll} →
-              </a>
-            </div>
-          </article>
-
-          {/* Door 3: Template-Only Build */}
-          <article className={s.doorCard} data-home-door="template">
-            <div className={s.doorMediaTwo}>
-              <img
-                src="/reel/studio-demo/reference-selfie.jpeg"
-                alt={v2.doors.template.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-              <img
-                src="/reel/studio-demo/different-person.jpg"
-                alt={v2.doors.template.title}
-                loading="lazy"
-                decoding="async"
-                className={s.doorThumb}
-              />
-            </div>
-
-            <div className={s.doorBody}>
-              <span className={s.doorBadge}>{v2.doors.template.badge}</span>
-              <h3 className={s.doorTitle}>{v2.doors.template.title}</h3>
-              <p className={s.doorDesc}>{v2.doors.template.body}</p>
-              <ul className={s.highlightList}>
-                {v2.doors.template.highlights.map((item) => (
-                  <li key={item} className={s.highlightItem}>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className={s.doorFooter}>
-              {canRequest && !props.selfStudioClosed ? (
-                <a
-                  href={scope('/brand/projects/new?track=template_build&start=ops')}
-                  className={s.doorSecondaryBtn}
-                >
-                  {v2.doors.template.cta} →
-                </a>
-              ) : null}
-              {!props.selfStudioClosed ? (
-                <a href={scope('/brand/templates')} className={s.sectionLink}>
-                  {v2.doors.template.viewAll} →
-                </a>
-              ) : null}
-            </div>
-          </article>
-        </div>
-      </section>
-
-      {/* Content & Performance Wall (shows live uploaded posts + metrics, OR format reels showcase when empty) */}
-      <section
-        className={s.performanceSection}
-        aria-labelledby="ops-home-performance"
-        data-home-performance-wall=""
-      >
-        <div className={s.sectionHeader}>
-          <div>
-            <h2 id="ops-home-performance" className={s.sectionTitle}>
-              {props.posts.length > 0 ? v2.performanceWall.title : v2.performanceWall.showcaseTitle}
-            </h2>
-            <p className={s.sectionSubtitle}>
-              {props.posts.length > 0 ? v2.performanceWall.subtitle : v2.performanceWall.noPostsYet}
-            </p>
-          </div>
-          {latestMeasured ? (
-            <span className={s.sectionSubtitle}>
-              {interpolate(v2.performanceWall.lastMeasured, {
-                date: formatKstDateTime(latestMeasured, locale),
-              })}
-            </span>
-          ) : null}
-        </div>
-
-        {props.posts.length > 0 ? (
-          <>
-            <div className={s.kpiRow}>
-              <div className={s.kpiCard}>
-                <span className={s.kpiLabel}>{v2.performanceWall.postsMetric}</span>
-                <strong className={s.kpiValue}>{props.posts.length.toLocaleString(locale)}</strong>
-              </div>
-              <div className={s.kpiCard}>
-                <span className={s.kpiLabel}>{v2.performanceWall.viewsMetric}</span>
-                <strong className={s.kpiValue}>{totalViews.toLocaleString(locale)}</strong>
-              </div>
-              <div className={s.kpiCard}>
-                <span className={s.kpiLabel}>{v2.performanceWall.engagementMetric}</span>
-                <strong className={s.kpiValue}>{totalEngagement.toLocaleString(locale)}</strong>
-              </div>
-            </div>
-
-            <ul className={s.postGrid}>
-              {props.posts.slice(0, 8).map((post) => (
-                <li key={post.id} className={s.postCard}>
-                  <div className={s.postTopBar}>
-                    <span className={s.platformBadge}>{post.platform.toUpperCase()}</span>
-                    <a
-                      href={scope(`/brand/projects/${post.projectId}#performance`)}
-                      className={s.rowTitle}
-                    >
-                      {post.handle ? `@${post.handle}` : post.projectTitle}
-                    </a>
-                  </div>
-                  <div className={s.rowMain}>
-                    {post.thumbnailUrl ? (
-                      <div className={s.postThumbWrap}>
-                        <img src={post.thumbnailUrl} alt={post.projectTitle} loading="lazy" decoding="async" />
-                      </div>
-                    ) : null}
-                    <span className={s.postProjectTitle}>{post.projectTitle}</span>
-                  </div>
-                  <dl className={s.postStats}>
-                    <div className={s.postStatCell}>
-                      <dt className={s.postStatLabel}>{v2.performanceWall.viewsMetric}</dt>
-                      <dd className={s.postStatValue}>
-                        {post.views !== null ? post.views.toLocaleString(locale) : '—'}
-                      </dd>
-                    </div>
-                    <div className={s.postStatCell}>
-                      <dt className={s.postStatLabel}>{v2.performanceWall.engagementMetric}</dt>
-                      <dd className={s.postStatValue}>
-                        {post.likes !== null || post.comments !== null
-                          ? ((post.likes ?? 0) + (post.comments ?? 0)).toLocaleString(locale)
-                          : '—'}
-                      </dd>
-                    </div>
-                  </dl>
-                  <a
-                    href={post.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`${s.sectionLink} ${s.postFooterLink}`}
-                  >
-                    {v2.performanceWall.openPost} ↗
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <div className={s.showcaseGrid}>
-            {[
-              {
-                key: 'wearable_look',
-                poster: '/reel/brands/house-runway-1080p.jpg',
-                video: '/reel/brands/house-runway-1080p.mp4',
-                title: v2.doors.campaigns.subModes.locked_format.title,
-                body: v2.doors.campaigns.subModes.locked_format.desc,
-                href: '/brand/projects/new?track=creator_campaign&start=ops&mode=locked_format&preset=wearable_look',
-              },
-              {
-                key: 'product_closeup',
-                poster: '/reel/campaigns/beauty-rose.jpg',
-                video: '/reel/campaigns/beauty-rose.mp4',
-                title: v2.doors.campaigns.subModes.freestyle.title,
-                body: v2.doors.campaigns.subModes.freestyle.desc,
-                href: '/brand/projects/new?track=creator_campaign&start=ops&mode=freestyle&preset=beauty_closeup',
-              },
-              {
-                key: 'trend_challenge',
-                poster: '/reel/campaigns/retro-phone-01.jpg',
-                video: '/reel/campaigns/retro-phone-01.mp4',
-                title: v2.doors.campaigns.subModes.contest.title,
-                body: v2.doors.campaigns.subModes.contest.desc,
-                href: '/brand/projects/new?track=creator_campaign&start=ops&mode=contest&preset=trend_challenge',
-              },
-            ].map((item) => (
-              <div key={item.key} className={s.showcaseCard}>
-                <ReelCard poster={item.poster} video={item.video} alt={item.title} label={item.title} />
-                <strong className={s.subModeTitle}>{item.title}</strong>
-                <p className={s.doorDesc}>{item.body}</p>
-                {canRequest ? (
-                  <a href={scope(item.href)} className={s.sectionLink}>
-                    {v2.performanceWall.useFormat} →
-                  </a>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Split Panels: Waiting Items + Upcoming Meetings */}
-      <div className={s.splitPanels}>
-        <section className={s.panelCard} aria-labelledby="ops-home-meetings" data-home-meetings="">
-          <div className={s.sectionHeader}>
-            <h2 id="ops-home-meetings" className={s.sectionTitle}>
-              {v2.meetingsPanel.title}
-            </h2>
-            <a href={scope('/brand/meetings')} className={s.sectionLink}>
-              {v2.meetingsPanel.manageLink} →
-            </a>
-          </div>
-          {props.upcomingMeetings.length > 0 ? (
-            <ul className={s.listRows}>
-              {props.upcomingMeetings.slice(0, 4).map((meeting) => (
-                <li key={meeting.id} className={s.listRow}>
-                  <div className={s.rowMain}>
-                    <span className={s.rowTitle}>{formatKstDateTime(meeting.startsAt, locale)}</span>
-                    <span className={s.rowMeta}>
-                      {props.meetingFormats[meeting.format]} ·{' '}
-                      {props.meetingStatuses[meeting.status as keyof typeof props.meetingStatuses] ?? meeting.status}
-                      {meeting.topic ? ` · ${meeting.topic}` : ''}
-                    </span>
-                  </div>
-                  {meeting.meetUrl ? (
-                    <a
-                      href={meeting.meetUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={s.sectionLink}
-                    >
-                      {v2.meetingsPanel.openMeet} ↗
-                    </a>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={s.doorDesc}>{v2.meetingsPanel.empty}</p>
-          )}
-        </section>
-
-        <section className={s.panelCard} aria-labelledby="ops-home-waiting" data-home-team-waiting={waitingCount}>
-          <div className={s.sectionHeader}>
-            <h2 id="ops-home-waiting" className={s.sectionTitle}>
-              {copy.overview.todoTitle} ({waitingCount})
-            </h2>
-            <a href={scope('/brand')} className={s.sectionLink} data-home-all-projects>
-              {copy.space.list.all} →
-            </a>
-          </div>
-          {waitingCount > 0 ? (
-            <ul className={s.listRows}>
-              {props.reviews.slice(0, 4).map((alert) => (
-                <li key={alert.id} className={s.listRow}>
-                  <div className={s.rowMain}>
-                    <a href={alertHref(alert)} className={s.rowTitle} data-home-review={alert.kind}>
-                      {alert.title || alert.projectTitle}
-                    </a>
-                    <span className={s.rowMeta}>
-                      {alert.projectTitle} · {alertLine(alert)}
-                    </span>
-                  </div>
-                </li>
-              ))}
-              {chats.slice(0, 3).map((project) => (
-                <li key={`chat-${project.id}`} className={s.listRow}>
-                  <div className={s.rowMain}>
-                    <a
-                      href={roomHref(project.id, organizationId, 'chat')}
-                      className={s.rowTitle}
-                      data-home-chat={project.id}
-                    >
-                      {project.title}
-                    </a>
-                    <span className={s.rowMeta}>
-                      {interpolate(copy.overview.todoChatLine, { count: project.unread })}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={s.doorDesc}>{copy.space.empty.body}</p>
-          )}
-        </section>
-      </div>
-
-      {/* Active Projects & Campaigns List (preserving campaign detail & room links) */}
-      {props.projects.length > 0 ? (
-        <section className={s.panelCard} aria-labelledby="ops-home-projects" data-home-team-projects={props.projects.length}>
-          <div className={s.sectionHeader}>
-            <h2 id="ops-home-projects" className={s.sectionTitle}>
-              {copy.space.title} ({props.totalProjects})
-            </h2>
-            <a href={scope('/brand')} className={s.sectionLink}>
-              {copy.space.list.all} →
-            </a>
-          </div>
-          <ul className={s.listRows}>
-            {props.projects.map((project) => {
-              const isCampaign = props.campaignIds.includes(project.id);
-              return (
-                <li key={project.id} className={s.listRow}>
-                  <div className={s.rowMain}>
-                    <a
-                      href={roomHref(project.id, organizationId)}
-                      className={s.rowTitle}
-                      data-home-project={project.id}
-                      data-home-project-stage={project.stage}
-                    >
-                      {project.title}
-                    </a>
-                    <span className={s.rowMeta}>
-                      {copy.overview.stageNow} · {copy.overview.stages[project.stage]}
-                    </span>
-                  </div>
-                  {isCampaign ? (
-                    <a
-                      href={scope(`/brand/projects/${project.id}`)}
-                      className={s.sectionLink}
-                      data-home-campaign-detail={project.id}
-                    >
-                      {props.campaignDetailLabel} →
-                    </a>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
+      {homeState === 'active' ? (
+        <>
+          {waitingSection}
+          {projectsSection}
+          {performanceSection}
+          {tracksSection}
+          {meetingsSection}
+        </>
+      ) : (
+        <>
+          {tracksSection}
+          {performanceSection}
+          {meetingsSection}
+        </>
+      )}
     </div>
   );
 }

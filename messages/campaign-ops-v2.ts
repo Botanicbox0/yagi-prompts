@@ -12,95 +12,103 @@
 export const campaignOpsV2En = {
   home: {
     eyebrow: 'Campaign Operations',
-    headline: 'Choose how to launch your next brand video campaign',
-    subhead:
-      'Distribute across TWINGS creators and everyday users, collaborate frame by frame on a single brand film, or commission a template-only format.',
+    freshLead: 'Pick the workflow that matches the output you need to send a brief right away.',
     primaryCta: 'Start a project brief',
     meetingCta: 'Book a meeting',
-    workflowStrip: [
-      '1. Brief & budget hint + Meeting booking',
-      '2. Confirm scope, budget & rewards',
-      '3. Custom format setup & launch',
-    ],
+    waitingTitle: 'Waiting for review',
+    waitingReviewCta: 'Review now',
+    waitingOpenCta: 'Open',
+    projectsTitle: 'Active projects',
+    openRoomCta: 'Open room',
+    viewAllProjects: 'All projects',
+    campaignPostsStat: '{posts} posts · {views} views',
+    campaignNoPostsYet: 'Awaiting posts',
+    stageProgressAria: 'Step {step} of 4 · {label}',
+    revisionTag: 'Revision',
+    badges: {
+      requested: 'Brief received',
+      active: 'In progress',
+      storyboard: 'Storyboard',
+      draft: 'Draft review',
+      revision: 'In revision',
+      done: 'Completed',
+    },
+    linearStages: {
+      requested: 'Brief received',
+      storyboard: 'Storyboard',
+      draft: 'Draft',
+      done: 'Completed',
+    },
     doors: {
-      sectionTitle: 'What would you like to run?',
+      sectionTitle: 'Start something new',
+      prepareLabel: 'You provide',
+      receiveLabel: 'You get',
       campaigns: {
-        badge: 'TWINGS Creator & User Pool',
         title: 'Creator Campaign',
-        body: 'Recruit influencers or open UGC participants, verify social links, and track performance on one dashboard.',
-        subModesLabel: 'Choose a campaign format',
+        prepare: 'Product & brief',
+        receive: 'Published creator short-form videos and per-post view metrics',
+        spectrumLeft: 'Full format',
+        spectrumCenter: 'How much your brand locks in',
+        spectrumRight: 'Outcome only',
         subModes: {
           locked_format: {
             title: 'Locked format rollout',
-            desc: 'Lock one format and replicate it consistently across many people.',
-            cta: 'Start locked format',
+            desc: 'Participants recreate your locked format using their own face.',
           },
           freestyle: {
             title: 'Freestyle creative',
-            desc: 'Fix only key rules and themes while creators shoot diverse cuts freely.',
-            cta: 'Start freestyle',
+            desc: 'Creators handle planning and shooting within your guidelines.',
           },
           contest: {
             title: 'Creative contest',
-            desc: 'Run an open submission contest with ranked prizes and highlights.',
-            cta: 'Start contest',
+            desc: 'Open submissions where your brand picks the winning cuts.',
           },
         },
         viewAll: 'View campaigns & performance',
       },
       production: {
-        badge: 'Studio Collaboration Room',
         title: 'Single Film Production',
-        body: 'Commission a hero commercial or launch cut with frame-accurate review, version comparison, and canvas notes.',
-        highlights: [
-          'Upfront storyboard sign-off',
-          'Side-by-side version comparison',
-          'Timecode notes & frame drawing',
-          'One-click stakeholder share links',
-        ],
+        prepare: 'Product & references',
+        receive: 'One finished brand film after upfront storyboard sign-off',
         cta: 'Request film production',
-        viewAll: 'See production workflow',
+        viewAll: 'Production workflow',
       },
       template: {
-        badge: 'Brand Exclusive Template',
-        title: 'Template-Only Build',
-        body: 'We build your brand template and supply an invite link with in-platform creator contracts billed at $30 per generated seat.',
-        highlights: [
-          'Private template invite link',
-          'In-platform creator contract signing',
-          'TWINGS personal account required',
-          'Separate build fee + $30 per generated creator',
-        ],
+        title: 'Brand-Exclusive Template',
+        prepare: 'Brand format concept',
+        receive: 'Private invite link and in-platform contract tracking',
+        pricingNote: 'Separate build fee · $30 per generated creator',
         cta: 'Commission a template',
         viewAll: 'Manage template passes',
       },
     },
     meetingsPanel: {
-      title: 'Upcoming meetings',
-      bookNew: 'Book another slot',
-      empty: 'No meeting scheduled yet. Book a Seoul in-person or online session while submitting your brief.',
-      manageLink: 'Meeting schedule',
-      openMeet: 'Open video link',
+      title: 'Meetings',
+      bookNew: 'Book a meeting',
+      empty: 'No meetings booked yet. Book a session if you want to align on scope or budget together.',
+      manageLink: 'Manage schedule',
+      openMeet: 'Join video call',
     },
     performanceWall: {
-      title: 'Campaign content & live performance',
-      subtitle: 'Published creator posts verified links and latest measured metrics.',
+      title: 'Content performance',
       postsMetric: 'Published posts',
       viewsMetric: 'Total views',
-      engagementMetric: 'Total reactions',
-      lastMeasured: 'Last measured {date}',
-      noPostsYet: 'Published campaign posts and view metrics will appear here once creator links are registered.',
-      showcaseTitle: 'Ready-to-launch campaign formats',
-      openProject: 'View campaign',
-      openPost: 'View post',
-      useFormat: 'Launch with this format',
-    },
-    quickLinks: {
-      campaigns: 'Campaigns',
-      production: 'Single Film',
-      meetings: 'Meetings',
-      templates: 'Template Passes',
-      rooms: 'All Rooms',
+      engagementMetric: 'Reactions (likes + comments)',
+      measuredBasis: 'Across {count} measured posts',
+      viewsLabel: 'Views',
+      likesCommentsLabel: 'Likes · Comments',
+      unmeasuredLabel: 'Pending',
+      lastMeasured: 'Last checked {date}',
+      openPost: 'Source',
+      viewAllPerformance: 'View all performance',
+      showcaseTitle: 'Sample formats ready to launch',
+      sampleLabel: 'Sample',
+      useFormat: 'Request this format',
+      showcaseNames: {
+        wearable_look: 'Runway locked format',
+        editorial_blue: 'Editorial freestyle',
+        rain_editorial: 'Mood film contest',
+      },
     },
   },
   intake: {
@@ -328,34 +336,47 @@ export const campaignOpsV2En = {
 export type CampaignOpsV2Copy = {
   home: {
     eyebrow: string;
-    headline: string;
-    subhead: string;
+    freshLead: string;
     primaryCta: string;
     meetingCta: string;
-    workflowStrip: readonly string[];
+    waitingTitle: string;
+    waitingReviewCta: string;
+    waitingOpenCta: string;
+    projectsTitle: string;
+    openRoomCta: string;
+    viewAllProjects: string;
+    campaignPostsStat: string;
+    campaignNoPostsYet: string;
+    stageProgressAria: string;
+    revisionTag: string;
+    badges: Record<'requested' | 'active' | 'storyboard' | 'draft' | 'revision' | 'done', string>;
+    linearStages: Record<'requested' | 'storyboard' | 'draft' | 'done', string>;
     doors: {
       sectionTitle: string;
+      prepareLabel: string;
+      receiveLabel: string;
       campaigns: {
-        badge: string;
         title: string;
-        body: string;
-        subModesLabel: string;
-        subModes: Record<'locked_format' | 'freestyle' | 'contest', { title: string; desc: string; cta: string }>;
+        prepare: string;
+        receive: string;
+        spectrumLeft: string;
+        spectrumCenter: string;
+        spectrumRight: string;
+        subModes: Record<'locked_format' | 'freestyle' | 'contest', { title: string; desc: string }>;
         viewAll: string;
       };
       production: {
-        badge: string;
         title: string;
-        body: string;
-        highlights: readonly string[];
+        prepare: string;
+        receive: string;
         cta: string;
         viewAll: string;
       };
       template: {
-        badge: string;
         title: string;
-        body: string;
-        highlights: readonly string[];
+        prepare: string;
+        receive: string;
+        pricingNote: string;
         cta: string;
         viewAll: string;
       };
@@ -369,23 +390,20 @@ export type CampaignOpsV2Copy = {
     };
     performanceWall: {
       title: string;
-      subtitle: string;
       postsMetric: string;
       viewsMetric: string;
       engagementMetric: string;
+      measuredBasis: string;
+      viewsLabel: string;
+      likesCommentsLabel: string;
+      unmeasuredLabel: string;
       lastMeasured: string;
-      noPostsYet: string;
-      showcaseTitle: string;
-      openProject: string;
       openPost: string;
+      viewAllPerformance: string;
+      showcaseTitle: string;
+      sampleLabel: string;
       useFormat: string;
-    };
-    quickLinks: {
-      campaigns: string;
-      production: string;
-      meetings: string;
-      templates: string;
-      rooms: string;
+      showcaseNames: Record<'wearable_look' | 'editorial_blue' | 'rain_editorial', string>;
     };
   };
   intake: {
@@ -534,96 +552,104 @@ export type CampaignOpsV2Copy = {
 
 export const campaignOpsV2Ko: CampaignOpsV2Copy = {
   home: {
-    eyebrow: '캠페인 운영 스튜디오',
-    headline: '원하는 방식대로 브랜드 영상 캠페인을 시작하세요',
-    subhead:
-      'TWINGS 크리에이터·일반 유저 풀 확산부터 단건 영상 시사 협업, 브랜드 전용 템플릿 단독 제작까지 한 화면에서 시작합니다.',
+    eyebrow: '캠페인 운영',
+    freshLead: '원하는 결과물에 맞는 방식을 고르면 바로 의뢰할 수 있어요.',
     primaryCta: '새 프로젝트 의뢰',
-    meetingCta: '미팅 예약하기',
-    workflowStrip: [
-      '1. 의뢰서 + 구상 예산 제출 · 미팅 예약',
-      '2. 미팅에서 범위·예산·보상 확정',
-      '3. 전용 포맷 세팅 · 결제 후 모집 개시',
-    ],
+    meetingCta: '미팅 예약',
+    waitingTitle: '지금 확인할 것',
+    waitingReviewCta: '확인하기',
+    waitingOpenCta: '열기',
+    projectsTitle: '진행 중인 프로젝트',
+    openRoomCta: '룸 열기',
+    viewAllProjects: '모든 프로젝트',
+    campaignPostsStat: '게시 {posts} · 조회 {views}',
+    campaignNoPostsYet: '게시 대기',
+    stageProgressAria: '4단계 중 {step}단계 · {label}',
+    revisionTag: '수정',
+    badges: {
+      requested: '의뢰 접수',
+      active: '진행 중',
+      storyboard: '스토리보드',
+      draft: '시안 확인',
+      revision: '수정 중',
+      done: '완료',
+    },
+    linearStages: {
+      requested: '접수',
+      storyboard: '스토리보드',
+      draft: '시안',
+      done: '완료',
+    },
     doors: {
-      sectionTitle: '어떤 작업을 진행할까요?',
+      sectionTitle: '새로 시작하기',
+      prepareLabel: '준비할 것',
+      receiveLabel: '받는 것',
       campaigns: {
-        badge: 'TWINGS 유저 풀 유통',
         title: '크리에이터 캠페인',
-        body: '인플루언서 선별, 무선별 UGC 확산, 공모전까지 브랜드에 맞는 구조로 영상을 제작하고 성과를 모아 봅니다.',
-        subModesLabel: '캠페인 방식 바로 선택',
+        prepare: '제품, 가이드',
+        receive: '크리에이터가 올린 숏폼과 게시물별 조회수',
+        spectrumLeft: '포맷 전부',
+        spectrumCenter: '브랜드가 정하는 범위',
+        spectrumRight: '결과만',
         subModes: {
           locked_format: {
             title: '고정 포맷 확산',
-            desc: '검증된 포맷 하나로 여러 인원이 일관된 톤의 영상을 대량 확산합니다.',
-            cta: '고정 포맷 시작',
+            desc: '정한 포맷을 참여자가 본인 얼굴로 다시 만들어요.',
           },
           freestyle: {
-            title: 'Freestyle 자유 제작',
-            desc: '핵심 가이드라인과 필수 요소만 고정하고 다양한 컷을 자유롭게 받습니다.',
-            cta: 'Freestyle 시작',
+            title: '자유 제작',
+            desc: '가이드만 지키면 기획과 촬영은 참여자가 해요.',
           },
           contest: {
-            title: '공모전 개최',
-            desc: '상금·리워드를 걸고 다수의 참여작을 받아 순위와 우수작을 선정합니다.',
-            cta: '공모전 시작',
+            title: '공모전',
+            desc: '응모작 중에서 브랜드가 수상작을 골라요.',
           },
         },
-        viewAll: '캠페인·성과 전체 보기',
+        viewAll: '캠페인·성과 보기',
       },
       production: {
-        badge: '실시간 시사 협업 룸',
-        title: '영상 단건 제작 의뢰',
-        body: '스토리보드 합의부터 버전 나란히 비교, 타임코드 댓글·화면 마킹, 외부 공유 링크까지 야기 스튜디오와 한 룸에서 완성합니다.',
-        highlights: [
-          '스토리보드 사전 합의',
-          '시안 버전 나란히 비교',
-          '타임코드 댓글 · 화면 드로잉',
-          '외부 담당자 원클릭 공유',
-        ],
-        cta: '단건 제작 의뢰하기',
-        viewAll: '제작 방식 자세히 보기',
+        title: '영상 단건 제작',
+        prepare: '제품, 레퍼런스',
+        receive: '스토리보드 합의 후 완성 영상 1편',
+        cta: '단건 제작 의뢰',
+        viewAll: '제작 과정',
       },
       template: {
-        badge: '전용 템플릿 + 플랫폼 계약',
-        title: '인플루언서 템플릿 단독 제작',
-        body: '전용 템플릿만 구축해 드리면 브랜드가 직접 인원을 섭외하고, 참여자는 TWINGS 가입 및 플랫폼 내 디지털 계약 후 생성(1인당 30달러)합니다.',
-        highlights: [
-          '브랜드 전용 초대 링크 발급',
-          '플랫폼 내 디지털 계약 체결',
-          '참여자 개인 TWINGS 가입 필수',
-          '템플릿 구축비 별도 + 1인당 $30 수수료',
-        ],
-        cta: '템플릿 단독 의뢰',
-        viewAll: '템플릿 패스·계약 관리',
+        title: '인플루언서 전용 템플릿',
+        prepare: '브랜드 포맷 기획',
+        receive: '전용 초대 링크와 계약 관리',
+        pricingNote: '구축비 별도 · 참여자 생성당 $30',
+        cta: '전용 템플릿 의뢰',
+        viewAll: '패스·계약 관리',
       },
     },
     meetingsPanel: {
-      title: '예약된 미팅',
-      bookNew: '새 일정 잡기',
-      empty: '아직 예약된 미팅이 없습니다. 의뢰서 작성 중이나 지금 바로 대면/비대면 일정을 잡을 수 있습니다.',
-      manageLink: '전체 미팅 일정',
+      title: '미팅',
+      bookNew: '미팅 예약',
+      empty: '예약된 미팅이 없어요. 범위나 예산을 같이 정하려면 미팅을 잡아 주세요.',
+      manageLink: '일정 관리',
       openMeet: '화상 회의 입장',
     },
     performanceWall: {
-      title: '업로드된 콘텐츠와 성과 현황',
-      subtitle: '크리에이터가 등록한 SNS 링크와 야기 팀이 확인한 최신 조회수·반응 수치입니다.',
-      postsMetric: '등록된 게시물',
+      title: '콘텐츠 성과',
+      postsMetric: '등록 게시물',
       viewsMetric: '누적 조회수',
-      engagementMetric: '누적 반응수',
+      engagementMetric: '반응 (좋아요+댓글)',
+      measuredBasis: '{count}개 게시물 기준',
+      viewsLabel: '조회',
+      likesCommentsLabel: '좋아요 · 댓글',
+      unmeasuredLabel: '집계 전',
       lastMeasured: '최근 확인 {date}',
-      noPostsYet: '캠페인이 시작되고 크리에이터가 SNS 게시 링크를 등록하면 이곳에 영상 카드와 조회수가 바로 집계됩니다.',
-      showcaseTitle: '바로 시작할 수 있는 캠페인 포맷 예시',
-      openProject: '성과 상세 보기',
-      openPost: '원본 게시물',
-      useFormat: '이 포맷으로 시작',
-    },
-    quickLinks: {
-      campaigns: '캠페인 목록',
-      production: '단건 제작 안내',
-      meetings: '미팅 예약',
-      templates: '템플릿 패스',
-      rooms: '작업 룸 전체',
+      openPost: '원본',
+      viewAllPerformance: '전체 성과 보기',
+      showcaseTitle: '바로 시작할 수 있는 예시 포맷',
+      sampleLabel: '예시',
+      useFormat: '이 포맷으로 의뢰',
+      showcaseNames: {
+        wearable_look: '런웨이 고정 포맷',
+        editorial_blue: '에디토리얼 자유 제작',
+        rain_editorial: '무드 필름 공모전',
+      },
     },
   },
   intake: {
