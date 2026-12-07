@@ -272,11 +272,17 @@ export function PromptCreateFeedback({ children, labels }: { children: ReactNode
     event.preventDefault();
     if (busy.current) return;
     const form = event.target;
-    const body = new FormData(form);
-    const uses = body.getAll('useCase').length;
-    if (uses < USE_CASE_MIN || uses > USE_CASE_MAX) return showError(labels.useCase);
-    const poster = body.get('poster');
-    if (!body.get('posterRef') && !(poster instanceof File && poster.size > 0)) return showError(labels.poster);
+    const nativeSubmit = event.nativeEvent as SubmitEvent | undefined;
+    const submitter = nativeSubmit?.submitter instanceof HTMLElement ? nativeSubmit.submitter : null;
+    const body = submitter ? new FormData(form, submitter) : new FormData(form);
+    const saveMode = typeof body.get('saveMode') === 'string' ? body.get('saveMode') : 'publish';
+    const isDraft = saveMode === 'draft';
+    if (!isDraft) {
+      const uses = body.getAll('useCase').length;
+      if (uses < USE_CASE_MIN || uses > USE_CASE_MAX) return showError(labels.useCase);
+      const poster = body.get('poster');
+      if (!body.get('posterRef') && !(poster instanceof File && poster.size > 0)) return showError(labels.poster);
+    }
     busy.current = true;
     setPending(true);
     setError('');

@@ -160,6 +160,7 @@ export function buildPostProcessFfmpegArgs(options) {
   const {
     sourcePath,
     logoPath,
+    audioPath = null,
     motionOverlayPath,
     outputPath,
     spec,
@@ -174,6 +175,7 @@ export function buildPostProcessFfmpegArgs(options) {
   let nextIdx = 1;
   let logoIdx = null;
   let motionIdx = null;
+  let audioIdx = null;
 
   if (spec.logo && logoPath) {
     logoIdx = nextIdx++;
@@ -182,6 +184,16 @@ export function buildPostProcessFfmpegArgs(options) {
   if (motionOverlayPath) {
     motionIdx = nextIdx++;
     args.push('-i', motionOverlayPath);
+  }
+  if (spec.audio && audioPath) {
+    audioIdx = nextIdx++;
+    const startSec = Number.isFinite(Number(spec.audio.startSec)) && Number(spec.audio.startSec) > 0
+      ? Number(spec.audio.startSec)
+      : 0;
+    if (startSec > 0) {
+      args.push('-ss', String(startSec));
+    }
+    args.push('-stream_loop', '-1', '-t', String(durationSec), '-i', audioPath);
   }
 
   const filterChains = [];
@@ -237,17 +249,40 @@ export function buildPostProcessFfmpegArgs(options) {
   }
 
   let audioMap = null;
-  const loud = hasAudio ? buildLoudnessFilter(spec.audioLoudness) : null;
-  if (hasAudio && loud) {
+  const loud = buildLoudnessFilter(spec.audioLoudness);
+  if (audioIdx !== null && spec.audio) {
+    const bgmVol = Math.max(0.05, Math.min(1.5, Number(spec.audio.volume ?? 1)));
+    const fadeOut = Math.max(0, Math.min(5, Number(spec.audio.fadeOutSec ?? 0)));
+    const bgmFilters = [`[${audioIdx}:a]aresample=48000`, `volume=${bgmVol.toFixed(2)}`];
+    if (fadeOut > 0 && durationSec > fadeOut) {
+      bgmFilters.push(`afade=t=out:st=${(durationSec - fadeOut).toFixed(2)}:d=${fadeOut.toFixed(2)}`);
+    }
+    filterChains.push(`${bgmFilters.join(',')}[a_ext]`);
+
+    let mixedLabel = 'a_ext';
+    if (spec.audio.mode === 'mix' && hasAudio) {
+      const origVol = Math.max(0, Math.min(1, Number(spec.audio.originalVolume ?? 0.25)));
+      filterChains.push(`[0:a]aresample=48000,volume=${origVol.toFixed(2)}[a_orig]`);
+      filterChains.push(`[a_orig][a_ext]amix=inputs=2:duration=first:dropout_transition=2[a_mix]`);
+      mixedLabel = 'a_mix';
+    }
+    if (loud) {
+      filterChains.push(`[${mixedLabel}]${loud}[a_out]`);
+      audioMap = '[a_out]';
+    } else {
+      audioMap = `[${mixedLabel}]`;
+    }
+  } else if (hasAudio && loud) {
     filterChains.push(`[0:a]${loud}[a_out]`);
     audioMap = '[a_out]';
   } else if (hasAudio) {
     audioMap = '0:a';
   }
 
+  const hasVideoFilter = currentVideo !== '0:v';
   if (filterChains.length > 0) {
     args.push('-filter_complex', filterChains.join(';'));
-    args.push('-map', `[${currentVideo}]`);
+    args.push('-map', hasVideoFilter ? `[${currentVideo}]` : '0:v');
   } else {
     args.push('-map', '0:v');
   }
@@ -267,6 +302,7 @@ export function buildPostProcessFfmpegArgs(options) {
     'yuv420p',
     '-movflags',
     '+faststart',
+    ...(audioIdx !== null ? ['-t', durationSec.toFixed(3)] : []),
     outputPath,
   );
   return args;

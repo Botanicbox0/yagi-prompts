@@ -16,11 +16,12 @@ export type StudioRefRole = (typeof STUDIO_REF_ROLES)[number];
 export const STUDIO_REF_MODES = ['reference', 'edit'] as const;
 export type StudioRefMode = (typeof STUDIO_REF_MODES)[number];
 
-export const STUDIO_REF_MAX_ATTACHED = 8;
-export const STUDIO_REF_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
-export const STUDIO_REF_AV_MAX_BYTES = 25 * 1024 * 1024;
+export const STUDIO_REF_MAX_ATTACHED = 24;
+export const STUDIO_REF_IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+export const STUDIO_REF_AV_MAX_BYTES = 50 * 1024 * 1024;
 export const STUDIO_REF_VIDEO_MIN_SECONDS = 2;
 export const STUDIO_REF_VIDEO_MAX_SECONDS = 30;
+export const STUDIO_REF_AUDIO_MAX_SECONDS = 120;
 export const STUDIO_REF_ASSET_ID_RE = /^ast_[0-9a-f]{32}$/;
 
 export const STUDIO_REF_ALLOWED_MIMES = [
@@ -150,7 +151,7 @@ export function maxAudioRefsForEngine(engine: string | null): number {
 }
 
 export function maxImageRefsForEngine(medium: TemplateMedium, engine: string | null): number {
-  if (medium === 'image') return 6;
+  if (medium === 'image') return engine === 'kling-omni' ? 6 : 9;
   if (engine === 'magi-2') return 10;
   if (engine === 'kling-omni') return 6;
   return 9;

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   POST_PROCESS_AUDIO_LOUDNESS,
+  POST_PROCESS_AUDIO_MODES,
   POST_PROCESS_LOGO_POSITIONS,
   POST_PROCESS_LOGO_TIMINGS,
   POST_PROCESS_SUBTITLE_POSITIONS,
@@ -10,6 +11,7 @@ import {
   computeSafeZoneBox,
   emptyPostProcessSpec,
   type PostProcessAudioLoudness,
+  type PostProcessAudioMode,
   type PostProcessLogoPosition,
   type PostProcessLogoTiming,
   type PostProcessSpec,
@@ -18,6 +20,7 @@ import {
   type PostProcessSubtitleStyle,
 } from '@/lib/renders/post-process-contract';
 import type { StudioReferenceAsset } from '@/lib/renders/studio-reference-contract';
+import { uploadStudioReferenceFile } from '@/lib/admin/upload-studio-reference';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 
 type PostProcessLabels = Dictionary['admin']['postProcess'];
@@ -34,6 +37,8 @@ export function TemplatePostProcess({
   labels,
   uploadPersonBlockedLabel,
   uploadFailedLabel,
+  onSpecChange,
+  onAssetUploaded,
 }: {
   initialSpec: PostProcessSpec | null;
   reusableAssets: readonly StudioReferenceAsset[];
@@ -41,14 +46,41 @@ export function TemplatePostProcess({
   labels: PostProcessLabels;
   uploadPersonBlockedLabel: string;
   uploadFailedLabel: string;
+  onSpecChange?: (spec: PostProcessSpec) => void;
+  onAssetUploaded?: (asset: StudioReferenceAsset) => void;
 }) {
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
   const [spec, setSpec] = useState<PostProcessSpec>(() => initialSpec ?? emptyPostProcessSpec());
   const [logoLibrary, setLogoLibrary] = useState<StudioReferenceAsset[]>(() =>
     reusableAssets.filter((a) => a.kind === 'image'),
   );
+  const [audioLibrary, setAudioLibrary] = useState<StudioReferenceAsset[]>(() =>
+    reusableAssets.filter((a) => a.kind === 'audio'),
+  );
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingAudio, setUploadingAudio] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [audioUploadError, setAudioUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLogoLibrary((prev) => {
+      const merged = new Map<string, StudioReferenceAsset>();
+      for (const a of prev) merged.set(a.id, a);
+      for (const a of reusableAssets) if (a.kind === 'image') merged.set(a.id, a);
+      return [...merged.values()];
+    });
+    setAudioLibrary((prev) => {
+      const merged = new Map<string, StudioReferenceAsset>();
+      for (const a of prev) merged.set(a.id, a);
+      for (const a of reusableAssets) if (a.kind === 'audio') merged.set(a.id, a);
+      return [...merged.values()];
+    });
+  }, [reusableAssets]);
+
+  useEffect(() => {
+    onSpecChange?.(spec);
+  }, [spec, onSpecChange]);
 
   useEffect(() => {
     const onApply = (ev: Event) => {
@@ -79,22 +111,14 @@ export function TemplatePostProcess({
     setUploadError(null);
     setUploadingLogo(true);
     try {
-      const fd = new FormData();
-      fd.set('file', file);
-      fd.set('label', file.name.replace(/\.[^.]+$/, '') || 'Brand Logo');
-      fd.set('role', 'logo');
-      fd.set('reusable', 'true');
-      const res = await fetch('/api/admin/reference-assets', { method: 'POST', body: fd });
-      const json = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        asset?: StudioReferenceAsset;
-        error?: string;
-      };
-      if (!res.ok || !json.ok || !json.asset) {
-        throw new Error(json.error ?? 'upload_failed');
-      }
-      const uploaded = json.asset;
+      const uploaded = await uploadStudioReferenceFile({
+        file,
+        label: file.name.replace(/\.[^.]+$/, '') || 'Brand Logo',
+        role: 'logo',
+        reusable: true,
+      });
       setLogoLibrary((prev) => (prev.some((a) => a.id === uploaded.id) ? prev : [uploaded, ...prev]));
+      onAssetUploaded?.(uploaded);
       setSpec((prev) => ({
         ...prev,
         enabled: true,
@@ -114,6 +138,43 @@ export function TemplatePostProcess({
     } finally {
       setUploadingLogo(false);
       if (logoInputRef.current) logoInputRef.current.value = '';
+    }
+  }
+
+  async function handleAudioUpload(files: FileList | null) {
+    const file = files?.[0];
+    if (!file || !schemaReady) return;
+    setAudioUploadError(null);
+    setUploadingAudio(true);
+    try {
+      const uploaded = await uploadStudioReferenceFile({
+        file,
+        label: file.name.replace(/\.[^.]+$/, '') || 'Template BGM',
+        role: 'audio',
+        reusable: true,
+      });
+      if (uploaded.kind !== 'audio') {
+        throw new Error('bad_file');
+      }
+      setAudioLibrary((prev) => (prev.some((a) => a.id === uploaded.id) ? prev : [uploaded, ...prev]));
+      onAssetUploaded?.(uploaded);
+      setSpec((prev) => ({
+        ...prev,
+        enabled: true,
+        audio: {
+          assetId: uploaded.id,
+          mode: prev.audio?.mode ?? 'replace',
+          volume: prev.audio?.volume ?? 1,
+          originalVolume: prev.audio?.originalVolume ?? 0.25,
+          startSec: prev.audio?.startSec ?? 0,
+          fadeOutSec: prev.audio?.fadeOutSec ?? 0.8,
+        },
+      }));
+    } catch {
+      setAudioUploadError(uploadFailedLabel);
+    } finally {
+      setUploadingAudio(false);
+      if (audioInputRef.current) audioInputRef.current.value = '';
     }
   }
 
@@ -445,6 +506,191 @@ export function TemplatePostProcess({
                             ? {
                                 ...prev,
                                 logo: { ...prev.logo, endSec: clampNum(Number(ev.target.value), 0.1, 120, 3) },
+                              }
+                            : prev,
+                        )
+                      }
+                      className="rounded border border-hairline px-2 py-1 text-[11.5px]"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* External BGM / Audio post-attach */}
+            <div className="flex flex-col gap-2.5 rounded-[8px] border border-hairline bg-white p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[11px] font-semibold uppercase">{labels.audioHeading}</span>
+                  <p className="mt-0.5 text-[11px] opacity-65">{labels.audioHint}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={audioInputRef}
+                    type="file"
+                    accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,.mp3,.wav,.m4a,.aac"
+                    className="sr-only"
+                    onChange={(ev) => void handleAudioUpload(ev.target.files)}
+                  />
+                  <button
+                    type="button"
+                    disabled={!schemaReady || uploadingAudio}
+                    onClick={() => audioInputRef.current?.click()}
+                    className="admin-btn px-2.5 py-1 text-[11px]"
+                  >
+                    {uploadingAudio ? labels.audioUploading : labels.audioUpload}
+                  </button>
+                </div>
+              </div>
+
+              {audioUploadError && <p className="font-mono text-[11px] text-accent">{audioUploadError}</p>}
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-[11px]">
+                  <span className="opacity-70">{labels.audioSelect}</span>
+                  <select
+                    value={spec.audio?.assetId ?? ''}
+                    onChange={(ev) => {
+                      const assetId = ev.target.value;
+                      if (!assetId) {
+                        setSpec((prev) => ({ ...prev, audio: null }));
+                      } else {
+                        setSpec((prev) => ({
+                          ...prev,
+                          enabled: true,
+                          audio: {
+                            assetId,
+                            mode: prev.audio?.mode ?? 'replace',
+                            volume: prev.audio?.volume ?? 1,
+                            originalVolume: prev.audio?.originalVolume ?? 0.25,
+                            startSec: prev.audio?.startSec ?? 0,
+                            fadeOutSec: prev.audio?.fadeOutSec ?? 0.8,
+                          },
+                        }));
+                      }
+                    }}
+                    className="rounded border border-hairline bg-transparent px-2 py-1 text-[11.5px]"
+                  >
+                    <option value="">{labels.audioNone}</option>
+                    {audioLibrary.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.label}{asset.durationSeconds ? ` (${Math.round(asset.durationSeconds)}s)` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {spec.audio && (
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span className="opacity-70">{labels.audioMode}</span>
+                    <select
+                      value={spec.audio.mode}
+                      onChange={(ev) =>
+                        setSpec((prev) =>
+                          prev.audio
+                            ? {
+                                ...prev,
+                                audio: { ...prev.audio, mode: ev.target.value as PostProcessAudioMode },
+                              }
+                            : prev,
+                        )
+                      }
+                      className="rounded border border-hairline bg-transparent px-2 py-1 text-[11.5px]"
+                    >
+                      {POST_PROCESS_AUDIO_MODES.map((m) => (
+                        <option key={m} value={m}>
+                          {labels.audioModes[m]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              {spec.audio && (
+                <div className="grid gap-2.5 sm:grid-cols-4">
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span className="opacity-70">{labels.audioVolume}</span>
+                    <input
+                      type="number"
+                      min={0.05}
+                      max={1.5}
+                      step={0.05}
+                      value={spec.audio.volume}
+                      onChange={(ev) =>
+                        setSpec((prev) =>
+                          prev.audio
+                            ? {
+                                ...prev,
+                                audio: { ...prev.audio, volume: clampNum(Number(ev.target.value), 0.05, 1.5, 1) },
+                              }
+                            : prev,
+                        )
+                      }
+                      className="rounded border border-hairline px-2 py-1 text-[11.5px]"
+                    />
+                  </label>
+                  {spec.audio.mode === 'mix' && (
+                    <label className="flex flex-col gap-1 text-[11px]">
+                      <span className="opacity-70">{labels.audioOriginalVolume}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={spec.audio.originalVolume}
+                        onChange={(ev) =>
+                          setSpec((prev) =>
+                            prev.audio
+                              ? {
+                                  ...prev,
+                                  audio: {
+                                    ...prev.audio,
+                                    originalVolume: clampNum(Number(ev.target.value), 0, 1, 0.25),
+                                  },
+                                }
+                              : prev,
+                          )
+                        }
+                        className="rounded border border-hairline px-2 py-1 text-[11.5px]"
+                      />
+                    </label>
+                  )}
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span className="opacity-70">{labels.audioStartSec}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      step={0.5}
+                      value={spec.audio.startSec}
+                      onChange={(ev) =>
+                        setSpec((prev) =>
+                          prev.audio
+                            ? {
+                                ...prev,
+                                audio: { ...prev.audio, startSec: clampNum(Number(ev.target.value), 0, 120, 0) },
+                              }
+                            : prev,
+                        )
+                      }
+                      className="rounded border border-hairline px-2 py-1 text-[11.5px]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px]">
+                    <span className="opacity-70">{labels.audioFadeOutSec}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.2}
+                      value={spec.audio.fadeOutSec}
+                      onChange={(ev) =>
+                        setSpec((prev) =>
+                          prev.audio
+                            ? {
+                                ...prev,
+                                audio: { ...prev.audio, fadeOutSec: clampNum(Number(ev.target.value), 0, 5, 0) },
                               }
                             : prev,
                         )
