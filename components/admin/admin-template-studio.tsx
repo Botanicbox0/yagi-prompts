@@ -115,6 +115,7 @@ export interface AdminTemplateStudioProps {
   initialStage: 'workflow' | 'media';
   row: PromptRow | null;
   initialRecipe: Recipe | null;
+  recipeTemplate?: boolean;
   look?: TemplateAudience;
   magi2Open: boolean;
   fixedReferences: PromptFixedReference[];
@@ -207,6 +208,7 @@ export function AdminTemplateStudio({
   initialStage,
   row,
   initialRecipe,
+  recipeTemplate,
   look,
   magi2Open,
   fixedReferences,
@@ -222,6 +224,7 @@ export function AdminTemplateStudio({
   const a = copy.admin;
   const ts = a.templateStudio;
   const creating = mode === 'create';
+  const isRecipeTemplate = recipeTemplate ?? Boolean(initialRecipe);
   const formAnchorRef = useRef<HTMLDivElement>(null);
   const saveModeInputRef = useRef<HTMLInputElement>(null);
   const publishNowInputRef = useRef<HTMLInputElement>(null);
@@ -846,13 +849,29 @@ export function AdminTemplateStudio({
 
   const lockedPartSummary =
     lockCheck.state === 'ok'
+      ? (() => {
+          const product = lockCheck.locks.named.includes('product');
+          return [
+            ...lockCheck.locks.named.map((k) => copy.editSheetLocks[k]),
+            ...lockCheck.locks.slots
+              .filter((slot) => !(slot === 'prop' && product))
+              .map((k) => copy.editSheetSlots[k]),
+            ...lockCheck.locks.shots.map((r) =>
+              r.from === r.to
+                ? interpolate(copy.editSheetShotOne, { n: r.from })
+                : interpolate(copy.editSheetShotRange, { from: r.from, to: r.to }),
+            ),
+          ];
+        })()
+      : [];
+  const stylingPartSummary =
+    stylingCheck.state === 'ok'
       ? [
-          ...lockCheck.locks.named.map((k) => copy.editSheetLocks[k]),
-          ...lockCheck.locks.slots.map((k) => copy.editSheetSlots[k]),
-          ...lockCheck.locks.shots.map((r) =>
-            r.from === r.to
-              ? interpolate(copy.editSheetShotOne, { n: r.from })
-              : interpolate(copy.editSheetShotRange, { from: r.from, to: r.to }),
+          ...stylingCheck.styling.styled.map((part) =>
+            interpolate(a.templateStylingStyled, { part: copy.editSheetSlots[part] }),
+          ),
+          ...stylingCheck.styling.photo.map((part) =>
+            interpolate(a.templateStylingPhoto, { part: copy.editSheetSlots[part] }),
           ),
         ]
       : [];
@@ -1360,11 +1379,16 @@ export function AdminTemplateStudio({
                 {preservedEngine && (
                   <option value={preservedEngine}>
                     {isVideoEngine(preservedEngine)
-                      ? `${a.templateMedia.video} · ${VIDEO_ENGINES[preservedEngine].label}`
-                      : preservedEngine}
+                      ? `${a.templateMedia.video} · ${VIDEO_ENGINES[preservedEngine].label} (${a.templateEngineOff})`
+                      : `${preservedEngine} (${a.templateEngineOff})`}
                   </option>
                 )}
               </select>
+              {magi2Open && (
+                <p data-admin-engine-hint="magi-2" className="mt-1 font-mono text-[0.72rem] opacity-70">
+                  {a.templateEngineMagi2Hint}
+                </p>
+              )}
             </label>
             <label className="admin-field block">
               <span className={LABEL_CLS}>{a.fieldTemplateAspect}</span>
@@ -1497,12 +1521,14 @@ export function AdminTemplateStudio({
           {workflowMode === 'single' ? (
             <div className="flex flex-col gap-3">
               <p className="text-[11.5px] opacity-70">{ts.singleCutHint}</p>
-              <TemplateStylingHelper
-                copy={a.stylingHelper}
-                partLabels={{ hair: copy.editSheetSlots.hair, makeup: copy.editSheetSlots.makeup }}
-                initialPrompt={promptText}
-                initialCast={cast}
-              />
+              {!isRecipeTemplate && (
+                <TemplateStylingHelper
+                  copy={a.stylingHelper}
+                  partLabels={{ hair: copy.editSheetSlots.hair, makeup: copy.editSheetSlots.makeup }}
+                  initialPrompt={promptText}
+                  initialCast={cast}
+                />
+              )}
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <span className="font-mono opacity-65">{a.fixedReferences.tokensLabel}:</span>
                 {slotPlan.customerTokens.map((tok, i) => (
@@ -1551,14 +1577,6 @@ export function AdminTemplateStudio({
                   className={`mt-1 font-mono ${CONTROL_CLS}`}
                 />
               </label>
-              {lockedPartSummary.length > 0 && (
-                <p className="font-mono text-[11px] opacity-70">
-                  {interpolate(a.templateLocksLine, { parts: lockedPartSummary.join(' · ') })}
-                </p>
-              )}
-              {stylingCheck.state === 'none' && cast !== 'pet' && (
-                <p className="font-mono text-[11px] text-accent">{a.templateStylingMissing}</p>
-              )}
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -1896,6 +1914,36 @@ export function AdminTemplateStudio({
             </div>
           )}
 
+          {row !== null && (
+            <div className="flex flex-col gap-1">
+              {lockCheck.state === 'ok' && (
+                <p data-template-locks="ok" className="font-mono text-[0.72rem] opacity-70">
+                  {interpolate(a.templateLocksLine, { parts: lockedPartSummary.join(' · ') })}
+                </p>
+              )}
+              {stylingCheck.state === 'ok' && (
+                <p data-template-styling="ok" className="font-mono text-[0.72rem] opacity-70">
+                  {interpolate(a.templateStylingLine, { parts: stylingPartSummary.join(' · ') })}
+                </p>
+              )}
+              {stylingCheck.state === 'malformed' && (
+                <p data-template-styling="malformed" className="font-mono text-[0.72rem] text-accent">
+                  {a.templateStylingMalformed}
+                </p>
+              )}
+              {stylingCheck.state === 'none' && cast !== 'pet' && !isRecipeTemplate && workflowMode === 'single' && (
+                <p data-template-styling="missing" className="font-mono text-[0.72rem] text-accent">
+                  {a.templateStylingMissing}
+                </p>
+              )}
+              {(lockCheck.state === 'malformed' || lockCheck.state === 'header_typo') && (
+                <p data-template-locks={lockCheck.state} className="font-mono text-[0.72rem] text-accent">
+                  {lockCheck.state === 'malformed' ? a.templateLocksAll : a.templateLocksTypo}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Post-Process (Logo PNG + External BGM Replace/Mix + Subtitles + Loudness) */}
           <TemplatePostProcess
             initialSpec={initialPostProcessSpec}
@@ -2107,7 +2155,16 @@ export function AdminTemplateStudio({
           </div>
 
           {liveCostFloor && (
-            <p className="font-mono text-[0.72rem] opacity-70">
+            <p
+              data-cost-floor={
+                liveCostFloor.kind === 'image'
+                  ? String(liveCostFloor.proposed)
+                  : liveCostFloor.kind === 'video1080'
+                    ? String(liveCostFloor.p1080)
+                    : `${liveCostFloor.p720}/${liveCostFloor.p1080}`
+              }
+              className="font-mono text-[0.72rem] opacity-70"
+            >
               {liveCostFloor.kind === 'image'
                 ? interpolate(a.templateImageCostFloor, {
                     engine: liveCostFloor.engineLabel,
@@ -2258,10 +2315,10 @@ export function AdminTemplateStudio({
                   />
                 </label>
               </div>
-              <details className="border border-hairline p-2.5 text-[11px]">
+              <details data-template-locks-help className="border border-hairline p-2.5 text-[11px]">
                 <summary className="cursor-pointer font-mono">{a.templateLocksHelp}</summary>
                 <p className="mt-1.5 font-mono opacity-70">{lockRulesText(a.lockRules)}</p>
-                <pre className="mt-1.5 overflow-auto border border-hairline p-2 font-mono whitespace-pre-wrap">
+                <pre className="mt-1.5 overflow-auto border border-hairline p-2 font-mono whitespace-pre-wrap select-all">
                   {TEMPLATE_LOCK_EXAMPLE}
                 </pre>
               </details>

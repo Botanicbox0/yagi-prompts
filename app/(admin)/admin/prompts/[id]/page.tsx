@@ -188,6 +188,7 @@ export default async function AdminPromptItemPage({
                 initialStage={initialStage}
                 row={row}
                 initialRecipe={initialRecipe}
+                recipeTemplate={initialRecipe !== null}
                 {...(look !== null ? { look } : {})}
                 magi2Open={personalMagi2Open()}
                 fixedReferences={fixedReferences}
@@ -449,6 +450,7 @@ export default async function AdminPromptItemPage({
               op="prompt.update"
               back={back}
               className="flex flex-col gap-4"
+              data-prompt-published={row.slug}
             >
               <input type="hidden" name="id" value={row.id} />
               <AdminTemplateStudio
@@ -456,6 +458,7 @@ export default async function AdminPromptItemPage({
                 initialStage={initialStage}
                 row={row}
                 initialRecipe={initialRecipe}
+                recipeTemplate={templateCompileSource({ promptText: row.promptText, ...stylingSource }).kind === 'recipe'}
                 {...(look !== null ? { look } : {})}
                 magi2Open={personalMagi2Open()}
                 fixedReferences={fixedReferences}
