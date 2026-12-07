@@ -18,10 +18,10 @@ import { TemplateDirectorPanel } from '@/components/twings/template-director-pan
 import { CreatorCampaignHub } from '@/components/campaigns/creator-campaign-hub';
 
 describe('Make Your Own Video & Maker 80% Revenue Engine + Selective Frame Picker + Creator Campaign Hub (2026-11-04)', () => {
-  it('positions "나만의 영상 제작하기 · Make Your Own Video" with consumer-friendly copy and Maker 80% revenue share', () => {
+  it('positions "나만의 영상 만들기 · Make Your Own Video" with consumer-friendly copy and Maker 80% revenue share', () => {
     const recommended = DIRECT_SCENE_WORDING_CANDIDATES.find((c) => c.recommended);
     expect(recommended?.id).toBe('freestyle-yourself');
-    expect(recommended?.navKo).toBe('나만의 영상 제작하기');
+    expect(recommended?.navKo).toBe('나만의 영상 만들기');
     expect(recommended?.navEn).toBe('Make Your Own Video');
     expect(recommended?.headlineKo).toContain('저장해 둔 영상으로 내 장면을 만들고');
     expect(recommended?.headlineKo).not.toContain('80%');

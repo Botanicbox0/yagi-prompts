@@ -100,10 +100,15 @@ export function TemplatesListing({
       </div>
 
       {cards.length === 0 ? (
-        <div data-templates-empty={medium} className="mt-14 border border-hairline p-10">
-          <p className="font-display text-[clamp(1.75rem,3vw,2.5rem)] leading-[0.95] font-black uppercase">{t.emptyTitle}</p>
-          <p className="mt-5 max-w-detail text-body opacity-70">{t.emptyBody}</p>
-          <a href={templatesHref(locale, other)} className="text-accent mt-8 inline-block font-label text-label uppercase">
+        <div
+          data-templates-empty={medium}
+          className="mt-14 rounded-[20px] border border-[#09090B]/[0.08] bg-[#F4F4F5] p-8 sm:p-10"
+        >
+          <p className="text-xl font-semibold tracking-[-0.02em] text-[#09090B] sm:text-2xl">
+            {t.emptyTitle}
+          </p>
+          <p className="mt-3 max-w-detail text-sm leading-relaxed text-[#52525B]">{t.emptyBody}</p>
+          <a href={templatesHref(locale, other)} className="audience-button-quiet mt-6 text-sm">
             <TextSwap>{dict.templates[other].seeCta} →</TextSwap>
           </a>
         </div>
@@ -128,7 +133,7 @@ export function TemplatesListing({
 
       {/* §15.3-5: the GEO definition ("TWINGS는 …") stays in the HTML for search and llms.txt
           readers, but under the grid — the first screen is the formats themselves. */}
-      <p data-service-definition className="mt-16 max-w-2xl border-t border-hairline pt-6 text-sm leading-relaxed text-black/60">{dict.seo.definition}</p>
+      <p data-service-definition className="mt-16 max-w-2xl border-t border-[#09090B]/[0.08] pt-6 text-sm leading-relaxed text-[#71717A]">{dict.seo.definition}</p>
       {look && <TemplateLookIsland copy={dict.templateLook} scope={{ exclude: cards.length > 0 ? [medium] : [] }} />}
     </div>
   );

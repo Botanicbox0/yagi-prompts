@@ -18,18 +18,18 @@ export function RenderList({ items, locale, dict }: { items: RenderView[]; local
         return (
           <li key={job.id} data-render-row={job.id} data-status={job.status} className="flex flex-wrap items-center justify-between gap-4 py-4">
             <div className="min-w-0">
-              <a href={renderHref(job.id)} className="font-display text-[1.15rem] leading-none font-black uppercase">
+              <a href={renderHref(job.id)} className="text-base font-semibold tracking-[-0.015em] text-[#09090B] hover:underline">
                 {title}
               </a>
-              <p className="mt-1.5 font-mono text-[0.75rem] opacity-60">
+              <p className="mt-1 text-xs text-[#71717A] tabular-nums">
                 {dict.nav[job.medium]} · {job.aspect} · {formatDate(job.createdAt, locale) ?? ''}
               </p>
             </div>
-            <div className="flex items-center gap-4">
-              <span data-render-status={job.status} className={`border px-2 py-1 font-label text-[0.7rem] tracking-[0.12em] uppercase ${job.status === 'succeeded' ? 'border-accent text-accent' : job.status === 'failed' ? 'border-current opacity-60' : 'border-hairline'}`}>
+            <div className="flex items-center gap-3">
+              <span data-render-status={job.status} className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${job.status === 'succeeded' ? 'bg-[#09090B] text-white' : job.status === 'failed' ? 'border border-[#09090B]/20 text-[#52525B]' : 'bg-[#FFE0F1] text-[#09090B]'}`}>
                 {r.status[job.status]}
               </span>
-              <a href={renderHref(job.id)} className="font-label text-eyebrow uppercase">
+              <a href={renderHref(job.id)} className="text-xs font-semibold text-[#09090B] hover:underline">
                 <TextSwap>{r.open} →</TextSwap>
               </a>
             </div>

@@ -267,9 +267,9 @@ function FormatArt() {
 
 function SelfieArt() {
   return (
-    <span className="block h-24 w-[4.8rem] overflow-hidden rounded-xl ring-2 ring-blue">
+    <span className="block h-24 w-[4.8rem] overflow-hidden rounded-xl ring-2 ring-[#FF58AE]">
       {/* eslint-disable-next-line @next/next/no-img-element -- the public photo guide */}
-      <img src="/images/portrait-guide/front-facing.webp" alt="" width={77} height={96} className="h-full w-full object-cover object-[50%_25%]" />
+      <img src="/images/portrait-guide/recommended.webp" alt="" width={77} height={96} className="h-full w-full object-cover" />
     </span>
   );
 }

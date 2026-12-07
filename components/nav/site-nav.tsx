@@ -197,7 +197,7 @@ export function SiteNav({
             {modeLinks}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-4">
           <div className="hidden items-center gap-5 lg:flex">
             {links.map((link) => (
               <a
@@ -228,7 +228,52 @@ export function SiteNav({
             </a>}
             {audience === 'brand' && primary && <a href={primary.href} className="inline-flex min-h-10 items-center rounded-full bg-black px-4 py-2 text-xs font-medium text-white">{primary.label} ↗</a>}
           </div>
-          {audience === 'creator' && accountLabels && <div className="hidden lg:block"><CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} /></div>}
+          {audience === 'creator' && creatorSession.signedIn && accountLabels && (
+            <div className="hidden lg:flex lg:items-center lg:gap-2.5">
+              <a
+                href="/renders"
+                data-nav-results
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]/35"
+              >
+                {(creatorSession.activeRenders ?? 0) > 0 && (
+                  <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-[#FF58AE] motion-reduce:animate-none" />
+                )}
+                <span>{accountLabels.renders}</span>
+                {(creatorSession.activeRenders ?? 0) > 0 && (
+                  <span
+                    data-nav-results-count
+                    className="rounded-full bg-[#FF58AE] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#09090B] tabular-nums"
+                  >
+                    {creatorSession.activeRenders}
+                  </span>
+                )}
+              </a>
+              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} />
+            </div>
+          )}
+          {audience === 'creator' && !creatorSession.signedIn && accountLabels && (
+            <div className="hidden lg:block">
+              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} />
+            </div>
+          )}
+
+          {audience === 'creator' && creatorSession.signedIn && accountLabels && (
+            <a
+              href="/renders"
+              data-nav-results-mobile
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] px-2.5 py-1 text-[11px] font-semibold text-[#09090B] lg:hidden"
+            >
+              {(creatorSession.activeRenders ?? 0) > 0 && (
+                <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-[#FF58AE] motion-reduce:animate-none" />
+              )}
+              <span>{accountLabels.renders}</span>
+              {(creatorSession.activeRenders ?? 0) > 0 && (
+                <span className="rounded-full bg-[#FF58AE] px-1 py-0.5 text-[10px] leading-none font-bold text-[#09090B] tabular-nums">
+                  {creatorSession.activeRenders}
+                </span>
+              )}
+            </a>
+          )}
 
           <button
             type="button"

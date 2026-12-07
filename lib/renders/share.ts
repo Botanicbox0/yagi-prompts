@@ -1,4 +1,14 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  RENDER_MEDIA_REST,
+  RENDERS_PATH,
+  SHARE_REST,
+  renderHref,
+  renderMediaHref,
+  shareHref,
+} from './links';
+
+export { RENDER_MEDIA_REST, RENDERS_PATH, SHARE_REST, renderHref, renderMediaHref, shareHref };
 
 /**
  * The completion link (docs/TEMPLATES-IA.md §8): `/r/{jobId}/{token}` — opens the finished render
@@ -13,10 +23,6 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const SHARE_TTL_DAYS = 3;
 const SHARE_TOKEN_BYTES = 32;
-
-export const RENDERS_PATH = '/renders';
-export const SHARE_REST = '/r';
-export const RENDER_MEDIA_REST = '/api/renders/media';
 
 /** 32 random bytes as base64url — 43 characters, URL-safe, no padding. */
 export function newShareToken(): string {
@@ -43,32 +49,6 @@ export function constantTimeEqual(a: string, b: string): boolean {
   const right = Buffer.from(b);
   if (left.length !== right.length) return false;
   return timingSafeEqual(left, right);
-}
-
-/** The owner's page. */
-export function renderHref(id: string): string {
-  return `${RENDERS_PATH}/${id}`;
-}
-
-/** The 3-day link inside the completion message. */
-export function shareHref(id: string, token: string): string {
-  return `${SHARE_REST}/${id}/${token}`;
-}
-
-/**
- * The bytes. `share` carries the token so an inbox (or the share page) can load the preview
- * without a session; `download` asks for `Content-Disposition: attachment`.
- */
-/** `poster`: the film's captured frame (0055 `poster_key`) behind the same two doors, never a download. */
-/** `frame`: a set's Nth picture (1 = the job's own result), behind the same two doors (`renderFrameParam`). */
-export function renderMediaHref(id: string, options: { share?: string; download?: boolean; poster?: boolean; frame?: number } = {}): string {
-  const query = new URLSearchParams();
-  if (options.share) query.set('s', options.share);
-  if (options.frame !== undefined) query.set('frame', String(options.frame));
-  if (options.poster) query.set('poster', '1');
-  else if (options.download) query.set('download', '1');
-  const suffix = query.toString();
-  return `${RENDER_MEDIA_REST}/${id}${suffix ? `?${suffix}` : ''}`;
 }
 
 /**

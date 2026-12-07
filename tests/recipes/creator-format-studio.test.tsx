@@ -460,8 +460,13 @@ describe('Creator Format Studio (Phase 1 + Phase 2)', () => {
     const headerHtml = renderToString(<AppHeader locale="ko" dict={ko} rest="/creators/workspace/formats/new" />);
     expect(headerHtml).toContain('data-app-header');
     expect(headerHtml).toContain('data-audience-switch');
-    expect(headerHtml).toContain('href="/creators/workspace"');
+    expect(headerHtml).toContain('href="/ko/video"');
+    expect(headerHtml).toContain('href="/ko/image"');
+    expect(headerHtml).toContain('href="/ko/campaigns"');
+    expect(headerHtml).toContain('href="/ko/direct"');
+    expect(headerHtml).toContain('href="/ko/pricing"');
     expect(headerHtml).toContain('href="/renders"');
+    expect(headerHtml).toContain('data-nav-results');
     expect(headerHtml).not.toMatch(/#3875c5|#3063a7|#0033ff|#ed1e1e/i);
 
     const workspaceHtml = renderToString(

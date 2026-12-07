@@ -4,15 +4,45 @@ import { CreatorAccountView, useCreatorSession, type CreatorAccountLabels } from
 
 /**
  * Client island inside the server-rendered AppHeader so authenticated app pages share the same
- * live profile menu as MarketingNav without leaking session state into static caches.
+ * live `내 결과물` badge and profile menu as MarketingNav without leaking session state into caches.
  */
 export function AppAccountMenu({
   labels,
   signInHref,
+  rendersCurrent = false,
 }: {
   labels: CreatorAccountLabels;
   signInHref: string;
+  rendersCurrent?: boolean;
 }) {
   const session = useCreatorSession(true);
-  return <CreatorAccountView session={session} labels={labels} signInHref={signInHref} />;
+  const activeCount = session.signedIn ? (session.activeRenders ?? 0) : 0;
+  return (
+    <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+      <a
+        href="/renders"
+        data-nav-results
+        aria-current={rendersCurrent ? 'page' : undefined}
+        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+          rendersCurrent
+            ? 'border-[#09090B] bg-[#09090B] text-white'
+            : 'border-[#09090B]/15 bg-[#F4F4F5] text-[#09090B] hover:border-[#09090B]/35'
+        }`}
+      >
+        {activeCount > 0 ? (
+          <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-[#FF58AE] motion-reduce:animate-none" />
+        ) : null}
+        <span>{labels.renders}</span>
+        {activeCount > 0 ? (
+          <span
+            data-nav-results-count
+            className="rounded-full bg-[#FF58AE] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#09090B] tabular-nums"
+          >
+            {activeCount}
+          </span>
+        ) : null}
+      </a>
+      <CreatorAccountView session={session} labels={labels} signInHref={signInHref} />
+    </div>
+  );
 }

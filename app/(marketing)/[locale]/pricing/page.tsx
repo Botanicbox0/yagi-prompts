@@ -91,26 +91,26 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
 
   // Single films: what a reader can buy today when the storefront is open — a card on top, then.
   const singleBlock = (
-    <aside data-pricing-films data-pricing-films-open={shopOpen ? 'true' : 'false'} className={singleFirst ? 'rounded-3xl border border-hairline bg-white p-6 sm:p-8' : 'mt-9 flex flex-wrap items-center justify-between gap-5'}>
+    <aside data-pricing-films data-pricing-films-open={shopOpen ? 'true' : 'false'} className={singleFirst ? 'rounded-[20px] border border-[#09090B]/[0.08] bg-white p-6 sm:p-8' : 'mt-9 flex flex-wrap items-center justify-between gap-5'}>
       <div className="max-w-2xl">
-        <h2 className={singleFirst ? 'audience-subheading text-xl sm:text-2xl' : 'audience-subheading text-lg'}>{singleFirst ? p.singleTitle : p.filmsTitle}</h2>
-        <p className="mt-2 text-sm leading-relaxed text-black/65"><SubscriptionPricingText copy={textCopy} field="single" oneTimeAvailable={shopOpen} /></p>
-        {singleFirst && shopOpen && <p data-pricing-refund className="mt-2 text-sm leading-relaxed text-black/65">{dict.renders.notCharged}</p>}
+        <h2 className={singleFirst ? 'audience-subheading text-xl text-[#09090B] sm:text-2xl' : 'audience-subheading text-lg text-[#09090B]'}>{singleFirst ? p.singleTitle : p.filmsTitle}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-[#52525B]"><SubscriptionPricingText copy={textCopy} field="single" oneTimeAvailable={shopOpen} /></p>
+        {singleFirst && shopOpen && <p data-pricing-refund className="mt-2 text-sm leading-relaxed text-[#52525B]">{dict.renders.notCharged}</p>}
       </div>
-      <a href={templatesHref(locale)} className={singleFirst ? 'audience-button mt-5' : 'inline-flex min-h-12 items-center gap-3 text-sm font-medium underline underline-offset-4'}>{p.filmsCta}<span aria-hidden="true">↗</span></a>
+      <a href={templatesHref(locale)} className={singleFirst ? 'audience-button mt-5' : 'inline-flex min-h-12 items-center gap-3 text-sm font-medium text-[#09090B] underline underline-offset-4'}>{p.filmsCta}<span aria-hidden="true">↗</span></a>
     </aside>
   );
   // Monthly plans: below as a "준비 중" teaser while preparing; first only when they are the open offer.
   const monthlyBlock = (
     <section id="monthly" className={`${singleFirst ? 'mt-10' : ''} scroll-mt-24`}>
       <SubscriptionPlanComparison plans={plans} copy={comparisonCopy} browseHref={templatesHref(locale)} oneTimeAvailable={shopOpen} />
-      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
+      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-[#09090B]">
         <p className="font-semibold">{p.subscriptionShared}</p>
-        {[p.subscriptionFeatureFace, p.subscriptionFeatureVideo].map(feature => <p key={feature}><span aria-hidden="true" className="mr-2 text-accent">✓</span>{feature}</p>)}
+        {[p.subscriptionFeatureFace, p.subscriptionFeatureVideo].map(feature => <p key={feature}><span aria-hidden="true" className="mr-2 text-[#09090B]">✓</span>{feature}</p>)}
       </div>
-      <details className="group mt-6 border-y border-hairline py-1">
-        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium [&::-webkit-details-marker]:hidden">{p.subscriptionMixedLabel}<span aria-hidden="true" className="text-accent group-open:hidden">+</span><span aria-hidden="true" className="hidden text-accent group-open:block">−</span></summary>
-        <p className="max-w-3xl pb-5 text-sm leading-relaxed text-black/65">{p.subscriptionMixed}</p>
+      <details className="group mt-6 border-y border-[#09090B]/[0.08] py-1">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-[#09090B] [&::-webkit-details-marker]:hidden">{p.subscriptionMixedLabel}<span aria-hidden="true" className="text-[#09090B] group-open:hidden">+</span><span aria-hidden="true" className="hidden text-[#09090B] group-open:block">−</span></summary>
+        <p className="max-w-3xl pb-5 text-sm leading-relaxed text-[#52525B]">{p.subscriptionMixed}</p>
       </details>
     </section>
   );
@@ -124,9 +124,9 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
         <section data-section data-theme="light" className="section">
           <div className="audience-shell pt-24 pb-14 lg:pt-28 lg:pb-20">
             <header className="max-w-3xl">
-              <p className="audience-eyebrow">{p.eyebrow}</p>
-              <h1 className="mt-4 font-display text-[clamp(2rem,3.5vw,3rem)] leading-[1.12] font-bold tracking-tight">{p.line1}<br />{shopOpen && availability.status !== 'open' ? p.singleLine2 : p.line2}</h1>
-              <p data-service-definition className="mt-3 max-w-2xl text-sm leading-relaxed text-black/65"><SubscriptionPricingText copy={textCopy} field="lede" oneTimeAvailable={shopOpen} /></p>
+              <p className="audience-eyebrow text-[#52525B]">{p.eyebrow}</p>
+              <h1 className="audience-title mt-4 text-[#09090B]">{p.line1}<br />{shopOpen && availability.status !== 'open' ? p.singleLine2 : p.line2}</h1>
+              <p data-service-definition className="mt-3 max-w-2xl text-sm leading-relaxed text-[#52525B]"><SubscriptionPricingText copy={textCopy} field="lede" oneTimeAvailable={shopOpen} /></p>
             </header>
             {/* Reading order is selling order: what can be bought first (docs/PLATFORM-2.0.md §15.3-3). */}
             <div data-pricing-order={singleFirst ? 'single-first' : 'monthly-first'} className="mt-6">
@@ -139,15 +139,21 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
 
         <section data-section data-theme="light" data-pricing-examples className="section">
           <div className="audience-shell py-14 lg:py-20">
-            <div className="flex flex-wrap items-end justify-between gap-5"><div><h2 className="audience-subheading text-2xl sm:text-3xl">{p.examplesTitle}</h2><p className="mt-3 text-sm leading-relaxed text-black/65">{p.examplesBody}</p></div><a href={templatesHref(locale)} className="inline-flex min-h-11 items-center gap-3 text-sm underline underline-offset-4">{p.filmsCta}<span aria-hidden="true">↗</span></a></div>
+            <div className="flex flex-wrap items-end justify-between gap-5"><div><h2 className="audience-subheading text-2xl text-[#09090B] sm:text-3xl">{p.examplesTitle}</h2><p className="mt-3 text-sm leading-relaxed text-[#52525B]">{p.examplesBody}</p></div><a href={templatesHref(locale)} className="inline-flex min-h-11 items-center gap-3 text-sm font-medium text-[#09090B] underline underline-offset-4">{p.filmsCta}<span aria-hidden="true">↗</span></a></div>
             {examples.length ? <div className="mt-7 grid gap-6 sm:grid-cols-3">{examples.map(card => {
               const title = locale === 'ko' ? card.titleKo || card.title : card.title;
               return <article key={card.slug} data-pricing-example={card.slug} className="min-w-0">
                 <CreatorPreview poster={card.poster} video={card.video} title={title} href={templateHref(locale, card.slug)} ratio="4 / 3" priority={false} fallback={null} labels={{ play: dict.creatorJourney.playPreview, pause: dict.creatorJourney.pausePreview }} />
-                <div className="mt-3 flex items-start justify-between gap-4"><a href={templateHref(locale, card.slug)} className="min-w-0 text-sm leading-relaxed font-medium">{title} ↗</a>{card.runtimeSeconds && <span className="shrink-0 text-xs leading-6 text-black/60">{interpolate(dict.studio.runtimeLabel, { seconds: String(card.runtimeSeconds) })}</span>}</div>
+                <div className="mt-3 flex items-start justify-between gap-4"><a href={templateHref(locale, card.slug)} className="min-w-0 text-sm leading-relaxed font-medium text-[#09090B]">{title} ↗</a>{card.runtimeSeconds && <span className="shrink-0 text-xs leading-6 text-[#71717A] tabular-nums">{interpolate(dict.studio.runtimeLabel, { seconds: String(card.runtimeSeconds) })}</span>}</div>
               </article>;
-            })}</div> : <p className="mt-7 text-sm text-black/65">{p.examplesEmpty}</p>}
-            <aside data-pricing-photo-guide className="mt-10 border-t border-hairline pt-6"><h3 className="text-base font-semibold">{p.photoTitle}</h3><p className="mt-2 max-w-3xl text-sm leading-relaxed text-black/65">{p.photoBody}</p></aside>
+            })}</div> : <p className="mt-7 text-sm text-[#52525B]">{p.examplesEmpty}</p>}
+            <aside data-pricing-photo-guide className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-[#09090B]/[0.08] pt-6">
+              <div>
+                <h3 className="text-base font-semibold text-[#09090B]">{p.photoTitle}</h3>
+                <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#52525B]">{p.photoBody}</p>
+              </div>
+              <a href="/identity/selfie" className="audience-button-quiet shrink-0 text-xs">{p.photoGuideCta} →</a>
+            </aside>
           </div>
         </section>
 

@@ -204,11 +204,11 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
           <p className="max-w-[26ch] text-sm leading-relaxed opacity-75">{copy.dropHint}</p>
           <div className="flex w-full max-w-xs flex-col gap-2 sm:flex-row">
             {canCapture ? (
-              <button type="button" data-selfie-camera disabled={busy} onClick={event => { event.stopPropagation(); cameraRef.current?.click(); }} className="inline-flex rounded-full min-h-12 flex-1 items-center justify-center gap-2 bg-accent px-4 font-label text-eyebrow text-white uppercase transition-opacity hover:opacity-85 disabled:opacity-40">
+              <button type="button" data-selfie-camera disabled={busy} onClick={event => { event.stopPropagation(); cameraRef.current?.click(); }} className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-85 disabled:opacity-40">
                 <CameraIcon />{copy.takePhoto}
               </button>
             ) : null}
-            <button type="button" data-selfie-choose disabled={busy} onClick={event => { event.stopPropagation(); fileRef.current?.click(); }} className={['inline-flex rounded-full min-h-12 flex-1 items-center justify-center gap-2 px-4 font-label text-eyebrow uppercase transition-opacity disabled:opacity-40', canCapture ? 'border border-current hover:opacity-70' : 'bg-accent text-white hover:opacity-85'].join(' ')}>
+            <button type="button" data-selfie-choose disabled={busy} onClick={event => { event.stopPropagation(); fileRef.current?.click(); }} className={['inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full px-4 text-xs font-semibold transition-opacity disabled:opacity-40', canCapture ? 'border border-[#09090B]/20 bg-white text-[#09090B] hover:border-[#09090B]' : 'bg-[#09090B] text-white hover:opacity-85'].join(' ')}>
               <ImageIcon />{copy.choosePhoto}
             </button>
           </div>
@@ -221,9 +221,9 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
         {file ? <p className="mt-2 text-xs leading-relaxed opacity-60">{copy.photoAdvisoryHint}</p> : null}
       </section>
 
-      <details data-selfie-guide className="rounded-xl border border-hairline px-4 py-3">
-        <summary className="cursor-pointer text-sm font-medium">{copy.guideSummary}</summary>
-        <SelfiePhotoGuide copy={copy} />
+      <details data-selfie-guide open={!selfie} className="rounded-[16px] border border-[#09090B]/[0.08] bg-white px-4 py-3.5 sm:px-5">
+        <summary className="cursor-pointer text-sm font-semibold text-[#09090B]">{copy.guideSummary}</summary>
+        <SelfiePhotoGuide copy={copy} variant="full" />
       </details>
 
       <div>
@@ -235,7 +235,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" data-selfie-save disabled={!file || busy} onClick={() => void save()} className="inline-flex rounded-full min-h-12 flex-1 items-center justify-center gap-2 bg-accent px-5 font-label text-[0.8rem] tracking-[0.1em] text-white uppercase transition-opacity hover:opacity-85 disabled:opacity-30 sm:flex-none">
+        <button type="button" data-selfie-save disabled={!file || busy} onClick={() => void save()} className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#FF58AE] px-5 text-sm font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A] sm:flex-none">
           {busy ? <><Spinner />{copy.saving}</> : copy.save}
         </button>
         {selfie ? (
