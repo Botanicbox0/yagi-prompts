@@ -134,6 +134,7 @@ export default async function BrandWorkspaceHome({
         return {
           id: p.id,
           title: p.title,
+          status: p.status,
           stage: overview?.stage ?? 'requested',
           steps: overview?.steps ?? (['requested', 'storyboard', 'draft', 'revision', 'done'] as const).map((stage, i) => ({ stage, state: i === 0 ? 'current' : 'ahead', at: null }) as const),
           unread: unread[p.id] ?? 0,
@@ -168,8 +169,8 @@ export default async function BrandWorkspaceHome({
                from brand_posts
               where organization_id = $1
                 and project_id = any($2::uuid[])
-              order by coalesce(measured_at, created_at) desc, created_at desc
-              limit 8`,
+              order by views desc nulls last, coalesce(measured_at, created_at) desc, id asc
+              limit 100`,
             [choice.id, visibleIds],
           )
           .catch(() => ({ rows: [] }));
@@ -238,6 +239,7 @@ export default async function BrandWorkspaceHome({
                 posts: opsPosts,
                 upcomingMeetings: opsMeetings,
                 selfStudioClosed: featureDenied(choice.denied, 'self_studio'),
+                nowIso: new Date().toISOString(),
                 meetingFormats: dict.campaignOpsV2.meetings.formats,
                 meetingStatuses: dict.campaignOpsV2.meetings.statuses,
               },
