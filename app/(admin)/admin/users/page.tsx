@@ -3,7 +3,7 @@ import { getSqlRunner } from "@/lib/db/connect";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { getLocaleFromHeaders } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/format";
-import { AdminShell } from "@/components/admin/chrome";
+import { AdminShell, OutcomeBanner } from "@/components/admin/chrome";
 import {
   AdminPageHeader,
   AdminTable,
@@ -12,6 +12,14 @@ import {
   StatusPill,
   type AdminTone,
 } from "@/components/admin/patterns";
+import {
+  UserMessageProvider,
+  UserMessageToolbar,
+  UserRowMessageButton,
+  UserSelectCheckbox,
+} from "@/components/admin/user-message-composer";
+import { isInboundReplyEnabled } from "@/lib/inquiries/reply-token";
+import { USER_MESSAGE_MAX_BATCH } from "@/lib/inquiries/service";
 import {
   USER_PAGE_SIZE,
   USER_ROLES,
@@ -32,6 +40,33 @@ import { formatAdminTime, formatCount, formatKrw, shortId } from "@/lib/admin/fo
 export const dynamic = "force-dynamic";
 
 type SearchParams = Record<string, string | string[] | undefined>;
+const one = (params: SearchParams, key: string): string | undefined => {
+  const value = params[key];
+  return typeof value === "string" ? value : undefined;
+};
+
+function formatUserMessageOutcomeDetail(
+  messagingCopy: ReturnType<typeof getDictionary>["adminConsole"]["users"]["messaging"],
+  rawDetail: string | undefined,
+  locale: string,
+): string | undefined {
+  if (!rawDetail) return undefined;
+  const match = rawDetail.match(/^user_message:(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)$/);
+  if (!match) return rawDetail;
+  const [, total, sent, failed, inApp, push, dup, missing] = match;
+  const parts = [
+    interpolate(messagingCopy.outcomeBase, {
+      total: formatCount(Number(total), locale),
+      sent: formatCount(Number(sent), locale),
+    }),
+  ];
+  if (Number(inApp) > 0) parts.push(interpolate(messagingCopy.outcomeInApp, { count: formatCount(Number(inApp), locale) }));
+  if (Number(push) > 0) parts.push(interpolate(messagingCopy.outcomePush, { count: formatCount(Number(push), locale) }));
+  if (Number(failed) > 0) parts.push(interpolate(messagingCopy.outcomeFailed, { count: formatCount(Number(failed), locale) }));
+  if (Number(dup) > 0) parts.push(interpolate(messagingCopy.outcomeDuplicate, { count: formatCount(Number(dup), locale) }));
+  if (Number(missing) > 0) parts.push(interpolate(messagingCopy.outcomeMissing, { count: formatCount(Number(missing), locale) }));
+  return parts.join(" · ");
+}
 
 function roleTone(role: UserRole): AdminTone {
   switch (role) {
@@ -62,6 +97,37 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
 
   const first = directory && directory.total > 0 ? (filter.page - 1) * USER_PAGE_SIZE + 1 : 0;
   const last = directory ? Math.min(filter.page * USER_PAGE_SIZE, directory.total) : 0;
+  const okParam = one(params, "ok");
+  const errParam = one(params, "err");
+  const rawDetail = one(params, "detail");
+  const bannerDetail = errParam ? rawDetail : formatUserMessageOutcomeDetail(u.messaging, rawDetail, locale);
+  const backHref = userHref(filter, {});
+  const inboundEnabled = isInboundReplyEnabled();
+  const recipients = directory
+    ? directory.rows.map((user) => ({
+        id: user.id,
+        shortId: shortId(user.id),
+        label: user.displayName || shortId(user.id),
+        maskedEmail: user.maskedEmail,
+      }))
+    : [];
+  const snippets = [
+    {
+      label: u.messaging.snippetNoticeLabel,
+      subject: u.messaging.snippetNoticeSubject,
+      body: u.messaging.snippetNoticeBody,
+    },
+    {
+      label: u.messaging.snippetFeedbackLabel,
+      subject: u.messaging.snippetFeedbackSubject,
+      body: u.messaging.snippetFeedbackBody,
+    },
+    {
+      label: u.messaging.snippetFollowUpLabel,
+      subject: u.messaging.snippetFollowUpSubject,
+      body: u.messaging.snippetFollowUpBody,
+    },
+  ];
 
   return (
     <AdminShell dict={a} locale={locale} active="users">
@@ -75,6 +141,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
           : {})}
         lede={u.lede}
       />
+
+      <OutcomeBanner dict={a} ok={okParam} err={errParam} detail={bannerDetail} showDetailForOk />
 
       {directory === null ? (
         <p role="status" className="admin-notice">
@@ -122,98 +190,117 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
             </form>
           </div>
 
-          <AdminTable
-            caption={u.title}
-            empty={directory.allCount === 0 ? u.emptyAll : u.empty}
-            columns={[
-              { key: "account", label: u.columns.account },
-              { key: "joined", label: u.columns.joined },
-              { key: "roles", label: u.columns.roles },
-              { key: "socials", label: u.columns.socials },
-              { key: "selfies", label: u.columns.selfies, numeric: true },
-              { key: "orders", label: u.columns.orders, numeric: true },
-              { key: "renders", label: u.columns.renders, numeric: true },
-              { key: "lastActive", label: u.columns.lastActive },
-            ]}
-            rows={directory.rows.map((user) => ({
-              key: user.id,
-              data: {
-                "data-user-row": shortId(user.id),
-                "data-roles": user.roles.join(",") || "member",
-              },
-              cells: {
-                account: (
-                  <div>
-                    {user.displayName ? (
-                      <div className="font-medium" data-user-display-name>
-                        {user.displayName}
-                      </div>
-                    ) : null}
-                    <code title={user.id}>{shortId(user.id)}</code>
-                    {user.maskedEmail ? (
-                      <span className="admin-cell-sub" data-user-masked-email>
-                        {user.maskedEmail}
-                      </span>
-                    ) : null}
-                    {user.creativeHandle ? (
-                      <span className="admin-cell-sub">@{user.creativeHandle}</span>
-                    ) : null}
-                  </div>
-                ),
-                joined: <span className="admin-nowrap">{formatAdminTime(user.createdAt, locale)}</span>,
-                roles:
-                  user.roles.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {user.roles.map((role) => (
-                        <StatusPill key={role} tone={roleTone(role)}>
-                          {u.roles[role]}
-                        </StatusPill>
-                      ))}
-                    </div>
-                  ) : (
-                    <StatusPill tone="hold">{u.roles.member}</StatusPill>
+          <UserMessageProvider recipients={recipients} maxBatch={USER_MESSAGE_MAX_BATCH}>
+            <UserMessageToolbar
+              back={backHref}
+              inboundEnabled={inboundEnabled}
+              copy={u.messaging}
+              snippets={snippets}
+            />
+            <AdminTable
+              caption={u.title}
+              empty={directory.allCount === 0 ? u.emptyAll : u.empty}
+              columns={[
+                { key: "select", label: u.columns.select },
+                { key: "account", label: u.columns.account },
+                { key: "joined", label: u.columns.joined },
+                { key: "roles", label: u.columns.roles },
+                { key: "socials", label: u.columns.socials },
+                { key: "selfies", label: u.columns.selfies, numeric: true },
+                { key: "orders", label: u.columns.orders, numeric: true },
+                { key: "renders", label: u.columns.renders, numeric: true },
+                { key: "lastActive", label: u.columns.lastActive },
+                { key: "actions", label: u.columns.actions },
+              ]}
+              rows={directory.rows.map((user) => ({
+                key: user.id,
+                data: {
+                  "data-user-row": shortId(user.id),
+                  "data-roles": user.roles.join(",") || "member",
+                },
+                cells: {
+                  select: (
+                    <UserSelectCheckbox
+                      userId={user.id}
+                      label={interpolate(u.messaging.rowAria, {
+                        label: user.displayName || shortId(user.id),
+                      })}
+                    />
                   ),
-                socials:
-                  user.socials.length > 0 ? (
-                    <div className="flex flex-col gap-1">
-                      {user.socials.map((s, idx) => (
-                        <span key={`${s.platform}-${idx}`} className="flex flex-wrap items-center gap-1.5">
-                          <StatusPill tone={socialTone(s.status)}>
-                            {u.platforms[s.platform]} · {u.socialStatuses[s.status]}
-                          </StatusPill>
-                          {s.followerCount !== null ? (
-                            <span className="admin-cell-sub">
-                              {interpolate(u.followers, { count: formatCount(s.followerCount, locale) })}
-                            </span>
-                          ) : null}
+                  account: (
+                    <div>
+                      {user.displayName ? (
+                        <div className="font-medium" data-user-display-name>
+                          {user.displayName}
+                        </div>
+                      ) : null}
+                      <code title={user.id}>{shortId(user.id)}</code>
+                      {user.maskedEmail ? (
+                        <span className="admin-cell-sub" data-user-masked-email>
+                          {user.maskedEmail}
                         </span>
-                      ))}
+                      ) : null}
+                      {user.creativeHandle ? (
+                        <span className="admin-cell-sub">@{user.creativeHandle}</span>
+                      ) : null}
                     </div>
-                  ) : (
-                    "—"
                   ),
-                selfies: formatCount(user.selfieCount, locale),
-                orders:
-                  user.paidOrderCount > 0 ? (
-                    <a href={`/admin/payments?q=${shortId(user.id)}`} className="admin-row-link">
-                      <span>{formatCount(user.paidOrderCount, locale)}</span>
-                      <span className="admin-cell-sub">{formatKrw(user.paidTotalKrw, locale)}</span>
-                    </a>
-                  ) : (
-                    formatCount(user.paidOrderCount, locale)
-                  ),
-                renders:
-                  user.renderCount > 0 ? (
-                    <a href={`/admin/renders?q=${shortId(user.id)}`} className="admin-row-link">
-                      <span>{formatCount(user.renderCount, locale)}</span>
-                    </a>
-                  ) : (
-                    formatCount(user.renderCount, locale)
-                  ),
-                lastActive: <span className="admin-nowrap">{formatAdminTime(user.lastActiveAt, locale)}</span>,
-              },
-            }))}
-          />
+                  joined: <span className="admin-nowrap">{formatAdminTime(user.createdAt, locale)}</span>,
+                  roles:
+                    user.roles.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {user.roles.map((role) => (
+                          <StatusPill key={role} tone={roleTone(role)}>
+                            {u.roles[role]}
+                          </StatusPill>
+                        ))}
+                      </div>
+                    ) : (
+                      <StatusPill tone="hold">{u.roles.member}</StatusPill>
+                    ),
+                  socials:
+                    user.socials.length > 0 ? (
+                      <div className="flex flex-col gap-1">
+                        {user.socials.map((s, idx) => (
+                          <span key={`${s.platform}-${idx}`} className="flex flex-wrap items-center gap-1.5">
+                            <StatusPill tone={socialTone(s.status)}>
+                              {u.platforms[s.platform]} · {u.socialStatuses[s.status]}
+                            </StatusPill>
+                            {s.followerCount !== null ? (
+                              <span className="admin-cell-sub">
+                                {interpolate(u.followers, { count: formatCount(s.followerCount, locale) })}
+                              </span>
+                            ) : null}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      "—"
+                    ),
+                  selfies: formatCount(user.selfieCount, locale),
+                  orders:
+                    user.paidOrderCount > 0 ? (
+                      <a href={`/admin/payments?q=${shortId(user.id)}`} className="admin-row-link">
+                        <span>{formatCount(user.paidOrderCount, locale)}</span>
+                        <span className="admin-cell-sub">{formatKrw(user.paidTotalKrw, locale)}</span>
+                      </a>
+                    ) : (
+                      formatCount(user.paidOrderCount, locale)
+                    ),
+                  renders:
+                    user.renderCount > 0 ? (
+                      <a href={`/admin/renders?q=${shortId(user.id)}`} className="admin-row-link">
+                        <span>{formatCount(user.renderCount, locale)}</span>
+                      </a>
+                    ) : (
+                      formatCount(user.renderCount, locale)
+                    ),
+                  lastActive: <span className="admin-nowrap">{formatAdminTime(user.lastActiveAt, locale)}</span>,
+                  actions: <UserRowMessageButton userId={user.id} label={u.messaging.rowButton} />,
+                },
+              }))}
+            />
+          </UserMessageProvider>
 
           {directory.total > 0 ? (
             <Pager

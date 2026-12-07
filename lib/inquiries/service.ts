@@ -20,6 +20,7 @@ import {
   brandInquiryReplyEmail,
   renderFeedbackReplyEmail,
   supportReplyNotificationEmail,
+  userDirectMessageEmail,
 } from './email-templates';
 import {
   buildInquiryReplyTo,
@@ -484,7 +485,15 @@ async function rebuildEmailForReply(
   );
   if (!rows[0]) return null;
   const locale: 'ko' | 'en' = rows[0].locale === 'en' ? 'en' : 'ko';
-  return supportReplyNotificationEmail({
+  const supportSubjects = new Set([
+    `[${siteName}] 문의하신 내용에 답변이 도착했습니다`,
+    `[${siteName}] You have a new reply from TWINGS`,
+  ]);
+  const templateFn =
+    reply.subject && !supportSubjects.has(reply.subject)
+      ? userDirectMessageEmail
+      : supportReplyNotificationEmail;
+  return templateFn({
     locale,
     targetType: 'consumer',
     recipientName: rows[0].display_name ?? null,
@@ -760,5 +769,210 @@ export async function notifyCustomerOfSupportReply(
     emailSent,
     emailError,
     pushSentCount,
+  };
+}
+
+export const USER_MESSAGE_MAX_BATCH = 50;
+const DIRECT_MESSAGE_CHUNK_SIZE = 5;
+
+const DirectMessagesInputSchema = z.object({
+  userIds: z.array(z.uuid()).min(1).max(USER_MESSAGE_MAX_BATCH),
+  subject: z.string().trim().max(300).optional(),
+  body: z.string().trim().min(1).max(10000),
+  requestId: z.uuid().optional(),
+});
+
+export type DirectMessagesOutcome =
+  | {
+      ok: true;
+      totalSelected: number;
+      sentEmailCount: number;
+      failedEmailCount: number;
+      inAppOnlyCount: number;
+      pushSentCount: number;
+      duplicateCount: number;
+      notFoundCount: number;
+      errors: Array<{ userId: string; error: string }>;
+    }
+  | { ok: false; code: 'invalid' | 'unavailable' | 'notFound'; detail: string };
+
+interface DirectRecipientResult {
+  kind: 'not_found' | 'duplicate' | 'delivered';
+  emailSent?: boolean;
+  emailFailed?: boolean;
+  inAppOnly?: boolean;
+  pushSent?: number;
+  error?: string;
+}
+
+export async function sendDirectMessagesToUsers(
+  deps: InquiryCommsDeps,
+  viewer: Viewer,
+  input: { userIds: string[]; subject?: string; body: string; requestId?: string },
+): Promise<DirectMessagesOutcome> {
+  const uniqueIds = [...new Set(input.userIds.map((id) => id.trim().toLowerCase()).filter(Boolean))];
+  const parsed = DirectMessagesInputSchema.safeParse({
+    userIds: uniqueIds,
+    subject: input.subject?.trim() || undefined,
+    body: input.body,
+    requestId: input.requestId || undefined,
+  });
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');
+    return { ok: false, code: 'invalid', detail };
+  }
+
+  if (!(await hasInquiryRepliesTable(deps.sql))) {
+    return { ok: false, code: 'unavailable', detail: 'inquiry_replies table is not available yet' };
+  }
+
+  const { userIds, subject, body, requestId } = parsed.data;
+  const { rows: profileRows } = await deps.sql.query<{
+    id: string;
+    email: string | null;
+    display_name: string | null;
+    locale: string | null;
+  }>(
+    'select id::text as id, email, display_name, locale from profiles where id = any($1::uuid[])',
+    [userIds],
+  );
+  if (profileRows.length === 0) {
+    return { ok: false, code: 'notFound', detail: 'no matching user profile found' };
+  }
+
+  const profileMap = new Map(profileRows.map((p) => [p.id.toLowerCase(), p]));
+  const env = deps.env ?? process.env;
+  const siteName = deps.siteName ?? 'TWINGS';
+  const origin = normalizedOrigin(deps.siteUrl);
+  const inboundEnabled = isInboundReplyEnabled(env);
+  const actorUserId = await resolveActorProfileId(deps.sql, viewer.userId);
+
+  const deliverOne = async (userId: string): Promise<{ userId: string; res: DirectRecipientResult }> => {
+    const prof = profileMap.get(userId);
+    if (!prof) return { userId, res: { kind: 'not_found' } };
+
+    const recipientEmail = isDeliverableEmail(prof.email);
+    const locale: 'ko' | 'en' = prof.locale === 'en' ? 'en' : 'ko';
+    const email = userDirectMessageEmail({
+      locale,
+      recipientName: prof.display_name ?? null,
+      subject,
+      body,
+      openUrl: `${origin}/${locale}/studio`,
+      siteName,
+      inboundEnabled,
+    });
+
+    const { row, duplicate } = await insertInquiryReply(deps.sql, {
+      targetKind: 'consumer_support',
+      targetId: prof.id,
+      direction: 'outbound',
+      channel: recipientEmail ? 'email_and_in_app' : 'in_app',
+      actorUserId,
+      senderEmail: deps.mailer?.from ?? null,
+      recipientEmail,
+      subject: email.subject,
+      body,
+      emailStatus: recipientEmail ? 'pending' : 'not_applicable',
+      requestId: requestId ?? null,
+    });
+
+    if (duplicate) {
+      return { userId, res: { kind: 'duplicate' } };
+    }
+
+    await mirrorConsumerSupportMessage(deps.sql, {
+      userId: prof.id,
+      actorUserId,
+      requestId: requestId ?? row.id,
+      body,
+    });
+
+    let emailSent = false;
+    let emailFailed = false;
+    let emailError: string | undefined;
+    if (recipientEmail) {
+      const outcome = await sendReplyEmail({
+        sql: deps.sql,
+        mailer: deps.mailer,
+        env,
+        targetKind: 'consumer_support',
+        targetId: prof.id,
+        replyId: row.id,
+        to: recipientEmail,
+        email,
+        attemptKey: `inquiry-reply:${row.id}:1`,
+      });
+      emailSent = outcome.emailSent;
+      emailFailed = !outcome.emailSent;
+      emailError = outcome.emailError ?? undefined;
+    }
+
+    const pushSent = await trySendPush({
+      deps,
+      env,
+      replyId: row.id,
+      userId: prof.id,
+      message: {
+        title:
+          subject || (locale === 'ko' ? 'TWINGS에서 메시지가 도착했습니다' : 'New message from TWINGS'),
+        body: body.slice(0, 140),
+        url: `/${locale}/studio`,
+        tag: `inquiry-reply:${prof.id}`,
+        lang: locale,
+      },
+    });
+
+    return {
+      userId,
+      res: {
+        kind: 'delivered',
+        emailSent,
+        emailFailed,
+        inAppOnly: !recipientEmail,
+        pushSent,
+        error: emailError,
+      },
+    };
+  };
+
+  let sentEmailCount = 0;
+  let failedEmailCount = 0;
+  let inAppOnlyCount = 0;
+  let pushSentCount = 0;
+  let duplicateCount = 0;
+  let notFoundCount = 0;
+  const errors: Array<{ userId: string; error: string }> = [];
+
+  for (let i = 0; i < userIds.length; i += DIRECT_MESSAGE_CHUNK_SIZE) {
+    const chunk = userIds.slice(i, i + DIRECT_MESSAGE_CHUNK_SIZE);
+    const settled = await Promise.all(chunk.map((id) => deliverOne(id)));
+    for (const { userId, res } of settled) {
+      if (res.kind === 'not_found') {
+        notFoundCount += 1;
+      } else if (res.kind === 'duplicate') {
+        duplicateCount += 1;
+      } else {
+        if (res.emailSent) sentEmailCount += 1;
+        if (res.emailFailed) {
+          failedEmailCount += 1;
+          if (res.error) errors.push({ userId, error: res.error });
+        }
+        if (res.inAppOnly) inAppOnlyCount += 1;
+        pushSentCount += res.pushSent ?? 0;
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    totalSelected: userIds.length,
+    sentEmailCount,
+    failedEmailCount,
+    inAppOnlyCount,
+    pushSentCount,
+    duplicateCount,
+    notFoundCount,
+    errors,
   };
 }

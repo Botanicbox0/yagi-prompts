@@ -388,6 +388,7 @@ const NON_WRITER_OPS: readonly string[] = [
   'support.slack.connectionTest',
   'templatePass.create',
   'templatePass.status',
+  'user.message',
 ];
 
 async function attentionNotices() {

@@ -57,6 +57,9 @@ describe("admin users screen", () => {
     expect(markup).toContain(FIXTURE_USERS.free.displayName);
     expect(markup).toContain("data-user-masked-email");
     expect(markup).toContain("***@");
+    expect(markup).toContain("data-user-message-toolbar");
+    expect(markup).toContain(`data-user-select="${FIXTURE_USERS.free.id.slice(0, 8)}"`);
+    expect(markup).toContain(`data-user-message-row="${FIXTURE_USERS.free.id.slice(0, 8)}"`);
     expect(markup).toContain(`href="/admin/users?role=paid"`);
     expect(markup).toContain(`href="/admin/users?role=admin"`);
     expect(markup).toContain(`href="/admin/users?role=creative"`);
@@ -64,6 +67,20 @@ describe("admin users screen", () => {
     expect(markup).not.toContain(FIXTURE_USERS.admin.email);
     expect(markup).not.toContain("private/selfie-ui.png");
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1);
+  });
+
+  it("formats user.message outcome details cleanly without leaking raw PII", async () => {
+    const markup = await html(
+      AdminUsersPage({
+        searchParams: Promise.resolve({ ok: "saved", detail: "user_message:3:2:0:1:1:0:0" }),
+      }),
+    );
+    expect(markup).toContain("data-outcome=\"ok\"");
+    expect(markup).toContain("선택 3명");
+    expect(markup).toContain("이메일 발송 2건");
+    expect(markup).toContain("앱 내 전송 1건");
+    expect(markup).not.toContain("user_message:3:");
+    expect(markup).not.toContain(FIXTURE_USERS.free.email);
   });
 
   it("shows the empty filter state when no user matches a search", async () => {
