@@ -1,4 +1,4 @@
--- CLOUD APPLICATION REQUIRED — TWINGS · glue migration 0223 — pairs with 0222
+-- CLOUD APPLICATION REQUIRED — TWINGS · glue migration 0225 — pairs with 0224
 -- Deny-all RLS posture for inquiry_replies: no browser (anon/authenticated) access; service_role only.
 
 do $$

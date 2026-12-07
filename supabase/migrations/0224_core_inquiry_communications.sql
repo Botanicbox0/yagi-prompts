@@ -1,4 +1,4 @@
--- CLOUD APPLICATION REQUIRED — TWINGS · core migration 0222 — bidirectional inquiry replies ledger & 'inquiry_reply' notice kind (pairs with 0223)
+-- CLOUD APPLICATION REQUIRED — TWINGS · core migration 0224 — bidirectional inquiry replies ledger & 'inquiry_reply' notice kind (pairs with 0225)
 --
 -- Adds `inquiry_replies` to track outbound studio responses and inbound customer email replies
 -- across brand inquiries, render feedback, consumer concierge threads, and brand workspace support.

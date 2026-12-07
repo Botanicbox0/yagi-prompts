@@ -83,7 +83,7 @@ const POSITIVE_ROOTS = new WeakSet<object>();
 const NEGATIVE_ROOTS = new WeakMap<object, number>();
 const NEGATIVE_TTL_MS = 60_000;
 
-/** Deploy-order safety: returns false cleanly before migration 0222 reaches Postgres. */
+/** Deploy-order safety: returns false cleanly before migration 0224 reaches Postgres. */
 export async function hasInquiryRepliesTable(sql: SqlRunner): Promise<boolean> {
   if (!sql || typeof sql.query !== 'function') return false;
   const root = sqlCacheRoot(sql);
