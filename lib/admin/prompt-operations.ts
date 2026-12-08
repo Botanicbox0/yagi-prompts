@@ -859,6 +859,14 @@ const createImageSet: AdminOperation<{ input: z.infer<typeof ImageSetForm>; form
     const undeclared = frames.flatMap((frame, index) => stylingRequiredRefusal(`frame ${index + 1}`, frame.promptText, 'solo') ?? []);
     if (undeclared.length > 0) return fail('stylingRequired', undeclared.join('; '));
 
+    const rawCompanyMakerId = f.str(form, 'companyMakerId');
+    const companyMaker = rawCompanyMakerId
+      ? await resolveCompanyMaker(ctx.sql, { userId: rawCompanyMakerId })
+      : null;
+    if (rawCompanyMakerId && companyMaker === null) {
+      return fail('invalid', 'companyMakerId: active company maker not found');
+    }
+
     const id = randomUUID();
 
     const staged = new Map<string, AssetRef>();
@@ -868,7 +876,20 @@ const createImageSet: AdminOperation<{ input: z.infer<typeof ImageSetForm>; form
       staged.set(fileName(index), frame.ref);
     }
 
-    await writeImageTemplateSet({ sql: ctx.sql, storage: ctx.storage }, id, built.set, staged, { useCase: input.useCase });
+    await writeImageTemplateSet({ sql: ctx.sql, storage: ctx.storage }, id, built.set, staged, {
+      useCase: input.useCase,
+      authorId: companyMaker?.userId ?? null,
+      authorHandle: companyMaker?.publicProfile ? companyMaker.handle : null,
+    });
+    if (companyMaker) {
+      await writeCompanyMakerAudit(ctx, {
+        id,
+        slug,
+        fromAuthorId: null,
+        toAuthorId: companyMaker.userId,
+        handle: companyMaker.handle,
+      });
+    }
     ctx.revalidatePrompts?.();
     // The set starts at its base price; the template page's price fields are the next stop.
     return ok('published', { detail: slug, to: adminPromptPath(id) });

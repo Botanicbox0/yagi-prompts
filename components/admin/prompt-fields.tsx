@@ -54,7 +54,8 @@ import { AdminPosterFrame } from '@/components/admin/poster-frame';
 import { TemplateReferenceAssets } from '@/components/admin/template-reference-assets';
 import { useCaseLabel } from '@/components/prompts/labels';
 import { totalReferenceVideoSeconds, type PromptFixedReference, type StudioReferenceAsset } from '@/lib/renders/studio-reference-contract';
-import type { CompanyMakerOption } from '@/lib/makers/company';
+import type { CompanyMakerOption } from '@/lib/makers/company-handle';
+import { CompanyMakerPicker } from '@/components/admin/company-maker-picker';
 
 /**
  * The prompt editor's field list, extracted so THREE screens can share one truth (2026-08-15).
@@ -399,29 +400,16 @@ export function PromptFields({
         </Field>}
       </div>
 
-      {companyMakers.length > 0 && (row === null || row.source === 'yagi') && (
-        <Field label={a.fieldCompanyMaker} hint={makerLocked ? a.companyMakerLockedHint : a.companyMakerHint}>
-          {makerLocked ? (
-            <div data-admin-company-maker-locked className={`${INPUT} opacity-75`}>
-              {row?.authorHandle ? `@${row.authorHandle}` : a.companyMakerStudioDefault}
-            </div>
-          ) : (
-            <select
-              name="companyMakerId"
-              defaultValue={matchedCompanyMakerId}
-              data-admin-company-maker
-              className={INPUT}
-            >
-              <option value="">{a.companyMakerStudioDefault}</option>
-              {companyMakers.map((maker) => (
-                <option key={maker.userId} value={maker.userId}>
-                  @{maker.handle}
-                  {maker.displayName ? ` (${maker.displayName})` : ''} · {a.companyMakerRevenueTag}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+      {(row === null || row.source === 'yagi') && (
+        <CompanyMakerPicker
+          mode="selector"
+          initialMakers={companyMakers}
+          defaultValue={matchedCompanyMakerId}
+          locked={makerLocked}
+          lockedAuthorId={row?.authorId ?? ''}
+          lockedHandle={row?.authorHandle ?? null}
+          labels={a.companyMakerManager}
+        />
       )}
 
       {!row && <p className="font-mono text-[0.72rem] opacity-60">{a.promptAddressAutomatic}</p>}

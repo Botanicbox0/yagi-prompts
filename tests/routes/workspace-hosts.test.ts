@@ -113,14 +113,23 @@ describe('workspace middleware boundary', () => {
     expect(brandBlock.status).toBe(404);
   });
   it('refuses cross-subdomain POST even if Sec-Fetch-Site claims same-origin', async () => {
-    for (const path of ['/api/admin/staging-url', '/admin/do', '/auth/signout', '/api/admin/mcp-tokens', '/api/admin/prompt-copilot']) {
+    for (const path of ['/api/admin/staging-url', '/admin/do', '/auth/signout', '/api/admin/mcp-tokens', '/api/admin/company-makers', '/api/admin/prompt-copilot']) {
       const response = await middleware(request('admin.twings.app', path, { method: 'POST', headers: { origin: 'https://twings.app', 'sec-fetch-site': 'same-origin' } }));
       expect(response.status).toBe(404);
     }
+    const patchCross = await middleware(request('admin.twings.app', '/api/admin/company-makers', { method: 'PATCH', headers: { origin: 'https://twings.app', 'sec-fetch-site': 'same-origin' } }));
+    expect(patchCross.status).toBe(404);
     expect(adminRouteAllowed('/api/admin/staging-url', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompt-copilot', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/mcp-tokens', 'GET')).toBe(true);
     expect(adminRouteAllowed('/api/admin/mcp-tokens', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/company-makers', 'GET')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/company-makers', 'HEAD')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/company-makers', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/company-makers', 'PATCH')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/company-makers', 'DELETE')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/company-makers', 'GET')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/company-makers', 'POST')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompt-copilot', 'POST')).toBe(true);
     expect(adminRouteAllowed('/api/mcp', 'POST')).toBe(true);
     expect(adminRouteAllowed('/api/mcp', 'GET')).toBe(true);

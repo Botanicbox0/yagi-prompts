@@ -96,6 +96,7 @@ export function adminRouteAllowed(pathname: string, method: string): boolean {
   if (isAdminPath(pathname)) return read;
   if (pathname === '/api/admin/staging-url') return method === 'POST';
   if (pathname === '/api/admin/mcp-tokens') return read || method === 'POST';
+  if (pathname === '/api/admin/company-makers') return read || method === 'POST' || method === 'PATCH';
   if (pathname === '/api/admin/prompt-copilot') return method === 'POST';
   if (pathname === '/api/mcp') return read || method === 'POST' || method === 'DELETE' || method === 'OPTIONS';
   if (pathname === '/api/admin/reference-assets') return read || method === 'POST';

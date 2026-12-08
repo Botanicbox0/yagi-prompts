@@ -117,8 +117,10 @@ describe('Admin MCP tokens & server (twadm_)', () => {
     expect(listedTools.kind).toBe('json');
     if (listedTools.kind === 'json' && !Array.isArray(listedTools.payload)) {
       const tools = (listedTools.payload.result as { tools: Array<{ name: string }> }).tools;
-      expect(tools).toHaveLength(8);
+      expect(tools).toHaveLength(10);
       expect(tools.some((t) => t.name === 'admin_list_company_makers')).toBe(true);
+      expect(tools.some((t) => t.name === 'admin_create_company_maker')).toBe(true);
+      expect(tools.some((t) => t.name === 'admin_update_company_maker')).toBe(true);
     }
 
     const resList = await dispatchAdminMcpJsonRpc(ctx, {

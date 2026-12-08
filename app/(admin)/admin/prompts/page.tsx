@@ -2,9 +2,11 @@ import { requireAdmin } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
+import { listCompanyMakers } from '@/lib/makers/company';
 import { loadAllPrompts, type PromptRow } from '@/lib/prompts/repo';
 import { loadOverLimitTemplates } from '@/lib/prompts/prompt-length';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
+import { publicHref, requestSurface } from '@/lib/routing/request-surface';
 import {
   ADMIN_PROMPTS_PATH,
   ADMIN_PROMPT_NEW_PATH,
@@ -13,6 +15,7 @@ import {
 import { AdminShell, OutcomeBanner } from '@/components/admin/chrome';
 import { AdminPageHeader } from '@/components/admin/patterns';
 import { formatCount } from '@/lib/admin/format';
+import { CompanyMakerPicker } from '@/components/admin/company-maker-picker';
 import { PromptCard } from '@/components/admin/prompt-fields';
 
 /**
@@ -84,15 +87,20 @@ export default async function AdminPromptsPage({
   // The layout's check is not enough on its own: a client navigation request can ask for this page
   // segment alone, and then the layout does not run. Every admin page verifies the admin itself.
   await requireAdmin();
-  const [locale, params, sql] = await Promise.all([
+  const [locale, params, sql, surface] = await Promise.all([
     getLocaleFromHeaders(),
     searchParams,
     getSqlRunner(),
+    requestSurface().catch(() => ({ admin: false, brand: false, workspace: false, origin: null })),
   ]);
   const dict = getDictionary(locale);
   const a = dict.admin;
   const c = dict.adminConsole;
-  const rows: PromptRow[] = sql === null ? [] : await loadAllPrompts(sql);
+  const [rows, companyMakers] = await Promise.all([
+    sql === null ? Promise.resolve<PromptRow[]>([]) : loadAllPrompts(sql),
+    sql === null ? Promise.resolve([]) : listCompanyMakers(sql).catch(() => []),
+  ]);
+  const makerProfileBase = publicHref(`/${locale}/makers`, surface.admin);
   // Founder 2026-11-25: published templates with a Seedance 2.5 clip over 15,000 characters, found from lengths only.
   // A marker, not the gate: if the lengths cannot be read the list shows without it.
   const overLimit = sql === null ? new Map<string, number>() : await recipeSchemaReady(sql).then((ready) => loadOverLimitTemplates(sql, ready)).catch(() => new Map<string, number>());
@@ -157,6 +165,13 @@ export default async function AdminPromptsPage({
         {...(one(params, 'ok') ? { ok: one(params, 'ok')! } : {})}
         {...(one(params, 'err') ? { err: one(params, 'err')! } : {})}
         {...(one(params, 'detail') ? { detail: one(params, 'detail')! } : {})}
+      />
+
+      <CompanyMakerPicker
+        mode="manager"
+        initialMakers={companyMakers}
+        makerProfileBase={makerProfileBase}
+        labels={a.companyMakerManager}
       />
 
       <div className="admin-toolbar mt-6">

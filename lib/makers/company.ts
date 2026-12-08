@@ -1,4 +1,10 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import {
+  normalizeCompanyMakerHandle,
+  type CompanyMakerOption,
+} from './company-handle';
+
+export type { CompanyMakerOption } from './company-handle';
 
 /**
  * Company-payout maker profiles (`platform_creators.payout = 'company'`, migration 0073).
@@ -9,35 +15,25 @@ import type { SqlRunner } from '@/lib/db/sql-runner';
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const HANDLE_RE = /^[a-z0-9_]{3,20}$/;
-
-export interface CompanyMakerOption {
-  userId: string;
-  handle: string;
-  displayName: string | null;
-  publicProfile: boolean;
-}
 
 interface CompanyMakerRow {
   user_id: string;
   handle: string;
   public_profile: boolean;
   display_name: string | null;
+  headline: string | null;
+  bio: string | null;
 }
 
 function toOption(row: CompanyMakerRow): CompanyMakerOption {
   return {
     userId: row.user_id,
     handle: row.handle,
-    displayName: row.display_name,
+    displayName: row.display_name ?? null,
+    headline: row.headline ?? null,
+    bio: row.bio ?? null,
     publicProfile: row.public_profile === true,
   };
-}
-
-function normalizeHandleLookup(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const cleaned = raw.trim().replace(/^@+/, '').toLowerCase();
-  return HANDLE_RE.test(cleaned) ? cleaned : null;
 }
 
 async function creatorsTableReady(sql: SqlRunner): Promise<boolean> {
@@ -54,7 +50,9 @@ export async function listCompanyMakers(sql: SqlRunner): Promise<CompanyMakerOpt
     `select c.user_id,
             c.handle,
             coalesce((to_jsonb(c.*)->>'public_profile')::boolean, false) as public_profile,
-            p.display_name
+            coalesce(nullif(btrim(to_jsonb(c.*)->>'display_name'), ''), p.display_name) as display_name,
+            nullif(btrim(to_jsonb(c.*)->>'headline'), '') as headline,
+            nullif(btrim(to_jsonb(c.*)->>'bio'), '') as bio
        from platform_creators c
        left join profiles p on p.id = c.user_id
       where c.active = true
@@ -78,7 +76,7 @@ export async function resolveCompanyMaker(
   if (rawUserId && !userId) return null;
 
   const rawHandle = lookup.handle?.trim() || null;
-  const handle = rawHandle ? normalizeHandleLookup(rawHandle) : null;
+  const handle = rawHandle ? normalizeCompanyMakerHandle(rawHandle) : null;
   if (rawHandle && !handle) return null;
 
   if (!userId && !handle) return null;
@@ -102,7 +100,9 @@ export async function resolveCompanyMaker(
     `select c.user_id,
             coalesce(c.handle, '') as handle,
             coalesce((to_jsonb(c.*)->>'public_profile')::boolean, false) as public_profile,
-            p.display_name
+            coalesce(nullif(btrim(to_jsonb(c.*)->>'display_name'), ''), p.display_name) as display_name,
+            nullif(btrim(to_jsonb(c.*)->>'headline'), '') as headline,
+            nullif(btrim(to_jsonb(c.*)->>'bio'), '') as bio
        from platform_creators c
        left join profiles p on p.id = c.user_id
       where ${clauses.join(' and ')}

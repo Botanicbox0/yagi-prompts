@@ -2165,6 +2165,16 @@ async function sweepRenders(): Promise<void> {
   expectEqual('reward evidence conceals existence from anonymous', evidence.status, 404);
   expectPresent('reward evidence response is private', evidence.cacheControl ?? '', 'no-store');
 
+  for (const method of ['GET', 'POST', 'PATCH'] as const) {
+    const companyMakersRes = await request('/api/admin/company-makers', {
+      method,
+      headers: method === 'GET' ? {} : { 'content-type': 'application/json', origin: BASE },
+      ...(method === 'GET' ? {} : { body: '{}' }),
+    });
+    expectEqual(`admin company-makers ${method} hides from anonymous`, companyMakersRes.status, 404);
+    expectPresent(`admin company-makers ${method} response is private`, companyMakersRes.cacheControl ?? '', 'no-store');
+  }
+
   for (const kind of ['input', 'result'] as const) {
     const adminRenderMedia = await request(`/api/admin/renders/${ID}/media?kind=${kind}`);
     expectEqual(`admin render ${kind} media conceals existence from anonymous`, adminRenderMedia.status, 404);

@@ -60,7 +60,9 @@ import {
   TemplateCopilotDraftSchema,
   validateCopilotDraft,
 } from '@/lib/admin/template-copilot-contract';
+import { revalidateMakerProfile } from '@/lib/cache';
 import { hasLinkedPlatformFormat, listCompanyMakers, resolveCompanyMaker } from '@/lib/makers/company';
+import { createCompanyMaker, updateCompanyMaker } from '@/lib/makers/company-admin';
 import type { JsonRpcRequest, JsonRpcResponse } from '@/lib/brand-studio/mcp/server';
 import { MCP_PROTOCOL_VERSION } from '@/lib/brand-studio/mcp/server';
 
@@ -142,6 +144,37 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {},
+    },
+  },
+  {
+    name: 'admin_create_company_maker',
+    description: 'Create a new active internal company-payout AI creative account (payout="company") for studio template attribution.',
+    inputSchema: {
+      type: 'object',
+      required: ['displayName'],
+      properties: {
+        displayName: { type: 'string', description: 'Display name (1-40 chars, e.g. "ai.creative bakery").' },
+        handle: { type: 'string', description: 'Optional handle ([a-z0-9_]{3,20}). Derived from displayName if omitted.' },
+        headline: { type: 'string', description: 'Optional one-line headline (1-80 chars).' },
+        bio: { type: 'string', description: 'Optional bio (up to 200 chars).' },
+        publicProfile: { type: 'boolean', default: true },
+      },
+    },
+  },
+  {
+    name: 'admin_update_company_maker',
+    description: 'Rename or update an existing active internal company-payout AI creative account and sync template attributions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        userId: { type: 'string', description: 'UUID of the company maker account (or supply currentHandle).' },
+        currentHandle: { type: 'string', description: 'Existing handle if userId is omitted.' },
+        displayName: { type: 'string', description: 'New display name (1-40 chars).' },
+        handle: { type: 'string', description: 'New handle ([a-z0-9_]{3,20}). Automatically updates attributed templates.' },
+        headline: { type: ['string', 'null'], description: 'New headline or null to clear.' },
+        bio: { type: ['string', 'null'], description: 'New bio or null to clear.' },
+        publicProfile: { type: 'boolean' },
+      },
     },
   },
   {
@@ -447,6 +480,61 @@ async function callAdminMcpTool(
     case 'admin_list_company_makers': {
       const makers = await listCompanyMakers(ctx.sql);
       return toolSuccess({ ok: true, count: makers.length, makers });
+    }
+
+    case 'admin_create_company_maker': {
+      const res = await createCompanyMaker(ctx.sql, ctx.adminUserId, {
+        displayName: args.displayName,
+        ...(args.handle !== undefined ? { handle: args.handle } : {}),
+        ...(args.headline !== undefined ? { headline: args.headline } : {}),
+        ...(args.bio !== undefined ? { bio: args.bio } : {}),
+        ...(args.publicProfile !== undefined ? { publicProfile: args.publicProfile } : {}),
+      });
+      if (!res.ok) {
+        return toolFailure(res.error, `Failed to create company maker: ${res.error}`);
+      }
+      try {
+        revalidateMakerProfile(res.affectedHandles);
+      } catch {
+        // Absent static store in standalone unit tests.
+      }
+      return toolSuccess({ ok: true, maker: res.maker });
+    }
+
+    case 'admin_update_company_maker': {
+      let targetUserId = typeof args.userId === 'string' ? args.userId.trim() : '';
+      if (!targetUserId && typeof args.currentHandle === 'string' && args.currentHandle.trim() !== '') {
+        const resolved = await resolveCompanyMaker(ctx.sql, { handle: args.currentHandle });
+        if (!resolved) {
+          return toolFailure('not_found', 'Active company-payout maker not found.');
+        }
+        targetUserId = resolved.userId;
+      }
+      if (!targetUserId) {
+        return toolFailure('invalid', 'Provide either userId or currentHandle.');
+      }
+      const res = await updateCompanyMaker(ctx.sql, ctx.adminUserId, {
+        userId: targetUserId,
+        ...('displayName' in args ? { displayName: args.displayName } : {}),
+        ...('handle' in args ? { handle: args.handle } : {}),
+        ...('headline' in args ? { headline: args.headline } : {}),
+        ...('bio' in args ? { bio: args.bio } : {}),
+        ...('publicProfile' in args ? { publicProfile: args.publicProfile } : {}),
+      });
+      if (!res.ok) {
+        return toolFailure(res.error, `Failed to update company maker: ${res.error}`);
+      }
+      try {
+        revalidateMakerProfile(res.affectedHandles);
+      } catch {
+        // Absent static store in standalone unit tests.
+      }
+      return toolSuccess({
+        ok: true,
+        maker: res.maker,
+        previousHandle: res.previousHandle,
+        syncedTemplateCount: res.syncedTemplateCount,
+      });
     }
 
     case 'admin_get_template': {
