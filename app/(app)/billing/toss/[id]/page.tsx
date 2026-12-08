@@ -9,6 +9,7 @@ import { formatKrw } from '@/lib/i18n/format';
 import { templateHref } from '@/lib/prompts/links';
 import { TossCheckout } from '../checkout';
 import { TossStatus } from '../status';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 
 export const dynamic = 'force-dynamic';
 export default async function TossOrderPage({
@@ -41,10 +42,11 @@ export default async function TossOrderPage({
   const failed = (await searchParams).failed === '1';
   const config = canPay ? tossConfigFromEnv() : null;
   return (
+    <PersonalIdentity>
     <section data-section data-theme="light" className="section min-h-screen">
       <main id="main" className="mx-auto max-w-2xl px-5 py-20 sm:px-8 lg:py-28">
-        <p className="font-label text-sm tracking-widest text-accent">TWINGS</p>
-        <h1 className="mt-4 font-display text-4xl font-black">{c.title}</h1>
+        <p className="text-sm font-semibold text-[#CC1573]">TWINGS</p>
+        <h1 className="audience-title mt-4 text-[#09090B]">{c.title}</h1>
         <p className="mt-4 text-body opacity-70">{c.summary}</p>
         <div className="mt-8 flex items-start justify-between gap-4 border-y border-hairline py-5">
           <div>
@@ -76,7 +78,7 @@ export default async function TossOrderPage({
             <a
               href={restartHref}
               data-toss-restart
-              className="mt-6 inline-block rounded-full bg-black px-6 py-3 text-white"
+              className="mt-6 inline-flex min-h-12 items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]"
             >
               {c.restart}
             </a>
@@ -111,5 +113,6 @@ export default async function TossOrderPage({
         </a>
       </main>
     </section>
+    </PersonalIdentity>
   );
 }

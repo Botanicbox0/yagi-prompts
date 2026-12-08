@@ -7,6 +7,7 @@ import { campaignsHref } from '@/lib/campaigns/links';
 import { SOCIAL_PATH, influencersOpen, isInfluencer, socialReady } from '@/lib/influencers/rules';
 import { listSocialAccounts } from '@/lib/influencers/service';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { SocialAccountsPanel, type SocialState } from '@/components/identity/social-accounts';
 
 /**
@@ -35,15 +36,16 @@ export default async function SocialPage() {
     } catch { /* Missing cloud migration: the page says so instead of a 500. */ }
   }
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={SOCIAL_PATH} />
       <main id="main" data-identity-social data-social-open={open ? 'true' : 'false'} className="mx-auto w-full max-w-xl px-4 py-10 sm:px-8 sm:py-14">
-        <p className="text-accent font-label text-eyebrow uppercase">{copy.eyebrow}</p>
-        <h1 className="mt-3 font-display text-[clamp(2rem,6vw,3rem)] leading-[0.95] font-black">{open ? copy.title : copy.closedTitle}</h1>
-        <p className="mt-4 text-body leading-relaxed opacity-70">{open ? copy.intro : copy.closedBody}</p>
+        <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
+        <h1 className="audience-title mt-3 text-[#09090B]">{open ? copy.title : copy.closedTitle}</h1>
+        <p className="mt-4 text-[0.9375rem] leading-relaxed text-[#52525B]">{open ? copy.intro : copy.closedBody}</p>
         <div className="mt-8">
           {!open ? (
-            <a href={campaignsHref(locale)} data-social-closed className="inline-flex min-h-12 items-center rounded-full bg-accent px-6 text-sm font-semibold text-white">{copy.closedCta} →</a>
+            <a href={campaignsHref(locale)} data-social-closed className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{copy.closedCta} →</a>
           ) : initial ? (
             <SocialAccountsPanel copy={copy} locale={locale} initial={initial} signinHref={`/auth/signin?next=${encodeURIComponent(SOCIAL_PATH)}&locale=${locale}`} />
           ) : (
@@ -53,5 +55,6 @@ export default async function SocialPage() {
         <p className="mt-10 text-sm"><a href="/account" className="inline-flex min-h-11 items-center underline underline-offset-4">← {copy.back}</a></p>
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

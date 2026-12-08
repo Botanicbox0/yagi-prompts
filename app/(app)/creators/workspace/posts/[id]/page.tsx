@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { promptLabels } from '@/components/prompts/labels';
 import { getViewer } from '@/lib/auth/viewer';
 import { signInHref } from '@/lib/billing/links';
@@ -58,7 +59,7 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
   if (!sql || !gate.ok || !ready) {
     const errorCode = !gate.ok ? gate.code : 'unavailable';
     return (
-      <>
+      <PersonalIdentity>
         <AppHeader locale={locale} dict={dict} rest={rest} />
         <main
           id="main"
@@ -76,7 +77,7 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
             </a>
           </div>
         </main>
-      </>
+      </PersonalIdentity>
     );
   }
 
@@ -119,7 +120,7 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
   }));
 
   return (
-    <>
+    <PersonalIdentity>
       <AppHeader locale={locale} dict={dict} rest={rest} />
       <main
         id="main"
@@ -142,6 +143,6 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
           backHref={`${CREATOR_WORKSPACE_PATH}#blog`}
         />
       </main>
-    </>
+    </PersonalIdentity>
   );
 }

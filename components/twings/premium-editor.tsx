@@ -29,7 +29,7 @@ export function PremiumEditor({ copy, value, onChange, allowedFields = EDIT_SCOP
     </div>
     <textarea id={`${id}-text`} value={value.editText} placeholder={copy.requestPlaceholder} rows={3} maxLength={MAX_EDIT_TEXT_LENGTH}
       aria-describedby={`${id}-accuracy`} onChange={event => onChange({ ...value, editText: event.target.value })}
-      className="w-full rounded-[18px] border border-hairline bg-[#F6F7F9]/85 p-3.5 text-sm transition-colors focus:border-[#3875C5] focus:bg-white focus:outline-none" />
+      className="w-full rounded-[18px] border border-hairline bg-[#F6F7F9]/85 p-3.5 text-sm transition-colors focus:border-[#FF58AE] focus:bg-white focus:outline-none" />
     <p id={`${id}-accuracy`} className="text-sm opacity-65">{copy.accuracyNote}</p>
     <label htmlFor={`${id}-references`} className="block text-sm font-medium">{copy.referencesLabel}</label>
     <input id={`${id}-references`} type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby={`${id}-reference-help`}

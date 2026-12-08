@@ -160,18 +160,18 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
           </div>
           <figcaption className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="text-sm font-semibold">{copy.savedTitle}</span>
-            {savedOn ? <span data-selfie-saved-on className="font-mono text-[0.72rem] opacity-55">{savedOn}</span> : null}
+            {savedOn ? <span data-selfie-saved-on className="text-xs text-[#71717A] tabular-nums">{savedOn}</span> : null}
           </figcaption>
         </figure>
-        <p role="status" aria-live="polite" data-selfie-saved={justSaved ? 'true' : undefined} className={justSaved ? 'flex items-center gap-2 text-sm font-medium text-accent' : 'sr-only'}>
+        <p role="status" aria-live="polite" data-selfie-saved={justSaved ? 'true' : undefined} className={justSaved ? 'flex items-center gap-2 text-sm font-medium text-[#CC1573]' : 'sr-only'}>
           {justSaved ? <><CheckIcon />{copy.savedToast}</> : announcement}
         </p>
         <p className="text-sm leading-relaxed opacity-70">{copy.savedNote}</p>
         <div className="flex flex-wrap gap-3">
-          <button ref={changeRef} type="button" data-selfie-change onClick={openEditor} className="inline-flex min-h-11 items-center border border-current px-4 font-label text-eyebrow uppercase transition-opacity hover:opacity-70">
+          <button ref={changeRef} type="button" data-selfie-change onClick={openEditor} className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
             {copy.change}
           </button>
-          {continueHref ? <a data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center bg-accent px-5 font-label text-eyebrow text-white uppercase transition-opacity hover:opacity-85">{continueLabel ?? copy.continue} →</a> : null}
+          {continueHref ? <a data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{continueLabel ?? copy.continue} →</a> : null}
         </div>
       </div>
     );
@@ -212,7 +212,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
               <ImageIcon />{copy.choosePhoto}
             </button>
           </div>
-          <p className="font-mono text-[0.68rem] opacity-45">{copy.dropZone}</p>
+          <p className="text-xs text-[#71717A] tabular-nums">{copy.dropZone}</p>
         </div>
       )}
 

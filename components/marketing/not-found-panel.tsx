@@ -16,16 +16,16 @@ export function NotFoundPanel({ locale }: { locale: Locale }) {
         {copy.notFound.title}
       </h1>
       <p className="mt-6 max-w-detail text-body opacity-70">{copy.notFound.body}</p>
-      <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3">
+      <div className="mt-8 flex flex-wrap gap-3">
         <a
           href={templatesHref(locale, 'video')}
-          className="inline-block bg-accent px-5 py-3 font-label text-label text-white uppercase"
+          className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]"
         >
           <TextSwap>{copy.templates.ctaVideo} →</TextSwap>
         </a>
         <a
           href={campaignsHref(locale)}
-          className="inline-block border border-current px-5 py-3 font-label text-label uppercase"
+          className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-6 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]"
         >
           <TextSwap>{copy.nav.campaigns} →</TextSwap>
         </a>

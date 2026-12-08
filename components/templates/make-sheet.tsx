@@ -62,7 +62,7 @@ export function MakeSheet({ title, closeLabel, children }: { title: string; clos
         <div data-make-sheet-handle aria-hidden="true" className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-black/15 md:hidden" />
         <div className="flex items-center justify-between gap-4">
           <p className="truncate text-sm font-semibold">{title}</p>
-          <button type="button" data-make-sheet-close onClick={() => ref.current?.close()} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-xl leading-none text-black/75 transition-colors hover:bg-black/[0.05] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3875C5]" aria-label={closeLabel}>×</button>
+          <button type="button" data-make-sheet-close onClick={() => ref.current?.close()} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-xl leading-none text-black/75 transition-colors hover:bg-black/[0.05] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF58AE]" aria-label={closeLabel}>×</button>
         </div>
       </div>
       <div className="px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">{children}</div>

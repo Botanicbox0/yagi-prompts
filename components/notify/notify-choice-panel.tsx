@@ -89,31 +89,30 @@ export function NotifyChoicePanel({ copy, iosHelp, publicKey, mode }: { copy: Co
     }
   };
 
-  // The site's own button: `px-6 py-3 font-label text-label uppercase`, filled accent or outlined.
-  const button = 'inline-flex min-h-11 items-center px-6 py-3 font-label text-label uppercase';
+  const button = 'inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition-colors duration-[160ms]';
   return (
     <section
       data-notify-choice={state}
       aria-label={mode === 'ask' ? copy.title : copy.settingsTitle}
-      className={mode === 'ask' ? 'mt-10 max-w-detail border border-hairline p-5 sm:p-6' : 'mt-10 max-w-detail border-t border-hairline pt-6'}
+      className={mode === 'ask' ? 'mt-10 max-w-detail rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6' : 'mt-10 max-w-detail border-t border-[#09090B]/[0.08] pt-6'}
     >
       {mode === 'ask' ? (
         <>
-          <p className="text-[1.0625rem] leading-snug font-semibold">{copy.title}</p>
-          <p className="mt-2 text-[0.9375rem] opacity-70">{copy.lede}</p>
+          <p className="text-[1.0625rem] leading-snug font-semibold text-[#09090B]">{copy.title}</p>
+          <p className="mt-2 text-[0.9375rem] text-[#52525B]">{copy.lede}</p>
         </>
       ) : (
-        <p className="text-body font-medium">{copy.settingsTitle}</p>
+        <p className="text-body font-medium text-[#09090B]">{copy.settingsTitle}</p>
       )}
 
       <div aria-live="polite" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
         {(state === 'off' || state === 'error') && (
-          <button type="button" onClick={enable} data-notify-enable className={`${button} bg-accent text-white`}>
+          <button type="button" onClick={enable} data-notify-enable className={`${button} bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]`}>
             {copy.enable}
           </button>
         )}
         {state === 'busy' && (
-          <button type="button" disabled aria-busy="true" className={`${button} bg-accent text-white opacity-60`}>
+          <button type="button" disabled aria-busy="true" className={`${button} bg-[#FF58AE] text-[#09090B] opacity-60`}>
             {copy.busy}
           </button>
         )}
@@ -125,23 +124,23 @@ export function NotifyChoicePanel({ copy, iosHelp, publicKey, mode }: { copy: Co
             </button>
           </>
         )}
-        {(state === 'unconfigured' || state === 'unsupported') && <p className="text-[0.9375rem] opacity-70">{copy.unavailable}</p>}
+        {(state === 'unconfigured' || state === 'unsupported') && <p className="text-[0.9375rem] text-[#52525B]">{copy.unavailable}</p>}
         {state === 'install' && (
           <>
-            <p className="text-[0.9375rem] opacity-70">{copy.install}</p>
+            <p className="text-[0.9375rem] text-[#52525B]">{copy.install}</p>
             {!guide && (
-              <button type="button" onClick={() => setGuide(true)} data-notify-install className={`${button} border border-current`}>
+              <button type="button" onClick={() => setGuide(true)} data-notify-install className={`${button} border border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]`}>
                 {copy.installAction}
               </button>
             )}
           </>
         )}
-        {state === 'denied' && <p role="alert" className="text-[0.9375rem] text-accent">{copy.denied}</p>}
+        {state === 'denied' && <p role="alert" className="text-[0.9375rem] text-[#CC1573]">{copy.denied}</p>}
       </div>
 
-      {state === 'install' && guide && <p data-notify-install-guide className="mt-4 border-l-2 border-accent pl-3 text-[0.9375rem]">{iosHelp}</p>}
-      {state === 'error' && <p role="alert" className="mt-3 text-sm text-accent">{copy.error}</p>}
-      <p className="mt-4 font-mono text-[0.75rem] opacity-70">{copy.emailAlways}</p>
+      {state === 'install' && guide && <p data-notify-install-guide className="mt-4 border-l-2 border-[#FF58AE] pl-3 text-[0.9375rem]">{iosHelp}</p>}
+      {state === 'error' && <p role="alert" className="mt-3 text-sm text-[#CC1573]">{copy.error}</p>}
+      <p className="mt-4 text-xs text-[#71717A]">{copy.emailAlways}</p>
     </section>
   );
 }

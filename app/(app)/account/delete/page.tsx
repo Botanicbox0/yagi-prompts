@@ -15,6 +15,7 @@ import {
   type DeletionRequest,
 } from '@/lib/account/deletion';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { DeletionFacts, DeletionHoldNotice, DeletionRequestStatus, deletionFlash } from '@/components/account/deletion';
 import { deletionMailto } from '@/components/app/deletion-mailto';
 import { cancelDeletion, requestDeletion } from './actions';
@@ -59,12 +60,13 @@ export default async function AccountDeletePage({ searchParams }: { searchParams
   const state = !ready ? 'unavailable' : open ? open.status : 'form';
 
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={ACCOUNT_DELETE_PATH} />
       <main id="main" data-account-delete data-deletion-state={state} data-deletion-grace-days={days} className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-8 sm:py-14">
-        <p className="text-accent font-label text-eyebrow uppercase">{copy.eyebrow}</p>
-        <h1 className="mt-3 font-display text-[clamp(2rem,6vw,3rem)] leading-[0.95] font-black">{open ? copy.requestedTitle : copy.title}</h1>
-        {!open && <p className="mt-4 text-body leading-relaxed opacity-70">{interpolate(copy.lede, { days })}</p>}
+        <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
+        <h1 className="audience-title mt-3 text-[#09090B]">{open ? copy.requestedTitle : copy.title}</h1>
+        {!open && <p className="mt-4 text-[0.9375rem] leading-relaxed text-[#52525B]">{interpolate(copy.lede, { days })}</p>}
 
         {flash && (
           <p role={flash.tone === 'error' ? 'alert' : 'status'} data-deletion-flash={flash.tone} className={`mt-6 text-sm ${flash.tone === 'error' ? 'text-accent' : ''}`}>
@@ -98,14 +100,14 @@ export default async function AccountDeletePage({ searchParams }: { searchParams
                   />
                   <span className="text-[0.9375rem] leading-relaxed">{interpolate(copy.confirmLabel, { days })}</span>
                 </label>
-                <button type="submit" className="mt-6 inline-flex min-h-12 items-center rounded-full bg-accent px-6 text-sm font-semibold text-white">
+                <button type="submit" className="mt-6 inline-flex min-h-12 items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">
                   {copy.submit}
                 </button>
               </form>
             ) : (
               <div className="mt-10 border-t border-hairline pt-8">
                 <p className="text-[0.9375rem] leading-relaxed">{interpolate(copy.errUnavailable, { email: BUSINESS.email })}</p>
-                <a href={deletionMailto(dict.account, viewer.email)} data-deletion-mail className="text-accent mt-3 inline-block font-label text-eyebrow uppercase">
+                <a href={deletionMailto(dict.account, viewer.email)} data-deletion-mail className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
                   {copy.mailCta} →
                 </a>
               </div>
@@ -116,5 +118,6 @@ export default async function AccountDeletePage({ searchParams }: { searchParams
         <p className="mt-10 text-sm"><a href="/account" className="inline-flex min-h-11 items-center underline underline-offset-4">← {copy.back}</a></p>
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

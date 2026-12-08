@@ -10,6 +10,7 @@ import { isApplicationField, loadCreatorWorkspace } from '@/lib/creator-platform
 import { loadCreatorProfile } from '@/lib/creators/profile';
 import { CREATOR_APPLY_PATH, CREATOR_WORKSPACE_PATH, creatorProgramHref } from '@/lib/creator-platform/links';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { CreatorApplicationForm } from '@/components/creators/application-form';
 import { BUTTON_OUTLINE, PANEL } from '@/components/creators/styles';
 
@@ -33,7 +34,7 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
   // The no-JS fallback returns here with a known code and field name only; anything else is ignored.
   const code = typeof query.err === 'string' && query.err in t.errors ? query.err : null;
   const initialError = code ? { code, ...(code === 'invalid' && isApplicationField(query.field) ? { field: query.field } : {}) } : null;
-  return <div data-section data-theme="light" className="section min-h-screen">
+  return <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
     <AppHeader locale={locale} dict={dict} rest={CREATOR_APPLY_PATH} />
     <main id="main" data-creator-apply className="band py-12 lg:py-16">
       <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">{t.applyTitle}</h1>
@@ -49,5 +50,5 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
             <CreatorApplicationForm copy={{ fieldName: t.fieldName, fieldNameHint: t.fieldNameHint, fieldPortfolio: t.fieldPortfolio, fieldPortfolioHint: t.fieldPortfolioHint, fieldSamples: t.fieldSamples, fieldSamplesHint: t.fieldSamplesHint, fieldMediums: t.fieldMediums, fieldTools: t.fieldTools, fieldMessage: t.fieldMessage, fieldMessageHint: t.fieldMessageHint, rights: t.rights, program: t.program, programLink: t.programLink, submit: t.submit, busy: t.busy, errors: t.errors, fields: t.fields }} media={{ image: dict.community.image, video: dict.community.video }} displayName={profile?.displayName ?? ''} programHref={creatorProgramHref(locale)} requestId={randomUUID()} initialError={initialError} />
           </>}
     </main>
-  </div>;
+  </div></PersonalIdentity>;
 }

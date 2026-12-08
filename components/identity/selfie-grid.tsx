@@ -54,7 +54,7 @@ export function SelfieGrid({ copy, locale, items, limit, mode, selectedId = null
   const several = items.length > 1;
   return (
     <div data-selfie-grid data-selfie-mode={mode} data-selfie-full={items.length >= limit ? 'true' : 'false'} className="@container flex flex-col gap-3">
-      {countLabel ? <p data-selfie-count className="font-mono text-[0.72rem] opacity-60">{countLabel}</p> : null}
+      {countLabel ? <p data-selfie-count className="text-xs font-medium text-[#71717A] tabular-nums">{countLabel}</p> : null}
       {/* Manage: one row per photo while the column is narrow (a phone, the selfie page's column), cards once it is wide. */}
       <ul role="list" className={mode === 'pick' ? 'grid grid-cols-3 gap-2 sm:gap-3' : 'grid grid-cols-1 gap-3 @lg:grid-cols-3'}>
         {items.map((item, index) => (
@@ -96,7 +96,7 @@ function PickTile({ copy, item, name, badge, selected, onPick }: { copy: Copy; i
         <img src={item.imageUrl} alt="" width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
       )}
       {badge ? <DefaultBadge copy={copy} /> : null}
-      {selected ? <span aria-hidden="true" className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-accent text-white"><CheckIcon /></span> : null}
+      {selected ? <span aria-hidden="true" className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-[#09090B] text-white"><CheckIcon /></span> : null}
     </button>
   );
 }
@@ -144,7 +144,7 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 py-1 @lg:px-1">
         <p className="text-sm font-medium break-words">{title}</p>
-        {savedOn ? <p className="font-mono text-[0.68rem] opacity-55">{savedOn}</p> : null}
+        {savedOn ? <p className="text-xs text-[#71717A] tabular-nums">{savedOn}</p> : null}
         {editing ? (
           <form className="mt-2 flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void saveNote(); }}>
             <label htmlFor={noteId} className="text-xs font-medium">{copy.note}</label>
@@ -163,22 +163,22 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
             />
             <p id={`${noteId}-hint`} className="text-[0.7rem] leading-snug opacity-55">{copy.noteHint}</p>
             <div className="flex gap-2">
-              <button type="submit" data-selfie-label-save disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center bg-accent px-3 text-xs font-semibold text-white disabled:opacity-40">{copy.noteSave}</button>
-              <button type="button" onClick={closeNote} className="inline-flex min-h-11 flex-1 items-center justify-center border border-current px-3 text-xs">{copy.noteCancel}</button>
+              <button type="submit" data-selfie-label-save disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-[#09090B] px-3 text-xs font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A] disabled:opacity-40">{copy.noteSave}</button>
+              <button type="button" onClick={closeNote} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.noteCancel}</button>
             </div>
           </form>
         ) : confirming ? (
-          <div role="group" aria-label={copy.removeConfirm} className="mt-2 rounded-xl border border-accent p-2">
+          <div role="group" aria-label={copy.removeConfirm} className="mt-2 rounded-xl border border-[#09090B]/20 bg-[#F4F4F5] p-2">
             <p className="text-xs leading-relaxed">{copy.removeConfirm}</p>
             <div className="mt-2 flex gap-2">
-              <button type="button" data-selfie-delete-confirm disabled={busy} onClick={() => onDelete?.(item)} className="inline-flex min-h-11 flex-1 items-center justify-center bg-accent px-2 text-xs font-semibold text-white disabled:opacity-40">{copy.removeYes}</button>
-              <button type="button" autoFocus onClick={() => { setConfirming(false); setRestore('delete'); }} className="inline-flex min-h-11 flex-1 items-center justify-center border border-current px-2 text-xs">{copy.removeNo}</button>
+              <button type="button" data-selfie-delete-confirm disabled={busy} onClick={() => onDelete?.(item)} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-[#09090B] px-2 text-xs font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A] disabled:opacity-40">{copy.removeYes}</button>
+              <button type="button" autoFocus onClick={() => { setConfirming(false); setRestore('delete'); }} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-2 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.removeNo}</button>
             </div>
           </div>
         ) : (
-          <div className="mt-auto flex flex-wrap items-center gap-x-3 pt-1">
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
             {canMakeDefault ? (
-              <button type="button" data-selfie-make-default aria-label={`${copy.makeDefault} · ${name}`} disabled={busy} onClick={() => onMakeDefault?.(item)} className="inline-flex min-h-11 items-center border border-current px-3 font-label text-[0.66rem] tracking-[0.08em] uppercase disabled:opacity-40">
+              <button type="button" data-selfie-make-default aria-label={`${copy.makeDefault} · ${name}`} disabled={busy} onClick={() => onMakeDefault?.(item)} className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5] disabled:opacity-40">
                 {copy.makeDefault}
               </button>
             ) : null}
@@ -310,7 +310,7 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
               ref={element => { actionRef.current = element; }}
               href={full ? `${manageHref}?change=1` : `${manageHref}?add=1`}
               {...(full ? { 'data-selfie-change-link': '' } : { 'data-selfie-add-link': '' })}
-              className="inline-flex min-h-11 items-center self-start border border-current px-4 font-label text-eyebrow uppercase transition-opacity hover:opacity-70"
+              className="inline-flex min-h-11 items-center self-start rounded-full border border-[#E4E4E7] bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]"
             >
               {full ? copy.change : `${copy.addPhoto} →`}
             </a>
@@ -318,7 +318,7 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
         ) : (
           <>
             <p className="text-sm leading-relaxed opacity-65">{copy.accountEmpty}</p>
-            <a href={manageHref} className="inline-flex min-h-11 items-center self-start bg-accent px-5 font-label text-eyebrow text-white uppercase transition-opacity hover:opacity-85">{copy.manage} →</a>
+            <a href={manageHref} className="inline-flex min-h-11 items-center self-start rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{copy.manage} →</a>
           </>
         )}
         {feedback}
@@ -366,15 +366,15 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
           ) : (
             <div className="flex flex-wrap gap-3">
               {full ? (
-                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-change onClick={() => { setReplaceId(null); setUploading('replace'); }} className="inline-flex min-h-11 items-center border border-current px-4 font-label text-eyebrow uppercase transition-opacity hover:opacity-70">
+                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-change onClick={() => { setReplaceId(null); setUploading('replace'); }} className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
                   {copy.change}
                 </button>
               ) : (
-                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-add onClick={() => setUploading('add')} className="inline-flex min-h-11 items-center gap-2 border border-current px-4 font-label text-eyebrow uppercase transition-opacity hover:opacity-70">
+                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-add onClick={() => setUploading('add')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
                   <PlusIcon />{copy.addPhoto}
                 </button>
               )}
-              {continueHref ? <a ref={continueRef} data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center bg-accent px-5 font-label text-eyebrow text-white uppercase transition-opacity hover:opacity-85">{continueLabel ?? copy.continue} →</a> : null}
+              {continueHref ? <a ref={continueRef} data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{continueLabel ?? copy.continue} →</a> : null}
             </div>
           )}
           <p className="text-xs leading-relaxed opacity-60">{copy.onlyYou}{items.length > 1 ? ` ${copy.libraryHint}` : ''}</p>

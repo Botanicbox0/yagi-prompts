@@ -9,6 +9,7 @@ import {
   unresolvedPlaybookMetadata,
 } from '@/lib/seo/playbook-metadata';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import {
   DetailHeader,
   NeighbourNav,
@@ -110,7 +111,7 @@ export default async function PlaybookDetailPage({ params }: RouteParams) {
     (dict.difficulty as Record<string, string>)[playbook.difficulty] ?? playbook.difficulty;
 
   return (
-    <>
+    <PersonalIdentity>
       <MarketingNav locale={locale} dict={dict} rest={`/p/${slug}`} initialTheme="light" />
 
       <main id="main" data-section data-theme="light" className="section pb-24">
@@ -171,6 +172,6 @@ export default async function PlaybookDetailPage({ params }: RouteParams) {
 
       {/* §3.3 "the same strip appears at the bottom of playbook detail pages". */}
       <MarketingFooter locale={locale} dict={dict} />
-    </>
+    </PersonalIdentity>
   );
 }

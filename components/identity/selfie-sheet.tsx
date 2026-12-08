@@ -245,26 +245,26 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
         ) : chooserView === 'error' ? (
           <div role="alert" className="flex flex-col items-start gap-3 py-8">
             <p className="text-sm">{copy.loadError}</p>
-            <button type="button" data-selfie-retry onClick={() => void load()} className="inline-flex rounded-full min-h-11 items-center border border-current px-4 font-label text-eyebrow uppercase">{copy.retry}</button>
+            <button type="button" data-selfie-retry onClick={() => void load()} className="inline-flex rounded-full min-h-11 items-center border border-[#E4E4E7] bg-white px-4 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.retry}</button>
           </div>
         ) : chooserView === 'grid' ? (
           <div className="mt-4 flex flex-col gap-5">
             <SelfieGrid copy={copy} locale={locale} items={items} limit={limit} mode="pick" selectedId={face.id} onPick={item => choose(item, 'pick', libraryRef.current)} />
             {full ? (
-              <div className="flex flex-col gap-3 rounded-2xl border border-hairline p-4">
+              <div className="flex flex-col gap-3 rounded-2xl border border-[#09090B]/[0.08] p-4">
                 <p className="text-sm leading-relaxed">{limit > 1 ? interpolate(copy.limitFull, { limit: String(limit) }) : copy.replaceNote}</p>
-                <button type="button" data-selfie-replace disabled={!replaceTarget} onClick={() => startUpload(null, replaceTarget?.id ?? null)} className="inline-flex rounded-full min-h-12 items-center justify-center gap-2 border border-current px-4 font-label text-eyebrow uppercase transition-opacity hover:opacity-70 disabled:opacity-40">
+                <button type="button" data-selfie-replace disabled={!replaceTarget} onClick={() => startUpload(null, replaceTarget?.id ?? null)} className="inline-flex rounded-full min-h-12 items-center justify-center gap-2 border border-[#E4E4E7] bg-white px-4 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5] disabled:opacity-40">
                   <CameraIcon />{copy.change}
                 </button>
               </div>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
                 {canCapture ? (
-                  <button type="button" data-selfie-add="camera" onClick={() => cameraRef.current?.click()} className="inline-flex rounded-full min-h-12 items-center justify-center gap-2 bg-accent px-4 font-label text-eyebrow text-white uppercase transition-opacity hover:opacity-85">
+                  <button type="button" data-selfie-add="camera" onClick={() => cameraRef.current?.click()} className="inline-flex rounded-full min-h-12 items-center justify-center gap-2 bg-[#09090B] px-4 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">
                     <CameraIcon />{copy.takeNew}
                   </button>
                 ) : null}
-                <button type="button" data-selfie-add="file" onClick={() => fileRef.current?.click()} className={['inline-flex rounded-full min-h-12 items-center justify-center gap-2 px-4 font-label text-eyebrow uppercase transition-opacity', canCapture ? 'border border-current hover:opacity-70' : 'bg-accent text-white hover:opacity-85 sm:col-span-2'].join(' ')}>
+                <button type="button" data-selfie-add="file" onClick={() => fileRef.current?.click()} className={['inline-flex rounded-full min-h-12 items-center justify-center gap-2 px-4 text-sm font-semibold transition-colors duration-[160ms]', canCapture ? 'border border-[#E4E4E7] bg-white text-[#09090B] hover:bg-[#F4F4F5]' : 'bg-[#09090B] text-white hover:bg-[#27272A] sm:col-span-2'].join(' ')}>
                   <ImageIcon />{copy.uploadNew}
                 </button>
               </div>
@@ -304,8 +304,8 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
             <img src={chosen.imageUrl} alt={selfieName(copy, chosen, locale)} width={chosen.width} height={chosen.height} onError={() => onImageError?.(chosen)} className="h-full w-full object-cover" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-sm font-semibold"><span className="grid size-5 place-items-center rounded-full bg-accent text-white"><CheckIcon /></span>{copy.chosenTitle}</p>
-            {detail ? <p className="mt-1 truncate text-xs opacity-60">{detail}</p> : null}
+            <p className="flex items-center gap-2 text-sm font-semibold"><span className="grid size-5 place-items-center rounded-full bg-[#09090B] text-white"><CheckIcon /></span>{copy.chosenTitle}</p>
+            {detail ? <p className="mt-1 truncate text-xs text-[#71717A]">{detail}</p> : null}
             <button ref={otherRef} type="button" data-selfie-other onClick={openChooser} className="mt-1 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.otherPhotos}</button>
           </div>
         </div>
@@ -319,12 +319,12 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
           </div>
           <div>
             <h4 id={questionId} className="text-xl leading-snug font-semibold">{copy.useThisFace}</h4>
-            {detail ? <p className="mt-1 text-xs opacity-60">{detail}</p> : null}
+            {detail ? <p className="mt-1 text-xs text-[#71717A]">{detail}</p> : null}
           </div>
           {photoCheck}
           <div className="flex flex-col gap-2">
-            <button type="button" data-selfie-use onClick={() => choose(face, 'confirm', libraryRef.current)} className="inline-flex rounded-full min-h-12 w-full items-center justify-center bg-accent px-5 font-label text-[0.8rem] tracking-[0.1em] text-white uppercase transition-opacity hover:opacity-85">{copy.useThisPhoto}</button>
-            <button ref={otherRef} type="button" data-selfie-other onClick={openChooser} className="inline-flex rounded-full min-h-11 w-full items-center justify-center border border-current px-5 font-label text-eyebrow uppercase transition-opacity hover:opacity-70">{copy.otherPhotos}</button>
+            <button type="button" data-selfie-use onClick={() => choose(face, 'confirm', libraryRef.current)} className="inline-flex rounded-full min-h-12 w-full items-center justify-center bg-[#09090B] px-5 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">{copy.useThisPhoto}</button>
+            <button ref={otherRef} type="button" data-selfie-other onClick={openChooser} className="inline-flex rounded-full min-h-11 w-full items-center justify-center border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.otherPhotos}</button>
           </div>
         </section>
       )}

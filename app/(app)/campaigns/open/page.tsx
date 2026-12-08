@@ -11,6 +11,7 @@ import { loadVisibleCampaigns, type VisibleCampaign, type VisibleCampaigns } fro
 import { AppHeader } from '@/components/app/app-header';
 import { CampaignCardView } from '@/components/campaigns/card';
 import { campaignLabels } from '@/components/campaigns/labels';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { SocialTeaser } from '@/components/identity/social-teaser';
 
 /**
@@ -39,22 +40,23 @@ export default async function OpenCampaignsPage() {
     <ul role="list" data-open-campaigns={id} className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
       {items.map(item => (
         <li key={item.row.id} data-campaign-item data-audience={item.audience} className="relative flex">
-          {item.audience === 'invited' ? <span className="absolute top-3 right-3 z-10 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-white">{copy.invited}</span> : null}
+          {item.audience === 'invited' ? <span className="absolute top-3 right-3 z-10 rounded-full bg-[#09090B] px-2.5 py-1 text-xs font-semibold text-white">{copy.invited}</span> : null}
           <CampaignCardView card={toCampaignCard(item.row, item.slotsTaken)} style={item.row.styleSlug ? (styles.get(item.row.styleSlug) ?? null) : null} locale={locale} labels={labels} now={now} />
         </li>
       ))}
     </ul>
   );
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={OPEN_CAMPAIGNS_PATH} />
       <main id="main" data-campaigns-open data-influencer={list?.influencer ? 'true' : 'false'} className="band py-12 lg:py-16">
-        <p className="text-accent font-label text-eyebrow uppercase">{dict.campaigns.eyebrow}</p>
-        <h1 className="mt-4 font-display text-title font-black">{copy.campaignsTitle}</h1>
-        <p className="mt-4 max-w-detail text-body opacity-70">{copy.campaignsLede}</p>
+        <p className="text-xs font-medium text-[#71717A]">{dict.campaigns.eyebrow}</p>
+        <h1 className="audience-title mt-4 text-[#09090B]">{copy.campaignsTitle}</h1>
+        <p className="mt-4 max-w-detail text-[0.9375rem] leading-relaxed text-[#52525B]">{copy.campaignsLede}</p>
         <a href={MY_CAMPAIGNS_PATH} className="mt-4 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{copy.myCampaigns} →</a>
         {viewer.userId === null ? (
-          <a href={signInHref(OPEN_CAMPAIGNS_PATH, locale)} className="mt-8 inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase">{dict.auth.signIn} →</a>
+          <a href={signInHref(OPEN_CAMPAIGNS_PATH, locale)} className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{dict.auth.signIn} →</a>
         ) : list === null ? (
           <p role="status" className="mt-8 text-sm">{copy.errors.unavailable}</p>
         ) : (
@@ -75,5 +77,6 @@ export default async function OpenCampaignsPage() {
         )}
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

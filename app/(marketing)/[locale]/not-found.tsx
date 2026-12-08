@@ -1,6 +1,7 @@
 import { DEFAULT_LOCALE, LOCALES } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { NotFoundPanel } from '@/components/marketing/not-found-panel';
 
 /**
@@ -18,12 +19,12 @@ export default function NotFound() {
   const dict = getDictionary(DEFAULT_LOCALE);
 
   return (
-    <>
+    <PersonalIdentity>
       <MarketingNav locale={DEFAULT_LOCALE} dict={dict} rest="/" initialTheme="light" />
 
       <main id="main" data-section data-theme="light" className="section">
-        <div className="band pt-28 pb-24 lg:pt-36 lg:pb-32">
-          <p className="text-accent font-label text-eyebrow uppercase">404</p>
+        <div className="audience-shell pt-28 pb-24 lg:pt-36 lg:pb-32">
+          <p className="text-xs font-semibold text-[#CC1573] tabular-nums">404</p>
           <div className="mt-8 grid gap-14 lg:grid-cols-2">
             {LOCALES.map((locale) => (
               <NotFoundPanel key={locale} locale={locale} />
@@ -33,6 +34,6 @@ export default function NotFound() {
       </main>
 
       <MarketingFooter locale={DEFAULT_LOCALE} dict={dict} />
-    </>
+    </PersonalIdentity>
   );
 }

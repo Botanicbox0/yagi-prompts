@@ -36,7 +36,7 @@ export function CampaignCreate({ applicationId, locale, copy, photoGuide }: { ap
       <label className="flex items-start gap-3 text-sm leading-relaxed"><input name="ownFace" type="checkbox" required className="mt-1 size-4 shrink-0" /><span>{copy.ownFace}</span></label>
       <p className="text-sm leading-relaxed opacity-60">{copy.imperfect}</p>
       {error && <p role="alert" className="text-accent text-sm leading-relaxed">{error}</p>}
-      <button type="submit" disabled={!photo || busy} className="rounded-full bg-accent px-6 py-4 font-medium text-white disabled:opacity-40">{busy ? copy.starting : copy.create} →</button>
+      <button type="submit" disabled={!photo || busy} className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-40">{busy ? copy.starting : copy.create} →</button>
     </fieldset>
   </form>;
 }
