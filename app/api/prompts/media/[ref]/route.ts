@@ -53,7 +53,15 @@ export async function GET(
   if (sql === null) return refuse(404, 'not_found');
 
   const row = await loadPromptById(sql, ref.id);
-  if (row === null || row.status !== 'published' || row.audience === 'brand') return refuse(404, 'not_found');
+  if (
+    row === null ||
+    row.status !== 'published' ||
+    row.audience === 'brand' ||
+    Boolean(row.deletedAt) ||
+    Boolean(row.purgedAt)
+  ) {
+    return refuse(404, 'not_found');
+  }
 
   const media = parsePromptMedia(row.media);
   const asset = ref.kind === 'gallery' ? media.gallery?.[ref.frame - 1] : media[ref.kind];

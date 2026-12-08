@@ -69,6 +69,12 @@ export interface PromptRow {
   look?: TemplateLook;
   /** Deterministic post-process overlay config (0216): logo, subtitles, audio loudness, HyperFrames HTML. */
   postProcessSpec?: PostProcessSpec | null;
+  /** Soft-delete & 30-day trash grace metadata (0232). */
+  deletedAt?: string | null;
+  purgeAfter?: string | null;
+  deletedFromStatus?: PromptStatus | null;
+  deletedBy?: string | null;
+  purgedAt?: string | null;
 }
 
 interface RawRow {
@@ -107,6 +113,11 @@ interface RawRow {
   /** Present only while `TWINGS_TEMPLATE_LOOK=on` (see `columns()`). */
   look?: string | null;
   post_process_spec?: unknown;
+  deleted_at?: Date | string | null;
+  purge_after?: Date | string | null;
+  deleted_from_status?: PromptStatus | null;
+  deleted_by?: string | null;
+  purged_at?: Date | string | null;
 }
 
 /**
@@ -133,6 +144,11 @@ function baseColumns(hasCatalogListed: boolean): string {
                  ${PRICE_1080_COLUMNS},
                  ${CAST_COLUMN},
                  to_jsonb(prompt_items.*)->'post_process_spec' as post_process_spec,
+                 to_jsonb(prompt_items.*)->>'deleted_at' as deleted_at,
+                 to_jsonb(prompt_items.*)->>'purge_after' as purge_after,
+                 to_jsonb(prompt_items.*)->>'deleted_from_status' as deleted_from_status,
+                 to_jsonb(prompt_items.*)->>'deleted_by' as deleted_by,
+                 to_jsonb(prompt_items.*)->>'purged_at' as purged_at,
                  ${catalogCol},
                  reject_reason, created_at, published_at, announced_at`;
 }
@@ -159,6 +175,22 @@ export async function catalogListedReady(sql: SqlRunner): Promise<boolean> {
           and attname = 'catalog_listed'
           and not attisdropped
      ) = 2 as ready`,
+  );
+  return rows[0]?.ready === true;
+}
+
+/** Defense-in-depth exclusion for trashed/purged rows; safe on pre-0232 schemas via `to_jsonb`. */
+const NOT_DELETED = "(to_jsonb(prompt_items.*)->>'deleted_at') is null";
+
+/** Whether migration 0232 (soft delete + 30-day trash columns on `prompt_items`) is applied. */
+export async function promptSoftDeleteSchemaReady(sql: SqlRunner): Promise<boolean> {
+  const { rows } = await sql.query<{ ready: boolean }>(
+    `select (
+       select count(*) from pg_attribute
+        where attrelid = to_regclass('public.prompt_items')
+          and attname in ('deleted_at', 'purge_after', 'deleted_from_status', 'deleted_by', 'purged_at')
+          and not attisdropped
+     ) = 5 as ready`,
   );
   return rows[0]?.ready === true;
 }
@@ -207,6 +239,11 @@ function toRow(raw: RawRow): PromptRow {
     catalogListed: raw.catalog_listed !== false,
     ...(isTemplateLook(raw.look) ? { look: raw.look } : {}),
     postProcessSpec: parseStoredPostProcessSpec(raw.post_process_spec),
+    deletedAt: toIso(raw.deleted_at ?? null),
+    purgeAfter: toIso(raw.purge_after ?? null),
+    deletedFromStatus: raw.deleted_from_status ?? null,
+    deletedBy: raw.deleted_by ?? null,
+    purgedAt: toIso(raw.purged_at ?? null),
   };
 }
 
@@ -227,7 +264,8 @@ export async function loadPublishedPrompts(sql: SqlRunner): Promise<PromptRow[]>
   const { rows } = await sql.query<RawRow>(
     `select ${columns(hasCatalogListed)} from prompt_items
       where status = 'published'
-        and audience = 'public'${listedClause}
+        and audience = 'public'
+        and ${NOT_DELETED}${listedClause}
       order by ${RAIL_ORDER}`,
   );
   return rows.map(toRow);
@@ -241,6 +279,7 @@ export async function loadPublishedPromptsBySlugs(sql: SqlRunner, slugs: readonl
       where slug = any($1::text[])
         and status = 'published'
         and audience = 'public'
+        and ${NOT_DELETED}
       order by ${RAIL_ORDER}`,
     [slugs],
   );
@@ -253,6 +292,7 @@ export async function loadMakerPublishedPrompts(sql: SqlRunner, userId: string):
     `select ${columns()} from prompt_items
       where status = 'published'
         and audience = 'public'
+        and ${NOT_DELETED}
         and (
           author_id = $1
           or exists (
@@ -314,7 +354,8 @@ export async function loadRelatedPrompts(
     `select ${columns(hasCatalogListed)}, (use_case && $2::text[]) as shared
        from prompt_items
       where status = 'published'
-        and audience = 'public'${listedClause}
+        and audience = 'public'
+        and ${NOT_DELETED}${listedClause}
         and id <> $1
       order by (use_case && $2::text[]) desc,
                (source = $3) desc,
@@ -329,7 +370,7 @@ export async function loadRelatedPrompts(
 /** `/account` — "your submissions" (§13.1: slug, status, reject_reason when rejected). */
 export async function loadSubmissionsByAuthor(sql: SqlRunner, userId: string): Promise<PromptRow[]> {
   const { rows } = await sql.query<RawRow>(
-    `select ${columns()} from prompt_items where author_id = $1 order by created_at desc`,
+    `select ${columns()} from prompt_items where author_id = $1 and ${NOT_DELETED} order by created_at desc`,
     [userId],
   );
   return rows.map(toRow);
@@ -342,7 +383,7 @@ export async function loadPromptsByStatus(
 ): Promise<PromptRow[]> {
   const order = status === 'pending' ? 'created_at asc' : RAIL_ORDER;
   const { rows } = await sql.query<RawRow>(
-    `select ${columns()} from prompt_items where status = $1 and audience = 'public' order by ${order}`,
+    `select ${columns()} from prompt_items where status = $1 and audience = 'public' and ${NOT_DELETED} order by ${order}`,
     [status],
   );
   return rows.map(toRow);
@@ -350,8 +391,21 @@ export async function loadPromptsByStatus(
 
 export async function loadAllPrompts(sql: SqlRunner): Promise<PromptRow[]> {
   const { rows } = await sql.query<RawRow>(
-    `select ${columns()} from prompt_items where audience = 'public'
+    `select ${columns()} from prompt_items where audience = 'public' and ${NOT_DELETED}
       order by (status = 'pending') desc, ${RAIL_ORDER}`,
+  );
+  return rows.map(toRow);
+}
+
+/** Soft-deleted public templates awaiting restoration or 30-day permanent purge. */
+export async function loadTrashedPrompts(sql: SqlRunner): Promise<PromptRow[]> {
+  if (!(await promptSoftDeleteSchemaReady(sql))) return [];
+  const { rows } = await sql.query<RawRow>(
+    `select ${columns()} from prompt_items
+      where audience = 'public'
+        and deleted_at is not null
+        and purged_at is null
+      order by purge_after asc nulls last, deleted_at desc`,
   );
   return rows.map(toRow);
 }
@@ -616,7 +670,7 @@ export async function updatePrompt(sql: SqlRunner, args: UpdatePromptArgs): Prom
             runtime_seconds = case when $16::boolean then $17::int else runtime_seconds end,
             engine = case when $18::boolean then $19::text else engine end,
             aspect_default = case when $20::boolean then $21::text else aspect_default end
-      where id = $1
+      where id = $1 and ${NOT_DELETED}
       returning id`,
     [
       args.id,
@@ -662,7 +716,7 @@ export async function approvePrompt(
             slug = $2, author_handle = $3, use_case = $4, featured = $5,
             reject_reason = null,
             published_at = coalesce(published_at, now())
-      where id = $1 and status in ('pending','rejected')
+      where id = $1 and status in ('pending','rejected') and ${NOT_DELETED}
       returning id`,
     [args.id, args.slug, args.authorHandle, args.useCase, args.featured],
   );
@@ -672,7 +726,7 @@ export async function approvePrompt(
 export async function rejectPrompt(sql: SqlRunner, id: string, reason: string): Promise<boolean> {
   const { rows } = await sql.query<{ id: string }>(
     `update prompt_items set status = 'rejected', reject_reason = $2
-      where id = $1 and status = 'pending'
+      where id = $1 and status = 'pending' and ${NOT_DELETED}
       returning id`,
     [id, reason],
   );
@@ -685,7 +739,7 @@ export async function setPromptFeatured(
   featured: boolean,
 ): Promise<boolean> {
   const { rows } = await sql.query<{ id: string }>(
-    'update prompt_items set featured = $2 where id = $1 returning id',
+    `update prompt_items set featured = $2 where id = $1 and ${NOT_DELETED} returning id`,
     [id, featured],
   );
   return rows.length > 0;
@@ -702,7 +756,7 @@ export async function setPromptTextVisibility(
   visibility: 'public' | 'pro',
 ): Promise<boolean> {
   const { rows } = await sql.query<{ id: string }>(
-    `update prompt_items set text_visibility = $2 where id = $1 and source = 'yagi' returning id`,
+    `update prompt_items set text_visibility = $2 where id = $1 and source = 'yagi' and ${NOT_DELETED} returning id`,
     [id, visibility],
   );
   return rows.length > 0;
@@ -718,7 +772,7 @@ export async function setPromptArchived(
     `update prompt_items
         set status = case when $2::boolean then 'archived' else 'published' end,
             published_at = case when $2::boolean then published_at else coalesce(published_at, now()) end
-      where id = $1 and status in ('published','archived')
+      where id = $1 and status in ('published','archived') and ${NOT_DELETED}
       returning id`,
     [id, archived],
   );

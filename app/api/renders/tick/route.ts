@@ -11,7 +11,11 @@ import { runLiveFxThresholdAlertCheck, type FxThresholdAlertPassReport } from '@
 import { deletionPassGate, runDeletionPass, type DeletionPassReport } from '@/lib/account/deletion';
 import { liveDeletionDeps } from '@/lib/account/deletion-runtime';
 import { sweepExpiredMakerWorkUploads } from '@/lib/makers/works';
+import { revalidateMakerProfile, revalidatePrompts } from '@/lib/cache';
 import { getRenderStore } from '@/lib/renders/store';
+import { getStorage } from '@/lib/storage';
+import { deleteUnreferencedPublicObject } from '@/lib/prompts/purge-media';
+import { runPromptPurgePass, type PromptPurgePassReport } from '@/lib/prompts/trash';
 
 /**
  * `GET|POST /api/renders/tick` — one pass of the render queue (docs/TEMPLATES-IA.md §8).
@@ -65,19 +69,40 @@ async function tick(request: Request): Promise<NextResponse> {
   // and not at all when that pass threw (a refund it owed may not have been sent) or when this tick is not
   // behind the cron secret. Counts only in the response and the log: no id, no address.
   let accountDeletion: DeletionPassReport | null = null;
+  let promptPurge: PromptPurgePassReport | null = null;
   const deletionGate = deletionPassGate({ cronSecret: secret, renderPassOk: report !== null });
   if (deletionGate === 'run') {
     try { accountDeletion = await runDeletionPass(await liveDeletionDeps(sql)); }
     catch { console.warn('[account-deletion] pass failed'); }
+    try {
+      promptPurge = await runPromptPurgePass({
+        sql,
+        storage: await getStorage(),
+        deletePublicObject: deleteUnreferencedPublicObject,
+        onRevalidate: (handles) => {
+          try {
+            revalidatePrompts();
+            if (handles.length > 0) revalidateMakerProfile(handles);
+          } catch {
+            // Static generation store is absent outside Next request execution.
+          }
+        },
+      });
+    } catch {
+      console.warn('[prompt-purge] pass failed');
+    }
   } else console.warn(`[account-deletion] ${JSON.stringify({ event: 'deletion_pass_skipped', reason: deletionGate })}`);
   const accountDeletionSkipped = deletionGate === 'run' ? null : deletionGate;
   if (accountDeletion && (accountDeletion.held > 0 || accountDeletion.failed > 0)) console.warn(`[account-deletion] ${JSON.stringify({ event: 'deletion_pass', ...accountDeletion })}`);
+  if (promptPurge && (promptPurge.hardDeleted > 0 || promptPurge.scrubbed > 0 || promptPurge.failed > 0)) {
+    console.warn(`[prompt-purge] ${JSON.stringify({ event: 'prompt_purge_pass', ...promptPurge })}`);
+  }
   if (report === null) return NextResponse.json({ ok: false, code: 'pass_failed', brandUsage, fxAlert, accountDeletion, accountDeletionSkipped }, { status: 503, headers: HEADERS });
   for (const line of report.errors) console.warn(`[renders] ${line}`);
   const { errors, ...counts } = report;
   // Presence only, never a value: which engines this deployment can actually reach.
   const config = { openai: openAiConfigFromEnv() !== null, ark: arkConfigFromEnv() !== null, arkAssets: arkAssetsConfigFromEnv() !== null };
-  return NextResponse.json({ ok: true, summary: formatPassReport(report), report: counts, errorCount: errors.length, config, brandUsage, fxAlert, uploadSweep, accountDeletion, accountDeletionSkipped }, { headers: HEADERS });
+  return NextResponse.json({ ok: true, summary: formatPassReport(report), report: counts, errorCount: errors.length, config, brandUsage, fxAlert, uploadSweep, accountDeletion, promptPurge, accountDeletionSkipped }, { headers: HEADERS });
 }
 
 export const GET = tick;

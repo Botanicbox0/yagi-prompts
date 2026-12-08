@@ -89,6 +89,8 @@ export type AdminSuccessCode =
   | 'draftOpened'
   | 'archived'
   | 'unarchived'
+  | 'trashed'
+  | 'restored'
   /** §13.1 moderation outcomes — a submission becoming public is not the same event as a save. */
   | 'approved'
   | 'rejected'

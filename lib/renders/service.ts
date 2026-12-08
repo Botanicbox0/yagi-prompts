@@ -402,7 +402,9 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         return job?.userId === viewer.userId ? { ok: true, id: job.id, held: job.status === 'held' } : { ok: false, code: 'not_found' };
       }
       const template = await loadPromptBySlug(sql, input.templateSlug);
-      if (!template || template.status !== 'published' || template.audience === 'brand') return { ok: false, code: 'not_found' };
+      if (!template || template.status !== 'published' || template.audience === 'brand' || template.deletedAt || template.purgedAt) {
+        return { ok: false, code: 'not_found' };
+      }
       if (!isForSale(template)) return { ok: false, code: 'not_for_sale' };
       const templateRecipe = await loadTemplateRecipe(sql, template.id);
       // A film template without a recipe may carry fixed reference video the provider bills by the second.

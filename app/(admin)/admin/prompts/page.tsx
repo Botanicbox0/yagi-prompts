@@ -3,8 +3,11 @@ import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { listCompanyMakers } from '@/lib/makers/company';
-import { loadAllPrompts, type PromptRow } from '@/lib/prompts/repo';
+import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
+import { loadAllPrompts, loadTrashedPrompts, type PromptRow } from '@/lib/prompts/repo';
 import { loadOverLimitTemplates } from '@/lib/prompts/prompt-length';
+import { parsePromptMedia } from '@/lib/prompts/schemas';
+import { daysUntilPurge, PROMPT_TRASH_GRACE_DAYS } from '@/lib/prompts/trash';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { publicHref, requestSurface } from '@/lib/routing/request-surface';
 import {
@@ -12,10 +15,11 @@ import {
   ADMIN_PROMPT_NEW_PATH,
   adminPromptPath,
 } from '@/lib/prompts/links';
-import { AdminShell, OutcomeBanner } from '@/components/admin/chrome';
+import { AdminShell, BUTTON, OpForm, OutcomeBanner } from '@/components/admin/chrome';
 import { AdminPageHeader } from '@/components/admin/patterns';
-import { formatCount } from '@/lib/admin/format';
+import { formatCount, formatDate, interpolate } from '@/lib/i18n/format';
 import { CompanyMakerPicker } from '@/components/admin/company-maker-picker';
+import { AdminPosterFrame } from '@/components/admin/poster-frame';
 import { PromptCard } from '@/components/admin/prompt-fields';
 
 /**
@@ -34,8 +38,8 @@ const one = (params: SearchParams, key: string): string | undefined => {
   return typeof value === 'string' ? value : undefined;
 };
 
-/** The tabs, in working order: what needs a decision first, then what is live. */
-const TABS = ['all', 'pending', 'published', 'archived', 'rejected'] as const;
+/** The tabs, in working order: what needs a decision first, then what is live, then 30-day trash. */
+const TABS = ['all', 'pending', 'published', 'archived', 'rejected', 'trash'] as const;
 type Tab = (typeof TABS)[number];
 
 const MEDIA_FILTERS = ['all', 'video', 'image'] as const;
@@ -96,8 +100,9 @@ export default async function AdminPromptsPage({
   const dict = getDictionary(locale);
   const a = dict.admin;
   const c = dict.adminConsole;
-  const [rows, companyMakers] = await Promise.all([
+  const [rows, trashedRows, companyMakers] = await Promise.all([
     sql === null ? Promise.resolve<PromptRow[]>([]) : loadAllPrompts(sql),
+    sql === null ? Promise.resolve<PromptRow[]>([]) : loadTrashedPrompts(sql).catch(() => []),
     sql === null ? Promise.resolve([]) : listCompanyMakers(sql).catch(() => []),
   ]);
   const makerProfileBase = publicHref(`/${locale}/makers`, surface.admin);
@@ -119,10 +124,12 @@ export default async function AdminPromptsPage({
     published: rows.filter((row) => row.status === 'published').length,
     archived: rows.filter((row) => row.status === 'archived').length,
     rejected: rows.filter((row) => row.status === 'rejected').length,
+    trash: trashedRows.length,
   };
-  const shown = rows.filter(
+  const sourcePool = tab === 'trash' ? trashedRows : rows;
+  const shown = sourcePool.filter(
     (row) =>
-      inTab(row, tab) &&
+      (tab === 'trash' || inTab(row, tab)) &&
       inMedium(row, medium) &&
       inSource(row, source) &&
       matches(row, query)
@@ -248,10 +255,72 @@ export default async function AdminPromptsPage({
         {a.promptsCount.replace('{count}', String(shown.length))}
       </p>
 
+      {tab === 'trash' && (
+        <p data-prompt-trash-banner className="mt-3 rounded-[10px] border border-hairline px-3.5 py-2.5 text-[13px] opacity-80">
+          {interpolate(a.promptTrash.trashBanner, { days: PROMPT_TRASH_GRACE_DAYS })}
+        </p>
+      )}
+
       {shown.length === 0 ? (
         <p className="admin-empty mt-6">
-          {rows.length === 0 ? a.publishedEmpty : a.promptsNoMatch}
+          {tab === 'trash' ? a.promptTrash.trashEmpty : rows.length === 0 ? a.publishedEmpty : a.promptsNoMatch}
         </p>
+      ) : tab === 'trash' ? (
+        <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {shown.map((row) => {
+            const media = parsePromptMedia(row.media);
+            const poster = media.poster ? adminMediaPath(promptAdminRef(row.id, 'poster')) : null;
+            const titleText = row.titleKo || row.title;
+            const daysLeft = daysUntilPurge(row.purgeAfter);
+            const priorLabel = row.deletedFromStatus ? a.statusLabels[row.deletedFromStatus] : a.statusLabels.archived;
+            return (
+              <li
+                key={row.id}
+                data-prompt-trash-card={row.id}
+                data-trash-slug={row.slug}
+                className="flex flex-col overflow-hidden rounded-[14px] bg-white shadow-[var(--admin-ring)]"
+              >
+                <a href={adminPromptPath(row.id)} className="block border-b border-hairline bg-black">
+                  {poster ? (
+                    <AdminPosterFrame src={poster} focus={media.posterFocus} />
+                  ) : (
+                    <div className="flex aspect-square items-center justify-center overflow-hidden">
+                      <span className="px-4 text-center font-mono text-[0.7rem] break-all text-white/45">
+                        {row.slug || row.id.slice(0, 8)}
+                      </span>
+                    </div>
+                  )}
+                </a>
+                <div className="flex flex-1 flex-col gap-2 p-3.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                    <span data-trash-days={daysLeft} className="rounded-full border border-accent px-2 py-0.5 text-accent">
+                      {interpolate(a.promptTrash.daysRemaining, { days: daysLeft })}
+                    </span>
+                    <span className="rounded-full border border-hairline px-2 py-0.5 opacity-75">
+                      {priorLabel}
+                    </span>
+                  </div>
+                  <a href={adminPromptPath(row.id)} className="text-[13.5px] font-semibold leading-snug break-words">
+                    {titleText}
+                  </a>
+                  <p className="font-mono text-[11px] opacity-60">
+                    {interpolate(a.promptTrash.deletedAt, { date: formatDate(row.deletedAt, locale) ?? '—' })}
+                    {' · '}
+                    {interpolate(a.promptTrash.purgeAfter, { date: formatDate(row.purgeAfter, locale) ?? '—' })}
+                  </p>
+                  <div className="mt-auto border-t border-hairline pt-2.5">
+                    <OpForm op="prompt.restore" back={`${ADMIN_PROMPTS_PATH}?tab=trash`}>
+                      <input type="hidden" name="id" value={row.id} />
+                      <button type="submit" data-prompt-restore={row.slug} className={BUTTON}>
+                        {a.promptTrash.restoreButton}
+                      </button>
+                    </OpForm>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {shown.map((row) => (
