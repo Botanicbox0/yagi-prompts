@@ -78,6 +78,14 @@ const PATHS: Record<string, ReactNode> = {
       <circle cx="10.4" cy="6" r="1" />
     </>
   ),
+  designSystem: (
+    <>
+      <circle cx="5.5" cy="5.5" r="2.6" />
+      <rect x="9" y="2.8" width="4.5" height="4.5" rx="1" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="2.25" />
+    </>
+  ),
   legacy: (
     <>
       <rect x="2.5" y="3" width="11" height="3" rx=".8" />

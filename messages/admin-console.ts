@@ -36,6 +36,7 @@ export const adminConsoleEn = {
     risk: "Risk signals",
     accountDeletions: "Account deletions",
     landingMedia: "Landing images",
+    designSystem: "Design system",
     playbooks: "Playbooks",
     policy: "Default policy",
   },
@@ -1192,6 +1193,10 @@ export const adminConsoleEn = {
     empty: "No failed brand studio jobs in the last 7 days for this filter.",
     unavailable: "Brand studio tables are unavailable in this database.",
   },
+  designSystem: {
+    title: "Design system",
+    lede: "Visual QA and token governance board for TWINGS v2.1 (tokens.json & DESIGN_SYSTEM.md). Isolated Light, Dark, and Split previews.",
+  },
 };
 
 export const adminConsoleKo: typeof adminConsoleEn = {
@@ -1227,6 +1232,7 @@ export const adminConsoleKo: typeof adminConsoleEn = {
     risk: "위험 신호",
     accountDeletions: "계정 삭제",
     landingMedia: "랜딩 이미지",
+    designSystem: "디자인 시스템",
     playbooks: "플레이북",
     policy: "기본 정책",
   },
@@ -2370,5 +2376,9 @@ export const adminConsoleKo: typeof adminConsoleEn = {
     },
     empty: "조건에 맞는 최근 7일 실패 작업이 없습니다.",
     unavailable: "브랜드 스튜디오 테이블을 조회할 수 없습니다.",
+  },
+  designSystem: {
+    title: "디자인 시스템",
+    lede: "TWINGS v2.1 디자인 토큰(tokens.json)과 크롬리스 미디어 · 생성형 UX 패턴을 화이트·다크·비교 모드로 검수하는 관리 보드입니다.",
   },
 };

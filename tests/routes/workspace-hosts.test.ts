@@ -57,6 +57,19 @@ describe('workspace middleware boundary', () => {
   it('routes only the admin root and sessionless admin pages to their same-host destinations', async () => {
     const root = await middleware(request('admin.twings.app', '/'));
     expect(root.status).toBe(307); expect(root.headers.get('location')).toBe('https://admin.twings.app/admin');
+    for (const dsPath of ['/design-system', '/design-system/']) {
+      const ds = await middleware(request('admin.twings.app', dsPath));
+      expect(ds.status).toBe(307);
+      expect(ds.headers.get('location')).toBe('https://admin.twings.app/admin/design-system');
+      expect(ds.headers.get('cache-control')).toBe('private, no-store');
+      expect(ds.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    }
+    const dsPost = await middleware(request('admin.twings.app', '/design-system', { method: 'POST', headers: { origin: 'https://admin.twings.app', 'sec-fetch-site': 'same-origin' } }));
+    expect(dsPost.status).toBe(404);
+    const dsMediaGet = await middleware(request('admin.twings.app', '/reel/preview-brands/master-rose-ad.jpg'));
+    expect(dsMediaGet.headers.get('x-middleware-next')).toBe('1');
+    const dsMediaPost = await middleware(request('admin.twings.app', '/reel/preview-brands/master-rose-ad.jpg', { method: 'POST', headers: { origin: 'https://admin.twings.app', 'sec-fetch-site': 'same-origin' } }));
+    expect(dsMediaPost.status).toBe(404);
     const page = await middleware(request('admin.twings.app', '/admin/prompts?tab=pending'));
     const destination = new URL(page.headers.get('location')!);
     expect(destination.origin).toBe('https://admin.twings.app'); expect(destination.pathname).toBe('/auth/choose');
