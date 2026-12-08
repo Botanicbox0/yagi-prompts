@@ -202,6 +202,8 @@ const SUCCESS_KEYS = {
   draftOpened: "okDraftOpened",
   archived: "okArchived",
   unarchived: "okUnarchived",
+  trashed: "okTrashed",
+  restored: "okRestored",
   approved: "okApproved",
   rejected: "okRejected",
   unpublished: "okUnpublished",

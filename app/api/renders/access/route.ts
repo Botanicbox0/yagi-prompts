@@ -92,7 +92,11 @@ export async function GET(request: Request): Promise<NextResponse> {
         candidate.status === 'published' ||
         (staff && candidate.status === 'pending');
       const template =
-        candidate && candidate.audience !== 'brand' && statusAllowed
+        candidate &&
+        candidate.audience !== 'brand' &&
+        !candidate.deletedAt &&
+        !candidate.purgedAt &&
+        statusAllowed
           ? candidate
           : null;
       if (template !== null) {

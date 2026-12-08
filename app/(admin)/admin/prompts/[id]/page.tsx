@@ -6,6 +6,7 @@ import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { formatDate, interpolate } from '@/lib/i18n/format';
 import { loadPromptById, loadPromptLook, promptPostProcessSchemaReady, type PromptRow } from '@/lib/prompts/repo';
+import { daysUntilPurge } from '@/lib/prompts/trash';
 import { ADMIN_PROMPTS_PATH, adminPromptPath, promptHref } from '@/lib/prompts/links';
 import { slugify } from '@/lib/prompts/schemas';
 import {
@@ -89,14 +90,20 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
   const a = dict.admin;
   return (
     <AdminPageHeader
-      back={{ href: ADMIN_PROMPTS_PATH, label: a.backToPrompts }}
+      back={{ href: row.deletedAt ? `${ADMIN_PROMPTS_PATH}?tab=trash` : ADMIN_PROMPTS_PATH, label: a.backToPrompts }}
       title={row.titleKo || row.title}
-      status={<StatusPill tone={STATUS_TONE[row.status]}>{a.statusLabels[row.status]}</StatusPill>}
+      status={
+        row.deletedAt ? (
+          <StatusPill tone="hold">{a.promptTrash.trashedHeading}</StatusPill>
+        ) : (
+          <StatusPill tone={STATUS_TONE[row.status]}>{a.statusLabels[row.status]}</StatusPill>
+        )
+      }
       lede={`${visibilityLabel(a, row.textVisibility)} · ${
         row.source === 'yagi' ? a.sourceYagi : a.sourceCommunity
       } · ${formatDate(row.publishedAt ?? row.createdAt, locale) ?? '—'}`}
       actions={
-        row.audience !== 'brand' && (row.status === 'pending' || row.status === 'published') ? (
+        !row.deletedAt && row.audience !== 'brand' && (row.status === 'pending' || row.status === 'published') ? (
           <div className="flex flex-wrap items-center gap-2">
             <PublicLink href={`/renders/preview/${row.slug}`} className={BUTTON} target="_blank" rel="noopener noreferrer">
               {a.testPreview}
@@ -110,6 +117,27 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
         ) : undefined
       }
     />
+  );
+}
+
+function DeleteTemplatePanel({ row, dict, back }: { row: PromptRow; dict: Dict; back: string }) {
+  if (row.audience === 'brand') return null;
+  const a = dict.admin;
+  return (
+    <Panel title={a.promptTrash.deletePanelTitle}>
+      <div data-prompt-delete-panel className="flex flex-col items-start gap-3">
+        <p className="max-w-detail font-mono text-[0.75rem] opacity-75">
+          {a.promptTrash.deletePanelBody}
+        </p>
+        <OpForm op="prompt.delete" back={back} className="flex flex-col items-start gap-3">
+          <input type="hidden" name="id" value={row.id} />
+          <ConfirmCheck label={a.promptTrash.confirmDelete} />
+          <button type="submit" className={BUTTON} data-prompt-delete={row.slug}>
+            {a.promptTrash.deleteButton}
+          </button>
+        </OpForm>
+      </div>
+    </Panel>
   );
 }
 
@@ -133,7 +161,62 @@ export default async function AdminPromptItemPage({
   const a = dict.admin;
 
   const row = sql === null ? null : await loadPromptById(sql, id);
-  if (row === null) notFound();
+  if (row === null || row.purgedAt) notFound();
+
+  const back = adminPromptPath(row.id);
+  const banner = (
+    <OutcomeBanner
+      dict={a}
+      {...(one(query, 'ok') ? { ok: one(query, 'ok')! } : {})}
+      {...(one(query, 'err') ? { err: one(query, 'err')! } : {})}
+      {...(one(query, 'detail') ? { detail: one(query, 'detail')! } : {})}
+    />
+  );
+
+  if (row.deletedAt) {
+    const daysLeft = daysUntilPurge(row.purgeAfter);
+    const expired = !row.purgeAfter || new Date(row.purgeAfter).getTime() <= Date.now();
+    const priorStatus = row.deletedFromStatus ? a.statusLabels[row.deletedFromStatus] : a.statusLabels.archived;
+    return (
+      <AdminShell dict={a} locale={locale} active="prompts">
+        <Header row={row} dict={dict} locale={locale} />
+        {banner}
+        <Panel title={a.promptTrash.trashedHeading}>
+          <div data-prompt-trashed={row.slug} className="flex flex-col items-start gap-3">
+            <p className="max-w-detail font-mono text-[0.78rem] opacity-80">
+              {a.promptTrash.trashedBody}
+            </p>
+            <div className="flex flex-wrap gap-2 font-mono text-[0.75rem]">
+              <span data-trash-days={daysLeft} className="rounded-full border border-accent px-2.5 py-0.5 text-accent">
+                {interpolate(a.promptTrash.daysRemaining, { days: daysLeft })}
+              </span>
+              <span className="rounded-full border border-hairline px-2.5 py-0.5 opacity-80">
+                {interpolate(a.promptTrash.previousStatus, { status: priorStatus })}
+              </span>
+              <span className="rounded-full border border-hairline px-2.5 py-0.5 opacity-80">
+                {interpolate(a.promptTrash.deletedAt, { date: formatDate(row.deletedAt, locale) ?? '—' })}
+              </span>
+              <span className="rounded-full border border-hairline px-2.5 py-0.5 opacity-80">
+                {interpolate(a.promptTrash.purgeAfter, { date: formatDate(row.purgeAfter, locale) ?? '—' })}
+              </span>
+            </div>
+            {expired ? (
+              <p className="font-mono text-[0.75rem] text-accent">
+                {a.promptTrash.trashedExpiredNotice}
+              </p>
+            ) : (
+              <OpForm op="prompt.restore" back={back} className="mt-2">
+                <input type="hidden" name="id" value={row.id} />
+                <button type="submit" className={BUTTON_PRIMARY} data-prompt-restore={row.slug}>
+                  {a.promptTrash.restoreButton}
+                </button>
+              </OpForm>
+            )}
+          </div>
+        </Panel>
+      </AdminShell>
+    );
+  }
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
   const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked, initialRecipe] = await Promise.all([
     sql === null ? null : loadPromptLook(sql, row.id),
@@ -160,16 +243,6 @@ export default async function AdminPromptItemPage({
     ...(parsedMedia.posterFocus ? { posterFocus: parsedMedia.posterFocus } : {}),
   };
   const studioCopy = buildAdminStudioCopy(dict);
-
-  const back = adminPromptPath(row.id);
-  const banner = (
-    <OutcomeBanner
-      dict={a}
-      {...(one(query, 'ok') ? { ok: one(query, 'ok')! } : {})}
-      {...(one(query, 'err') ? { err: one(query, 'err')! } : {})}
-      {...(one(query, 'detail') ? { detail: one(query, 'detail')! } : {})}
-    />
-  );
 
   if (row.status === 'pending') {
     if (row.source === 'yagi') {
@@ -203,6 +276,7 @@ export default async function AdminPromptItemPage({
               />
             </OpForm>
           </div>
+          <DeleteTemplatePanel row={row} dict={dict} back={back} />
         </AdminShell>
       );
     }
@@ -283,6 +357,7 @@ export default async function AdminPromptItemPage({
             </OpForm>
           </div>
         </Panel>
+        <DeleteTemplatePanel row={row} dict={dict} back={back} />
       </AdminShell>
     );
   }
@@ -312,6 +387,7 @@ export default async function AdminPromptItemPage({
             </button>
           </OpForm>
         </Panel>
+        <DeleteTemplatePanel row={row} dict={dict} back={back} />
       </AdminShell>
     );
   }
@@ -536,6 +612,7 @@ export default async function AdminPromptItemPage({
           detail={one(query, 'err') ? one(query, 'detail') : null}
         />
       )}
+      <DeleteTemplatePanel row={row} dict={dict} back={back} />
     </AdminShell>
   );
 }

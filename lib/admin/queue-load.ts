@@ -224,7 +224,12 @@ export async function loadAdminQueues(
     creatorTables.then((ready) =>
       ready ? counted(() => countRows(sql, "select count(*)::int as n from platform_formats where status = 'submitted'")) : null,
     ),
-    counted(() => countRows(sql, "select count(*)::int as n from prompt_items where status = 'pending'")),
+    counted(() =>
+      countRows(
+        sql,
+        "select count(*)::int as n from prompt_items where status = 'pending' and (to_jsonb(prompt_items.*)->>'deleted_at') is null",
+      ),
+    ),
     (async () => {
       try {
         const { rows } = await sql.query<Record<string, number | string | null>>(
