@@ -90,3 +90,55 @@ export function recipeAtResolution(recipe: Recipe, resolution: string | null | u
       step.kind === 'video' && films.has(step.id) ? { ...step, params: { ...step.params, resolution: target } } : step),
   };
 }
+
+/**
+ * The first film the buyer receives that is NOT set to `resolution`, or null when all are (and when the
+ * recipe makes no film). The quote uses it to refuse a recipe that could not be sized to the resolution
+ * it is being priced at, instead of pricing whatever the recipe happens to say.
+ */
+export function outputFilmNotAt(recipe: Recipe, resolution: string): { id: string; engine: string } | null {
+  const film = outputFilms(recipe).find((step) => (step.params.resolution as string) !== resolution);
+  return film ? { id: film.id, engine: film.engine } : null;
+}
+
+/** Whether every film the buyer receives can be made as a 480p draft. False when the recipe makes no film. */
+function filmsSupportDraft(films: readonly FilmStep[]): boolean {
+  return films.length > 0 && films.every((film) => {
+    if (!isVideoEngine(film.engine)) return false;
+    const { model } = videoModelForEngine(film.engine, film.params.duration);
+    return (videoResolutions(model) as readonly string[]).includes('480p');
+  });
+}
+
+/**
+ * The resolutions a member may make this recipe's film at, lowest first: `recipeResolutions` plus the
+ * 480p draft when every output film's engine renders it. The recipe's own output films decide this,
+ * not the template row's engine. Empty when the recipe makes no film.
+ */
+export function recipeSubscriptionResolutions(recipe: Recipe): Array<FilmResolution | '480p'> {
+  const films = outputFilms(recipe);
+  const authored = recipeResolutions(recipe);
+  if (authored.length === 0) return [];
+  return filmsSupportDraft(films) ? ['480p', ...authored] : authored;
+}
+
+/**
+ * Widens execution resolution for subscription Draft (`480p`) when supported by the output step's
+ * engine, while keeping `recipeAtResolution` unchanged for authored `720p` | `1080p` quoting.
+ */
+export function recipeAtExecutionResolution(recipe: Recipe, resolution: string | null | undefined): Recipe {
+  const raw = (resolution ?? '').trim();
+  if (raw !== '480p') return recipeAtResolution(recipe, resolution);
+  const films = outputFilms(recipe);
+  if (films.length === 0) return recipe;
+  if (!filmsSupportDraft(films)) return recipe;
+  const filmIds = new Set(films.map((film) => film.id));
+  return {
+    ...recipe,
+    steps: recipe.steps.map((step) =>
+      step.kind === 'video' && filmIds.has(step.id)
+        ? { ...step, params: { ...step.params, resolution: '480p' as unknown as FilmResolution } }
+        : step,
+    ),
+  };
+}

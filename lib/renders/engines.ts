@@ -317,7 +317,7 @@ export interface VideoRenderInput {
   /** Total attached reference video seconds for cost estimation and Sunra price guardrails. */
   referenceVideoSeconds?: number;
   /** What the job was bought at (render_jobs.resolution); absent = the 720p default. */
-  resolution?: CreatorResolution;
+  resolution?: CreatorResolution | '480p';
   /** Whether the video model should synthesize native audio; defaults to true. False when external audio is muxed later. */
   generateAudio?: boolean;
   /** A recipe step's references in prompt order, replacing photo/assetId/fixedReferenceUrls. */
@@ -481,9 +481,16 @@ export async function pollVideoRender(args: {
   try {
     const downloaded = await download(task.videoUrl, deps.fetch ?? globalThis.fetch, 'video/mp4');
     const resolution = args.resolution ?? VIDEO_RESOLUTION;
-    // Public subscription quotes cover 720p/1080p. Preserve legacy 480p polling without
-    // claiming a tariff or dimensions that have not been verified for that resolution.
-    const quote = resolution === '720p' || resolution === '1080p' ? quoteArkVideo({ model: args.model, resolution, seconds: args.seconds, aspect: args.aspect ?? '9:16', ...(args.referenceVideoSeconds !== undefined ? { referenceVideoSeconds: args.referenceVideoSeconds } : {}) }) : null;
+    const quote =
+      resolution === '480p' || resolution === '720p' || resolution === '1080p'
+        ? quoteArkVideo({
+            model: args.model,
+            resolution,
+            seconds: args.seconds,
+            aspect: args.aspect ?? '9:16',
+            ...(args.referenceVideoSeconds !== undefined ? { referenceVideoSeconds: args.referenceVideoSeconds } : {}),
+          })
+        : null;
     const completionTokens = Number.isSafeInteger(task.completionTokens) && (task.completionTokens ?? 0) > 0 ? task.completionTokens : null;
     const costUsd = quote ? completionTokens === null ? quote.providerUsd : completionTokens * quote.providerUsd / quote.providerTokens : null;
     return { status: 'succeeded', output: { ...downloaded, provider: 'modelark', costUsd, costSource: costUsd === null ? undefined : completionTokens === null ? 'estimate' : 'provider_usage', completionTokens } };

@@ -159,7 +159,7 @@ describe('Make Your Own Video & Maker 80% Revenue Engine + Selective Frame Picke
     expect(html).toContain('data-selective-frame-picker');
     expect(html).toContain('data-selected-frame-count="2"');
     expect(html).toContain('data-total-frame-count="5"');
-    expect(html).toContain('data-selective-credits="29"');
+    expect(html).toContain('data-selective-credits="28"');
     expect(html).toContain('data-selective-krw="400"');
     expect(html).toContain('data-selective-saved-badge');
     expect(html).toContain('400원');

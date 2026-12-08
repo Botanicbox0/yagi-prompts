@@ -33,25 +33,66 @@ describe('subscription render authorization and private preparation', () => {
   });
   afterEach(async () => { await h.close(); vi.unstubAllEnvs(); });
   const deps = () => ({ sql: h.sql, store, environment: 'test' as const, now: NOW, mode: 'liveness' as const });
-  async function paid(plan = 'premium', units = 1200, premiumEditLimit = 30) {
+  async function paid(
+    plan: 'starter' | 'creator' | 'pro' | 'ultra' | 'premium' = 'pro',
+    units = plan === 'starter' ? 430 : plan === 'creator' ? 2180 : plan === 'ultra' ? 8700 : 4300,
+    premiumEditLimit: number | null = plan === 'pro' || plan === 'ultra' || plan === 'premium' ? 30 : null,
+  ) {
     const sid = randomUUID(), pid = randomUUID();
-    await h.sql.query(`insert into creator_subscriptions(id,user_id,environment,plan_id,plan_version,amount_krw,monthly_units,consent_version,consent_at,locale,customer_key,status,current_period_index,expires_at,premium_edit_limit)
-      values($1,$2,'test',$3,'v1',49000,$4,'v1',$5,'ko',$6,'active',0,$7,$8)`, [sid, viewer.userId, plan, units, NOW, randomUUID(), new Date('2026-11-09T12:00:00Z'), plan === 'premium' ? premiumEditLimit : null]);
+    const amount = plan === 'starter' ? 4900 : plan === 'creator' ? 24900 : plan === 'ultra' ? 99000 : 49000;
+    const isEditPlan = plan === 'pro' || plan === 'ultra' || plan === 'premium';
+    await h.sql.query(`insert into creator_subscriptions(id,user_id,environment,plan_id,plan_version,amount_krw,monthly_units,consent_version,consent_at,locale,customer_key,status,current_period_index,expires_at,premium_edit_limit,image_only_ack_at,image_only_ack_version)
+      values($1,$2,'test',$3,'creator-2026-12-07-v2',$4,$5,'v3',$6,'ko',$7,'active',0,$8,$9,$10,$11)`, [sid, viewer.userId, plan, amount, units, NOW, randomUUID(), new Date('2026-11-09T12:00:00Z'), isEditPlan ? premiumEditLimit : null, plan === 'starter' ? NOW : null, plan === 'starter' ? 'v3' : null]);
     await h.sql.query(`insert into creator_subscription_periods(id,subscription_id,period_index,environment,starts_at,ends_at,amount_krw,monthly_units,status,paid_at)
-      values($1,$2,0,'test',$3,$4,49000,$5,'paid',$3)`, [pid, sid, NOW, new Date('2026-11-09T12:00:00Z'), units]);
+      values($1,$2,0,'test',$3,$4,$5,$6,'paid',$3)`, [pid, sid, NOW, new Date('2026-11-09T12:00:00Z'), amount, units]);
     return { sid, pid };
   }
 
-  it('requires own-face consent, a matching paid environment and Premium for edits', async () => {
+  it('requires own-face consent, enforces Starter image-only gate, and admits images/edits accurately', async () => {
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), ownFaceConsent: false })).toMatchObject({ ok: false, code: 'consent_required' });
     expect(await createSubscriptionRenderJob(deps(), viewer, request())).toMatchObject({ ok: false, code: 'subscription_required' });
-    await paid('creator');
+
+    // Starter is strictly image-only: blocked from video with 0 credits deducted.
+    const { pid: starterPid } = await paid('starter', 430);
+    expect(await createSubscriptionRenderJob(deps(), viewer, request())).toMatchObject({ ok: false, code: 'video_plan_required' });
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [starterPid])).rows[0]).toEqual({ reserved_units: 0 });
+    expect((await h.sql.query('select * from creator_subscription_usage')).rows).toHaveLength(0);
+
+    // Starter succeeds on image templates and deducts exact credits (Nano Banana 2.1 single = 8 cr).
+    await h.sql.query("update prompt_items set engine='nano-banana-2.1',aspect_default='3:4',media='{}'::jsonb where slug='static-portrait-window-light'");
+    const imgCreated = await createSubscriptionRenderJob(deps(), viewer, { ...request(), templateSlug: 'static-portrait-window-light' });
+    expect(imgCreated.ok).toBe(true);
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [starterPid])).rows[0]).toEqual({ reserved_units: 8 });
+
+    // Multi-frame image set charges full set (5 shots = 40 cr) or partial selection (2 shots = 16 cr).
+    await h.sql.query(`update prompt_items set media='{"gallery":[{"src":"/1.jpg","mime":"image/jpeg"},{"src":"/2.jpg","mime":"image/jpeg"},{"src":"/3.jpg","mime":"image/jpeg"},{"src":"/4.jpg","mime":"image/jpeg"},{"src":"/5.jpg","mime":"image/jpeg"}]}'::jsonb where slug='static-portrait-window-light'`);
+    const partialImg = await createSubscriptionRenderJob(deps(), viewer, { ...request(), templateSlug: 'static-portrait-window-light', selectedFrames: [0, 3] });
+    expect(partialImg.ok).toBe(true);
+    if (partialImg.ok) {
+      const job = await loadRenderJob(h.sql, partialImg.id);
+      expect(job?.selectedFrames).toEqual([0, 3]);
+    }
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [starterPid])).rows[0]).toEqual({ reserved_units: 8 + 16 });
+
+    // Creator allows videos across 480p/720p/1080p, blocks edits (`premium_required`), and enforces environment match.
+    await h.sql.query("update creator_subscriptions set status='ended' where id in (select subscription_id from creator_subscription_periods where id=$1)", [starterPid]);
+    await paid('creator', 2180);
     expect(await createSubscriptionRenderJob({ ...deps(), environment: 'live' }, viewer, request())).toMatchObject({ ok: false, code: 'subscription_required' });
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), editText: '셔츠를 파란색으로' })).toMatchObject({ ok: false, code: 'premium_required' });
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), selfieId: randomUUID() })).toMatchObject({ ok: false, code: 'identity_required' });
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), photo: null })).toMatchObject({ ok: false, code: 'bad_photo' });
-    expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), templateSlug: 'static-portrait-window-light' })).toMatchObject({ ok: false, code: 'unsupported_template' });
-    expect((await h.sql.query('select * from creator_subscription_usage')).rows).toHaveLength(0);
+    await h.sql.query("update prompt_items set price_cents=0,price_krw=0 where slug='short-film-establishing-rooftop'");
+    expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), templateSlug: 'short-film-establishing-rooftop' })).toMatchObject({ ok: false, code: 'not_for_sale' });
+  });
+
+  it('works for Pro/Ultra without PREMIUM_EDITING_ENABLED and supports all 480p/720p/1080p credit tiers', async () => {
+    vi.stubEnv('PREMIUM_EDITING_ENABLED', 'off');
+    const { pid } = await paid('ultra', 8700, null);
+    const created480 = await createSubscriptionRenderJob(deps(), viewer, { ...request(), resolution: '480p', aspect: '16:9' });
+    expect(created480.ok).toBe(true);
+    if (!created480.ok) return;
+    expect(await loadRenderJob(h.sql, created480.id)).toMatchObject({ resolution: '480p', aspect: '16:9' });
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 154 });
   });
 
   it('reserves the server quote once, rejects changed replay and immutable-field overrides', async () => {
@@ -76,23 +117,22 @@ describe('subscription render authorization and private preparation', () => {
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), prompt: 'swap face' } as never)).toMatchObject({ ok: false, code: 'bad_request' });
     const job = await loadRenderJob(h.sql, created.id);
     expect(job).toMatchObject({ userId: viewer.userId, engine: 'seedance-2.5', aspect: '9:16', resolution: '720p' });
-    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 100 });
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 345 });
     expect((await h.sql.query('select * from creator_subscription_usage')).rows).toHaveLength(1);
   });
 
-  it('takes more of the month for 1080p than 720p, and only where the template sells 1080p', async () => {
+  it('deducts exact unified credits across 480p Draft, 720p Standard, and 1080p Master and refuses unsupported resolution', async () => {
     const { pid } = await paid();
-    // 1080p is not sold on this template yet: refused, never quietly rendered at 720p.
-    await h.sql.query("update prompt_items set price_1080_cents=0,price_1080_krw=0 where slug='neon-alley-dolly'");
-    expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), resolution: '1080p' })).toMatchObject({ ok: false, code: 'unsupported_template' });
-    expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), resolution: '480p' })).toMatchObject({ ok: false, code: 'bad_request' });
-    await h.sql.query("update prompt_items set price_1080_cents=1150,price_1080_krw=15900 where slug='neon-alley-dolly'");
+    // Invalid resolution strings fail validation; 480p and 1080p both run regardless of legacy price_1080_krw.
+    expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), resolution: '360p' })).toMatchObject({ ok: false, code: 'bad_request' });
+    const draft = await createSubscriptionRenderJob(deps(), viewer, { ...request(), resolution: '480p' });
+    expect(draft.ok).toBe(true);
     const input = { ...request(), resolution: '1080p' };
     const created = await createSubscriptionRenderJob(deps(), viewer, input);
     expect(created.ok).toBe(true); if (!created.ok) return;
     expect(await loadRenderJob(h.sql, created.id)).toMatchObject({ resolution: '1080p' });
-    // 10 s 9:16: 720p is the 100-unit base film; 1080p is 2.46 times its provider cost.
-    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 247 });
+    // 10 s 9:16: 480p Draft = 154 cr, 1080p Master = 847 cr -> total 1,001 cr.
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 154 + 847 });
     // The same request id cannot come back asking for another resolution.
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...input, resolution: '720p' })).toMatchObject({ ok: false, code: 'conflict' });
     expect(await createSubscriptionRenderJob(deps(), viewer, input)).toEqual(created);
@@ -138,7 +178,7 @@ describe('subscription render authorization and private preparation', () => {
   });
 
   it('restores failed render allowance once while counting every dispatched edit against the paid promise', async () => {
-    const { pid } = await paid('premium', 1200, 1);
+    const { pid } = await paid('pro', 4300, 1);
     vi.stubEnv('PREMIUM_EDIT_REQUESTS_PER_PERIOD', '1000');
     const created = await createSubscriptionRenderJob(deps(), viewer, { ...request(), editText: '셔츠를 파란색으로' });
     expect(created.ok).toBe(true); if (!created.ok) return;
@@ -166,7 +206,7 @@ describe('subscription render authorization and private preparation', () => {
   });
 
   it('counts an unknown dispatched edit, releases its stale render once and deletes only expired private references', async () => {
-    const { pid } = await paid('premium', 1200, 1);
+    const { pid } = await paid('pro', 4300, 1);
     const stalled = await createSubscriptionRenderJob(deps(), viewer, { ...request(), editText: '셔츠를 파란색으로' });
     expect(stalled.ok).toBe(true);
     if (!stalled.ok) return;

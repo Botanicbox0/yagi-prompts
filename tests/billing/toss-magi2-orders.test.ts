@@ -43,6 +43,7 @@ describe('a MAGI-2 template at checkout while the order switch is off', () => {
   let gateway: ReturnType<typeof createFakeTossGateway>;
   beforeEach(async () => {
     gate.open = true;
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
     h = await promptHarness();
     gateway = createFakeTossGateway();
     // A MAGI-2 row as the admin form saves it: one 1080p price in price_krw, no second 1080p price.
@@ -105,16 +106,27 @@ describe('a MAGI-2 template at checkout while the order switch is off', () => {
     expect(gateway.confirmCalls).toBe(0);
   });
 
-  it('prices nothing on the store-credit and subscription paths either (the helpers they call)', async () => {
+  it('respects the MAGI-2 order switch across store-credit and subscription paths (only 1080p when open)', async () => {
     ordersSwitch(false);
     const row = (await loadPromptBySlug(h.sql, FILM))!;
     expect(row.engine).toBe('magi-2');
     // lib/renders/service.ts createStoreIapRenderJob: renderableResolution → selectiveOrderKrw → not_for_sale on null.
     for (const resolution of ['1080p', '720p', null] as const) expect(selectiveOrderKrw(row, null, null, resolution).amountKrw).toBeNull();
-    // The monthly-subscription path admits Seedance 2.5 templates only; a MAGI-2 row is never eligible.
+    // Disabled MAGI-2 engine admits nothing on the subscription path.
     expect(subscriptionTemplateEligibility(row)).toBeNull();
     expect(subscriptionTemplateEligibility(row, '1080p')).toBeNull();
+    // Once opened, MAGI-2 admits 1080p at its unified credit price (126 cr), never 720p/480p.
     ordersSwitch(true);
-    expect(subscriptionTemplateEligibility(row, '1080p')).toBeNull();
+    expect(subscriptionTemplateEligibility(row, '1080p')).toEqual({
+      // The quote now also says what it was priced on: the row (no recipe), at this provider cost.
+      quote: { credits: 126, units: 126, providerUsd: 0.84, basis: 'template' },
+      resolution: '1080p',
+      supportsEditing: false,
+      scopes: [],
+      selectedFrames: null,
+      requiresVideo: true,
+    });
+    expect(subscriptionTemplateEligibility(row, '720p')).toBeNull();
+    expect(subscriptionTemplateEligibility(row, '480p')).toBeNull();
   });
 });

@@ -320,9 +320,9 @@ async function sweepMonthlyLegal(): Promise<void> {
       expectPresent(`${locale} ${doc}: launch notice is server-rendered`, page.body, locale === 'ko' ? '월 구독은 현재 준비 중' : 'Monthly subscriptions are being prepared');
       expectPresent(`${locale} ${doc}: monthly content is server-rendered`, page.body, locale === 'ko' ? '월 구독' : 'Monthly subscription');
       if (doc === 'refund') {
-        expectPresent(`${locale}: unused current-period refund`, page.body, locale === 'ko' ? '현재 결제 기간의 제작량을 사용하지 않았고' : 'none of its video-making capacity has been used');
-        expectPresent(`${locale}: failed creation restores capacity`, page.body, locale === 'ko' ? '해당 작업에 사용한 제작량' : 'unused capacity for that job');
-        expectPresent(`${locale}: one-time refunds retain separate scope`, page.body, locale === 'ko' ? '템플릿 단건 구매의 환불' : 'One-time template purchase refunds');
+        expectPresent(`${locale}: unused current-period refund`, page.body, locale === 'ko' ? '현재 결제 기간의 크레딧을 사용하지 않았고' : 'none of its credits have been used');
+        expectPresent(`${locale}: failed creation restores credits`, page.body, locale === 'ko' ? '해당 작업에 사용된 크레딧' : 'credits reserved for that job');
+        expectPresent(`${locale}: brand campaign refunds retain separate scope`, page.body, locale === 'ko' ? '브랜드 캠페인 서비스 대금' : 'Brand campaign service payments');
       }
     }
     const privacy = await get(`/${locale}/legal/privacy`);
@@ -1707,23 +1707,37 @@ async function sweepCastCategories(): Promise<void> {
 }
 
 async function sweepPricingTemplates(): Promise<void> {
-  console.log('\n/en/pricing + /ko/pricing — monthly plan comparison, anonymous');
+  console.log('\n/en/pricing + /ko/pricing — 4-tier unified credit plan comparison, anonymous');
   for (const locale of ['en', 'ko']) {
     const page = await get(`/${locale}/pricing`);
     expectEqual(`/${locale}/pricing renders 200`, page.status, 200);
     expectPresent('…with the upcoming monthly plan', page.body, 'data-pricing-subscription="preparing"');
-    // §15.3-3: what is sold comes first — single films over the monthly teaser while monthly is preparing.
-    expectPresent('…single films first', page.body, 'data-pricing-order="single-first"');
+    expectPresent('…monthly plans first (single purchases retired)', page.body, 'data-pricing-order="monthly-first"');
+    expectAbsent('…no single-purchase block while retired', page.body, 'data-pricing-films');
     expectAbsent('…no engine name on the price page', page.body, 'Seedance');
     expectAbsent('…no engine label either', page.body, 'SEEDANCE');
+    expectAbsent('…no ModelArk engine label', page.body, 'ModelArk');
+    expectAbsent('…no Sunra engine label', page.body, 'Sunra');
+    expectAbsent('…no Nano Banana engine label', page.body, 'Nano Banana');
+    expectAbsent('…no Seedream engine label', page.body, 'Seedream');
+    expectPresent('…with its Starter monthly won price', page.body, '4,900');
     expectPresent('…with its Creator monthly won price', page.body, '24,900');
-    expectPresent('…with its Premium monthly won price', page.body, '49,000');
+    expectPresent('…with its Pro monthly won price', page.body, '49,000');
+    expectPresent('…with its Ultra monthly won price', page.body, '99,000');
     expectPresent('…with prompt editing honestly marked as planned', page.body, 'data-prompt-editing="planned"');
     expectPresent('…with a usage preview', page.body, 'data-subscription-preview');
     expectPresent('…with enrollment explicitly closed', page.body, 'data-subscription-unavailable');
     expectAbsent('…without a subscription checkout endpoint', page.body, '/api/billing/subscription');
+    expectPresent('…with Starter output counts', page.body, 'data-plan-film-count="starter"');
+    expectPresent('…with Starter credit count', page.body, 'data-plan-credit-count="starter"');
+    // Starter is image only and makes no video: said on its card and in the per-plan feature rows.
+    expectPresent('…with "image only, no video" on the Starter card', page.body, 'data-starter-image-only="card"');
+    expectPresent('…with "image only, no video" in the feature rows', page.body, 'data-starter-image-only="features"');
+    expectPresent('…with the fixed Starter wording', page.body, locale === 'ko' ? '이미지 전용 · 영상 생성 불가' : 'mage only · no video generation');
+    expectPresent('…with video named by plan, not as common to all', page.body, 'data-plan-feature="video-plans"');
     expectPresent('…with Creator output counts', page.body, 'data-plan-film-count="creator"');
-    expectPresent('…with Premium output counts', page.body, 'data-plan-film-count="premium"');
+    expectPresent('…with Pro output counts', page.body, 'data-plan-film-count="pro"');
+    expectPresent('…with Ultra output counts', page.body, 'data-plan-film-count="ultra"');
     expectPresent('…with pricing-specific FAQs', page.body, 'data-faq-catalog="pricing"');
     expectPresent('…with the front-facing photo guide', page.body, 'data-pricing-photo-guide');
     expectAbsent('…without a template price table', page.body, 'data-pricing-table');

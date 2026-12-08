@@ -125,6 +125,7 @@ async function fulfil(orderId: string) {
 
 beforeEach(async () => {
   gate.mode = 'on';
+  vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
   vi.stubEnv('TOSS_CLIENT_KEY', '');
   vi.stubEnv('TOSS_SECRET_KEY', '');
   vi.stubEnv('TWINGS_COUPLE_TEMPLATES', 'on');

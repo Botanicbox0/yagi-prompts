@@ -19,8 +19,10 @@ export async function GET() {
           status: 'open',
           version: availability.version,
           plans: {
+            starter: { status: 'open' },
             creator: { status: 'open' },
-            premium: { status: premiumOpen ? 'open' : 'preparing' },
+            pro: { status: 'open' },
+            ultra: { status: 'open' },
           },
           editing: premiumOpen ? 'open' : 'preparing',
           ...(premiumOpen ? { premiumEditRequestsPerPeriod: deps.premiumEditLimit } : {}),

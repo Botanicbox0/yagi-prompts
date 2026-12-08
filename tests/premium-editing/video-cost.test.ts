@@ -20,10 +20,15 @@ describe('video cost telemetry', () => {
     expect(output.output).toMatchObject({ completionTokens: null, costSource: 'estimate' });
     expect(output.output.costUsd).toBe(quoteArkVideo({ model: 'seedance-2.5', seconds: 10, resolution: '720p', aspect: '4:3' })!.providerUsd);
   });
-  it('keeps legacy 480p polling functional without inventing an unverified tariff', async () => {
-    const output = await pollVideoRender({ taskId: 'task', model: 'seedance-2.0-mini', seconds: 10, resolution: '480p', aspect: '4:3' }, deps(123456));
-    if (output.status !== 'succeeded') throw Error('missing output');
-    expect(output.output).toMatchObject({ completionTokens: 123456, costUsd: null });
-    expect(output.output.costSource).toBeUndefined();
+  it('books verified 480p tariffs on BytePlus ModelArk models instead of dropping telemetry', async () => {
+    const miniOutput = await pollVideoRender({ taskId: 'task', model: 'seedance-2.0-mini', seconds: 10, resolution: '480p', aspect: '4:3' }, deps(123456));
+    if (miniOutput.status !== 'succeeded') throw Error('missing output');
+    expect(miniOutput.output).toMatchObject({ completionTokens: 123456, costSource: 'provider_usage' });
+    expect(miniOutput.output.costUsd).toBeCloseTo((123456 * 3.5) / 1_000_000, 10);
+
+    const seedance25Output = await pollVideoRender({ taskId: 'task', model: 'seedance-2.5', seconds: 10, resolution: '480p', aspect: '9:16' }, deps(123456));
+    if (seedance25Output.status !== 'succeeded') throw Error('missing output');
+    expect(seedance25Output.output).toMatchObject({ completionTokens: 123456, costSource: 'provider_usage' });
+    expect(seedance25Output.output.costUsd).toBeCloseTo((123456 * 10.7) / 1_000_000, 10);
   });
 });

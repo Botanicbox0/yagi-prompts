@@ -1,14 +1,97 @@
-import type { SubscriptionPlanId } from './types';
+import type { StoredSubscriptionPlanId, SubscriptionPlanId } from './types';
 
-/** Approved contract values. Cost-model changes must never change an existing charge. */
-export const SUBSCRIPTION_PLAN_VERSION = 'creator-2026-10-09-v1';
-export const SUBSCRIPTION_PLANS = {
-  creator: { amountKrw: 24900, monthlyUnits: 604, name: 'TWINGS Creator' },
-  premium: { amountKrw: 49000, monthlyUnits: 1200, name: 'TWINGS Premium' },
+/** Approved 4-tier unified-credit contract values (2026-12-07). Existing charges keep their stored amount/credits. */
+export const SUBSCRIPTION_PLAN_VERSION = 'creator-2026-12-07-v2';
+
+export const SUBSCRIPTION_PLAN_IDS = ['starter', 'creator', 'pro', 'ultra'] as const;
+
+/**
+ * The one table of plan money. `amountKrw` is the web price (card, VAT included) and is the contract value
+ * `SUBSCRIPTION_PLAN_VERSION` names. The app-store prices give the SAME credits through a store that keeps
+ * 15% (Small Business Program): `appStoreAmountKrw` is the Korean storefront price (VAT included) and
+ * `appStoreAmountUsd` the tax-exclusive price of a USD storefront, each chosen so the margin left after the
+ * store's fee stays in the 5~8% band (tests/twings/app-store-pricing.test.ts recomputes it; lib/twings/
+ * subscription-plan.ts `appStoreEconomics`). Whether each is a price point the store offers is confirmed
+ * in the store's console before a product is created. Nothing else may restate these numbers.
+ */
+export const SUBSCRIPTION_PLANS: Record<
+  SubscriptionPlanId,
+  {
+    amountKrw: number;
+    appStoreAmountKrw: number;
+    appStoreAmountUsd: number;
+    /** The auto-renewable product of this plan in the store's subscription group. */
+    appStoreProductId: `app.twings.sub.${SubscriptionPlanId}.monthly`;
+    monthlyUnits: number;
+    allowsVideo: boolean;
+    allowsPromptEditing: boolean;
+    name: string;
+  }
+> = {
+  starter: {
+    amountKrw: 4900,
+    appStoreAmountKrw: 5700,
+    appStoreAmountUsd: 3.69,
+    appStoreProductId: 'app.twings.sub.starter.monthly',
+    monthlyUnits: 430,
+    allowsVideo: false,
+    allowsPromptEditing: false,
+    name: 'TWINGS Starter',
+  },
+  creator: {
+    amountKrw: 24900,
+    appStoreAmountKrw: 29000,
+    appStoreAmountUsd: 18.99,
+    appStoreProductId: 'app.twings.sub.creator.monthly',
+    monthlyUnits: 2180,
+    allowsVideo: true,
+    allowsPromptEditing: false,
+    name: 'TWINGS Creator',
+  },
+  pro: {
+    amountKrw: 49000,
+    appStoreAmountKrw: 57000,
+    appStoreAmountUsd: 36.99,
+    appStoreProductId: 'app.twings.sub.pro.monthly',
+    monthlyUnits: 4300,
+    allowsVideo: true,
+    allowsPromptEditing: true,
+    name: 'TWINGS Pro',
+  },
+  ultra: {
+    amountKrw: 99000,
+    appStoreAmountKrw: 115000,
+    appStoreAmountUsd: 74.99,
+    appStoreProductId: 'app.twings.sub.ultra.monthly',
+    monthlyUnits: 8700,
+    allowsVideo: true,
+    allowsPromptEditing: true,
+    name: 'TWINGS Ultra',
+  },
 } as const;
+
 export function isSubscriptionPlan(value: unknown): value is SubscriptionPlanId {
-  return value === 'creator' || value === 'premium';
+  return value === 'starter' || value === 'creator' || value === 'pro' || value === 'ultra';
 }
+
+export function normalizeSubscriptionPlanId(value: StoredSubscriptionPlanId): SubscriptionPlanId {
+  return value === 'premium' ? 'pro' : value;
+}
+
+export function planAllowsVideo(planId: StoredSubscriptionPlanId): boolean {
+  return planId !== 'starter';
+}
+
+export function isEditEligiblePlan(planId: StoredSubscriptionPlanId): boolean {
+  return planId === 'pro' || planId === 'ultra' || planId === 'premium';
+}
+
+/** Plans below `from`, lowest first (client-safe). */
+export function downgradeTargets(from: SubscriptionPlanId): SubscriptionPlanId[] {
+  const rank = SUBSCRIPTION_PLAN_IDS.indexOf(from);
+  return SUBSCRIPTION_PLAN_IDS.filter((_, index) => index < rank);
+}
+
 /** Korean calendar months, always derived from the ORIGINAL anchor (including time of day). */
 export function billingBoundary(anchor: Date, months: number): Date {
   if (!Number.isInteger(months) || months < 0 || !Number.isFinite(anchor.getTime())) throw new Error('Invalid billing anchor');
@@ -18,6 +101,7 @@ export function billingBoundary(anchor: Date, months: number): Date {
   return new Date(Date.UTC(korean.getUTCFullYear(), month, Math.min(korean.getUTCDate(), lastDay),
     korean.getUTCHours(), korean.getUTCMinutes(), korean.getUTCSeconds(), korean.getUTCMilliseconds()) - 9 * 3600_000);
 }
+
 export function currentBillingIndex(anchor: Date, now: Date): number {
   const a = new Date(anchor.getTime() + 9 * 3600_000);
   const n = new Date(now.getTime() + 9 * 3600_000);

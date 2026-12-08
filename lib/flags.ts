@@ -679,3 +679,14 @@ export function staffSunraTestOpen(
 ): boolean {
   return env.TWINGS_STAFF_SUNRA_TEST?.trim().toLowerCase() !== 'off';
 }
+
+/**
+ * Founder decision (2026-12-07): personal TWINGS retires standalone one-time creation in favor of
+ * 4-tier monthly unified-credit subscriptions (`starter`, `creator`, `pro`, `ultra`). Default OFF;
+ * only `TWINGS_SINGLE_PURCHASE=on` restores legacy one-time storefront ordering.
+ */
+export function singlePurchaseOpen(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.TWINGS_SINGLE_PURCHASE === 'on';
+}

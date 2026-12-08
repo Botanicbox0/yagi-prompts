@@ -1,5 +1,6 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
-import type { BillingEnvironment, SubscriptionRow, PeriodRow, SubscriptionSummary } from './types';
+import { normalizeSubscriptionPlanId, planAllowsVideo } from './plans';
+import type { BillingEnvironment, SubscriptionProvider, SubscriptionRow, PeriodRow, SubscriptionSummary } from './types';
 
 export const SUBSCRIPTION_SCHEMA_VERSION = '0042-0127-v1';
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +49,60 @@ export async function subscriptionSchemaReady(sql: SqlRunner): Promise<boolean> 
     throw err;
   }
 }
+const PRIVATE_TABLE_POSTURE = `bool_and(c.relrowsecurity and c.relforcerowsecurity)
+      and bool_and(not has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE')
+        and not has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE')
+        and not has_any_column_privilege('anon',c.oid,'SELECT,INSERT,UPDATE')
+        and not has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE')
+        and not exists(select 1 from pg_policy policy where policy.polrelid=c.oid)
+        and has_table_privilege('service_role',c.oid,'SELECT')
+        and has_table_privilege('service_role',c.oid,'INSERT')
+        and has_table_privilege('service_role',c.oid,'UPDATE'))`;
+/** Asks the catalog, so a database before a migration answers `false` instead of failing a statement. */
+export async function subscriptionColumnsExist(sql: SqlRunner, table: string, ...columns: string[]): Promise<boolean> {
+  const { rows } = await sql.query<{ n: number }>(`select count(*)::int as n from information_schema.columns
+    where table_schema='public' and table_name=$1 and column_name=any($2::text[])`, [table, columns]);
+  return rows[0]?.n === columns.length;
+}
+async function privateTablesReady(sql: SqlRunner, tables: string[]): Promise<boolean> {
+  const { rows } = await sql.query<{ ready: boolean }>(`select count(*)=$2::int and ${PRIVATE_TABLE_POSTURE} as ready
+    from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='public' and c.relname=any($1::text[])`, [tables, tables.length]);
+  return rows[0]?.ready === true;
+}
+/**
+ * 0227/0228 — the paid plan upgrade's ledger. Separate from `subscriptionSchemaReady` (whose four-table
+ * check is untouched), so a deployment ahead of the migration keeps the upgrade closed (`unavailable`)
+ * and everything else as it was.
+ */
+export async function planChangeSchemaReady(sql: SqlRunner): Promise<boolean> {
+  try {
+    if (!await subscriptionTablesExist(sql, 'creator_subscriptions', 'creator_subscription_periods', 'creator_subscription_plan_changes')) return false;
+    if (!await subscriptionColumnsExist(sql, 'creator_subscriptions', 'provider', 'image_only_ack_at', 'image_only_ack_version', 'anchor_period_index', 'scheduled_plan_id', 'scheduled_plan_at', 'scheduled_image_only_ack_at', 'scheduled_image_only_ack_version')) return false;
+    if (!await subscriptionColumnsExist(sql, 'creator_subscription_periods', 'plan_change_id')) return false;
+    if (!await subscriptionColumnsExist(sql, 'creator_subscription_plan_changes', 'request_id', 'units_delta', 'new_monthly_units', 'lease_until', 'payment_key', 'prorated_credit_krw', 'remaining_days', 'total_days', 'new_period_starts_at', 'new_period_ends_at')) return false;
+    return await privateTablesReady(sql, ['creator_subscription_plan_changes']);
+  } catch (err) {
+    if (isSubscriptionSchemaError(err)) return false;
+    throw err;
+  }
+}
+/** 0227/0228 — the App Store subscription ledger: the provider columns and the two store tables, server only. */
+export async function storeSubscriptionSchemaReady(sql: SqlRunner): Promise<boolean> {
+  try {
+    if (!await subscriptionTablesExist(sql, 'creator_subscriptions', 'creator_subscription_periods', 'store_subscription_transactions', 'store_server_notifications')) return false;
+    if (!await subscriptionColumnsExist(sql, 'creator_subscriptions', 'provider', 'store_original_transaction_id', 'store_product_id', 'store_auto_renew', 'store_status_signed_at')) return false;
+    if (!await subscriptionColumnsExist(sql, 'creator_subscription_periods', 'store_transaction_id')) return false;
+    return await privateTablesReady(sql, ['store_subscription_transactions', 'store_server_notifications']);
+  } catch (err) {
+    if (isSubscriptionSchemaError(err)) return false;
+    throw err;
+  }
+}
+/** A row read before 0227 has no `provider`: it was paid by card. */
+export function subscriptionProvider(s: Pick<SubscriptionRow, 'provider'>): SubscriptionProvider {
+  return s.provider ?? 'toss';
+}
 export async function getSubscriptionSummary(sql: SqlRunner, userId: string,
   options: { environment?: BillingEnvironment; now?: Date; subscriptionId?: string } = {}): Promise<SubscriptionSummary | null> {
   if (!UUID.test(userId) || (options.subscriptionId !== undefined && !UUID.test(options.subscriptionId))) return null;
@@ -61,12 +116,42 @@ export async function getSubscriptionSummary(sql: SqlRunner, userId: string,
   const p = (await sql.query<PeriodRow>('select * from creator_subscription_periods where subscription_id=$1 and period_index=$2', [s.id, s.current_period_index])).rows[0];
   const now = options.now ?? new Date();
   const hasAccess = ['active','past_due'].includes(s.status) && p?.status === 'paid' && new Date(p.starts_at) <= now && new Date(p.ends_at) > now;
-  const used = p ? (p.reserved_units + p.consumed_units) / p.monthly_units * 100 : 0;
-  return { id: s.id, planId: s.plan_id, status: s.status, environment: s.environment, cancelAtPeriodEnd: s.cancel_at_period_end,
-    periodStart: iso(p?.starts_at ?? null), periodEnd: iso(p?.ends_at ?? null),
-    nextBillingAt: s.cancel_at_period_end ? null : iso(s.next_billing_at),
-    remainingPercent: hasAccess ? Math.max(0, 100 - used) : 0, usedPercent: used, hasAccess: !!hasAccess };
+  const monthlyCredits = p ? p.monthly_units : s.monthly_units;
+  const usedCredits = p ? p.reserved_units + p.consumed_units : 0;
+  const used = monthlyCredits > 0 ? usedCredits / monthlyCredits * 100 : 0;
+  const provider = subscriptionProvider(s);
+  // The App Store renews at the end of the period it sold; a card row keeps its own next payment date.
+  const nextBillingAt = provider === 'apple'
+    ? (s.store_auto_renew && ['active','past_due'].includes(s.status) ? iso(p?.ends_at ?? null) : null)
+    : iso(s.next_billing_at);
+  return {
+    id: s.id,
+    planId: normalizeSubscriptionPlanId(s.plan_id),
+    status: s.status,
+    environment: s.environment,
+    cancelAtPeriodEnd: s.cancel_at_period_end,
+    periodStart: iso(p?.starts_at ?? null),
+    periodEnd: iso(p?.ends_at ?? null),
+    nextBillingAt: s.cancel_at_period_end ? null : nextBillingAt,
+    remainingPercent: hasAccess ? Math.max(0, 100 - used) : 0,
+    usedPercent: used,
+    hasAccess: !!hasAccess,
+    monthlyCredits,
+    remainingCredits: hasAccess ? Math.max(0, monthlyCredits - usedCredits) : 0,
+    usedCredits,
+    allowsVideo: planAllowsVideo(s.plan_id),
+    scheduledPlanId: s.scheduled_plan_id ? normalizeSubscriptionPlanId(s.scheduled_plan_id) : null,
+    scheduledPlanAt: iso(s.scheduled_plan_at ?? null),
+    provider,
+  };
 }
+/** Whether the plan-change ledger exists at all (0227). Code that only reads it asks this first, so a
+ * database before the migration answers "no upgrades" instead of failing a statement. */
+export async function planChangeTablePresent(sql: SqlRunner): Promise<boolean> {
+  return subscriptionTablesExist(sql, 'creator_subscription_plan_changes');
+}
+/** SQL: "this row is paid by card". Reads through `to_jsonb`, so it also parses before 0227 added the column. */
+export const TOSS_ROW = (alias: string) => `coalesce(to_jsonb(${alias})->>'provider','toss')='toss'`;
 
 /** Display estimate against this member's stored contract, never today's pricing-model capacity. */
 export async function getSubscriptionUsePercent(sql: SqlRunner, userId: string, environment: BillingEnvironment, units: number): Promise<number | null> {

@@ -132,7 +132,17 @@ describe('creator subscription readiness probes', () => {
     it.each([
       ['on', { ...PREPARING_SUBSCRIPTION_AVAILABILITY, premiumEditRequestsPerPeriod: null }],
       [undefined, { ...PREPARING_SUBSCRIPTION_AVAILABILITY, premiumEditRequestsPerPeriod: null }],
-      ['paused', { ...PREPARING_SUBSCRIPTION_AVAILABILITY, status: 'paused', plans: { creator: { status: 'paused' }, premium: { status: 'paused' } }, premiumEditRequestsPerPeriod: null }],
+      ['paused', {
+        ...PREPARING_SUBSCRIPTION_AVAILABILITY,
+        status: 'paused',
+        plans: {
+          starter: { status: 'paused' },
+          creator: { status: 'paused' },
+          pro: { status: 'paused' },
+          ultra: { status: 'paused' },
+        },
+        premiumEditRequestsPerPeriod: null,
+      }],
     ])('availability with CREATOR_SUBSCRIPTION_PUBLIC=%s keeps its answer, with no failing statement', async (requested, expected) => {
       const { pool, seen, sql } = poolOver(db);
       expect(await getCreatorSubscriptionAvailability(sql, { ...PROD_ENV, CREATOR_SUBSCRIPTION_PUBLIC: requested })).toEqual(expected);
@@ -303,7 +313,17 @@ describe('creator subscription readiness probes', () => {
     ];
     const OUTAGE: SqlRunner = { query: () => Promise.reject(new Error(QUEUE_TIMEOUT)), transaction: () => Promise.reject(new Error('unused')) };
     const TABLES_MISSING = { ...PREPARING_SUBSCRIPTION_AVAILABILITY, premiumEditRequestsPerPeriod: null };
-    const OPEN = { ...TABLES_MISSING, status: 'open', plans: { creator: { status: 'open' }, premium: { status: 'open' } }, editing: 'open' };
+    const OPEN = {
+      ...TABLES_MISSING,
+      status: 'open',
+      plans: {
+        starter: { status: 'open' },
+        creator: { status: 'open' },
+        pro: { status: 'open' },
+        ultra: { status: 'open' },
+      },
+      editing: 'open',
+    };
 
     /** A render in progress: only there does unstable_cache serve a stale entry instead of asking again. */
     async function inRender<T>(isRevalidate: boolean, read: () => Promise<T>): Promise<T> {

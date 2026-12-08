@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import type { PublicSubscriptionAvailability } from '@/components/twings/subscription-availability';
@@ -24,6 +24,7 @@ vi.mock('@/lib/flags', () => ({
   get RENDER_PIPELINE_PUBLIC() { return state.mode === 'on'; },
   personalEditSheetOpen: () => false,
   templateLookOpen: () => false,
+  singlePurchaseOpen: (env: Record<string, string | undefined> = process.env) => env.TWINGS_SINGLE_PURCHASE === 'on',
 }));
 vi.mock('@/lib/creator-subscriptions/cached-availability', () => ({ cachedSubscriptionAvailability: vi.fn(async () => state.availability) }));
 vi.mock('@/lib/prompts/public-catalog', () => ({ getPromptCatalog: async () => ({ video: [film], image: [] }) }));
@@ -54,13 +55,39 @@ async function pages(locale: 'ko' | 'en') {
 
 beforeEach(() => {
   state.mode = 'off';
-  state.availability = { status: 'preparing', version: 'verified', plans: { creator: { status: 'preparing' }, premium: { status: 'preparing' } }, editing: 'preparing', premiumEditRequestsPerPeriod: null };
+  state.availability = {
+    status: 'preparing',
+    version: 'verified',
+    plans: {
+      starter: { status: 'preparing' },
+      creator: { status: 'preparing' },
+      pro: { status: 'preparing' },
+      ultra: { status: 'preparing' },
+    },
+    editing: 'preparing',
+    premiumEditRequestsPerPeriod: null,
+  };
+  vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('the template page as a decision screen', () => {
-  it('goes back to credits and "subscribe" with no won price once subscriptions open', async () => {
+  it('goes back to credits and "subscribe" with no won price once subscriptions open and single purchases are retired', async () => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', undefined);
     state.mode = 'review';
-    state.availability = { ...state.availability, status: 'open', plans: { creator: { status: 'open' }, premium: { status: 'open' } } };
+    state.availability = {
+      ...state.availability,
+      status: 'open',
+      plans: {
+        starter: { status: 'open' },
+        creator: { status: 'open' },
+        pro: { status: 'open' },
+        ultra: { status: 'open' },
+      },
+    };
     const dict = getDictionary('ko');
     const html = renderToStaticMarkup(await TemplatePage({ params: Promise.resolve({ locale: 'ko', slug: film.slug }) }));
     expect(html).not.toContain('data-template-price');
@@ -198,12 +225,23 @@ describe('one sale-state source: storefrontOpen() decides all three sentences', 
       expect(open.indexOf('data-pricing-films')).toBeGreaterThan(-1);
       expect(open.indexOf('data-pricing-films')).toBeLessThan(open.indexOf('data-subscription-preview'));
       expect(open).toContain('data-pricing-order="single-first"');
-      // A monthly plan that is really open, with single films closed, leads instead.
+      // When single purchases are retired and a monthly plan is open, monthly leads with no single-film block.
+      vi.stubEnv('TWINGS_SINGLE_PURCHASE', undefined);
       state.mode = 'off';
-      state.availability = { ...state.availability, status: 'open', plans: { creator: { status: 'open' }, premium: { status: 'preparing' } } };
+      state.availability = {
+        ...state.availability,
+        status: 'open',
+        plans: {
+          starter: { status: 'open' },
+          creator: { status: 'open' },
+          pro: { status: 'open' },
+          ultra: { status: 'open' },
+        },
+      };
       const monthly = renderToStaticMarkup(await PricingPage({ params: Promise.resolve({ locale }) }));
       expect(monthly).toContain('data-pricing-order="monthly-first"');
-      expect(monthly.indexOf('data-subscription-preview')).toBeLessThan(monthly.indexOf('data-pricing-films'));
+      expect(monthly).not.toContain('data-pricing-films');
+      expect(monthly).toContain('data-subscription-preview');
     });
   }
 });

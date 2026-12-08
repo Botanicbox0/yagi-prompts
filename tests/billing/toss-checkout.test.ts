@@ -77,6 +77,7 @@ describe('Toss one-time checkout on the real database', () => {
   let gateway: ReturnType<typeof createFakeTossGateway>;
   beforeEach(async () => {
     gate.mode = 'on';
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
     h = await promptHarness();
     gateway = createFakeTossGateway();
   });

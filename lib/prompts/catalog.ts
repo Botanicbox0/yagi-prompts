@@ -13,6 +13,10 @@ import { loadPublicMakerRows } from '@/lib/makers/profile';
 import { makerAvatarSrc, makerCoverSrc } from '@/lib/makers/links';
 import type { MakerLink } from '@/lib/makers/fields';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
+import { parseRecipe } from '@/lib/recipes/schema';
+import { isForSale } from '@/lib/twings/products';
+import { engineOrdersOpen } from '@/lib/twings/resolution';
+import { subscriptionCreditQuote, subscriptionQuoteResolutions } from '@/lib/twings/subscription-credits';
 import { parseTemplateLocks, publicLocks, type PublicTemplateLocks } from '@/lib/template-director/locks';
 import type { PublicTemplateStyling } from '@/lib/template-director/styling';
 import { templateCardStyling } from '@/lib/template-director/compile-prompts';
@@ -132,6 +136,14 @@ export interface PromptCard {
    * the switch is off. Never in structured data.
    */
   look?: TemplateLook;
+  /**
+   * What one make costs a member, in credits — the same quote the ledger reserves
+   * (lib/twings/subscription-credits.ts), read with the template's recipe and fixed reference video, which this
+   * static card cannot otherwise know. `default` is the make at its default resolution (or the whole image set);
+   * `byResolution` lists a film's choices. Numbers only: never the recipe. Present ONLY on a card built by the
+   * catalogue loader for a template a plan can make; without it a page falls back to the row-only estimate.
+   */
+  subscriptionCredits?: { default: number; byResolution?: Record<string, number> };
 }
 
 export interface PromptTotals {
@@ -259,6 +271,8 @@ export function toPromptCard(
   makerHandles: ReadonlyMap<string, string> = new Map(),
   openRecipes: ReadonlySet<string> = new Set(),
   recipes: ReadonlyMap<string, unknown> = new Map(),
+  /** The catalogue loader's pricing inputs. Left out (a single row turned into a card elsewhere), the card carries no `subscriptionCredits`. */
+  pricing?: CardPricingInputs,
 ): PromptCard {
   const { poster, video, gallery } = shapePromptMedia(row.id, row.media, {
     publicUrl: options.publicUrl ?? publicContentUrl,
@@ -288,6 +302,7 @@ export function toPromptCard(
   // Only a template whose card offers the hair or makeup choice needs the numbers, and only when not every choice fits.
   const room = !editsClosed && styling?.styled.some((part) => part === 'hair' || part === 'makeup') ? templateEditRoom(lengthInput) : null;
   const editRoom = room && Object.values(room.own).reduce((sum, cost) => sum + (cost ?? 0), 0) > room.headroom ? room : null;
+  const subscriptionCredits = pricing ? cardSubscriptionCredits(row, pricing) : null;
   return {
     id: row.id,
     slug: row.slug,
@@ -323,7 +338,68 @@ export function toPromptCard(
     // The row carries `look` only while the switch is on (lib/prompts/repo.ts `columns()`); re-checked here so a card
     // built from a stale row never shows a style the switch hides.
     ...(row.look && templateLookOpen() ? { look: row.look } : {}),
+    ...(subscriptionCredits ? { subscriptionCredits } : {}),
   };
+}
+
+/** Every published template's raw recipe and the seconds of fixed reference video billed with its film. */
+export interface CardPricingInputs {
+  recipes: ReadonlyMap<string, unknown>;
+  referenceVideoSeconds: ReadonlyMap<string, number>;
+}
+
+/**
+ * The card's credits, from the one quote function the enqueue path reserves on. The recipe is read the way
+ * `loadTemplateRecipe` reads it: one that no longer parses counts as no recipe, exactly as the render pass treats it.
+ */
+function cardSubscriptionCredits(row: PromptRow, pricing: CardPricingInputs): PromptCard['subscriptionCredits'] | null {
+  if (row.audience === 'brand' || !isForSale(row) || !engineOrdersOpen(row)) return null;
+  const raw = pricing.recipes.get(row.id);
+  const checked = raw === null || raw === undefined ? null : parseRecipe(raw, { studio: true });
+  const recipe = checked?.ok ? checked.recipe : null;
+  const fixedReferenceVideoSeconds = recipe ? 0 : pricing.referenceVideoSeconds.get(row.id) ?? 0;
+  const base = subscriptionCreditQuote({ template: row, recipe, fixedReferenceVideoSeconds });
+  if (!base) return null;
+  const byResolution: Record<string, number> = {};
+  for (const resolution of subscriptionQuoteResolutions(row, recipe)) {
+    const quote = subscriptionCreditQuote({ template: row, recipe, resolution, fixedReferenceVideoSeconds });
+    if (quote) byResolution[resolution] = quote.credits;
+  }
+  return { default: base.credits, ...(Object.keys(byResolution).length > 0 ? { byResolution } : {}) };
+}
+
+/**
+ * The pricing inputs of every published public template, in two queries for the whole catalogue: the raw recipe
+ * (empty before 0059) and the fixed reference video seconds (empty before the reference tables). Only numbers
+ * derived from them reach a card.
+ */
+async function loadCardPricingInputs(sql: SqlRunner): Promise<CardPricingInputs> {
+  const recipes = new Map<string, unknown>();
+  if (await recipeSchemaReady(sql)) {
+    const { rows } = await sql.query<{ id: string; recipe: unknown }>(
+      `select p.id, to_jsonb(p.*)->'recipe' as recipe from prompt_items p
+        where p.status = 'published' and p.audience = 'public' and to_jsonb(p.*)->'recipe' is not null
+          and jsonb_typeof(to_jsonb(p.*)->'recipe') = 'object'`,
+    );
+    for (const row of rows) recipes.set(row.id, row.recipe);
+  }
+  const referenceVideoSeconds = new Map<string, number>();
+  // Asked of the catalog here rather than through lib/renders/studio-references.ts: this file is also read by
+  // browser components for its pure helpers, and the render modules are not part of that graph.
+  const { rows: referenceTables } = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.studio_reference_assets') is not null and to_regclass('public.prompt_item_references') is not null as ready`,
+  );
+  if (referenceTables[0]?.ready === true) {
+    // The same sum as `totalReferenceVideoSeconds(listPromptReferences(...))`: each clip's seconds rounded up.
+    const { rows } = await sql.query<{ prompt_id: string; seconds: number | string }>(
+      `select r.prompt_id, sum(ceil(a.duration_seconds))::int as seconds
+         from prompt_item_references r join studio_reference_assets a on a.id = r.asset_id
+        where a.archived_at is null and a.kind = 'video' and a.duration_seconds > 0
+        group by r.prompt_id`,
+    );
+    for (const row of rows) referenceVideoSeconds.set(row.prompt_id, Number(row.seconds));
+  }
+  return { recipes, referenceVideoSeconds };
 }
 
 /**
@@ -372,10 +448,11 @@ export async function loadPromptCatalog(
   const makerRows = await loadPublicMakerRows(sql);
   const openRecipes = await loadOpenRecipeIds(sql);
   const stylingRecipes = await loadStylingRecipes(sql);
+  const pricing = await loadCardPricingInputs(sql);
   const makerHandles = new Map(makerRows.map((maker) => [maker.userId, maker.handle]));
   const cards = rows
     .filter((row) => (row.cast !== 'couple' || options.coupleOpen === true) && (row.cast !== 'pet' || options.petOpen === true))
-    .map((row) => toPromptCard(row, options, makerHandles, openRecipes, stylingRecipes));
+    .map((row) => toPromptCard(row, options, makerHandles, openRecipes, stylingRecipes, pricing));
 
   // The two rails are by ORIGIN: a maker's template is a `source='yagi'` row too (0046).
   const yagi = cards.filter((card) => card.origin === 'studio');
@@ -443,15 +520,16 @@ export async function loadPromptCardsBySlugs(
   if (slugs.length === 0) return [];
   const rows = await loadPublishedPromptsBySlugs(sql, slugs);
   if (rows.length === 0) return [];
-  const [makerRows, openRecipes, stylingRecipes] = await Promise.all([
+  const [makerRows, openRecipes, stylingRecipes, pricing] = await Promise.all([
     loadPublicMakerRows(sql),
     loadOpenRecipeIds(sql),
     loadStylingRecipes(sql),
+    loadCardPricingInputs(sql),
   ]);
   const makerHandles = new Map(makerRows.map((maker) => [maker.userId, maker.handle]));
   return rows
     .filter((row) => (row.cast !== 'couple' || options.coupleOpen === true) && (row.cast !== 'pet' || options.petOpen === true))
-    .map((row) => toPromptCard(row, options, makerHandles, openRecipes, stylingRecipes));
+    .map((row) => toPromptCard(row, options, makerHandles, openRecipes, stylingRecipes, pricing));
 }
 
 /** Resolves all published public templates owned by `userId` (listed + unlisted) for the blog editor picker. */

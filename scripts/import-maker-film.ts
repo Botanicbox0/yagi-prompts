@@ -18,7 +18,7 @@ import {
   type MakerRecipeFilm,
 } from '@/lib/prompts/maker-film';
 import { MAKER_AV_FILE_MAX_BYTES, MAKER_FILE_MAX_BYTES } from '@/lib/recipes/assets';
-import { quoteRecipe } from '@/lib/recipes/pricing';
+import { quoteRecipe, quoteRecipeBase } from '@/lib/recipes/pricing';
 import { engineStepPrompt, recipeRuntimeSeconds } from '@/lib/recipes/schema';
 import { getRenderStore, resetRenderStore } from '@/lib/renders/store';
 import { RUNTIME_MODE_ENV } from '@/lib/runtime-mode';
@@ -105,7 +105,8 @@ async function runRecipeManifest(templatePath: string, rawJson: Record<string, u
   }
   const film: MakerRecipeFilm = built.film;
   const recipe = film.resolvedRecipe;
-  const q720 = quoteRecipe(recipe, film.royalty_krw, '720p');
+  // The base the template is sold on: 720p, or the engine's only resolution (a 1080p-only film has no 720p quote).
+  const q720 = quoteRecipeBase(recipe, film.royalty_krw);
   const q1080 = film.price_1080_krw !== undefined ? quoteRecipe(recipe, film.royalty_krw, '1080p') : null;
   const runtimeSec = recipeRuntimeSeconds(recipe);
 

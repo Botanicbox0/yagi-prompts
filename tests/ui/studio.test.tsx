@@ -351,3 +351,201 @@ describe('the make card on a template that declares its parts', () => {
     expect(html).not.toContain('data-style-option="hair');
   });
 });
+
+/**
+ * A member on the image-only plan opens a film template. The studio says so and offers the one way up that
+ * exists where they are: the web upgrade for a card subscriber, the in-app paywall for a store subscriber on
+ * iOS, and nothing at all in the Android app, where no plan is sold.
+ */
+describe('the image-only plan on a film template', () => {
+  const blocked = (provider: 'toss' | 'apple', storePlatform?: 'ios-store' | 'android-store', locale: 'en' | 'ko' = 'en') => {
+    const copy = getDictionary(locale).creatorSubscription;
+    return renderToStaticMarkup(
+      <TwingsStudio
+        styles={styles}
+        labels={labels}
+        initialStyleId="seoul-90s"
+        live={{ ...live, locale, subscription: { copy, editorCopy: getDictionary(locale).premiumEditor } }}
+        initialAccess={{ open: true, live: false, signedIn: true, subscriptionVideoBlocked: true,
+          subscription: { hasAccess: true, planId: 'starter', allowsVideo: false, remainingPercent: 100, status: 'active', provider } }}
+        {...(storePlatform ? { storePlatform } : {})}
+      />,
+    );
+  };
+
+  it('sends a card subscriber on the web straight to the upgrade to Creator', () => {
+    for (const locale of ['en', 'ko'] as const) {
+      const copy = getDictionary(locale).creatorSubscription;
+      const html = blocked('toss', undefined, locale);
+      expect(html).toContain('data-subscription-video-blocked');
+      expect(html).toContain('data-phase="video-plan-required"');
+      expect(html).toContain(copy.videoPlanRequiredTitle);
+      expect(html).toContain(copy.videoPlanRequiredBody);
+      expect(html).toContain('href="/billing/subscription/upgrade?to=creator"');
+      expect(html).toContain('data-video-plan-upgrade="creator"');
+      expect(html).toContain(copy.videoPlanUpgradeCta);
+      // Not the plan comparison any more: they already have a plan, and the next step is one tap away.
+      expect(html).not.toContain('/pricing#monthly');
+      expect(html).not.toContain('data-pay-cta');
+    }
+  });
+
+  it('on the web, a member whose plan the store sells is shown the plans, not a card upgrade they cannot use', () => {
+    const html = blocked('apple');
+    expect(html).toContain('data-subscription-video-blocked');
+    expect(html).toContain('href="/en/pricing#monthly"');
+    expect(html).toContain(dict.creatorSubscription.browsePlans);
+    expect(html).not.toContain('/billing/subscription/upgrade');
+    expect(html).not.toContain('data-video-plan-upgrade');
+  });
+
+  it('in the iOS app, a store subscriber goes to the in-app paywall and a card subscriber gets no button', () => {
+    const copy = dict.creatorSubscription;
+    const store = blocked('apple', 'ios-store');
+    expect(store).toContain(copy.videoPlanRequiredTitle);
+    expect(store).toContain(copy.videoPlanRequiredNative);
+    // The same address serves the in-app paywall to a store binary; no card checkout is behind it there.
+    expect(store).toContain('href="/billing/subscription/upgrade?to=creator"');
+    expect(store).toContain(copy.videoPlanUpgradeCta);
+    // The web's sentence about switching plans is not shown in the app.
+    expect(store).not.toContain(copy.videoPlanRequiredBody);
+    const card = blocked('toss', 'ios-store');
+    expect(card).toContain(copy.videoPlanRequiredTitle);
+    expect(card).not.toContain('data-make-cta="card"');
+    expect(card).not.toContain('/billing/subscription');
+    for (const html of [store, card]) expect(html).not.toContain('/pricing');
+  });
+
+  it('in the Android app: one plain sentence, and no way to a purchase anywhere', () => {
+    for (const provider of ['toss', 'apple'] as const) {
+      const html = blocked(provider, 'android-store');
+      expect(html).toContain('data-subscription-video-blocked');
+      expect(html).toContain(dict.creatorSubscription.videoPlanRequiredNative);
+      expect(html).not.toContain(dict.creatorSubscription.videoPlanRequiredTitle);
+      expect(html).not.toContain(dict.creatorSubscription.videoPlanRequiredBody);
+      for (const needle of ['data-make-cta="card"', '/billing/', '/pricing', 'href="http']) expect(html, needle).not.toContain(needle);
+    }
+  });
+});
+
+describe('subscribe-required and exhausted credits stay store-compliant across shells', () => {
+  const imageStyle: StudioStyle = { ...styles[0]!, id: 'window-portrait', title: 'Window portrait', runtime: '0', blurb: 'Portrait', videoSrc: null };
+
+  it('routes signed-in iOS non-subscribers on image templates directly to in-app billing, never /pricing, and renders no purchase CTA on Android', () => {
+    for (const locale of ['en', 'ko'] as const) {
+      const copy = getDictionary(locale).creatorSubscription;
+      const liveCopy = { ...live, locale, subscription: { copy, editorCopy: getDictionary(locale).premiumEditor } };
+      const ios = renderToStaticMarkup(
+        <TwingsStudio
+          styles={[imageStyle]}
+          labels={labels}
+          initialStyleId="window-portrait"
+          live={liveCopy}
+          initialAccess={{ open: true, live: false, signedIn: true, subscriptionOpen: true }}
+          storePlatform="ios-store"
+        />,
+      );
+      expect(ios).toContain('data-phase="subscribe-required"');
+      expect(ios).toContain(`href="/billing/subscription?locale=${locale}"`);
+      expect(ios).not.toContain('/pricing');
+
+      const android = renderToStaticMarkup(
+        <TwingsStudio
+          styles={[imageStyle]}
+          labels={labels}
+          initialStyleId="window-portrait"
+          live={liveCopy}
+          initialAccess={{ open: true, live: false, signedIn: true, subscriptionOpen: true }}
+          storePlatform="android-store"
+        />,
+      );
+      expect(android).toContain('data-phase="subscribe-required"');
+      expect(android).toContain(copy.studioSubscribeNative);
+      for (const needle of ['data-make-cta="card"', '/billing/', '/pricing']) expect(android, needle).not.toContain(needle);
+    }
+  });
+
+  it('routes exhausted credits safely per shell and provider without leaking /pricing into store binaries', () => {
+    const copy = getDictionary('ko').creatorSubscription;
+    const liveCopy = { ...live, locale: 'ko', subscription: { copy, editorCopy: getDictionary('ko').premiumEditor } };
+    const sub = (planId: 'starter' | 'creator' | 'ultra', provider: 'toss' | 'apple') => ({
+      hasAccess: true,
+      planId,
+      allowsVideo: planId !== 'starter',
+      monthlyCredits: planId === 'starter' ? 430 : planId === 'creator' ? 2180 : 8700,
+      remainingCredits: 10,
+      remainingPercent: 1,
+      status: 'active',
+      provider,
+    });
+
+    const webStarter = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[imageStyle]}
+        labels={labels}
+        initialStyleId="window-portrait"
+        live={liveCopy}
+        initialAccess={{ open: true, live: true, signedIn: true, subscriptionEligible: true, subscriptionCreditsRequired: 40, subscription: sub('starter', 'toss') }}
+      />,
+    );
+    expect(webStarter).toContain('data-subscription-credits-exhausted');
+    expect(webStarter).toContain('href="/billing/subscription/upgrade?to=creator"');
+    expect(webStarter).toContain(copy.upgradeLink);
+    expect(webStarter).not.toContain('/pricing');
+
+    const webUltra = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[imageStyle]}
+        labels={labels}
+        initialStyleId="window-portrait"
+        live={liveCopy}
+        initialAccess={{ open: true, live: true, signedIn: true, subscriptionEligible: true, subscriptionCreditsRequired: 40, subscription: sub('ultra', 'toss') }}
+      />,
+    );
+    expect(webUltra).toContain('href="/ko/pricing#monthly"');
+    expect(webUltra).toContain(copy.browsePlans);
+
+    const iosApple = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[imageStyle]}
+        labels={labels}
+        initialStyleId="window-portrait"
+        live={liveCopy}
+        initialAccess={{ open: true, live: true, signedIn: true, subscriptionEligible: true, subscriptionCreditsRequired: 40, subscription: sub('creator', 'apple') }}
+        storePlatform="ios-store"
+      />,
+    );
+    expect(iosApple).toContain('data-subscription-credits-exhausted');
+    expect(iosApple).toContain('href="/billing/subscription"');
+    expect(iosApple).not.toContain('/pricing');
+
+    const iosToss = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[imageStyle]}
+        labels={labels}
+        initialStyleId="window-portrait"
+        live={liveCopy}
+        initialAccess={{ open: true, live: true, signedIn: true, subscriptionEligible: true, subscriptionCreditsRequired: 40, subscription: sub('creator', 'toss') }}
+        storePlatform="ios-store"
+      />,
+    );
+    expect(iosToss).toContain(copy.studioCreditsExhausted);
+    expect(iosToss).not.toContain('href="/billing/');
+    expect(iosToss).not.toContain('/pricing');
+
+    const android = renderToStaticMarkup(
+      <TwingsStudio
+        styles={[imageStyle]}
+        labels={labels}
+        initialStyleId="window-portrait"
+        live={liveCopy}
+        initialAccess={{ open: true, live: true, signedIn: true, subscriptionEligible: true, subscriptionCreditsRequired: 40, subscription: sub('creator', 'apple') }}
+        storePlatform="android-store"
+      />,
+    );
+    expect(android).toContain(copy.studioSubscribeNative);
+    expect(android).not.toContain('<a ');
+    expect(android).not.toContain('/pricing');
+    expect(android).not.toContain('/billing/');
+  });
+});

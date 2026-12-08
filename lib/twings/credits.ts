@@ -10,16 +10,22 @@ import { baseCredits, PERSONAL_VIDEO_RESOLUTIONS, type PersonalVideoResolution }
  *
  * 2026-11-02: one credit is 10원 of revenue after VAT and the store fee, and the margin sits in the
  * template (lib/twings/template-price.ts). A set is priced on all its frames together: Nano Banana 2.1
- * × 5 = 41, Seedance 2.5 10 s 720p = 345, 15 s = 517. A creative's raise on top is not here yet: the
- * page shows the base until the credit ledger carries it.
+ * × 5 = 40 (7% image margin since 2026-12-07), Seedance 2.5 10 s 720p = 345, 15 s = 517. A creative's
+ * raise on top is not here yet: the page shows the base until the credit ledger carries it.
  *
  * 2026-11-05: 3-tier video resolution credit quotes (`480p` Draft = 154 cr, `720p` Standard = 345 cr,
  * `1080p` Masterpiece = 847 cr for a 10s Seedance 2.5 film).
+ *
+ * This is the row-only estimate (no recipe). What a member is charged comes from
+ * lib/twings/subscription-credits.ts `subscriptionCreditQuote`, which also reads the recipe; a card
+ * carries that number as `subscriptionCredits` and the page falls back to this one only without it.
  */
 
 export function templateCredits(
-  card: Pick<PromptCard, 'medium' | 'engine' | 'runtimeSeconds' | 'aspectDefault' | 'gallery'>,
-  resolution?: PersonalVideoResolution
+  card: Pick<PromptCard, 'medium' | 'engine' | 'runtimeSeconds' | 'aspectDefault'> & { gallery?: PromptCard['gallery'] },
+  resolution?: PersonalVideoResolution,
+  /** Seconds of fixed reference video billed with the film (a film template without a recipe). */
+  opts?: { referenceVideoSeconds?: number },
 ): number | null {
   const engine = resolveEngine(card.engine, card.medium);
   if (card.medium === 'image') {
@@ -31,7 +37,14 @@ export function templateCredits(
   const resolvedResolution: PersonalVideoResolution =
     resolution ?? defaultCreatorResolution({ medium: 'video', engine, runtimeSeconds: card.runtimeSeconds });
   const { model, seconds } = videoModelForEngine(engine, card.runtimeSeconds);
-  const quote = quoteVideo({ model, seconds, resolution: resolvedResolution, aspect: card.aspectDefault ?? '9:16' });
+  const referenceVideoSeconds = opts?.referenceVideoSeconds;
+  const quote = quoteVideo({
+    model,
+    seconds,
+    resolution: resolvedResolution,
+    aspect: card.aspectDefault ?? '9:16',
+    ...(typeof referenceVideoSeconds === 'number' && Number.isFinite(referenceVideoSeconds) && referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
+  });
   return quote ? baseCredits({ medium: 'video', providerUsd: quote.providerUsd }) : null;
 }
 

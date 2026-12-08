@@ -287,7 +287,8 @@ export default async function TemplatePage({ params }: RouteParams) {
   // A priced template whose engine is not open for orders (an engine on the personal Sunra lane alone, before its
   // order wiring) reads as not for sale: no make box, no buy action. Every other template: exactly `isForSale`.
   const forSale = isForSale(card) && engineOrdersOpen(card);
-  const subscriptionQuote = forSale ? templateSubscriptionQuote(card) : null;
+  // The card's own quote (recipe and reference video included) decides; a card without one falls back to the row-only estimate.
+  const subscriptionQuote = forSale ? card.subscriptionCredits ?? templateSubscriptionQuote(card) : null;
   const makeAvailabilityCopy = { makeCta: t.makeCta, makeCtaClosed: t.makeCtaClosed, makeBody: t.makeBody, makeBodyClosed: t.makeBodyClosed, makeBodySubscription: t.makeBodySubscription, makeBodySubscriptionPaused: t.makeBodySubscriptionPaused };
   const ratio = card.poster?.w && card.poster.h ? `${card.poster.w} / ${card.poster.h}` : posterRatio(card.slug);
   // §7.5·§14.1: origin decides the fallback (a maker's template is a `source='yagi'` row too); a typed handle wins on both.
@@ -517,8 +518,8 @@ export default async function TemplatePage({ params }: RouteParams) {
                     {/* The make box (founder, 2026-10-29): once subscriptions open, credits for a member and "Subscribe to make it here" for a
                         visitor. Until then the single-purchase price the terms promise. The make card itself is the sheet below. */}
                     <MakeLauncher
-                      credits={subscriptionOpen ? templateCredits(card) : null}
-                      price={!subscriptionOpen && shopOpen ? { value: style.price, label: t.priceLabel } : null}
+                      credits={!shopOpen ? card.subscriptionCredits?.default ?? templateCredits(card) : null}
+                      price={shopOpen ? { value: style.price, label: t.priceLabel } : null}
                       signinHref={signInHref(`${templateHref(locale, slug)}#make`, locale)}
                       labels={{ subscribeCta: subscriptionOpen ? t.subscribeCta : t.makeCta, credits: t.credits, makeCta: t.makeCta, makeCtaClosed: t.makeCtaClosed }}
                       stickyAfter={recipeFirst}
@@ -621,6 +622,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                             resolutionLabel: dict.studio.resolutionLabel,
                             resolutionDefault: dict.studio.resolutionDefault,
                             resolutionNote: dict.studio.resolutionNote,
+                            nativeCredits: { badge: dict.studio.nativeCreditsBadge, needed: dict.studio.nativeCreditsNeeded, body: dict.studio.nativeCreditsBody },
                           }}
                         />
                         <div data-template-trust className="mt-4 space-y-1 border-t border-hairline pt-3.5 text-xs leading-relaxed text-black/65">

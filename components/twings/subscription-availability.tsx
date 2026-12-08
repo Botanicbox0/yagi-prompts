@@ -2,18 +2,25 @@
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { SubscriptionPlanId } from '@/lib/creator-subscriptions/types';
 
 type AvailabilityStatus = 'preparing' | 'open' | 'paused';
 export interface PublicSubscriptionAvailability {
   status: AvailabilityStatus;
   version: string;
-  plans: { creator: { status: AvailabilityStatus }; premium: { status: AvailabilityStatus } };
+  plans: Record<SubscriptionPlanId, { status: AvailabilityStatus }>;
   editing: 'preparing' | 'open';
   premiumEditRequestsPerPeriod?: number | null;
 }
 export const SUBSCRIPTION_PREPARING: PublicSubscriptionAvailability = {
-  status: 'preparing', version: 'creator-monthly-2026-10-09-v1',
-  plans: { creator: { status: 'preparing' }, premium: { status: 'preparing' } }, editing: 'preparing',
+  status: 'preparing', version: 'creator-monthly-2026-12-07-v2',
+  plans: {
+    starter: { status: 'preparing' },
+    creator: { status: 'preparing' },
+    pro: { status: 'preparing' },
+    ultra: { status: 'preparing' },
+  },
+  editing: 'preparing',
 };
 
 function isStatus(value: unknown): value is AvailabilityStatus {
@@ -23,18 +30,33 @@ function isStatus(value: unknown): value is AvailabilityStatus {
 export function parseSubscriptionAvailability(value: unknown): PublicSubscriptionAvailability {
   if (!value || typeof value !== 'object') return SUBSCRIPTION_PREPARING;
   const input = value as Record<string, unknown>;
-  const plans = input.plans as PublicSubscriptionAvailability['plans'] | undefined;
-  if (!isStatus(input.status) || typeof input.version !== 'string' || !input.version ||
-    !isStatus(plans?.creator?.status) || !isStatus(plans?.premium?.status) ||
-    (input.editing !== 'open' && input.editing !== 'preparing')) return SUBSCRIPTION_PREPARING;
+  const plans = input.plans as Partial<Record<SubscriptionPlanId, { status?: unknown }>> | undefined;
+  if (
+    !isStatus(input.status) ||
+    typeof input.version !== 'string' ||
+    !input.version ||
+    !isStatus(plans?.starter?.status) ||
+    !isStatus(plans?.creator?.status) ||
+    !isStatus(plans?.pro?.status) ||
+    !isStatus(plans?.ultra?.status) ||
+    (input.editing !== 'open' && input.editing !== 'preparing')
+  ) {
+    return SUBSCRIPTION_PREPARING;
+  }
   const hasEditLimit = 'premiumEditRequestsPerPeriod' in input;
   const editLimit = typeof input.premiumEditRequestsPerPeriod === 'number' && Number.isSafeInteger(input.premiumEditRequestsPerPeriod) && input.premiumEditRequestsPerPeriod > 0 && input.premiumEditRequestsPerPeriod <= 1000
     ? input.premiumEditRequestsPerPeriod : null;
-  const premiumClosed = hasEditLimit && editLimit === null;
+  const editingClosed = hasEditLimit && editLimit === null;
   return {
-    status: input.status, version: input.version,
-    plans: { creator: { status: plans.creator.status }, premium: { status: premiumClosed ? 'preparing' : plans.premium.status } },
-    editing: premiumClosed ? 'preparing' : input.editing,
+    status: input.status,
+    version: input.version,
+    plans: {
+      starter: { status: plans.starter.status },
+      creator: { status: plans.creator.status },
+      pro: { status: plans.pro.status },
+      ultra: { status: plans.ultra.status },
+    },
+    editing: editingClosed ? 'preparing' : input.editing,
     ...(hasEditLimit ? { premiumEditRequestsPerPeriod: editLimit } : {}),
   };
 }

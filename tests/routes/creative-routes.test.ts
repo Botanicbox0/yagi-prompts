@@ -31,7 +31,10 @@ vi.mock('@/lib/creator-subscriptions/access', () => ({ subscriptionQaAllowed: ()
 vi.mock('@/lib/creator-subscriptions/repo', () => ({ getSubscriptionSummary: async () => null, getSubscriptionUsePercent: async () => null }));
 vi.mock('@/lib/creator-subscriptions/runtime', () => ({ premiumEditingOperational: async () => false }));
 vi.mock('@/lib/premium-editing/eligibility', () => ({ subscriptionTemplateEligibility: () => null }));
-vi.mock('@/lib/premium-editing/budget', () => ({ getPremiumEditBudget: async () => null }));
+vi.mock('@/lib/premium-editing/budget', async (original) => ({
+  ...(await original<typeof import('@/lib/premium-editing/budget')>()),
+  getPremiumEditBudget: async () => null,
+}));
 vi.mock('@/lib/makers/tokens', () => ({ resolveMakerToken: async (_sql: unknown, auth: string | null) => (auth === `Bearer ${state.token}` ? 'creative-id' : null) }));
 vi.mock('@/lib/mcp/server', () => ({ handleMcp: async (_deps: unknown, body: { id?: number; method?: string }) => (body.method?.startsWith('notifications/') ? null : { jsonrpc: '2.0', id: body.id ?? null, result: {} }) }));
 vi.mock('@/lib/renders/store', () => ({ getRenderStore: async () => ({}) }));

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { heroEvidence } from '@/lib/content/slots';
 
-vi.mock('@/lib/flags', () => ({ RENDER_PIPELINE_PUBLIC: false, RENDER_PIPELINE_MODE: 'off' }));
+vi.mock('@/lib/flags', () => ({ RENDER_PIPELINE_PUBLIC: false, RENDER_PIPELINE_MODE: 'off', singlePurchaseOpen: (env: Record<string, string | undefined> = process.env) => env.TWINGS_SINGLE_PURCHASE === 'on' }));
 
 import { CreatorHero } from '@/components/audience/creator-home';
 import { HeroEvidence } from '@/components/audience/hero-evidence';

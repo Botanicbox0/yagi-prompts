@@ -21,11 +21,13 @@ describe('public availability through real Postgres schemas, roles and evidence'
   beforeAll(async()=>{
     db=new PGlite();
     await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
-      create table profiles(id uuid primary key);create table render_jobs(id uuid primary key);
+      create table profiles(id uuid primary key);
+      create table render_jobs(id uuid primary key, resolution text);
+      create table billing_payments(id uuid primary key, resolution text);
       create table prompt_items(status text,medium text,audience text,price_cents integer,price_krw integer,runtime_seconds integer,engine text);
       grant select on prompt_items to service_role;`);
     for(const file of ['0042_core_creator_subscriptions.sql','0127_glue_creator_subscriptions.sql','0043_core_premium_edits.sql',
-      '0128_glue_premium_edits.sql','0044_core_creator_subscription_release.sql','0129_glue_creator_subscription_release.sql'])
+      '0128_glue_premium_edits.sql','0044_core_creator_subscription_release.sql','0129_glue_creator_subscription_release.sql','0226_core_creator_subscriptions_4tier.sql'])
       await db.exec(readFileSync(`supabase/migrations/${file}`,'utf8'));
     sql={query:async<T>(text:string,params?:unknown[])=>({rows:(await db.query<T>(text,params)).rows}),transaction:async fn=>fn(sql)};
   });
@@ -81,8 +83,13 @@ describe('public availability through real Postgres schemas, roles and evidence'
     const bad={...env,TOSS_BILLING_SECRET_KEY:'test_sk_fixture'};
     expect(await availability(bad)).toBe(PREPARING_SUBSCRIPTION_AVAILABILITY);
   });
-  it('opens both plans only with actual query-compatible schema and complete matching proof',async()=>{
-    expect(await availability()).toMatchObject({status:'open',plans:{creator:{status:'open'},premium:{status:'open'}},editing:'open',premiumEditRequestsPerPeriod:30});
+  it('opens all four plans only with actual query-compatible schema and complete matching proof',async()=>{
+    expect(await availability()).toMatchObject({
+      status:'open',
+      plans:{starter:{status:'open'},creator:{status:'open'},pro:{status:'open'},ultra:{status:'open'}},
+      editing:'open',
+      premiumEditRequestsPerPeriod:30,
+    });
   });
   it.each([
     'alter table creator_subscriptions disable row level security',
@@ -110,8 +117,12 @@ describe('public availability through real Postgres schemas, roles and evidence'
     await db.exec(mutation);expect((await availability()).status).toBe('preparing');
   });
   it.each([{OPENAI_API_KEY:undefined},{PREMIUM_EDIT_REQUESTS_PER_PERIOD:undefined},{PREMIUM_EDIT_REQUESTS_PER_PERIOD:'29'},
-    {PREMIUM_EDIT_REQUESTS_PER_PERIOD:'50'},{PREMIUM_EDITING_ENABLED:'off'}])('keeps Creator open when only editing configuration changes: %j',async change=>{
-    expect(await availability({...env,...change})).toMatchObject({status:'open',plans:{creator:{status:'open'},premium:{status:'preparing'}},editing:'preparing'});
+    {PREMIUM_EDIT_REQUESTS_PER_PERIOD:'50'},{PREMIUM_EDITING_ENABLED:'off'}])('keeps all four credit plans open when only editing configuration changes: %j',async change=>{
+    expect(await availability({...env,...change})).toMatchObject({
+      status:'open',
+      plans:{starter:{status:'open'},creator:{status:'open'},pro:{status:'open'},ultra:{status:'open'}},
+      editing:'preparing',
+    });
   });
   it('adding Premium configuration never invalidates existing Creator proof',async()=>{
     const withoutEditing={...env,OPENAI_API_KEY:undefined,PREMIUM_EDIT_REQUESTS_PER_PERIOD:undefined,PREMIUM_EDITING_ENABLED:'off'};
@@ -129,10 +140,12 @@ describe('public availability through real Postgres schemas, roles and evidence'
     expect(Buffer.from(bad,'base64')).toEqual(Buffer.from(env.TOSS_BILLING_ENCRYPTION_KEY!,'base64'));
     expect((await availability({...env,TOSS_BILLING_ENCRYPTION_KEY:bad})).status).toBe('preparing');
   });
-  it('does not open Premium for an unsupported model despite matching configuration evidence',async()=>{
+  it('does not open editing for an unsupported model despite matching configuration evidence',async()=>{
     const bad={...env,PREMIUM_EDIT_MODEL:'unapproved-model'};
     await sql.query("update creator_subscription_launch_evidence set configuration_digest=$1 where step='premium_editing'",[premiumConfigurationDigest(bad)]);
-    expect((await availability(bad)).plans).toEqual({creator:{status:'open'},premium:{status:'preparing'}});
+    const res = await availability(bad);
+    expect(res.plans).toEqual({starter:{status:'open'},creator:{status:'open'},pro:{status:'open'},ultra:{status:'open'}});
+    expect(res.editing).toBe('preparing');
   });
   it('allows live QA only with current implementation, configuration and exact terms proof',async()=>{
     expect(await subscriptionLiveQaReady(sql,env)).toBe(true);

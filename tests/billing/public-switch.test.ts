@@ -50,20 +50,30 @@ describe('review mode', () => {
     expect(renderPipelineMode({})).toBe('off');
   });
 
-  it('opens the purchase to the marked review account and to nobody else', () => {
-    expect(purchaseOpenFor(viewer({ review: true }), 'review')).toBe(true);
-    expect(purchaseOpenFor(viewer(), 'review')).toBe(false);
-    expect(purchaseOpenFor(viewer({ review: true }), 'off')).toBe(false);
-    expect(purchaseOpenFor({ ...viewer({ review: true }), userId: null }, 'review')).toBe(false);
-    // `on` is unchanged for everyone; admins keep their free verification path in every mode.
-    expect(purchaseOpenFor(viewer(), 'on')).toBe(true);
-    expect(purchaseOpenFor(viewer({ isAdmin: true }), 'off')).toBe(true);
+  it('retires public single-purchase storefront and orders by default while preserving staff free test access', () => {
+    expect(storefrontOpen('review', {})).toBe(false);
+    expect(storefrontOpen('on', {})).toBe(false);
+    expect(purchaseOpenFor(viewer({ review: true }), 'review', {})).toBe(false);
+    expect(purchaseOpenFor(viewer(), 'on', {})).toBe(false);
+    expect(purchaseOpenFor(viewer({ isAdmin: true }), 'off', {})).toBe(true);
   });
 
-  it('opens the storefront copy in review and on, never when off', () => {
-    expect(storefrontOpen('review')).toBe(true);
-    expect(storefrontOpen('on')).toBe(true);
-    expect(storefrontOpen('off')).toBe(false);
+  it('opens the purchase to the marked review account and to nobody else when legacy single purchase is enabled', () => {
+    const legacy = { TWINGS_SINGLE_PURCHASE: 'on' };
+    expect(purchaseOpenFor(viewer({ review: true }), 'review', legacy)).toBe(true);
+    expect(purchaseOpenFor(viewer(), 'review', legacy)).toBe(false);
+    expect(purchaseOpenFor(viewer({ review: true }), 'off', legacy)).toBe(false);
+    expect(purchaseOpenFor({ ...viewer({ review: true }), userId: null }, 'review', legacy)).toBe(false);
+    // `on` is unchanged for everyone; admins keep their free verification path in every mode.
+    expect(purchaseOpenFor(viewer(), 'on', legacy)).toBe(true);
+    expect(purchaseOpenFor(viewer({ isAdmin: true }), 'off', legacy)).toBe(true);
+  });
+
+  it('opens the storefront copy in review and on only when legacy single purchase is enabled, never when off', () => {
+    const legacy = { TWINGS_SINGLE_PURCHASE: 'on' };
+    expect(storefrontOpen('review', legacy)).toBe(true);
+    expect(storefrontOpen('on', legacy)).toBe(true);
+    expect(storefrontOpen('off', legacy)).toBe(false);
   });
 });
 

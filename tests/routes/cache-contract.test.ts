@@ -273,6 +273,120 @@ describe('route cache modes (§3.4 / §4)', () => {
 });
 
 /**
+ * Subscriptions, step 2 (plan upgrade by card, App Store subscriptions, the store gate). Every route here
+ * answers one member, one store transaction or one store server: nothing may enter a cache or an index, and
+ * the billing pages decide per request what a store binary is sent. Behaviour is pinned in
+ * tests/creator-subscriptions/upgrade.test.ts, tests/mobile/store-policy.test.ts and tests/middleware/store-gate.test.ts.
+ */
+describe('plan upgrade and store subscription route contract', () => {
+  const UPGRADE = ['app', 'api', 'creator-subscriptions', '[id]', 'upgrade', 'route.ts'];
+  const STORE_ROUTES = [
+    ['app', 'api', 'mobile', 'iap', 'subscriptions', 'route.ts'],
+    ['app', 'api', 'mobile', 'iap', 'subscriptions', 'sync', 'route.ts'],
+    ['app', 'api', 'mobile', 'iap', 'apple', 'notifications', 'route.ts'],
+  ];
+
+  it('forces every new route and page dynamic', () => {
+    for (const file of [
+      UPGRADE,
+      ...STORE_ROUTES,
+      ['app', '(app)', 'billing', 'subscription', 'upgrade', 'page.tsx'],
+      ['app', '(app)', 'billing', 'subscription', 'page.tsx'],
+      ['app', '(app)', 'billing', 'subscription', '[id]', 'page.tsx'],
+      ['app', '(app)', 'billing', 'subscription', 'layout.tsx'],
+    ]) {
+      expect(read(...file), file.join('/')).toMatch(/export const dynamic\s*=\s*(['"])force-dynamic\1/);
+    }
+  });
+
+  it('never lets a store route answer enter a cache or an index, refusals included', () => {
+    for (const file of STORE_ROUTES) {
+      const source = read(...file);
+      expect(source, file.join('/')).toContain("'Cache-Control': 'private, no-store'");
+      expect(source, file.join('/')).toContain("'X-Robots-Tag': 'noindex, nofollow'");
+      // Every exit goes through the one helper that carries HEADERS.
+      expect(source.match(/NextResponse\.json\(/g), file.join('/')).toHaveLength(1);
+      expect(source, file.join('/')).not.toMatch(/new (?:Next)?Response\(/);
+    }
+  });
+
+  it('answers the upgrade route only through the subscription helpers, which carry the private headers', () => {
+    const source = read(...UPGRADE);
+    expect(source).toContain('export async function GET');
+    expect(source).toContain('export async function POST');
+    expect(source).not.toMatch(/NextResponse|new Response\(/);
+    expect(source.match(/return subscription(?:Json|Failure)\(/g)!.length).toBeGreaterThanOrEqual(10);
+    const runtime = read('lib', 'creator-subscriptions', 'runtime.ts');
+    expect(runtime).toContain("'Cache-Control': 'private, no-store'");
+    expect(runtime).toContain("'X-Robots-Tag': 'noindex, nofollow'");
+    // The charge can take two provider round trips: the function gets the time for them.
+    expect(source).toContain('export const maxDuration = 300');
+  });
+
+  it('refuses a store binary first in every card checkout handler, and again at the edge', () => {
+    for (const file of [
+      ['app', 'api', 'creator-subscriptions', 'route.ts'],
+      ['app', 'api', 'creator-subscriptions', 'confirm', 'route.ts'],
+      UPGRADE,
+      ['app', 'api', 'billing', 'toss', 'orders', 'route.ts'],
+      ['app', 'api', 'billing', 'toss', 'orders', '[id]', 'retry', 'route.ts'],
+      ['app', 'api', 'billing', 'toss', 'confirm', 'route.ts'],
+      ['app', 'api', 'billing', 'checkout', 'route.ts'],
+    ]) {
+      const source = read(...file);
+      expect(source, file.join('/')).toContain('storeCheckoutRefused(request)');
+      // Before the origin check and before the session is read.
+      for (const later of ['isSameOrigin(request)', 'getViewer()']) {
+        if (source.includes(later)) expect(source.indexOf('storeCheckoutRefused(request)'), `${file.join('/')} · ${later}`).toBeLessThan(source.indexOf(later));
+      }
+    }
+    const middleware = read('middleware.ts');
+    expect(middleware).toContain('tossCheckoutBlocked(pathname, request.method) && storeCheckoutRefused(request)');
+    // Before any locale or session work, so a store binary's checkout request never reaches a route.
+    expect(middleware.indexOf('tossCheckoutBlocked(pathname')).toBeLessThan(middleware.indexOf('bypassConsumerLocale(pathname)'));
+    expect(middleware.indexOf('tossCheckoutBlocked(pathname')).toBeLessThan(middleware.indexOf('updateSession(request'));
+    // The module the edge imports stays edge-safe.
+    const bridge = read('lib', 'mobile', 'store-bridge.ts');
+    expect(bridge).not.toMatch(/^import\b.*$/m);
+  });
+
+  it('decides on the server what a store binary is sent: no card SDK, no client key, before the card context is read', () => {
+    for (const file of [
+      ['app', '(app)', 'billing', 'subscription', 'page.tsx'],
+      ['app', '(app)', 'billing', 'subscription', '[id]', 'page.tsx'],
+      ['app', '(app)', 'billing', 'subscription', 'upgrade', 'page.tsx'],
+    ]) {
+      const source = read(...file);
+      expect(source, file.join('/')).toContain('requestStorePlatform()');
+      expect(source, file.join('/')).toContain('<NativeStoreSubscription');
+      expect(source.indexOf('isNativeStoreApp(platform)'), file.join('/')).toBeLessThan(source.indexOf('getSubscriptionContext()'));
+    }
+    // What a store binary is given in their place links to no checkout and loads no payment script.
+    for (const file of [['components', 'billing', 'native-store-subscription.tsx'], ['components', 'billing', 'store-subscription-paywall.tsx']]) {
+      const source = read(...file);
+      expect(source, file.join('/')).not.toMatch(/tosspayments|next\/script|SubscriptionCheckout|SubscriptionAuthorization|\/pricing|https?:\/\//);
+    }
+    expect(read('lib', 'mobile', 'store-platform-server.ts')).toContain("from 'next/headers'");
+  });
+
+  it('takes store notifications without a session or an origin, bounded, and gives nothing away on failure', () => {
+    const route = read('app', 'api', 'mobile', 'iap', 'apple', 'notifications', 'route.ts');
+    expect(route).toContain('export async function POST');
+    expect(route.match(/export async function (GET|PUT|PATCH|DELETE)/g)).toBeNull();
+    for (const needle of ['getViewer', 'isSameOrigin', 'cookies(']) expect(route.includes(needle), needle).toBe(false);
+    expect(route).toContain('readBoundedBody(request, APPLE_NOTIFICATION_MAX_BYTES)');
+    expect(route).toContain('processAppleNotification');
+    // The body is read as bounded bytes, never through `request.json()`.
+    expect(route).not.toContain('request.json()');
+    expect(isAppPath('/api/mobile/iap/apple/notifications')).toBe(false);
+  });
+
+  it('gates the upgrade page at the edge with the rest of /billing', () => {
+    for (const path of ['/billing/subscription/upgrade', '/billing/subscription/upgrade/', '/billing/subscription']) expect(isAppPath(path), path).toBe(true);
+  });
+});
+
+/**
  * M2 replaced the media stub with the real gateway, which pulls in the service-role client and is
  * therefore `server-only` — it cannot be imported into a vitest process at all, by construction.
  * Its BEHAVIOUR is covered where it actually lives: `tests/media/*` drives the authorization chain
@@ -777,6 +891,8 @@ describe('render queue (docs/TEMPLATES-IA.md §8)', () => {
       { path: '/api/brand-rooms/notices/tick', schedule: '*/10 * * * *' },
       // Brand B2B recurring billing (docs/BRAND-RECURRING-BILLING.md §14, B1a): hourly.
       { path: '/api/brand-billing/tick', schedule: '0 * * * *' },
+      // Creator subscription lifecycle/renewal/recovery tick: every 30 minutes (heartbeat freshness < 1h).
+      { path: '/api/creator-subscriptions/tick', schedule: '*/30 * * * *' },
     ]);
   });
 

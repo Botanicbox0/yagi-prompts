@@ -1,76 +1,92 @@
 import { describe, expect, it } from 'vitest';
-import { CREATOR_PLANS, quoteSubscriptionVideo, subscriptionEconomics, templateSubscriptionQuote } from '@/lib/twings/subscription-plan';
+import {
+  CREATOR_PLANS,
+  quoteSubscriptionVideo,
+  subscriptionEconomics,
+  templateSubscriptionQuote,
+} from '@/lib/twings/subscription-plan';
 
-describe('minimum-cost creator subscription design', () => {
-  it('uses the largest creator allowance that keeps a 10% revenue margin, without reserves or overhead', () => {
-    const economics = subscriptionEconomics();
-    expect(CREATOR_PLANS.creator.priceKrw).toBe(24900);
-    expect(CREATOR_PLANS.creator.monthlyUnits).toBe(604);
-    expect(economics.generationBudgetKrw).toBeCloseTo(19543.5072, 3);
-    expect(economics.marginRate).toBeGreaterThanOrEqual(0.10);
-    expect(economics.marginRate).toBeLessThan(0.101);
-    const oneMoreUnit = 2.3112 * 1400 / 100;
-    expect((economics.marginKrw - oneMoreUnit) / economics.revenueExVatKrw).toBeLessThan(0.10);
-    // The fee is a provisional contract assumption, not a confirmed Toss rate.
-    expect(subscriptionEconomics({ pgFeeRate: 0.04 }).marginRate).toBeLessThan(0.10);
-  });
-
-  it('offers twelve short or four long Premium films at about 10% margin and keeps editing unavailable', () => {
-    const economics = subscriptionEconomics({ planId: 'premium' });
-    expect(CREATOR_PLANS.premium.priceKrw).toBe(49000);
-    expect(CREATOR_PLANS.premium.monthlyUnits).toBe(1200);
-    expect(economics.generationBudgetKrw).toBeCloseTo(38828.16, 3);
-    expect(economics.marginRate).toBeCloseTo(0.09204743, 6);
-    expect(economics.marginRate).toBeGreaterThanOrEqual(0.08);
-    expect(CREATOR_PLANS.premium.promptEditing).toBe('planned');
+describe('4-tier unified credit subscription design (5~8% target net margin)', () => {
+  it('defines Starter (4,900/430cr image-only), Creator (24,900/2,180cr), Pro (49,000/4,300cr), Ultra (99,000/8,700cr)', () => {
+    expect(CREATOR_PLANS.starter).toMatchObject({ priceKrw: 4900, appStorePriceKrw: 5700, monthlyCredits: 430, allowsVideo: false });
+    expect(CREATOR_PLANS.creator).toMatchObject({ priceKrw: 24900, appStorePriceKrw: 29000, monthlyCredits: 2180, allowsVideo: true });
+    expect(CREATOR_PLANS.pro).toMatchObject({ priceKrw: 49000, appStorePriceKrw: 57000, monthlyCredits: 4300, allowsVideo: true, promptEditing: 'planned' });
+    expect(CREATOR_PLANS.ultra).toMatchObject({ priceKrw: 99000, appStorePriceKrw: 115000, monthlyCredits: 8700, allowsVideo: true, promptEditing: 'planned' });
     for (const plan of Object.values(CREATOR_PLANS)) expect(plan.status).toBe('preparing');
-    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'premium')?.maxPerMonth).toBe(12);
-    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, 'premium')?.maxPerMonth).toBe(8);
-    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, 'premium')?.maxPerMonth).toBe(4);
+
+    for (const planId of ['creator', 'pro', 'ultra'] as const) {
+      const econ = subscriptionEconomics({ planId });
+      expect(econ.marginRate, `${planId} marginRate`).toBeGreaterThanOrEqual(0.05);
+      expect(econ.marginRate, `${planId} marginRate`).toBeLessThanOrEqual(0.08);
+    }
+    const starterEcon = subscriptionEconomics({ planId: 'starter' });
+    expect(starterEcon.marginRate, 'starter marginRate').toBeGreaterThanOrEqual(0.05);
+    expect(starterEcon.marginRate, 'starter marginRate').toBeLessThanOrEqual(0.09);
   });
 
-  it('fits two 30-second creator films and refuses a third against the same allowance', () => {
-    const quote = quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' })!;
-    expect(quote.maxPerMonth).toBe(2);
-    expect(quote.monthlyPercent * 2).toBeLessThanOrEqual(100);
-    expect(quote.monthlyPercent * 3).toBeGreaterThan(100);
+  it('quotes 480p Draft, 720p Standard, and 1080p HD capacity accurately across Creator, Pro, and Ultra', () => {
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' }, 'starter')?.maxPerMonth).toBe(0);
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(14);
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(6);
+    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(4);
+    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(2);
+
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(12);
+    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(8);
+    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(4);
+
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'ultra')?.maxPerMonth).toBe(25);
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '1080p', aspect: '9:16' }, 'ultra')?.maxPerMonth).toBe(10);
   });
 
-  it('prices seconds from exact tokens, without per-second rounding or a discount', () => {
-    const quote = quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '16:9' })!;
-    expect(quote.providerTokens).toBe(216000);
-    expect(quote.providerUsd).toBeCloseTo(2.3112, 6);
-    expect(quote.units).toBe(100);
-    expect(quote.maxPerMonth).toBe(6);
-    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' })?.units).toBe(150);
+  it('prices seconds from exact tokens and unified credits across 480p, 720p, and 1080p', () => {
+    const q10 = quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '16:9' })!;
+    expect(q10.providerTokens).toBe(216000);
+    expect(q10.providerUsd).toBeCloseTo(2.3112, 6);
+    expect(q10.credits).toBe(345);
+    expect(q10.maxPerMonth).toBe(6);
+
+    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' })?.credits).toBe(517);
     expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' })?.maxPerMonth).toBe(4);
-    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '16:9' })?.units).toBe(300);
+    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '16:9' })?.credits).toBe(1033);
+
+    const draft = quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' })!;
+    expect(draft.credits).toBe(154);
+    expect(draft.maxPerMonth).toBe(14);
   });
 
-  it('accounts for the new 25-second 4:3 template and 1080p independently', () => {
+  it('accounts for 25-second 4:3 and 1080p independently', () => {
     const quote = quoteSubscriptionVideo({ seconds: 25, resolution: '720p', aspect: '4:3' })!;
     expect(quote.providerTokens).toBe(543403.125);
-    expect(quote.units).toBe(252); // 1112 × 834, not a guessed 16:9 frame
+    expect(quote.credits).toBe(866);
     expect(quote.maxPerMonth).toBe(2);
+
     const hd = quoteSubscriptionVideo({ seconds: 10, resolution: '1080p', aspect: '9:16' })!;
     expect(hd.providerUsd).toBeCloseTo(5.6862, 6);
-    expect(hd.units).toBe(247);
+    expect(hd.credits).toBe(847);
     expect(hd.maxPerMonth).toBe(2);
   });
 
-  it('refuses unknown dimensions, unknown engines, image costs, and unsupported durations', () => {
+  it('quotes images on Starter and above, blocks video on Starter, and refuses invalid templates', () => {
     for (const seconds of [NaN, Infinity, 0, 3, 31, 10.5]) {
       expect(quoteSubscriptionVideo({ seconds, resolution: '720p', aspect: '16:9' })).toBeNull();
     }
     for (const aspect of ['adaptive', '__proto__', 'constructor', '4:5']) {
       expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect })).toBeNull();
     }
-    const template = { medium: 'video' as const, engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '9:16' };
-    expect(templateSubscriptionQuote(template)?.maxPerMonth).toBe(4);
-    expect(templateSubscriptionQuote({ ...template, medium: 'image' })).toBeNull();
-    expect(templateSubscriptionQuote({ ...template, engine: 'unknown' })).toBeNull();
-    expect(templateSubscriptionQuote({ ...template, engine: null, runtimeSeconds: 10 })).toBeNull();
-    // Existing render routing moves a long Seedance 2.0 template onto 2.5.
-    expect(templateSubscriptionQuote({ ...template, engine: 'seedance-2.0', runtimeSeconds: 25 })?.maxPerMonth).toBe(2);
+    const videoTemplate = { medium: 'video' as const, engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '9:16' };
+    expect(templateSubscriptionQuote(videoTemplate, 'creator')?.credits).toBe(517);
+    expect(templateSubscriptionQuote(videoTemplate, 'creator', '480p')?.credits).toBe(230);
+    expect(templateSubscriptionQuote(videoTemplate, 'starter')).toBeNull();
+
+    const imageTemplate = { medium: 'image' as const, engine: 'nano-banana-2.1', runtimeSeconds: null, aspectDefault: '3:4', gallery: [] };
+    expect(templateSubscriptionQuote(imageTemplate, 'starter')?.credits).toBe(8);
+    expect(templateSubscriptionQuote(imageTemplate, 'starter')?.maxPerMonth).toBe(53);
+
+    expect(templateSubscriptionQuote({ ...videoTemplate, runtimeSeconds: null })).toBeNull();
+    expect(templateSubscriptionQuote({ ...videoTemplate, runtimeSeconds: 0 })).toBeNull();
+    expect(templateSubscriptionQuote({ ...videoTemplate, aspectDefault: 'adaptive' })).toBeNull();
+    expect(templateSubscriptionQuote({ ...videoTemplate, engine: 'magi-2', runtimeSeconds: 10 }, 'creator', '720p')).toBeNull();
+    expect(templateSubscriptionQuote({ ...videoTemplate, engine: 'seedance-2.0', runtimeSeconds: 25 }, 'creator')?.maxPerMonth).toBe(2);
   });
 });

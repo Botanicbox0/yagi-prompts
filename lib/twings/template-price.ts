@@ -1,5 +1,7 @@
 import { marginSplit } from '@/lib/creator-platform/economics';
 import { quoteArkVideo } from '@/lib/ark/pricing';
+import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
+import { estimateImageUsd, type ImageEngineId } from '@/lib/images/engines';
 import { quoteVideo, videoResolutions, type VideoModelKey } from '@/lib/video/models';
 import { COST_ASSUMPTIONS, IMAGE_MIN_PRICE_KRW, roundUpToHundred } from './cost-model';
 import type { CreatorResolution } from './resolution';
@@ -10,8 +12,8 @@ import type { CreatorResolution } from './resolution';
  *
  *   · The margin lives in the TEMPLATE, not in the plan. One credit is 10원 of revenue after VAT and
  *     the app-store fee, so a plan's monthly credits are its net revenue ÷ 10 and carry no margin.
- *   · Base credits: an image is its provider cost × 1.12 (the founder's 10~15% markup band), a film
- *     its provider cost at a 6% margin (the 5~7% band). Nano Banana 2.1 × 5 = 41, 10 s 720p = 345.
+ *   · Base credits: an image is its provider cost at a 7% margin, a film at a 6% margin (founder,
+ *     2026-12-07: both inside the 5~8% band). Nano Banana 2.1 × 5 = 40, 10 s 720p = 345.
  *   · A creative may raise the price above the base, never lower it. The user spends more credits,
  *     the margin grows, and 80% of the WHOLE margin — base and raise — is the creative's
  *     (`marginSplit`, unchanged). A company account (`platform_creators.payout = 'company'`) keeps 100%.
@@ -22,8 +24,14 @@ import type { CreatorResolution } from './resolution';
  */
 
 export const CREDIT_NET_KRW = 10;
-export const IMAGE_MARKUP = { min: 1.10, target: 1.12, max: 1.15 } as const;
-export const VIDEO_MARGIN = { min: 0.05, target: 0.06, max: 0.07 } as const;
+/** Founder decision (2026-12-07): image & video subscription margins sit in the 5%~8% band after VAT and fees. */
+export const IMAGE_MARGIN = { min: 0.05, target: 0.07, max: 0.08 } as const;
+export const IMAGE_MARKUP = {
+  min: 1 / (1 - IMAGE_MARGIN.min),
+  target: 1 / (1 - IMAGE_MARGIN.target),
+  max: 1 / (1 - IMAGE_MARGIN.max),
+} as const;
+export const VIDEO_MARGIN = { min: 0.05, target: 0.06, max: 0.08 } as const;
 /**
  * Contract card fee 3.74% incl. VAT → 3.4% after the input-tax credit (docs/TOSS-CONTRACT.md).
  * `COST_ASSUMPTIONS.pgFeeRate` keeps its provisional 3.3%: the approved 604-unit creator subscription
@@ -32,6 +40,8 @@ export const VIDEO_MARGIN = { min: 0.05, target: 0.06, max: 0.07 } as const;
 export const PG_FEE_RATE = 0.034;
 /** What 1원 of a card payment leaves after VAT and the PG fee. */
 export const NET_SHARE = 1 / (1 + COST_ASSUMPTIONS.vatRate) - PG_FEE_RATE;
+/** The app store's commission under its Small Business Program, taken from the price before tax. */
+export const STORE_FEE_RATE_SMALL_BUSINESS = 0.15;
 /** How much a creative may raise a template above its base, in won (the 0059 CHECK). */
 export const RAISE_MAX_KRW = 5000;
 export const RAISE_STEP_KRW = 100;
@@ -47,7 +57,10 @@ export function providerKrw(providerUsd: number): number {
 /** Credits for one make at the base price; `min` is the band's lower edge (the admin's warning line). */
 export function baseCredits(input: CostInput, level: PriceLevel = 'target'): number {
   const cost = providerKrw(input.providerUsd);
-  const gross = input.medium === 'image' ? cost * IMAGE_MARKUP[level] : cost / (1 - VIDEO_MARGIN[level]);
+  const gross =
+    input.medium === 'image'
+      ? cost / (1 - IMAGE_MARGIN[level])
+      : cost / (1 - VIDEO_MARGIN[level]);
   // Only float noise is shaved before rounding up.
   return Math.max(1, Math.ceil(gross / CREDIT_NET_KRW - 1e-9));
 }
@@ -143,92 +156,95 @@ export function isRaise(value: unknown): value is number {
 }
 
 /**
- * docs/PLATFORM-2.0.md §19.2 (founder decision, 2026-11-02) — 3-tier credit plan table.
- * 1 credit = 10원 of net revenue after 10% VAT and 15% store fee. Margin sits in the template.
+ * Founder decision (2026-12-07) — 4-tier unified credit subscription table.
+ * Web prices reflect the card fee (3.4%); the app-store prices carry the store's 15% Small Business fee so
+ * the same credits keep a 5~8% margin there (lib/creator-subscriptions/plans.ts holds every price).
+ * 1 credit = 10원 of net revenue budget; margin sits in the template (image 7%, video 6%).
  */
 export interface FounderCreditPlanSpec {
-  id: 'image_only' | 'creator' | 'premium';
+  id: 'starter' | 'creator' | 'pro' | 'ultra';
   nameKo: string;
   nameEn: string;
-  /** Korean storefront price in KRW (VAT 10% included) */
+  /** Korean web storefront price in KRW (card fee 3.4%, VAT 10% included) */
   priceKrw: number;
-  /** Global storefront base price in USD (tax-exclusive; local VAT/GST auto-added by App Store / Google Play / Stripe Tax) */
+  /** Korean app-store price in KRW, VAT included (`SUBSCRIPTION_PLANS[id].appStoreAmountKrw`) */
+  appStorePriceKrw: number;
+  /** App-store price in USD on a USD storefront, tax-exclusive (`SUBSCRIPTION_PLANS[id].appStoreAmountUsd`) */
   priceUsd: number;
-  /** Net USD received after 15% App Store / Play Store Small Business fee */
+  /** Net USD received after the store's 15% Small Business fee */
   netStoreRevenueUsd: number;
   monthlyCredits: number;
   allowsVideo: boolean;
   upscaleIncluded: boolean;
-  /** Max 5-shot sets on Nano Banana 2.1 (41 cr/set) vs Seedream 5.0 Pro (71 cr/set) */
+  /** Max 5-shot sets on Seedream 5.5 2K vs Nano Banana 2.1, at each engine's base credits */
+  maxImageSetsSeedream55: number;
   maxImageSetsNanoBanana: number;
-  maxImageSetsSeedream: number;
-  /** Max individual images (1 shot) on Nano Banana 2.1 (9 cr) vs Seedream 5.0 Pro (15 cr) */
+  /** Max individual images (1 shot) on Seedream 5.5 2K vs Nano Banana 2.1 */
+  maxSingleImagesSeedream55: number;
   maxSingleImagesNanoBanana: number;
-  maxSingleImagesSeedream: number;
-  /** Max 10s 480p Draft preview films (154 cr/film) */
+  /** Max 10s 480p Draft preview films */
   maxDrafts10s480p: number;
-  /** Max 10s 720p Standard high-quality films (345 cr/film) */
+  /** Max 10s 720p Standard high-quality films */
   maxFilms10s720p: number;
-  /** Max 10s 1080p Masterpiece flagship films (847 cr/film) */
+  /** Max 15s 720p Standard films */
+  maxFilms15s720p: number;
+  /** Max 10s 1080p Masterpiece flagship films */
   maxFilms10s1080p: number;
 }
 
+const FOUNDER_PLAN_NAMES: Record<FounderCreditPlanSpec['id'], { ko: string; en: string; upscaleIncluded: boolean }> = {
+  starter: { ko: 'Starter (이미지 전용)', en: 'Starter (Images Only)', upscaleIncluded: false },
+  creator: { ko: 'Creator (크리에이터)', en: 'Creator', upscaleIncluded: false },
+  pro: { ko: 'Pro (프로)', en: 'Pro', upscaleIncluded: true },
+  ultra: { ko: 'Ultra (울트라)', en: 'Ultra', upscaleIncluded: true },
+};
+
+/** Credits of one reference make, from the same rule every template is priced by (`baseCredits`). */
+function referenceImageCredits(engine: ImageEngineId, frames: number): number {
+  return baseCredits({ medium: 'image', providerUsd: estimateImageUsd(engine, 1) * frames });
+}
+function referenceFilmCredits(seconds: number, resolution: '480p' | '720p' | '1080p'): number {
+  return baseCredits({ medium: 'video', providerUsd: quoteArkVideo({ model: 'seedance-2.5', resolution, seconds, aspect: '9:16' })!.providerUsd });
+}
+
+function founderCreditPlan(id: FounderCreditPlanSpec['id']): FounderCreditPlanSpec {
+  const plan = SUBSCRIPTION_PLANS[id];
+  const credits = plan.monthlyUnits;
+  const makes = (cost: number) => Math.floor(credits / cost);
+  const films = (cost: number) => (plan.allowsVideo ? makes(cost) : 0);
+  return {
+    id,
+    nameKo: FOUNDER_PLAN_NAMES[id].ko,
+    nameEn: FOUNDER_PLAN_NAMES[id].en,
+    priceKrw: plan.amountKrw,
+    appStorePriceKrw: plan.appStoreAmountKrw,
+    priceUsd: plan.appStoreAmountUsd,
+    netStoreRevenueUsd: Math.round(plan.appStoreAmountUsd * (1 - STORE_FEE_RATE_SMALL_BUSINESS) * 10000) / 10000,
+    monthlyCredits: credits,
+    allowsVideo: plan.allowsVideo,
+    upscaleIncluded: FOUNDER_PLAN_NAMES[id].upscaleIncluded,
+    maxImageSetsSeedream55: makes(referenceImageCredits('seedream-5.5', 5)),
+    maxImageSetsNanoBanana: makes(referenceImageCredits('nano-banana-2.1', 5)),
+    maxSingleImagesSeedream55: makes(referenceImageCredits('seedream-5.5', 1)),
+    maxSingleImagesNanoBanana: makes(referenceImageCredits('nano-banana-2.1', 1)),
+    maxDrafts10s480p: films(referenceFilmCredits(10, '480p')),
+    maxFilms10s720p: films(referenceFilmCredits(10, '720p')),
+    maxFilms15s720p: films(referenceFilmCredits(15, '720p')),
+    maxFilms10s1080p: films(referenceFilmCredits(10, '1080p')),
+  };
+}
+
+/**
+ * Derived, never typed in: prices and credits come from `SUBSCRIPTION_PLANS` (lib/creator-subscriptions/plans.ts)
+ * and every "how many makes" figure from the same credit rule a template is priced by, so this table cannot
+ * drift from what a member is charged.
+ */
 export const FOUNDER_CREDIT_PLANS: Record<FounderCreditPlanSpec['id'], FounderCreditPlanSpec> = {
-  image_only: {
-    id: 'image_only',
-    nameKo: 'Image-Only (스타터)',
-    nameEn: 'Image-Only (Starter)',
-    priceKrw: 4900,
-    priceUsd: 4.99,
-    netStoreRevenueUsd: 4.24,
-    monthlyCredits: 370,
-    allowsVideo: false,
-    upscaleIncluded: false,
-    maxImageSetsNanoBanana: Math.floor(370 / 41), // 9 sets (45 shots)
-    maxImageSetsSeedream: Math.floor(370 / 71), // 5 sets (25 shots)
-    maxSingleImagesNanoBanana: Math.floor(370 / 9), // 41 single shots
-    maxSingleImagesSeedream: Math.floor(370 / 15), // 24 single shots
-    maxDrafts10s480p: 0,
-    maxFilms10s720p: 0,
-    maxFilms10s1080p: 0,
-  },
-  creator: {
-    id: 'creator',
-    nameKo: 'Creator (크리에이터)',
-    nameEn: 'Creator',
-    priceKrw: 24900,
-    priceUsd: 19.99,
-    netStoreRevenueUsd: 16.99,
-    monthlyCredits: 1890,
-    allowsVideo: true,
-    upscaleIncluded: false,
-    maxImageSetsNanoBanana: Math.floor(1890 / 41), // 46 sets (230 shots)
-    maxImageSetsSeedream: Math.floor(1890 / 71), // 26 sets (130 shots)
-    maxSingleImagesNanoBanana: Math.floor(1890 / 9), // 210 single shots
-    maxSingleImagesSeedream: Math.floor(1890 / 15), // 126 single shots
-    maxDrafts10s480p: Math.floor(1890 / 154), // 12 draft previews (10s 480p)
-    maxFilms10s720p: Math.floor(1890 / 345), // 5 standard high-quality films (10s 720p)
-    maxFilms10s1080p: Math.floor(1890 / 847), // 2 masterpiece films (10s 1080p)
-  },
-  premium: {
-    id: 'premium',
-    nameKo: 'Premium (프리미엄)',
-    nameEn: 'Premium',
-    priceKrw: 49000,
-    priceUsd: 39.99,
-    netStoreRevenueUsd: 33.99,
-    monthlyCredits: 3720,
-    allowsVideo: true,
-    upscaleIncluded: true,
-    maxImageSetsNanoBanana: Math.floor(3720 / 41), // 90 sets (450 shots)
-    maxImageSetsSeedream: Math.floor(3720 / 71), // 52 sets (260 shots)
-    maxSingleImagesNanoBanana: Math.floor(3720 / 9), // 413 single shots
-    maxSingleImagesSeedream: Math.floor(3720 / 15), // 248 single shots
-    maxDrafts10s480p: Math.floor(3720 / 154), // 24 draft previews (10s 480p)
-    maxFilms10s720p: Math.floor(3720 / 345), // 10 standard high-quality films (10s 720p)
-    maxFilms10s1080p: Math.floor(3720 / 847), // 4 masterpiece films (10s 1080p)
-  },
-} as const;
+  starter: founderCreditPlan('starter'),
+  creator: founderCreditPlan('creator'),
+  pro: founderCreditPlan('pro'),
+  ultra: founderCreditPlan('ultra'),
+};
 
 export interface SelectiveImageSetQuoteInput {
   /** Per-frame provider USD (e.g., 0.09 for seedream-5.0-pro, 0.052 for nano-banana-2.1, 0.136 for nano-banana-pro) */
@@ -247,7 +263,7 @@ export interface SelectiveImageSetQuote {
   selectedFrameIndices: number[];
   isPartialSelection: boolean;
   providerUsd: number;
-  /** Base credits for the selected frames (providerCost × 1.12 ÷ 10원) */
+  /** Base credits for the selected frames (provider cost at the image margin ÷ 10원) */
   baseCredits: number;
   /** Additional credits when a maker raised the template price */
   raiseCredits: number;
@@ -621,9 +637,9 @@ export function quoteVideoResolutionTiers(input: {
  * requires zero database schema migrations and zero negative-margin surprises.
  */
 export const GLOBAL_SUBSCRIPTION_GUARDRAILS = {
-  /** Single worldwide credit ledger: 370 / 1,890 / 3,720 credits & template credit costs are identical across all countries. */
+  /** Single worldwide credit ledger: 430 / 2,180 / 4,300 / 8,700 credits & template credit costs are identical across all countries. */
   unifiedGlobalCreditLedger: true,
-  /** Global base pricing is Tax-Exclusive USD ($4.99 / $19.99 / $39.99) so EU/UK 20-25% VAT is added on top by the store rather than eating our margin. */
+  /** Global base pricing is tax-exclusive USD (`SUBSCRIPTION_PLANS[id].appStoreAmountUsd`) so EU/UK 20-25% VAT is added on top by the store rather than eating our margin. */
   globalPricingTaxMode: 'tax_exclusive_usd_base',
   /** Require 3D Secure 2 (3DS2) on all global web Stripe card checkouts to shift fraud liability and block stolen-card bots. */
   require3DSecureOnStripe: true,

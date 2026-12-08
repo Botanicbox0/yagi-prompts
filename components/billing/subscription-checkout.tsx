@@ -15,23 +15,38 @@ function SubscriptionEditLimit({ limit, locale, copy }: { limit?: number | null;
   </div>;
 }
 
-export function SubscriptionCheckout({ planId, locale, copy, price, consentVersion, available, testMode = false, liveQa = false, premiumEditLimit }: {
-  planId: SubscriptionPlanId; locale: Locale; copy: SubscriptionCopy; price: string;
+/**
+ * The image-only plan's notice (docs: "이미지 전용 · 영상 생성 불가"), shown at both checkout steps with the way
+ * out: the same checkout for a plan that makes video.
+ */
+function StarterImageOnlyNotice({ step, locale, copy }: { step: 'checkout' | 'authorize'; locale: Locale; copy: SubscriptionCopy }) {
+  return <div data-starter-image-only={step} role="note" className="mt-4 rounded-xl border border-black/25 p-4">
+    <p className="text-sm leading-relaxed font-medium">{copy.starterNoVideoNotice}</p>
+    <a data-starter-switch href={`/billing/subscription?plan=creator&locale=${locale}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{copy.starterSwitchToCreator}</a>
+  </div>;
+}
+
+export function SubscriptionCheckout({ planId, locale, copy, price, monthlyCredits, allowsVideo = true, consentVersion, available, testMode = false, liveQa = false, premiumEditLimit }: {
+  planId: SubscriptionPlanId; locale: Locale; copy: SubscriptionCopy; price: string; monthlyCredits?: number; allowsVideo?: boolean;
   consentVersion: string; available: boolean; testMode?: boolean; liveQa?: boolean; premiumEditLimit?: number | null;
 }) {
   const [consent, setConsent] = useState(false);
+  // Starter only: the member confirms, in their own tick, that this plan makes no video. The server requires it too.
+  const imageOnly = allowsVideo === false;
+  const [imageOnlyAck, setImageOnlyAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
+  const ready = consent && (!imageOnly || imageOnlyAck);
   async function begin() {
-    if (!available || !consent || inFlight.current) return;
+    if (!available || !ready || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError('');
     try {
       const response = await fetch('/api/creator-subscriptions', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planId, locale, consent: true, consentVersion }),
+        body: JSON.stringify({ planId, locale, consent: true, consentVersion, ...(imageOnly ? { starterImageOnlyAck: imageOnlyAck } : {}) }),
       });
       const data = await response.json().catch(() => ({})) as { ok?: boolean; href?: string; code?: string };
       if (response.ok && data.ok === true && typeof data.href === 'string' && /^\/billing\/subscription\/[a-zA-Z0-9-]+$/.test(data.href)) {
@@ -40,7 +55,7 @@ export function SubscriptionCheckout({ planId, locale, copy, price, consentVersi
       }
       if (data.code === 'sign_in_required') { window.location.assign(`/auth/choose?next=${encodeURIComponent(`/billing/subscription?plan=${planId}`)}`); return; }
       if (data.code === 'subscription_exists') { window.location.assign('/account'); return; }
-      setError(subscriptionActionMessage(data.code, copy));
+      setError(data.code === 'starter_ack_required' ? copy.starterAckRequired : subscriptionActionMessage(data.code, copy));
     } catch { setError(copy.error); }
     inFlight.current = false;
     setBusy(false);
@@ -48,14 +63,17 @@ export function SubscriptionCheckout({ planId, locale, copy, price, consentVersi
   return <section data-subscription-checkout data-subscription-plan={planId} className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 sm:p-7">
     <h2 className="text-xl font-semibold">{copy.planNames[planId]}</h2>
     <p className="mt-3 text-2xl font-semibold">{interpolate(copy.monthlyPrice, { price })}</p>
+    {typeof monthlyCredits === 'number' && <p className="mt-2 text-sm font-medium">{interpolate(copy.monthlyCredits, { credits: formatCount(monthlyCredits, locale) })}</p>}
+    {imageOnly && <StarterImageOnlyNotice step="checkout" locale={locale} copy={copy} />}
     {liveQa ? <p data-subscription-live-qa className="mt-4 text-sm font-medium text-accent">{copy.liveQaMode}</p> : testMode && <p className="mt-4 text-sm text-accent">{copy.testMode}</p>}
-    {planId === 'premium' && <SubscriptionEditLimit limit={premiumEditLimit} locale={locale} copy={copy} />}
+    {(planId === 'pro' || planId === 'ultra') && <SubscriptionEditLimit limit={premiumEditLimit} locale={locale} copy={copy} />}
     <p className="mt-5 text-sm leading-relaxed opacity-75">{copy.renewalNotice}</p>
     <p className="mt-3 text-sm leading-relaxed opacity-75">{copy.noRollover}</p>
     <a href="/billing/subscription/terms" target="_blank" rel="noreferrer" className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.termsLink}</a>
     {!available ? <p role="status" className="mt-4 text-sm leading-relaxed">{copy.preparing}</p> : <>
+      {imageOnly && <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-relaxed"><input data-starter-ack type="checkbox" checked={imageOnlyAck} disabled={busy} onChange={event => setImageOnlyAck(event.target.checked)} className="mt-1 size-4 shrink-0 accent-black" /><span>{copy.starterAck}</span></label>}
       <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-relaxed"><input data-subscription-consent type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} className="mt-1 size-4 shrink-0 accent-black" /><span>{copy.consent}</span></label>
-      <button data-subscription-enroll type="button" disabled={!consent || busy} onClick={() => void begin()} className="mt-6 min-h-12 w-full rounded-full bg-black px-5 py-3 text-sm font-semibold text-white disabled:opacity-35">{busy ? copy.busy : copy.start}</button>
+      <button data-subscription-enroll type="button" disabled={!ready || busy} onClick={() => void begin()} className="mt-6 min-h-12 w-full rounded-full bg-black px-5 py-3 text-sm font-semibold text-white disabled:opacity-35">{busy ? copy.busy : copy.start}</button>
     </>}
     {error && <p role="alert" className="mt-4 text-sm text-accent">{error}</p>}
   </section>;
@@ -67,9 +85,11 @@ interface BillingPayment {
 type BillingWindow = Window & { TossPayments?: (key: string) => { payment(input: { customerKey: string }): BillingPayment } };
 
 /** The public SDK client key is supplied by the server; secret keys and billing keys stay there. */
-export function SubscriptionAuthorization({ subscriptionId, clientKey, customerKey, locale, copy, price, planName, testMode = false, liveQa = false, premiumEditLimit }: {
+export function SubscriptionAuthorization({ subscriptionId, clientKey, customerKey, locale, copy, price, planName, testMode = false, liveQa = false, premiumEditLimit, imageOnly = false }: {
   subscriptionId: string; clientKey: string; customerKey: string; locale: Locale; copy: SubscriptionCopy;
   price: string; planName: string; testMode?: boolean; liveQa?: boolean; premiumEditLimit?: number | null;
+  /** `!planAllowsVideo(plan)`: the image-only notice and the way to a video plan are shown again before the card is registered. */
+  imageOnly?: boolean;
 }) {
   const payment = useRef<BillingPayment | null>(null);
   const inFlight = useRef(false);
@@ -101,6 +121,7 @@ export function SubscriptionAuthorization({ subscriptionId, clientKey, customerK
   return <section data-subscription-authorization className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 sm:p-7">
     <Script src="https://js.tosspayments.com/v2/standard" onReady={initialize} onError={() => setError(copy.error)} />
     <h2 className="text-xl font-semibold">{planName}</h2><p className="mt-3 text-2xl font-semibold">{interpolate(copy.monthlyPrice, { price })}</p>
+    {imageOnly && <StarterImageOnlyNotice step="authorize" locale={locale} copy={copy} />}
     {liveQa ? <p data-subscription-live-qa className="mt-4 text-sm font-medium text-accent">{copy.liveQaMode}</p> : testMode && <p className="mt-4 text-sm text-accent">{copy.testMode}</p>}
     <SubscriptionEditLimit limit={premiumEditLimit} locale={locale} copy={copy} />
     <p className="mt-5 text-sm leading-relaxed opacity-75">{copy.registerBody}</p>

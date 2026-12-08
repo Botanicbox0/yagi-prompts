@@ -2,9 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { TossError, type TossPayment } from '@/lib/billing/toss-gateway';
-import { billingBoundary, currentBillingIndex, isSubscriptionPlan, SUBSCRIPTION_PLANS, SUBSCRIPTION_PLAN_VERSION } from './plans';
-import { loadSubscription, UUID } from './repo';
-import type { Failure, PeriodRow, SubscriptionDeps, SubscriptionRow } from './types';
+import { billingBoundary, currentBillingIndex, isEditEligiblePlan, isSubscriptionPlan, normalizeSubscriptionPlanId, planAllowsVideo, SUBSCRIPTION_PLANS, SUBSCRIPTION_PLAN_VERSION } from './plans';
+import { loadSubscription, planChangeTablePresent, subscriptionProvider, TOSS_ROW, UUID } from './repo';
+import { applyScheduledPlanChangeIfDue } from './downgrade';
+import { chargeUpgrade, refundPlanChange, UPGRADE_UNSTARTED_MS } from './upgrade';
+import type { Failure, PeriodRow, PlanChangeRow, SubscriptionDeps, SubscriptionPlanId, SubscriptionRow } from './types';
 
 export { getSubscriptionSummary } from './repo';
 
@@ -69,13 +71,20 @@ async function recoverIssuedKey(deps:SubscriptionDeps,original:SubscriptionRow,b
   return await cleanupKey(deps,cleanupId) ? 'revoked' : 'cleanup_pending';
 }
 
+/**
+ * `starterImageOnlyAck`: the member's own confirmation that the image-only plan makes no video. Starter is
+ * refused without it (`starter_ack_required`) and the row records when and under which terms it was given
+ * (0227: `image_only_ack_at`, `image_only_ack_version`; the table's CHECK demands it too). Other plans ignore it.
+ */
 export async function beginSubscription(deps: SubscriptionDeps, viewer: Viewer, input: {
-  planId: string; locale: string; consentVersion: string;
-}): Promise<{ok:true;subscriptionId:string;customerKey:string;planId:'creator'|'premium';amountKrw:number} | Failure> {
+  planId: string; locale: string; consentVersion: string; starterImageOnlyAck?: boolean;
+}): Promise<{ok:true;subscriptionId:string;customerKey:string;planId:SubscriptionPlanId;amountKrw:number} | Failure> {
   if (!viewer.userId) return fail('sign_in_required');
   if (!consistent(deps)) return fail('unavailable');
   if (!isSubscriptionPlan(input.planId) || !['ko','en'].includes(input.locale)) return fail('bad_request');
   if (!deps.consentVersion || input.consentVersion !== deps.consentVersion) return fail('consent_required');
+  const imageOnly = !planAllowsVideo(input.planId);
+  if (imageOnly && input.starterImageOnlyAck !== true) return fail('starter_ack_required');
   const planId = input.planId;
   const plan = SUBSCRIPTION_PLANS[planId];
   const now = clock(deps);
@@ -90,20 +99,35 @@ export async function beginSubscription(deps: SubscriptionDeps, viewer: Viewer, 
     const old = (await tx.query<SubscriptionRow>(`select * from creator_subscriptions where user_id=$1 and environment=$2
       and status not in ('ended','refunded')`,[viewer.userId,deps.environment])).rows[0];
     if (old) {
+      // A subscription the App Store sells is changed in the App Store: no card enrollment beside it.
+      if (subscriptionProvider(old) !== 'toss') return fail('store_managed');
       if (old.status === 'awaiting_auth' && old.plan_id === planId && old.consent_version === deps.consentVersion)
         return {ok:true,subscriptionId:old.id,customerKey:old.customer_key,planId,amountKrw:old.amount_krw};
-      return fail('subscription_exists');
+      // A started enrollment that never reached the card (no key, no authorization in flight) for another plan
+      // or older terms: close it here, in this transaction, and start the one asked for. Without this, changing
+      // the plan at the card step answers `subscription_exists` until the old request expires. A row that is
+      // authorizing, or holds a key, or is paid for, stays the only open one.
+      const untouched = old.status === 'awaiting_auth' && !old.billing_key_ciphertext
+        && (!old.auth_lease_until || new Date(old.auth_lease_until) <= now);
+      if (!untouched) return fail('subscription_exists');
     }
-    const premiumEditLimit=planId==='premium' ? deps.premiumEditLimit : null;
-    if (planId==='premium' && (premiumEditLimit==null || !Number.isInteger(premiumEditLimit)
-      || premiumEditLimit<30 || premiumEditLimit>1000)) return fail('unavailable');
+    const rawLimit = isEditEligiblePlan(planId) ? deps.premiumEditLimit : null;
+    const premiumEditLimit = rawLimit != null && Number.isInteger(rawLimit) && rawLimit >= 30 && rawLimit <= 1000 ? rawLimit : null;
+    // Counted before the old request is closed: a refused switch leaves the request it came from as it was.
     const count = (await tx.query<{n:number}>('select count(*)::int n from creator_subscriptions where user_id=$1 and created_at>$2',
       [viewer.userId,new Date(now.getTime()-86400_000)])).rows[0]?.n ?? 0;
     if (count >= 10) return fail('rate_limited');
+    if (old) {
+      const closed = await tx.query(`update creator_subscriptions set status='ended',auth_lease_until=null,updated_at=$2
+        where id=$1 and status='awaiting_auth' and billing_key_ciphertext is null returning id`,[old.id,now]);
+      if (!closed.rows.length) return fail('subscription_exists');
+    }
     const id = randomUUID(); const customerKey = randomUUID();
+    // The acknowledgement columns are named only for the image-only plan, so every other plan enrolls the same
+    // way on a database that has not had 0227 yet.
     await tx.query(`insert into creator_subscriptions(id,user_id,environment,plan_id,plan_version,amount_krw,monthly_units,
-      consent_version,consent_at,locale,customer_key,expires_at,created_at,updated_at,premium_edit_limit)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$9,$9,$13)`,
+      consent_version,consent_at,locale,customer_key,expires_at,created_at,updated_at,premium_edit_limit${imageOnly ? ',image_only_ack_at,image_only_ack_version' : ''})
+      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$9,$9,$13${imageOnly ? ',$9,$8' : ''})`,
       [id,viewer.userId,deps.environment,planId,SUBSCRIPTION_PLAN_VERSION,plan.amountKrw,plan.monthlyUnits,
         deps.consentVersion,now,input.locale,customerKey,new Date(now.getTime()+30*60_000),premiumEditLimit]);
     return {ok:true,subscriptionId:id,customerKey,planId,amountKrw:plan.amountKrw};
@@ -122,6 +146,7 @@ export async function completeSubscription(deps: SubscriptionDeps, viewer: Viewe
   const claimed = await deps.sql.transaction(async tx => {
     const s = await loadSubscription(tx,input.subscriptionId,true);
     if (!s || s.user_id !== viewer.userId) return fail('not_found');
+    if (subscriptionProvider(s) !== 'toss') return fail('store_managed');
     if (s.environment !== deps.environment || s.customer_key !== input.customerKey) return fail('unavailable');
     if (s.status === 'active') return {ok:true as const,subscriptionId:s.id};
     if(s.status==='past_due' && (await tx.query(`select id from creator_subscription_periods where subscription_id=$1
@@ -180,9 +205,16 @@ async function ensurePeriod(deps: SubscriptionDeps, subscriptionId: string, inde
     if (s.cancel_at_period_end || !['active','authorizing'].includes(s.status)) return null;
     const unsettled = await tx.query(`select id from creator_subscription_periods where subscription_id=$1 and status in ('pending','charging','refund_pending')`,[s.id]);
     if (unsettled.rows.length) return null;
+    // An upgrade whose payment is not settled yet: the next period is not created at the old price beside it.
+    if (await planChangeTablePresent(tx) && (await tx.query(`select id from creator_subscription_plan_changes
+      where subscription_id=$1 and status in ('pending','charging')`,[s.id])).rows.length) return null;
     const anchor = new Date(s.anchor_at);
+    const offset = index - (s.anchor_period_index ?? 0);
+    const { amountKrw, monthlyUnits } = await applyScheduledPlanChangeIfDue(
+      tx, s, index, deps.premiumEditLimit, clock(deps), SUBSCRIPTION_PLANS,
+    );
     return (await tx.query<PeriodRow>(`insert into creator_subscription_periods(id,subscription_id,period_index,environment,starts_at,ends_at,amount_krw,monthly_units)
-      values($1,$2,$3,$4,$5,$6,$7,$8) returning *`,[randomUUID(),s.id,index,s.environment,billingBoundary(anchor,index),billingBoundary(anchor,index+1),s.amount_krw,s.monthly_units])).rows[0] ?? null;
+      values($1,$2,$3,$4,$5,$6,$7,$8) returning *`,[randomUUID(),s.id,index,s.environment,billingBoundary(anchor,offset),billingBoundary(anchor,offset+1),amountKrw,monthlyUnits])).rows[0] ?? null;
   });
 }
 function matches(p: TossPayment, o: PeriodRow): boolean {
@@ -274,7 +306,7 @@ async function chargePeriod(deps: SubscriptionDeps, id: string): Promise<Subscri
     }
     await deps.sql.query('update creator_subscription_periods set attempts=attempts+1 where id=$1',[o.id]);
     const payment=await deps.gateway.charge({billingKey:deps.cipher.decrypt(s.billing_key_ciphertext!,context(s)),
-      customerKey:s.customer_key,orderId:o.id,orderName:SUBSCRIPTION_PLANS[s.plan_id].name,amount:o.amount_krw,idempotencyKey:`sub-charge-${o.id}`});
+      customerKey:s.customer_key,orderId:o.id,orderName:SUBSCRIPTION_PLANS[normalizeSubscriptionPlanId(s.plan_id)].name,amount:o.amount_krw,idempotencyKey:`sub-charge-${o.id}`});
     return await acceptPayment(deps,payment,o);
   } catch (error) {
     // A deterministic rejection still requires a provider lookup before we mark the period failed.
@@ -291,16 +323,28 @@ export async function cancelSubscription(deps: SubscriptionDeps, viewer: Viewer,
   return deps.sql.transaction(async tx => {
     const s=await loadSubscription(tx,id,true);
     if (!s || s.user_id!==viewer.userId || s.environment!==deps.environment) return fail('not_found');
+    if (subscriptionProvider(s) !== 'toss') return fail('store_managed');
     await tx.query(`update creator_subscription_periods set status='failed',failure_code='canceled_before_charge',lease_until=null
       where subscription_id=$1 and status='pending'`,[id]);
+    // An upgrade that has not been sent is closed with the cancellation. One already at the provider is left
+    // alone: its answer finds the cancellation scheduled and the money is returned (acceptUpgradePayment).
+    if (await planChangeTablePresent(tx)) await tx.query(`update creator_subscription_plan_changes set status='failed',
+      failure_code='canceled_before_charge',lease_until=null where subscription_id=$1 and status='pending'`,[id]);
     const pending=await tx.query(`select id from creator_subscription_periods where subscription_id=$1 and
       (status in ('charging','refund_pending') or (status='failed' and failure_code in ('charge_exhausted_review','provider_review_required')))`,[id]);
     const paid=await tx.query(`select id from creator_subscription_periods where subscription_id=$1 and status='paid' and starts_at<=$2 and ends_at>$2`,[id,clock(deps)]);
     const ended=['awaiting_auth','authorizing','past_due'].includes(s.status) && !pending.rows.length && !paid.rows.length;
     if (ended && s.billing_key_ciphertext) await queueKeyCleanup(deps,tx,s,deps.cipher.decrypt(s.billing_key_ciphertext,context(s)));
-    await tx.query(`update creator_subscriptions set cancel_at_period_end=true,canceled_at=coalesce(canceled_at,$2),
-      status=case when $3 then 'ended' else status end,billing_key_ciphertext=case when $3 then null else billing_key_ciphertext end,
-      updated_at=$2 where id=$1`,[id,clock(deps),ended]);
+    if ('scheduled_plan_id' in s) {
+      await tx.query(`update creator_subscriptions set cancel_at_period_end=true,canceled_at=coalesce(canceled_at,$2),
+        status=case when $3 then 'ended' else status end,billing_key_ciphertext=case when $3 then null else billing_key_ciphertext end,
+        scheduled_plan_id=null,scheduled_plan_at=null,scheduled_image_only_ack_at=null,scheduled_image_only_ack_version=null,
+        updated_at=$2 where id=$1`,[id,clock(deps),ended]);
+    } else {
+      await tx.query(`update creator_subscriptions set cancel_at_period_end=true,canceled_at=coalesce(canceled_at,$2),
+        status=case when $3 then 'ended' else status end,billing_key_ciphertext=case when $3 then null else billing_key_ciphertext end,
+        updated_at=$2 where id=$1`,[id,clock(deps),ended]);
+    }
     return {ok:true,subscriptionId:id};
   });
 }
@@ -311,6 +355,7 @@ export async function refundUnusedSubscription(deps: SubscriptionDeps, viewer: V
   const claimed=await deps.sql.transaction(async tx => {
     const s=await loadSubscription(tx,id,true);
     if (!s || s.user_id!==viewer.userId || s.environment!==deps.environment) return fail('not_found');
+    if (subscriptionProvider(s) !== 'toss') return fail('store_managed');
     if (s.status==='refunded') return {ok:true as const,subscriptionId:id};
     const o=(await tx.query<PeriodRow>('select * from creator_subscription_periods where subscription_id=$1 and period_index=$2 for update',[id,s.current_period_index])).rows[0];
     if (!o || !['paid','refund_pending'].includes(o.status)) return fail('not_refundable');
@@ -319,6 +364,13 @@ export async function refundUnusedSubscription(deps: SubscriptionDeps, viewer: V
     const pending=await tx.query(`select id from creator_subscription_periods where subscription_id=$1 and id<>$2 and
       (status in ('pending','charging') or (status='failed' and failure_code in ('charge_exhausted_review','provider_review_required')))`,[id,o.id]);
     if (pending.rows.length) return fail('payment_pending');
+    if (await planChangeTablePresent(tx)) {
+      // An upgrade payment still in flight could land after the refund: wait for its answer first.
+      const open=await tx.query(`select id from creator_subscription_plan_changes where subscription_id=$1 and status in ('pending','charging')`,[id]);
+      if (open.rows.length) return fail('payment_pending');
+      // "Unused → refunded in full" covers the period's own payment (or Cycle-Reset upgrade payment) and any paid upgrades on it.
+      await queueNextUpgradeRefund(tx,o.id,o.plan_change_id ?? null);
+    }
     await tx.query(`update creator_subscription_periods set status='refund_pending' where id=$1`,[o.id]);
     await tx.query(`update creator_subscriptions set status='refund_pending',cancel_at_period_end=true,next_billing_at=null,updated_at=$2 where id=$1`,[id,clock(deps)]);
     return o;
@@ -326,12 +378,76 @@ export async function refundUnusedSubscription(deps: SubscriptionDeps, viewer: V
   if ('ok' in claimed) return claimed;
   return refundPeriod(deps,claimed.id);
 }
+/**
+ * The ledger keeps at most one open plan change per subscription (0227's partial unique index), so the paid
+ * upgrades of a period being refunded are queued for return one at a time: this queues the latest one still
+ * `paid`, unless a change is already open.
+ */
+async function queueNextUpgradeRefund(tx: SqlRunner, periodId: string, planChangeId: string | null = null): Promise<void> {
+  const open=await tx.query(`select c.id from creator_subscription_plan_changes c join creator_subscription_periods p on p.subscription_id=c.subscription_id
+    where p.id=$1 and c.status in ('pending','charging','refund_pending')`,[periodId]);
+  if (open.rows.length) return;
+  if (planChangeId) {
+    await tx.query(`update creator_subscription_plan_changes set status='refund_pending',lease_until=null
+      where id=(select id from creator_subscription_plan_changes where (period_id=$1 or id=$2) and status='paid' order by paid_at desc,created_at desc limit 1)`,[periodId, planChangeId]);
+    return;
+  }
+  await tx.query(`update creator_subscription_plan_changes set status='refund_pending',lease_until=null
+    where id=(select id from creator_subscription_plan_changes where period_id=$1 and status='paid' order by paid_at desc,created_at desc limit 1)`,[periodId]);
+}
+/** Returns every upgrade payment of a period being refunded. `false` = at least one is not confirmed returned yet. */
+async function refundPeriodUpgrades(deps: SubscriptionDeps, periodId: string): Promise<boolean> {
+  if (!await planChangeTablePresent(deps.sql)) return true;
+  const period=(await deps.sql.query<PeriodRow>(`select * from creator_subscription_periods
+    where id=$1 and environment=$2 and status='refund_pending'`,[periodId,deps.environment])).rows[0];
+  if (!period) return true;
+  const periodChangeId = period.plan_change_id ?? null;
+  // Bounded: a period holds at most three upgrades (starter → creator → pro → ultra).
+  for (let pass=0;pass<4;pass++) {
+    const waiting=(await deps.sql.query<{id:string}>(`select id from creator_subscription_plan_changes
+      where subscription_id=$1 and status='refund_pending' order by created_at`,[period.subscription_id])).rows;
+    for (const change of waiting) if (!(await refundPlanChange(deps,change.id)).ok) return false;
+    await deps.sql.transaction(async tx=>{
+      await loadSubscription(tx,period.subscription_id,true);
+      await queueNextUpgradeRefund(tx,periodId,periodChangeId);
+    });
+    const left = periodChangeId
+      ? (await deps.sql.query<{status:string}>(`select status from creator_subscription_plan_changes
+        where ((period_id=$1 or id=$3) and status='paid') or (subscription_id=$2 and status='refund_pending')`,[periodId,period.subscription_id,periodChangeId])).rows
+      : (await deps.sql.query<{status:string}>(`select status from creator_subscription_plan_changes
+        where (period_id=$1 and status='paid') or (subscription_id=$2 and status='refund_pending')`,[periodId,period.subscription_id])).rows;
+    if (!left.length) return true;
+    if (!left.some(row=>row.status==='refund_pending')) return false;
+  }
+  return false;
+}
 async function refundPeriod(deps: SubscriptionDeps, id: string): Promise<SubscriptionResult> {
+  // The upgrades first: the subscription is `refunded` only when every payment of the period is back.
+  if (!await refundPeriodUpgrades(deps,id)) return fail('refund_pending');
   const now=clock(deps);
   const {rows}=await deps.sql.query<PeriodRow>(`update creator_subscription_periods set lease_until=$3
     where id=$1 and environment=$2 and status='refund_pending' and (lease_until is null or lease_until <= $4) returning *`,[id,deps.environment,lease(now),now]);
   const o=rows[0];
-  if (!o || !o.payment_key) return fail('refund_pending');
+  if (!o) return fail('refund_pending');
+  // Cycle-Reset upgrade periods are funded by `o.plan_change_id` (`o.payment_key` is null), refunded in `refundPeriodUpgrades`.
+  if (o.plan_change_id && !o.payment_key) {
+    const settled = await deps.sql.transaction(async tx => {
+      const ch = (await tx.query<{status:string}>(`select status from creator_subscription_plan_changes where id=$1 for update`,[o.plan_change_id])).rows[0];
+      if (!ch || ch.status !== 'refunded') return false;
+      const s=await loadSubscription(tx,o.subscription_id,true);
+      if (s?.billing_key_ciphertext) await queueKeyCleanup(deps,tx,s,deps.cipher.decrypt(s.billing_key_ciphertext,context(s)));
+      await tx.query(`update creator_subscription_periods set status='refunded',refunded_at=$2,lease_until=null where id=$1 and status='refund_pending'`,[id,now]);
+      if (s && 'scheduled_plan_id' in s) {
+        await tx.query(`update creator_subscriptions set status='refunded',next_billing_at=null,billing_key_ciphertext=null,
+          scheduled_plan_id=null,scheduled_plan_at=null,scheduled_image_only_ack_at=null,scheduled_image_only_ack_version=null,updated_at=$2 where id=$1`,[o.subscription_id,now]);
+      } else {
+        await tx.query(`update creator_subscriptions set status='refunded',next_billing_at=null,billing_key_ciphertext=null,updated_at=$2 where id=$1`,[o.subscription_id,now]);
+      }
+      return true;
+    });
+    return settled ? {ok:true,subscriptionId:o.subscription_id} : fail('refund_pending');
+  }
+  if (!o.payment_key) return fail('refund_pending');
   try {
     let p=await deps.gateway.retrieveOrder(o.id);
     if (!p || !matches(p,o)) return fail('refund_pending');
@@ -351,16 +467,21 @@ async function refundPeriod(deps: SubscriptionDeps, id: string): Promise<Subscri
 }
 
 /** Only work immediately claimable by a new pass; a live lease does not request another batch. */
-async function countActionableRenewals(deps: SubscriptionDeps, now: Date): Promise<number> {
+async function countActionableRenewals(deps: SubscriptionDeps, now: Date, planChanges: boolean): Promise<number> {
+  // Card rows only (`TOSS_ROW`): a subscription the App Store sells is never charged, renewed or refunded here.
   const {rows}=await deps.sql.query<{remaining:number}>(`select (
-    (select count(*) from creator_subscription_periods where environment=$1
-      and status in ('pending','charging','refund_pending') and (lease_until is null or lease_until <= $2))
-    + (select count(*) from creator_subscriptions s where environment=$1
+    (select count(*) from creator_subscription_periods o where environment=$1
+      and status in ('pending','charging','refund_pending') and (lease_until is null or lease_until <= $2)
+      and exists(select 1 from creator_subscriptions s where s.id=o.subscription_id and ${TOSS_ROW('s')}))
+    + (select count(*) from creator_subscriptions s where environment=$1 and ${TOSS_ROW('s')}
       and ((status='active' and next_billing_at <= $2) or (status='authorizing' and billing_key_ciphertext is not null))
       and not exists(select 1 from creator_subscription_periods p where p.subscription_id=s.id
-        and p.status in ('pending','charging','refund_pending')))
+        and p.status in ('pending','charging','refund_pending'))
+      ${planChanges ? `and not exists(select 1 from creator_subscription_plan_changes c where c.subscription_id=s.id and c.status in ('pending','charging'))` : ''})
     + (select count(*) from creator_subscription_key_cleanup where environment=$1 and status='pending'
       and (lease_until is null or lease_until <= $2))
+    ${planChanges ? `+ (select count(*) from creator_subscription_plan_changes where environment=$1
+      and status in ('pending','charging','refund_pending') and (lease_until is null or lease_until <= $2))` : ''}
     )::int as remaining`,[deps.environment,now]);
   return rows[0]?.remaining ?? 0;
 }
@@ -378,10 +499,28 @@ export async function processSubscriptionRenewals(deps: SubscriptionDeps, input:
   const d={...deps,now:()=>new Date(now.getTime()+Date.now()-started)};
   const limit=Number.isFinite(input.limit) ? Math.max(1,Math.min(50,Math.floor(input.limit!))) : 10;
   let processed=0;let pending=0;
-  const result=async()=>{const remaining=await countActionableRenewals(d,clock(d));return {processed,pending,hasMore:remaining>0,remaining};};
-  const recover=(await deps.sql.query<PeriodRow>(`select * from creator_subscription_periods where environment=$1
-    and status in ('pending','charging','refund_pending') and (lease_until is null or lease_until<=$2)
-    order by case when status='refund_pending' then 0 else 1 end,coalesce(lease_until,created_at) limit $3`,[deps.environment,now,limit])).rows;
+  const planChanges=await planChangeTablePresent(deps.sql);
+  const result=async()=>{const remaining=await countActionableRenewals(d,clock(d),planChanges);return {processed,pending,hasMore:remaining>0,remaining};};
+  if (planChanges) {
+    // Plan changes first: money to return, then orders whose answer is unknown. A request that never reached
+    // the provider is not charged minutes later without the member: it is closed.
+    await deps.sql.query(`update creator_subscription_plan_changes set status='failed',failure_code='not_started',lease_until=null
+      where environment=$1 and status='pending' and charge_started_at is null and created_at <= $2`,
+      [deps.environment,new Date(now.getTime()-UPGRADE_UNSTARTED_MS)]);
+    const changes=(await deps.sql.query<PlanChangeRow>(`select * from creator_subscription_plan_changes where environment=$1
+      and status in ('pending','charging','refund_pending') and (lease_until is null or lease_until<=$2)
+      order by case when status='refund_pending' then 0 else 1 end,coalesce(lease_until,created_at) limit $3`,[deps.environment,now,limit])).rows;
+    for (const change of changes) {
+      if (!canStart()) return result();
+      const r=change.status==='refund_pending'?await refundPlanChange(d,change.id):await chargeUpgrade(d,change.id);
+      processed++;if (!r.ok) pending++;
+    }
+    if (processed>=limit || !canStart()) return result();
+  }
+  const recover=(await deps.sql.query<PeriodRow>(`select o.* from creator_subscription_periods o where o.environment=$1
+    and o.status in ('pending','charging','refund_pending') and (o.lease_until is null or o.lease_until<=$2)
+    and exists(select 1 from creator_subscriptions s where s.id=o.subscription_id and ${TOSS_ROW('s')})
+    order by case when o.status='refund_pending' then 0 else 1 end,coalesce(o.lease_until,o.created_at) limit $3`,[deps.environment,now,limit-processed])).rows;
   for (const p of recover) {
     if (!canStart()) return result();
     const r=p.status==='refund_pending'?await refundPeriod(d,p.id):await chargePeriod(d,p.id);
@@ -395,11 +534,12 @@ export async function processSubscriptionRenewals(deps: SubscriptionDeps, input:
     const done=await cleanupKey(d,key.id);processed++;if (!done) pending++;
   }
   if (processed>=limit || !canStart()) return result();
-  const due=(await deps.sql.query<SubscriptionRow>(`select * from creator_subscriptions where environment=$1 and
-    ((status='active' and next_billing_at<=$2) or (status='authorizing' and billing_key_ciphertext is not null))
-    and not exists(select 1 from creator_subscription_periods p where p.subscription_id=creator_subscriptions.id
+  const due=(await deps.sql.query<SubscriptionRow>(`select s.* from creator_subscriptions s where s.environment=$1 and ${TOSS_ROW('s')} and
+    ((s.status='active' and s.next_billing_at<=$2) or (s.status='authorizing' and s.billing_key_ciphertext is not null))
+    and not exists(select 1 from creator_subscription_periods p where p.subscription_id=s.id
       and p.status in ('pending','charging','refund_pending'))
-    order by coalesce(next_billing_at,created_at) limit $3`,[deps.environment,now,limit-processed])).rows;
+    ${planChanges ? `and not exists(select 1 from creator_subscription_plan_changes c where c.subscription_id=s.id and c.status in ('pending','charging'))` : ''}
+    order by coalesce(s.next_billing_at,s.created_at) limit $3`,[deps.environment,now,limit-processed])).rows;
   for (const s of due) {
     if (!canStart()) break;
     if (s.cancel_at_period_end) {
@@ -415,7 +555,8 @@ export async function processSubscriptionRenewals(deps: SubscriptionDeps, input:
     }
     if (!s.anchor_at) continue;
     // Downtime never causes a batch of retroactive charges for months the user could not use.
-    const index=s.status==='authorizing'?0:Math.max(s.current_period_index+1,currentBillingIndex(new Date(s.anchor_at),now));
+    const offset = s.anchor_period_index ?? 0;
+    const index = s.status==='authorizing' ? 0 : Math.max(s.current_period_index+1, offset + currentBillingIndex(new Date(s.anchor_at),now));
     const p=await ensurePeriod(d,s.id,index);
     if (p) {const r=await chargePeriod(d,p.id);processed++;if (!r.ok) pending++;}
   }

@@ -55,13 +55,25 @@ describe('prompt catalog projection (§13.2)', () => {
       'runtimeSeconds',
       'slug',
       'source',
+      // 2026-12-08: what one make costs a member, in credits, quoted with the recipe and fixed reference
+      // video (lib/twings/subscription-credits.ts). Numbers only: never the recipe.
+      'subscriptionCredits',
       'title',
       'titleKo',
       'useCase',
       'video',
     ]);
-    for (const key of ['text', 'promptText', 'prompt_text']) {
+    for (const key of ['text', 'promptText', 'prompt_text', 'recipe']) {
       expect(Object.hasOwn(card, key), key).toBe(false);
+    }
+    // The credits are positive whole numbers and nothing else rides along.
+    for (const item of [...catalog.video, ...catalog.image]) {
+      if (!item.subscriptionCredits) continue;
+      expect(Object.keys(item.subscriptionCredits).every((key) => key === 'default' || key === 'byResolution'), item.slug).toBe(true);
+      const numbers = [item.subscriptionCredits.default, ...Object.values(item.subscriptionCredits.byResolution ?? {})];
+      expect(numbers.every((n) => Number.isSafeInteger(n) && n > 0), item.slug).toBe(true);
+      // A film lists the resolutions a member may choose; an image has one price.
+      expect(item.subscriptionCredits.byResolution !== undefined, item.slug).toBe(item.medium === 'video');
     }
   });
 

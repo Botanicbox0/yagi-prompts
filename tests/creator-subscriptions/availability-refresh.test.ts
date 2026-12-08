@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startSubscriptionAvailabilityRefresh } from '@/components/twings/subscription-availability';
 
-const ready = { status: 'open', version: 'verified', plans: { creator: { status: 'open' }, premium: { status: 'preparing' } }, editing: 'preparing' };
+const ready = {
+  status: 'open',
+  version: 'verified',
+  plans: {
+    starter: { status: 'open' },
+    creator: { status: 'open' },
+    pro: { status: 'preparing' },
+    ultra: { status: 'preparing' },
+  },
+  editing: 'preparing',
+};
 
 describe('visible public subscription status refresh', () => {
   let page: EventTarget & { visibilityState: string };
@@ -63,7 +73,16 @@ describe('visible public subscription status refresh', () => {
   });
   it('aborts a hidden read and ignores its late response when a visible read returns a pause', async () => {
     let late: ((value: { ok: boolean; json: () => Promise<typeof ready> }) => void) | undefined;
-    const paused = { ...ready, status: 'paused', plans: { creator: { status: 'paused' }, premium: { status: 'paused' } } };
+    const paused = {
+      ...ready,
+      status: 'paused',
+      plans: {
+        starter: { status: 'paused' },
+        creator: { status: 'paused' },
+        pro: { status: 'paused' },
+        ultra: { status: 'paused' },
+      },
+    };
     const fetcher = vi.fn().mockImplementationOnce(() => new Promise(resolve => { late = resolve; })).mockResolvedValue({ ok: true, json: async () => paused });
     vi.stubGlobal('fetch', fetcher);
     const changed = vi.fn();

@@ -16,6 +16,7 @@ import { Markdown } from '@/components/playbook/markdown';
 import { subscriptionLegalDocument } from '@/lib/creator-subscriptions/legal-projection';
 import { cachedSubscriptionTermsApproved } from '@/lib/creator-subscriptions/cached-availability';
 import { SUBSCRIPTION_TERMS_VERSION } from '@/lib/creator-subscriptions/legal';
+import { singlePurchaseOpen } from '@/lib/flags';
 
 /**
  * `/[locale]/legal/[doc]` — 이용약관 · 환불정책 · 개인정보처리방침.
@@ -43,7 +44,7 @@ export async function generateMetadata({ params }: RouteParams): Promise<Metadat
   const { locale: rawLocale, doc } = await params;
   const locale: Locale = isLocale(rawLocale) ? rawLocale : DEFAULT_LOCALE;
   if (!isLegalDoc(doc)) return {};
-  const document = subscriptionLegalDocument(doc, locale, await cachedSubscriptionTermsApproved());
+  const document = subscriptionLegalDocument(doc, locale, await cachedSubscriptionTermsApproved(), { singlePurchase: singlePurchaseOpen() });
   const rest = `/legal/${doc}`;
   return {
     title: document.title,
@@ -62,7 +63,8 @@ export default async function LegalPage({ params }: RouteParams) {
 
   const dict = getDictionary(locale);
   const termsApproved = await cachedSubscriptionTermsApproved();
-  const document = subscriptionLegalDocument(doc, locale, termsApproved);
+  // While a template can still be bought one at a time, the single-purchase articles stay and the monthly terms follow them.
+  const document = subscriptionLegalDocument(doc, locale, termsApproved, { singlePurchase: singlePurchaseOpen() });
   const rows = businessRows(locale);
 
   return (

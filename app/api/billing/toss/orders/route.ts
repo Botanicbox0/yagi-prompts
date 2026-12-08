@@ -6,11 +6,13 @@ import {
   TOSS_HEADERS,
 } from '@/lib/billing/toss-runtime';
 import { createTossOrder } from '@/lib/billing/toss-service';
+import { singlePurchaseOpen } from '@/lib/flags';
 import { canStartRender } from '@/lib/renders/service';
 import { bindOrderPhotos, orderPhotos, type OrderPhotosFailure } from '@/lib/renders/cast-form';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
+import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
 /**
  * `POST /api/billing/toss/orders` — an order for one template, paid with the saved selfie.
@@ -33,10 +35,14 @@ const ORDER_PHOTO_STATUS: Partial<Record<OrderPhotosFailure, number>> = {
 export async function POST(request: Request) {
   const json = (body: unknown, status: number) =>
     NextResponse.json(body, { status, headers: TOSS_HEADERS });
+  if (storeCheckoutRefused(request))
+    return json({ ok: false, code: STORE_CHECKOUT_UNAVAILABLE }, 403);
   if (!isSameOrigin(request))
     return json({ ok: false, code: 'forbidden' }, 403);
   const viewer = await getViewer();
   if (!viewer.userId) return json({ ok: false, code: 'sign_in_required' }, 401);
+  if (!singlePurchaseOpen())
+    return json({ ok: false, code: 'single_purchase_retired' }, 410);
   if (!canStartRender(viewer))
     return json({ ok: false, code: 'not_open' }, 403);
   try {

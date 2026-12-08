@@ -65,16 +65,18 @@ describe('native store domain verification & companion checkout policy', () => {
     expect(adminRouteAllowed('/brand/yagi-mark-white.png', 'GET')).toBe(true);
   });
 
-  it('enforces Companion Studio mode inside iOS/Android store wrappers while keeping direct Toss checkout on web/PWA', () => {
+  it('never allows the web card checkout inside iOS/Android store wrappers (iOS sells through the store, Android sells nothing) while keeping it on web/PWA', () => {
     expect(detectStorePlatform({ userAgent: 'Mozilla/5.0 TwingsIOS/1.0' })).toBe('ios-store');
     expect(detectStorePlatform({ userAgent: 'Mozilla/5.0 TwingsAndroid/1.0' })).toBe('android-store');
     expect(detectStorePlatform({ standalone: true })).toBe('pwa-standalone');
     expect(detectStorePlatform({})).toBe('web');
 
+    // 2026-12: the iOS binary sells the monthly plans as store subscriptions (`store-iap`); the web card
+    // checkout stays closed to it exactly as before.
     expect(storeCheckoutPolicy('ios-store')).toEqual({
       platform: 'ios-store',
       allowWebPgCheckout: false,
-      mode: 'companion',
+      mode: 'store-iap',
     });
     expect(storeCheckoutPolicy('android-store')).toEqual({
       platform: 'android-store',

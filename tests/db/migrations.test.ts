@@ -186,6 +186,8 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'creator_subscription_key_cleanup',
       'creator_subscription_launch_evidence',
       'creator_subscription_periods',
+      // 0227 — one row per paid plan upgrade; the row id is the provider order id.
+      'creator_subscription_plan_changes',
       'creator_subscription_renders',
       'creator_subscription_usage',
       'creator_subscriptions',
@@ -258,6 +260,9 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'steps',
       'store_iap_transactions',
       'store_iap_wallets',
+      // 0227 — the App Store subscription ledger: hashed notifications and the transactions they carry.
+      'store_server_notifications',
+      'store_subscription_transactions',
       'stripe_events',
       'studio_meeting_availability',
       'studio_reference_assets',
@@ -763,6 +768,112 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
     expect(glue).not.toMatch(/create\s+policy/i);
     for (const file of ['0222_core_admin_template_studio_v2.sql', '0223_glue_admin_template_studio_v2.sql']) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
+    }
+  });
+
+  it('0226/0227/0228 — 4-tier plans, the Starter acknowledgement, the provider shape, quote columns and three server-only tables', async () => {
+    const db = await freshDb();
+    const user = '44444444-4444-4444-8444-444444444444';
+    await db.query('insert into auth.users(id) values($1)', [user]);
+    await db.query('insert into profiles(id) values($1) on conflict do nothing', [user]);
+    const insertSubscription = (plan: string, extra: Record<string, unknown> = {}) => {
+      const row: Record<string, unknown> = {
+        id: crypto.randomUUID(), user_id: user, environment: 'test', plan_id: plan, plan_version: 'v', amount_krw: 4900,
+        monthly_units: 430, consent_version: 'c', consent_at: new Date(), locale: 'ko', customer_key: crypto.randomUUID(),
+        expires_at: new Date(Date.now() + 60_000), status: 'ended', ...extra,
+      };
+      const keys = Object.keys(row);
+      return db.query(`insert into creator_subscriptions(${keys.join(',')}) values(${keys.map((_, i) => `$${i + 1}`).join(',')})`, keys.map((key) => row[key]) as never[]);
+    };
+
+    // 0226: the four plans (and the legacy `premium`) are accepted, an unknown plan is not.
+    for (const plan of ['creator', 'pro', 'ultra', 'premium']) await insertSubscription(plan);
+    await expect(insertSubscription('enterprise')).rejects.toThrow();
+    // 0227: a card-paid Starter row needs the image-only acknowledgement; an App Store row does not.
+    await expect(insertSubscription('starter')).rejects.toThrow(/creator_subscriptions_starter_ack/);
+    await insertSubscription('starter', { image_only_ack_at: new Date(), image_only_ack_version: 'c' });
+    await insertSubscription('starter', { provider: 'apple', store_original_transaction_id: 'otx-1' });
+    // The provider shape: a card row carries no store chain; an App Store row carries one and no billing key.
+    await expect(insertSubscription('creator', { provider: 'paypal' })).rejects.toThrow();
+    await expect(insertSubscription('creator', { store_original_transaction_id: 'otx-2' })).rejects.toThrow(/creator_subscriptions_provider_shape/);
+    await expect(insertSubscription('creator', { provider: 'apple' })).rejects.toThrow(/creator_subscriptions_provider_shape/);
+    await expect(insertSubscription('creator', { provider: 'apple', store_original_transaction_id: 'otx-3', billing_key_ciphertext: 'x' })).rejects.toThrow(/creator_subscriptions_provider_shape/);
+    const { rows: defaults } = await db.query<{ provider: string }>(`select provider from creator_subscriptions where plan_id='creator' limit 1`);
+    expect(defaults[0]?.provider).toBe('toss');
+    // One open App Store chain per environment.
+    await insertSubscription('creator', { provider: 'apple', store_original_transaction_id: 'otx-open', status: 'active', user_id: user });
+    const second = '55555555-5555-4555-8555-555555555555';
+    await db.query('insert into auth.users(id) values($1)', [second]);
+    await db.query('insert into profiles(id) values($1) on conflict do nothing', [second]);
+    await expect(insertSubscription('creator', { provider: 'apple', store_original_transaction_id: 'otx-open', status: 'active', user_id: second })).rejects.toThrow();
+
+    const { rows: columns } = await db.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name from information_schema.columns where table_schema='public'
+        and ((table_name='creator_subscription_renders' and column_name in ('quoted_credits','quoted_provider_usd','quote_basis'))
+          or (table_name='creator_subscription_periods' and column_name='store_transaction_id'))
+        order by table_name, column_name`,
+    );
+    expect(columns.map((c) => `${c.table_name}.${c.column_name}`)).toEqual([
+      'creator_subscription_periods.store_transaction_id',
+      'creator_subscription_renders.quote_basis',
+      'creator_subscription_renders.quoted_credits',
+      'creator_subscription_renders.quoted_provider_usd',
+    ]);
+    const { rows: checks } = await db.query<{ conname: string }>(
+      `select conname from pg_constraint where conrelid='public.creator_subscription_renders'::regclass and conname like 'creator_subscription_renders_quot%' order by conname`,
+    );
+    expect(checks.map((c) => c.conname)).toEqual([
+      'creator_subscription_renders_quote_basis_check',
+      'creator_subscription_renders_quoted_credits_check',
+      'creator_subscription_renders_quoted_usd_check',
+    ]);
+
+    // The three new tables: row security on and forced by the core file alone, and the shape checks hold.
+    const { rows: secured } = await db.query<{ relname: string; on: boolean; forced: boolean }>(
+      `select relname, relrowsecurity as on, relforcerowsecurity as forced from pg_class
+        where relnamespace='public'::regnamespace and relname in ('creator_subscription_plan_changes','store_subscription_transactions','store_server_notifications') order by relname`,
+    );
+    expect(secured).toEqual([
+      { relname: 'creator_subscription_plan_changes', on: true, forced: true },
+      { relname: 'store_server_notifications', on: true, forced: true },
+      { relname: 'store_subscription_transactions', on: true, forced: true },
+    ]);
+    await expect(db.query(
+      `insert into store_subscription_transactions(store,environment,transaction_id,original_transaction_id,product_id,plan_id,purchase_at,expires_at,status,signed_at)
+       values('apple','test','t1','o1','p','creator',now(),now() - interval '1 day','applied',now())`,
+    )).rejects.toThrow();
+    await db.query(
+      `insert into store_subscription_transactions(store,environment,transaction_id,original_transaction_id,product_id,plan_id,purchase_at,expires_at,status,signed_at)
+       values('apple','test','t1','o1','p','creator',now(),now() + interval '1 month','applied',now())`,
+    );
+    await expect(db.query(
+      `insert into store_subscription_transactions(store,environment,transaction_id,original_transaction_id,product_id,plan_id,purchase_at,expires_at,status,signed_at)
+       values('apple','test','t1','o1','p','creator',now(),now() + interval '1 month','applied',now())`,
+    )).rejects.toThrow();
+    await expect(db.query(
+      `insert into store_server_notifications(notification_uuid,store,notification_type,signed_at,payload_sha256) values('n1','apple','TEST',now(),'not-a-hash')`,
+    )).rejects.toThrow();
+    await db.query(
+      `insert into store_server_notifications(notification_uuid,store,notification_type,signed_at,payload_sha256) values('n1','apple','TEST',now(),$1)`,
+      ['a'.repeat(64)],
+    );
+
+    // Twice is safe.
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0226_core_creator_subscriptions_4tier.sql'), 'utf8'));
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0227_core_subscription_upgrade_store_iap.sql'), 'utf8'));
+    await db.close();
+
+    const glue = readFileSync(join(MIGRATIONS_DIR, '0228_glue_subscription_upgrade_store_iap.sql'), 'utf8');
+    for (const table of ['creator_subscription_plan_changes', 'store_subscription_transactions', 'store_server_notifications']) {
+      expect(glue).toContain(`'${table}'`);
+    }
+    expect(glue).toContain('enable row level security');
+    expect(glue).toContain('force row level security');
+    expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
+    expect(glue).toContain('to service_role');
+    expect(glue).not.toMatch(/create\s+policy/i);
+    for (const file of ['0226_core_creator_subscriptions_4tier.sql', '0227_core_subscription_upgrade_store_iap.sql', '0228_glue_subscription_upgrade_store_iap.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });

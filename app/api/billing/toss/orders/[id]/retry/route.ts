@@ -10,6 +10,7 @@ import { retryTossOrder } from '@/lib/billing/toss-service';
 import { copyRetryPhotos, planRetryPhotos } from '@/lib/renders/cast-form';
 import { ORDER_EDIT_REFUSAL_STATUS, specEditRefusal } from '@/lib/prompts/edits-closed';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
+import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -36,6 +37,7 @@ const STATUS: Record<string, number> = {
  * names nothing but the failed order; the price comes from the template row, as for any order.
  */
 export async function POST(request: Request, { params }: Context) {
+  if (storeCheckoutRefused(request)) return json({ ok: false, code: STORE_CHECKOUT_UNAVAILABLE }, 403);
   if (!isSameOrigin(request)) return json({ ok: false, code: 'forbidden' }, 403);
   const viewer = await getViewer();
   if (!viewer.userId) return json({ ok: false, code: 'sign_in_required' }, 401);

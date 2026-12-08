@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 /**
@@ -117,6 +117,7 @@ describe('Toss order page', () => {
 /** docs/PLATFORM-2.0.md §2.2-1, -2, -4: a failed order says why, and never reopens an old checkout. */
 describe('Toss order page after a failure', () => {
   beforeEach(() => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
     gate.mode = 'on';
     order.status = 'failed';
     order.payment_key = 'pk_test';
@@ -126,6 +127,18 @@ describe('Toss order page after a failure', () => {
     order.input_deleted_at = null;
     order.retried_by = null;
     order.expires_at = new Date(Date.now() + 20 * 60_000).toISOString();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('offers restart instead of retry when single purchases are retired (TWINGS_SINGLE_PURCHASE unset)', async () => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', '');
+    order.failure_code = 'declined';
+    const html = await render();
+    expect(html).toContain('data-toss-restart');
+    expect(html).not.toContain('data-toss-retry');
   });
 
   it('a declined approval says nothing was charged and offers 다시 결제하기 — not the old checkout', async () => {

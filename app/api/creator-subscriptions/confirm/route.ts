@@ -4,10 +4,12 @@ import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { getSubscriptionContext } from '@/lib/creator-subscriptions/runtime';
 import { completeSubscription } from '@/lib/creator-subscriptions/service';
 import { readSubscriptionJson, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
+import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
 export const dynamic='force-dynamic';
 export const maxDuration=300;
 export async function POST(request: Request) {
+  if (storeCheckoutRefused(request)) return subscriptionFailure(STORE_CHECKOUT_UNAVAILABLE);
   if (!isSameOrigin(request)) return subscriptionFailure('forbidden');
   const viewer=await getViewer(); if(!viewer.userId)return subscriptionFailure('sign_in_required');
   const input=await readSubscriptionJson(request);
