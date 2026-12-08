@@ -24,6 +24,9 @@ import { GET as upgradeQuote, POST as upgrade } from '@/app/api/creator-subscrip
 import { POST as tossOrder } from '@/app/api/billing/toss/orders/route';
 import { POST as tossRetry } from '@/app/api/billing/toss/orders/[id]/retry/route';
 import { POST as tossConfirm } from '@/app/api/billing/toss/confirm/route';
+import { POST as packOrder } from '@/app/api/billing/toss/credit-packs/orders/route';
+import { POST as packConsent } from '@/app/api/billing/toss/credit-packs/orders/[id]/consent/route';
+import { POST as packConfirm } from '@/app/api/billing/toss/credit-packs/confirm/route';
 import { POST as legacyCheckout } from '@/app/api/billing/checkout/route';
 import { GET as verifyGET, POST as verifyPOST } from '@/app/api/mobile/iap/verify/route';
 import { GET as paywallGET } from '@/app/api/mobile/iap/subscriptions/route';
@@ -79,6 +82,7 @@ describe('storeCheckoutPolicy and the paths it closes', () => {
   it('names exactly the requests that start or complete a card payment', () => {
     const blocked = [
       '/api/creator-subscriptions', '/api/creator-subscriptions/', '/api/creator-subscriptions/confirm', `/api/creator-subscriptions/${ID}/upgrade`,
+      '/api/billing/toss/credit-packs/orders', `/api/billing/toss/credit-packs/orders/${ID}/consent`, '/api/billing/toss/credit-packs/confirm',
       '/api/billing/toss/orders', `/api/billing/toss/orders/${ID}`, `/api/billing/toss/orders/${ID}/retry`, '/api/billing/toss/confirm', '/api/billing/checkout',
     ];
     for (const path of blocked) {
@@ -101,6 +105,9 @@ describe('every web card checkout route refuses a store binary itself', () => {
     ['POST /api/creator-subscriptions', (ua, headers) => enroll(post('/api/creator-subscriptions', ua, { body: { planId: 'creator', consent: true, consentVersion: 'v' }, headers }))],
     ['POST /api/creator-subscriptions/confirm', (ua, headers) => confirmCard(post('/api/creator-subscriptions/confirm', ua, { body: { subscriptionId: ID, authKey: 'a', customerKey: 'c' }, headers }))],
     ['POST /api/creator-subscriptions/{id}/upgrade', (ua, headers) => upgrade(post(`/api/creator-subscriptions/${ID}/upgrade`, ua, { body: { toPlanId: 'creator' }, headers }), params)],
+    ['POST /api/billing/toss/credit-packs/orders', (ua, headers) => packOrder(post('/api/billing/toss/credit-packs/orders', ua, { body: { units: 1 }, headers }))],
+    ['POST /api/billing/toss/credit-packs/orders/{id}/consent', (ua, headers) => packConsent(post(`/api/billing/toss/credit-packs/orders/${ID}/consent`, ua, { body: { consent: true }, headers }), params)],
+    ['POST /api/billing/toss/credit-packs/confirm', (ua, headers) => packConfirm(post('/api/billing/toss/credit-packs/confirm', ua, { body: { orderId: ID }, headers }))],
     ['POST /api/billing/toss/orders', (ua, headers) => tossOrder(post('/api/billing/toss/orders', ua, { headers }))],
     ['POST /api/billing/toss/orders/{id}/retry', (ua, headers) => tossRetry(post(`/api/billing/toss/orders/${ID}/retry`, ua, { headers }), params)],
     ['POST /api/billing/toss/confirm', (ua, headers) => tossConfirm(post('/api/billing/toss/confirm', ua, { body: { orderId: ID }, headers }))],

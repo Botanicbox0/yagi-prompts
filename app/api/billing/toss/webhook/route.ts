@@ -10,6 +10,7 @@ import {
 import { reconcileBrandUsageWebhook } from '@/lib/brands/usage/payment';
 import { reconcileFundingWebhook } from '@/lib/campaigns/funding/payment';
 import { fundingRuntime } from '@/lib/campaigns/funding/runtime';
+import { reconcileFreestylePackWebhook } from '@/lib/freestyle/pack-payments';
 
 /**
  * `POST /api/billing/toss/webhook` — 토스페이먼츠 웹훅 (docs/PLATFORM-2.0.md §2.2-5).
@@ -64,10 +65,15 @@ export async function POST(request: Request) {
       return empty(200);
     }
     const funding = await reconcileFundingWebhook({ sql, gateway, ...fundingRuntime() }, hint);
+    if (funding.matched) {
+      logBilling('info', 'toss_webhook', { matched: true, kind: 'campaign_funding', status: funding.status });
+      return empty(200);
+    }
+    const pack = await reconcileFreestylePackWebhook({ sql, gateway }, hint);
     logBilling(
       'info',
       'toss_webhook',
-      funding.matched ? { matched: true, kind: 'campaign_funding', status: funding.status } : { matched: false },
+      pack.matched ? { matched: true, kind: 'freestyle_pack', status: pack.status } : { matched: false },
     );
     return empty(200);
   } catch (error) {

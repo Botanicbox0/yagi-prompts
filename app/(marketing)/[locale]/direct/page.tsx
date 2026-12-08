@@ -7,6 +7,8 @@ import { SITE_TWITTER_CARD, siteOgImage } from '@/lib/seo/og';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { DirectSceneStudio } from '@/components/audience/direct-scene-studio';
+import { FreestyleDirectPage } from '@/components/freestyle/freestyle-direct-page';
+import { freestyleStudioOpen } from '@/lib/freestyle/flags';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { heroEvidence } from '@/lib/content/slots';
 
@@ -21,7 +23,7 @@ export async function generateMetadata({
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   const dict = getDictionary(locale);
   const ds = dict.creatorJourney.directScene;
-  const title = ds.metaTitle;
+  const title = freestyleStudioOpen() ? `Freestyle Studio — ${dict.meta.siteName}` : ds.metaTitle;
   const description = ds.metaDescription;
   return {
     title,
@@ -53,19 +55,30 @@ export default async function DirectScenePage({
   const dict = getDictionary(locale);
   const catalog = await getPromptCatalog();
   const evidence = heroEvidence();
+  const studioOpen = freestyleStudioOpen();
 
   return (
     <PersonalIdentity>
       <MarketingNav locale={locale} dict={dict} rest="/direct" />
       <main id="main" data-direct-scene-page>
         <section data-section data-theme="light" className="section">
-          <DirectSceneStudio
-            locale={locale}
-            videoCatalogHref={templatesHref(locale, 'video')}
-            creatorWorkspaceHref={`${CREATOR_WORKSPACE_PATH}/formats/new`}
-            catalog={catalog}
-            evidence={evidence}
-          />
+          {studioOpen ? (
+            <FreestyleDirectPage
+              locale={locale}
+              videoCatalogHref={templatesHref(locale, 'video')}
+              creatorWorkspaceHref={`${CREATOR_WORKSPACE_PATH}/formats/new`}
+              catalog={catalog}
+              evidence={evidence}
+            />
+          ) : (
+            <DirectSceneStudio
+              locale={locale}
+              videoCatalogHref={templatesHref(locale, 'video')}
+              creatorWorkspaceHref={`${CREATOR_WORKSPACE_PATH}/formats/new`}
+              catalog={catalog}
+              evidence={evidence}
+            />
+          )}
         </section>
       </main>
       <MarketingFooter locale={locale} dict={dict} />

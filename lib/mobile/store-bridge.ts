@@ -184,6 +184,7 @@ const TOSS_CHECKOUT_PATHS: readonly RegExp[] = [
   /^\/api\/creator-subscriptions\/?$/,
   /^\/api\/creator-subscriptions\/confirm\/?$/,
   /^\/api\/creator-subscriptions\/[^/]+\/upgrade\/?$/,
+  /^\/api\/billing\/toss\/credit-packs(?:\/.*)?$/,
   /^\/api\/billing\/toss\/orders(?:\/.*)?$/,
   /^\/api\/billing\/toss\/confirm\/?$/,
   /^\/api\/billing\/checkout\/?$/,
