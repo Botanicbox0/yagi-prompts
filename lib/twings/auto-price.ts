@@ -2,20 +2,26 @@ import {
   estimateImageUsd,
   isImageEngine,
   isVideoEngine,
+  normalizeLegacyEngineId,
   resolveEngine,
 } from '@/lib/images/engines';
+import type { PromptRow } from '@/lib/prompts/repo';
 import type { TemplateMedium } from '@/lib/prompts/schemas';
 import {
   RecipePricingError,
   centsForKrw,
+  quoteRecipe,
   quoteRecipeBase,
   quoteRecipeByResolution,
+  quoteSelectiveRecipe,
 } from '@/lib/recipes/pricing';
-import type { Recipe } from '@/lib/recipes/schema';
+import { defaultRecipeResolution } from '@/lib/recipes/resolution';
+import { outputSteps, type Recipe } from '@/lib/recipes/schema';
 import { costFloor } from '@/lib/twings/cost-model';
-import { is1080pOnlyTemplate } from '@/lib/twings/resolution';
-import { baseKrw, type PriceLevel } from '@/lib/twings/template-price';
-import { videoModelForEngine } from '@/lib/video/models';
+import { defaultCreatorResolution, is1080pOnlyTemplate, type SubscriptionVideoResolution } from '@/lib/twings/resolution';
+import { parseSelectedFrames, templateImageSetInfo } from '@/lib/twings/selective-frames';
+import { baseKrw, breakEvenKrw, type PriceLevel } from '@/lib/twings/template-price';
+import { UnknownVideoEngineError, quoteVideo, videoModelForEngine } from '@/lib/video/models';
 
 export interface AutoTemplatePriceInput {
   medium: TemplateMedium;
@@ -268,4 +274,92 @@ export function resolveTemplatePricesOrRefuse(
   const check = checkTemplatePriceFloor(prices, input);
   if (!check.ok) return check;
   return { ok: true, prices };
+}
+
+export interface OrderBreakEvenInput {
+  template: Pick<PromptRow, 'medium' | 'engine' | 'runtimeSeconds' | 'aspectDefault' | 'priceKrw'> & {
+    media?: unknown;
+    gallery?: ReadonlyArray<unknown> | null;
+  };
+  recipe: Recipe | null;
+  resolution?: SubscriptionVideoResolution | null;
+  aspect?: string | null;
+  selectedFrames?: readonly number[] | null;
+  fixedReferenceVideoSeconds?: number;
+}
+
+/**
+ * Exact break-even won price (after VAT and card PG fee) for what a paid order will actually render.
+ * Matches render-pass sizing (`recipeAtExecutionResolution`, `sliceCarouselRecipe`, runtime `?? 5`,
+ * resolution, aspect, fixed reference video seconds). Returns `null` when cost cannot be quoted.
+ */
+export function orderBreakEvenKrw(input: OrderBreakEvenInput): number | null {
+  const { template, recipe } = input;
+  try {
+    if (recipe !== null) {
+      const delivered = new Set(outputSteps(recipe));
+      const deliversFilm = recipe.steps.some((s) => s.kind === 'video' && delivered.has(s.id));
+      if (deliversFilm) {
+        if (template.medium !== 'video') return null;
+        const res = input.resolution ?? defaultRecipeResolution(recipe);
+        if (!res) return null;
+        const quote = quoteRecipe(recipe, 0, res);
+        return breakEvenKrw(quote.providerUsd);
+      }
+      if (template.medium !== 'image') return null;
+      const totalFrames = 'frames' in recipe.output ? recipe.output.frames.length : 1;
+      const normalized = parseSelectedFrames(input.selectedFrames ?? [], totalFrames);
+      const quote = normalized
+        ? quoteSelectiveRecipe(recipe, normalized, 0)
+        : quoteRecipe(recipe, 0);
+      return breakEvenKrw(quote.providerUsd);
+    }
+
+    if (template.medium === 'image') {
+      const normalizedEngine = normalizeLegacyEngineId(template.engine);
+      if (normalizedEngine !== null && !isImageEngine(normalizedEngine)) return null;
+      const engine = resolveEngine(normalizedEngine, 'image');
+      if (!isImageEngine(engine)) return null;
+      const meta = templateImageSetInfo(template, null);
+      const normalized = parseSelectedFrames(input.selectedFrames ?? [], meta.totalFrames);
+      const frames =
+        meta.totalFrames > 1 && normalized && normalized.length > 0
+          ? normalized.length
+          : meta.totalFrames;
+      const providerUsd = Math.round(meta.perFrameProviderUsd * frames * 10000) / 10000;
+      return breakEvenKrw(providerUsd);
+    }
+
+    const normalizedEngine = normalizeLegacyEngineId(template.engine);
+    if (normalizedEngine !== null && !isVideoEngine(normalizedEngine)) return null;
+    const rawSec =
+      template.runtimeSeconds != null &&
+      Number.isFinite(template.runtimeSeconds) &&
+      template.runtimeSeconds > 0
+        ? Math.round(template.runtimeSeconds)
+        : 5;
+    const res = input.resolution ?? defaultCreatorResolution(template);
+    const { model, seconds } = videoModelForEngine(normalizedEngine, rawSec);
+    const aspect = (input.aspect && input.aspect.trim()) || template.aspectDefault || '9:16';
+    const refSec =
+      typeof input.fixedReferenceVideoSeconds === 'number' &&
+      Number.isFinite(input.fixedReferenceVideoSeconds) &&
+      input.fixedReferenceVideoSeconds > 0
+        ? input.fixedReferenceVideoSeconds
+        : 0;
+    const quote = quoteVideo({
+      model,
+      seconds,
+      resolution: res,
+      aspect,
+      ...(refSec > 0 ? { referenceVideoSeconds: refSec } : {}),
+    });
+    if (!quote) return null;
+    return breakEvenKrw(quote.providerUsd);
+  } catch (err) {
+    if (err instanceof RecipePricingError || err instanceof UnknownVideoEngineError) {
+      return null;
+    }
+    throw err;
+  }
 }

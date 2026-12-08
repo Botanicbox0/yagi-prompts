@@ -54,6 +54,12 @@ export function providerKrw(providerUsd: number): number {
   return providerUsd * COST_ASSUMPTIONS.krwPerUsd;
 }
 
+/** Break-even won price after VAT and contract card PG fee (provider cost covered at 0% margin). */
+export function breakEvenKrw(providerUsd: number): number {
+  if (!Number.isFinite(providerUsd) || providerUsd <= 0) return 0;
+  return Math.ceil(providerKrw(providerUsd) / NET_SHARE);
+}
+
 /** Credits for one make at the base price; `min` is the band's lower edge (the admin's warning line). */
 export function baseCredits(input: CostInput, level: PriceLevel = 'target'): number {
   const cost = providerKrw(input.providerUsd);

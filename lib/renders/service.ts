@@ -45,6 +45,7 @@ import { compileDirectorPrompt } from '@/lib/template-director/flash-director';
 import { parseDirectorSpecInput, type PersonalDirectorSpec } from '@/lib/template-director/schema';
 import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/lib/twings/selective-frames';
 import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
+import { orderBreakEvenKrw } from '@/lib/twings/auto-price';
 import { toNativeIapOs } from '@/lib/mobile/iap/verify';
 import { readMakerFile, resolveMakerFileMeta } from '@/lib/recipes/assets';
 import { totalReferenceVideoSeconds } from './studio-reference-contract';
@@ -1912,6 +1913,21 @@ export async function createStoreIapRenderJob(
       const recipe = await loadTemplateRecipe(sql, template.id);
       const priced = selectiveOrderKrw(template, recipe, input.selectedFrames, resolution.resolution);
       if (priced.amountKrw === null || priced.amountKrw <= 0) {
+        throw new StoreIapRenderAbort({ ok: false, code: 'not_for_sale' });
+      }
+      const fixedReferenceVideoSeconds =
+        !recipe && template.medium === 'video'
+          ? totalReferenceVideoSeconds(await listPromptReferences(sql, template.id))
+          : 0;
+      const minKrw = orderBreakEvenKrw({
+        template,
+        recipe,
+        resolution: resolution.resolution,
+        aspect: input.aspect,
+        selectedFrames: priced.normalizedFrames,
+        fixedReferenceVideoSeconds,
+      });
+      if (minKrw === null || priced.amountKrw < minKrw) {
         throw new StoreIapRenderAbort({ ok: false, code: 'not_for_sale' });
       }
 

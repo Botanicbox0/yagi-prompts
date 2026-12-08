@@ -1,6 +1,8 @@
 import { estimateImageUsd, isImageEngine, normalizeLegacyEngineId, resolveEngine } from '@/lib/images/engines';
 import type { PromptRow } from '@/lib/prompts/repo';
-import { outputSteps, type Recipe } from '@/lib/recipes/schema';
+import { RecipePricingError, quoteRecipe, quoteSelectiveRecipe } from '@/lib/recipes/pricing';
+import type { Recipe } from '@/lib/recipes/schema';
+import { IMAGE_MIN_PRICE_KRW } from './cost-model';
 import { chargeKrwFor, type SubscriptionVideoResolution } from './resolution';
 import {
   RAISE_MAX_KRW,
@@ -8,6 +10,8 @@ import {
   baseKrw,
   quoteSelectiveImageSet,
 } from './template-price';
+
+export { sliceCarouselRecipe } from '@/lib/recipes/slice';
 
 export interface TemplateImageSetPricingMeta {
   totalFrames: number;
@@ -93,7 +97,14 @@ export function templateImageSetInfo(
   const perFrameProviderUsd = isImageEngine(engine) ? estimateImageUsd(engine, 1) : 0.09;
 
   const fullProviderUsd = Math.round(perFrameProviderUsd * totalFrames * 10000) / 10000;
-  const fullFloorKrw = baseKrw({ medium: 'image', providerUsd: fullProviderUsd });
+  let fullFloorKrw = baseKrw({ medium: 'image', providerUsd: fullProviderUsd });
+  if (recipe !== null) {
+    try {
+      fullFloorKrw = quoteRecipe(recipe, 0).floorKrw;
+    } catch (err) {
+      if (!(err instanceof RecipePricingError)) throw err;
+    }
+  }
   const rawRaise =
     template.priceKrw > fullFloorKrw
       ? Math.round((template.priceKrw - fullFloorKrw) / RAISE_STEP_KRW) * RAISE_STEP_KRW
@@ -135,6 +146,19 @@ export function selectiveOrderKrw(
     return { amountKrw: fullKrw, normalizedFrames: null };
   }
 
+  if (recipe !== null) {
+    try {
+      const quote = quoteSelectiveRecipe(recipe, normalized, meta.royaltyKrw);
+      const amountKrw = Math.max(IMAGE_MIN_PRICE_KRW, Math.min(fullKrw, quote.proposedKrw));
+      return { amountKrw, normalizedFrames: normalized };
+    } catch (err) {
+      if (err instanceof RecipePricingError) {
+        return { amountKrw: null, normalizedFrames: null };
+      }
+      throw err;
+    }
+  }
+
   const quote = quoteSelectiveImageSet({
     perFrameProviderUsd: meta.perFrameProviderUsd,
     totalFrames: meta.totalFrames,
@@ -143,47 +167,6 @@ export function selectiveOrderKrw(
   });
 
   // Never let a partial subset exceed the template's published full-set list price.
-  const amountKrw = Math.max(200, Math.min(fullKrw, quote.totalKrw));
+  const amountKrw = Math.max(IMAGE_MIN_PRICE_KRW, Math.min(fullKrw, quote.totalKrw));
   return { amountKrw, normalizedFrames: normalized };
-}
-
-/**
- * Slices a multi-frame carousel recipe so only the user-selected frame indices (and their transitive inputs) run.
- * If all frames or invalid selection is provided, returns the original recipe untouched.
- */
-export function sliceCarouselRecipe(
-  recipe: Recipe,
-  selectedFrames: readonly number[] | null | undefined,
-): Recipe {
-  if (!('frames' in recipe.output) || !selectedFrames?.length) return recipe;
-  const frames = outputSteps(recipe);
-  const pickedIndices = Array.from(
-    new Set(selectedFrames.filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < frames.length)),
-  ).sort((a, b) => a - b);
-
-  if (pickedIndices.length === 0 || pickedIndices.length >= frames.length) {
-    return recipe;
-  }
-
-  const chosenOutputs = pickedIndices.map((idx) => frames[idx]!);
-  const requiredIds = new Set<string>(chosenOutputs);
-  for (let i = recipe.steps.length - 1; i >= 0; i -= 1) {
-    const step = recipe.steps[i]!;
-    if (requiredIds.has(step.id)) {
-      for (const inp of step.inputs) {
-        if (recipe.steps.some((s) => s.id === inp)) {
-          requiredIds.add(inp);
-        }
-      }
-    }
-  }
-
-  const filteredSteps = recipe.steps.filter((s) => requiredIds.has(s.id));
-  if (filteredSteps.length === 0) return recipe;
-
-  return {
-    ...recipe,
-    steps: filteredSteps,
-    output: chosenOutputs.length === 1 ? { from: chosenOutputs[0]! } : { frames: chosenOutputs },
-  };
 }

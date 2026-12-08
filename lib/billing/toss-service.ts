@@ -16,6 +16,9 @@ import { extensionFor } from '@/lib/renders/store';
 import { useSavedSelfie } from '@/lib/identity/selfie-service';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
+import { orderBreakEvenKrw } from '@/lib/twings/auto-price';
+import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contract';
+import { listPromptReferences } from '@/lib/renders/studio-references';
 import { parseSelectedFrames, selectiveOrderKrw } from '@/lib/twings/selective-frames';
 import { TossError, type TossGateway, type TossPayment } from './toss-gateway';
 
@@ -192,10 +195,23 @@ export async function createTossOrder(
     return fail('bad_aspect');
   const choice = chooseResolution(t, input.resolution);
   if (!choice.ok) return fail('bad_resolution');
-  const recipe = t.medium === 'image' ? await loadTemplateRecipe(deps.sql, t.id) : null;
+  const recipe = await loadTemplateRecipe(deps.sql, t.id);
   const pricing = selectiveOrderKrw(t, recipe, input.selectedFrames, choice.resolution);
   const amountKrw = pricing.amountKrw;
   if (amountKrw === null) return fail('not_for_sale');
+  const fixedReferenceVideoSeconds =
+    !recipe && t.medium === 'video'
+      ? totalReferenceVideoSeconds(await listPromptReferences(deps.sql, t.id))
+      : 0;
+  const minKrw = orderBreakEvenKrw({
+    template: t,
+    recipe,
+    resolution: choice.resolution,
+    aspect: input.aspect,
+    selectedFrames: pricing.normalizedFrames,
+    fixedReferenceVideoSeconds,
+  });
+  if (minKrw === null || amountKrw < minKrw) return fail('not_for_sale');
   if (
     !input.photo ||
     !['image/jpeg', 'image/png', 'image/webp'].includes(input.photo.mime) ||
