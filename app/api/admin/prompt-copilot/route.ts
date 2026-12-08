@@ -8,13 +8,21 @@ import {
 } from '@/lib/admin/template-copilot-limits';
 import {
   TemplateCopilotReplySchema,
+  compileAdminWorkflowToRecipe,
   normalizeCopilotSlug,
   validateCopilotDraft,
 } from '@/lib/admin/template-copilot-contract';
 import { ADMIN_SOTA_GUIDELINES_TEXT } from '@/lib/admin/mcp-server';
+import { centsForKrw } from '@/lib/recipes/pricing';
+import { computeAutoTemplatePrices } from '@/lib/twings/auto-price';
 import { TEMPLATE_CASTS, TEMPLATE_MEDIA, USE_CASES } from '@/lib/prompts/schemas';
 import { TEMPLATE_AUDIENCES } from '@/lib/template-look/look';
-import { STUDIO_REF_KINDS, STUDIO_REF_MAX_ATTACHED, STUDIO_REF_ROLES } from '@/lib/renders/studio-reference-contract';
+import {
+  STUDIO_REF_KINDS,
+  STUDIO_REF_MAX_ATTACHED,
+  STUDIO_REF_ROLES,
+  totalReferenceVideoSeconds,
+} from '@/lib/renders/studio-reference-contract';
 import {
   POST_PROCESS_AUDIO_LOUDNESS,
   POST_PROCESS_AUDIO_MODES,
@@ -282,6 +290,68 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const reply = checkedReply.data;
     if (reply.draft && !reply.draft.slug) {
       reply.draft.slug = normalizeCopilotSlug(reply.draft.slug, reply.draft.title);
+    }
+
+    if (reply.draft) {
+      const draft = reply.draft;
+      const fallbackMedium = parsed.data.currentForm?.medium ?? 'video';
+      const fallbackCast = parsed.data.currentForm?.cast ?? 'solo';
+      const draftMedium = draft.medium ?? fallbackMedium;
+      const draftCast = draft.cast ?? fallbackCast;
+      const draftEngine = draft.engine ?? parsed.data.currentForm?.engine ?? null;
+      const draftAspect =
+        draft.aspectDefault ?? parsed.data.currentForm?.aspectDefault ?? (draftMedium === 'image' ? '4:5' : '9:16');
+      const draftRuntime =
+        draftMedium === 'video' ? (draft.runtimeSeconds ?? parsed.data.currentForm?.runtimeSeconds ?? 5) : null;
+      const attachedList = parsed.data.attachedReferences ?? [];
+      const compiled = draft.workflowSteps?.length
+        ? compileAdminWorkflowToRecipe({
+            cast: draftCast,
+            workflowSteps: draft.workflowSteps,
+            attachedAssets: attachedList.map((item) => ({
+              assetId: item.assetId,
+              kind: item.kind,
+              role: item.role,
+              label: item.label,
+              durationSeconds: item.durationSeconds ?? null,
+            })),
+            outputAudioAssetId: draft.outputAudioAssetId ?? null,
+            outputAudioStartSec: draft.outputAudioStartSec ?? 0,
+          })
+        : null;
+      const selectedRefs =
+        draft.fixedReferenceIds && draft.fixedReferenceIds.length > 0
+          ? attachedList.filter((item) => draft.fixedReferenceIds!.includes(item.assetId))
+          : attachedList;
+      const auto = computeAutoTemplatePrices({
+        medium: compiled?.ok ? compiled.medium : draftMedium,
+        engine: compiled?.ok ? compiled.engine : draftEngine,
+        runtimeSeconds: compiled?.ok ? compiled.runtimeSeconds : draftRuntime,
+        aspectDefault: compiled?.ok ? compiled.aspectDefault : draftAspect,
+        referenceVideoSeconds: totalReferenceVideoSeconds(selectedRefs),
+        recipe: compiled?.ok ? compiled.recipe : null,
+        imageFrames:
+          draft.workflowSteps?.length && (compiled?.ok ? compiled.medium : draftMedium) === 'image'
+            ? Math.max(1, draft.workflowSteps.length)
+            : undefined,
+      });
+      if (auto) {
+        if (!draft.suggestedPriceKrw || draft.suggestedPriceKrw < auto.priceKrw) {
+          draft.suggestedPriceKrw = auto.priceKrw;
+          draft.suggestedPriceCents = auto.priceCents;
+        } else if (!draft.suggestedPriceCents) {
+          draft.suggestedPriceCents = centsForKrw(draft.suggestedPriceKrw);
+        }
+        if (auto.price1080Krw === 0) {
+          draft.suggestedPrice1080Krw = 0;
+          draft.suggestedPrice1080Cents = 0;
+        } else if (!draft.suggestedPrice1080Krw || draft.suggestedPrice1080Krw < auto.price1080Krw) {
+          draft.suggestedPrice1080Krw = auto.price1080Krw;
+          draft.suggestedPrice1080Cents = auto.price1080Cents;
+        } else if (!draft.suggestedPrice1080Cents) {
+          draft.suggestedPrice1080Cents = centsForKrw(draft.suggestedPrice1080Krw);
+        }
+      }
     }
 
     const validation = reply.draft

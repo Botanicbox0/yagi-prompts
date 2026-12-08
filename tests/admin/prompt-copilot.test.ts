@@ -202,4 +202,67 @@ describe('Admin Template Copilot contract & endpoint', () => {
     expect(multiValidation.ok).toBe(true);
     expect(multiValidation.errors).toEqual([]);
   });
+
+  it('deterministically fills/floors suggested prices on /api/admin/prompt-copilot even when LLM omits or zeros them', async () => {
+    requireAdminMock.mockResolvedValue({
+      userId: '11111111-1111-4111-8111-111111111111',
+      email: 'admin@yagi.kr',
+      isAdmin: true,
+    });
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      assistantMessage: '화이트 뷰티 20초 16:9 워크플로우를 작성했습니다.',
+                      warnings: [],
+                      draft: {
+                        title: 'White Beauty Editorial Film',
+                        titleKo: '화이트 뷰티 화보 촬영',
+                        medium: 'video',
+                        cast: 'solo',
+                        engine: 'seedance-2.5',
+                        aspectDefault: '16:9',
+                        runtimeSeconds: 20,
+                        suggestedPriceKrw: 0,
+                        suggestedPriceCents: 0,
+                        promptText: `${TEMPLATE_STYLING_DEFAULT_BLOCK}\n@Image1 stands in crisp white daylight.`,
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    try {
+      const req = new NextRequest('https://admin.twings.app/api/admin/prompt-copilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: '화이트 뷰티 20초 16:9 만들어줘' }] }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.ok).toBe(true);
+      expect(data.reply.draft).toMatchObject({
+        suggestedPriceKrw: 7900,
+        suggestedPriceCents: 565,
+        suggestedPrice1080Krw: 19400,
+        suggestedPrice1080Cents: 1386,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
