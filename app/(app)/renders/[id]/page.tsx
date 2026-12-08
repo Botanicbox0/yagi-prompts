@@ -179,7 +179,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
               </p>
               {job.shareExpiresAt && shareUrl && (
-                <p className="mt-3 text-xs text-[#71717A] tabular-nums">
+                <p className="mt-3 text-xs text-[#09090B] opacity-70 tabular-nums">
                   {interpolate(r.shareNote, { date: formatDate(job.shareExpiresAt, locale) ?? '' })}
                 </p>
               )}
