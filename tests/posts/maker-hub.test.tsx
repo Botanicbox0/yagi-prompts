@@ -225,7 +225,7 @@ describe('Maker Hub Phase 1 — flag-off parity', () => {
     expect(cardHtml.match(/<a\s/g)).toHaveLength(1);
     expect(cardHtml).not.toContain('data-maker-profile-link');
     expect(cardHtml).toContain(
-      '<h3 class="mt-3 line-clamp-2 text-[0.95rem] leading-snug font-medium tracking-[-0.01em] break-keep"><a href="/ko/t/rainy-window-loop" class="rounded-[18px] outline-none after:absolute after:inset-0 after:rounded-[18px] after:content-[&#x27;&#x27;] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-blue)]">비 오는 창가 루프</a></h3><p class="mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted tabular-nums"><span data-card-duration="true">10초</span><span data-card-aspect="true">9:16</span></p><p data-card-author="true" class="mt-0.5 truncate text-xs text-muted">by @alpha_demo</p></article>',
+      '<h3 class="mt-3 line-clamp-2 text-[0.95rem] leading-snug font-medium tracking-[-0.01em] break-keep"><a href="/ko/t/rainy-window-loop" class="rounded-[20px] outline-none after:absolute after:inset-0 after:rounded-[20px] after:content-[&#x27;&#x27;] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-blue)]">비 오는 창가 루프</a></h3><p class="mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted tabular-nums"><span data-card-duration="true">10초</span><span data-card-aspect="true">9:16</span></p><p data-card-author="true" class="mt-0.5 truncate text-xs text-muted">by @alpha_demo</p></article>',
     );
 
     expect(await catchOutcome(() => BlogFeedPage({ params: Promise.resolve({ locale: 'ko' }) }))).toBe('404');

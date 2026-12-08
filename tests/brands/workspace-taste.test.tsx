@@ -35,9 +35,9 @@ const rules = css.replace(brandTokens, "").replace(adminTokens, "");
 describe("brand workspace taste", () => {
   it("defines the brand host on one key colour token, with red only as a low-chroma danger state", () => {
     expect(brandTokens).toMatch(/--ys-accent: #[0-9a-f]{6};/);
-    expect(brandTokens).toContain("--ys-canvas: #09090b;");
-    expect(brandTokens).toContain("--ys-surface: #111113;");
-    expect(brandTokens).toContain("--ys-panel: #18181b;");
+    expect(brandTokens).toContain("--ys-canvas: #08080a;");
+    expect(brandTokens).toContain("--ys-surface: #101013;");
+    expect(brandTokens).toContain("--ys-panel: #17171c;");
     expect(brandTokens).toContain("--ys-accent: #ff58ae;");
     expect(brandTokens).toContain("--ys-on-accent: #09090b;");
     expect(brandTokens).toContain("--color-blue: var(--ys-accent-text);");

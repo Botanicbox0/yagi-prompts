@@ -60,7 +60,7 @@ export function PromptCardView({
       data-frame={frame}
       className="card group relative flex min-w-0 flex-col"
     >
-      <div className="relative shrink-0 overflow-hidden rounded-[18px] bg-sky">
+      <div className="relative shrink-0 overflow-hidden rounded-[20px] bg-sky transition-transform duration-[120ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-active:scale-[0.985] motion-reduce:transition-none motion-reduce:group-active:scale-100">
         <PromptCardMedia
           poster={card.poster}
           video={card.video}
@@ -84,7 +84,7 @@ export function PromptCardView({
       <h3 className="mt-3 line-clamp-2 text-[0.95rem] leading-snug font-medium tracking-[-0.01em] break-keep">
         <a
           href={templateHref(locale, card.slug)}
-          className="rounded-[18px] outline-none after:absolute after:inset-0 after:rounded-[18px] after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-blue)]"
+          className="rounded-[20px] outline-none after:absolute after:inset-0 after:rounded-[20px] after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-blue)]"
         >
           {title}
         </a>

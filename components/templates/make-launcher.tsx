@@ -71,7 +71,7 @@ export function MakeLauncherView({ credits, price = null, signinHref, labels, ch
 
   return (
     <>
-      <section ref={boxRef} data-template-make-launcher data-viewer={access === null ? 'unknown' : signedIn ? 'member' : 'visitor'} className="mt-6 rounded-[16px] bg-[#F4F4F5] p-5 shadow-none sm:p-6">
+      <section ref={boxRef} data-template-make-launcher data-viewer={access === null ? 'unknown' : signedIn ? 'member' : 'visitor'} className="mt-6 rounded-[20px] bg-[#F6F6F7] p-5 shadow-none sm:p-6">
         {lead && <div data-make-lead className="mb-5">{lead}</div>}
         {cost && <p data-template-credits className="font-display text-[2rem] leading-none font-bold tabular-nums">{cost}</p>}
         {price && (
