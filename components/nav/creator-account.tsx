@@ -38,10 +38,10 @@ export function CreatorAccountView({ session, labels, signInHref }: { session: C
   const name = session.displayName ?? labels.fallbackName;
   return (
     <details ref={details} data-creator-account className="relative">
-      <summary aria-label={`${name} · ${labels.menu}`} className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-full border border-hairline p-1 lg:pr-3 [&::-webkit-details-marker]:hidden">
-        <span aria-hidden="true" className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-white">{Array.from(name)[0]?.toUpperCase()}<span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white bg-accent" /></span>
-        <span className="hidden max-w-24 truncate text-xs font-medium lg:block">{name}</span>
-        <span aria-hidden="true" className="hidden text-xs lg:block">⌄</span>
+      <summary aria-label={`${name} · ${labels.menu}`} className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-full border border-[#E4E4E7] bg-white p-1 lg:pr-3 [&::-webkit-details-marker]:hidden">
+        <span aria-hidden="true" className="relative flex size-8 shrink-0 items-center justify-center rounded-full bg-[#09090B] text-xs font-semibold text-white">{Array.from(name)[0]?.toUpperCase()}<span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-white bg-[#FF58AE]" /></span>
+        <span className="hidden max-w-24 truncate text-xs font-medium text-[#09090B] lg:block">{name}</span>
+        <span aria-hidden="true" className="hidden text-xs text-[#71717A] lg:block">⌄</span>
       </summary>
       <div className="absolute right-0 top-full z-[60] mt-2 min-w-48 rounded-2xl border border-hairline bg-white p-2 text-sm shadow-lg">
         <a href="/account" className="flex min-h-11 items-center rounded-xl px-3 hover:bg-black/5">{labels.profile}</a>

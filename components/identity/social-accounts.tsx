@@ -96,7 +96,7 @@ export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { cop
                     <p className="text-xs opacity-60">{copy.platforms[item.platform]}</p>
                     <a href={item.profileUrl} target="_blank" rel="noopener noreferrer nofollow" className="mt-0.5 block break-all text-base font-semibold underline-offset-4 hover:underline">@{item.handle}</a>
                   </div>
-                  <span className={['shrink-0 rounded-full px-3 py-1 text-xs font-semibold', item.state === 'verified' ? 'bg-accent text-white' : item.state === 'rejected' ? 'border border-accent text-accent' : 'border border-hairline'].join(' ')}>{copy.state[item.state]}</span>
+                  <span className={['shrink-0 rounded-full px-3 py-1 text-xs font-semibold', item.state === 'verified' ? 'bg-[#09090B] text-white' : item.state === 'rejected' ? 'border border-[#CC1573] text-[#CC1573]' : 'border border-[#E4E4E7] text-[#52525B]'].join(' ')}>{copy.state[item.state]}</span>
                 </div>
                 <div className="mt-3 space-y-1 text-sm leading-relaxed">
                   {item.state === 'verified' && item.measuredAt ? <p>{interpolate(copy.verifiedLine, { date: when(item.measuredAt), source: copy.sources[item.source] })}</p> : null}
@@ -118,8 +118,8 @@ export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { cop
                   <div role="group" aria-label={copy.unlinkConfirm} className="mt-3 rounded-xl border border-accent p-3">
                     <p className="text-sm leading-relaxed">{copy.unlinkConfirm}</p>
                     <div className="mt-3 grid grid-cols-2 gap-2">
-                      <button type="button" data-social-unlink-confirm disabled={busy !== null} onClick={() => void send('DELETE', { id: item.id }, item.id, copy.unlink).then(() => setConfirming(null))} className="min-h-12 bg-accent px-3 text-sm font-semibold text-white disabled:opacity-40">{copy.unlink}</button>
-                      <button type="button" autoFocus onClick={() => setConfirming(null)} className="min-h-12 border border-current px-3 text-sm">{copy.cancel}</button>
+                      <button type="button" data-social-unlink-confirm disabled={busy !== null} onClick={() => void send('DELETE', { id: item.id }, item.id, copy.unlink).then(() => setConfirming(null))} className="min-h-12 rounded-full bg-[#09090B] px-3 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A] disabled:opacity-40">{copy.unlink}</button>
+                      <button type="button" autoFocus onClick={() => setConfirming(null)} className="min-h-12 rounded-full border border-[#E4E4E7] bg-white px-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.cancel}</button>
                     </div>
                   </div>
                 ) : null}
@@ -135,7 +135,7 @@ export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { cop
           <legend className="text-sm font-medium">{copy.platformLabel}</legend>
           <div role="radiogroup" className="mt-2 grid grid-cols-3 gap-2">
             {SOCIAL_PLATFORMS.map(p => (
-              <label key={p} data-social-platform={p} className={['flex min-h-12 cursor-pointer items-center justify-center rounded-xl border text-sm font-medium', platform === p ? 'border-accent bg-accent text-white' : 'border-hairline bg-white'].join(' ')}>
+              <label key={p} data-social-platform={p} className={['flex min-h-12 cursor-pointer items-center justify-center rounded-full border text-sm font-medium transition-colors duration-[160ms]', platform === p ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-[#E4E4E7] bg-white text-[#09090B] hover:bg-[#F4F4F5]'].join(' ')}>
                 <input type="radio" name="platformChoice" value={p} checked={platform === p} onChange={() => setPlatform(p)} className="sr-only" />
                 {copy.platforms[p]}
               </label>
@@ -169,7 +169,7 @@ export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { cop
           <span><span className="block font-medium">{copy.poolLabel}</span><span className="mt-1 block text-xs opacity-60">{copy.poolHint}</span></span>
         </label>
         <p className="text-xs leading-relaxed opacity-60">{copy.privacyNote}</p>
-        <button type="submit" data-social-submit disabled={busy !== null} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-accent px-6 text-base font-semibold text-white disabled:opacity-40">
+        <button type="submit" data-social-submit disabled={busy !== null} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-6 text-base font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-40">
           {busy === 'submit' ? copy.submitting : state.items.some(i => i.platform === platform) ? copy.resubmit : copy.submit}
         </button>
       </form>

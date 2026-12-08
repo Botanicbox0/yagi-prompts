@@ -8,6 +8,7 @@ import type { TemplateLook } from '@/lib/template-look/look';
 import { loadViewerLook, templateLookSchemaReady } from '@/lib/template-look/repo';
 import { LookSetting } from '@/components/template-look/look-setting';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { selfieLibrary, selfieLimit, type SelfieLibrary } from '@/lib/identity/selfie-service';
 import { IDENTITY_SELFIE_PATH } from '@/lib/identity/links';
 import { SelfieLibraryPanel } from '@/components/identity/selfie-grid';
@@ -55,8 +56,8 @@ export const dynamic = 'force-dynamic';
 
 function Row({ term, children }: { term: string; children: React.ReactNode }) {
   return (
-    <div className="border-t border-hairline py-5">
-      <dt className="font-label text-eyebrow uppercase opacity-60">{term}</dt>
+    <div className="border-t border-[#09090B]/[0.08] py-5">
+      <dt className="text-xs font-medium text-[#71717A]">{term}</dt>
       <dd className="mt-2 text-body">{children}</dd>
     </div>
   );
@@ -156,12 +157,13 @@ export default async function AccountPage({
   }
 
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest="/account" />
 
       <main id="main" className="band py-16 lg:py-20">
-        <p className="text-accent font-label text-eyebrow uppercase">{copy.eyebrow}</p>
-        <h1 className="mt-6 max-w-detail font-display text-title font-black uppercase">
+        <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
+        <h1 className="audience-title mt-4 max-w-detail text-[#09090B]">
           {dict.creatorProfile.title}
         </h1>
 
@@ -194,7 +196,7 @@ export default async function AccountPage({
               <h2 id="account-campaign-hub-title" className="text-base font-semibold">
                 {dict.campaigns.myCampaigns}
               </h2>
-              <span className="font-mono text-xs opacity-60">{dict.nav.campaigns}</span>
+              <span className="text-xs font-medium text-[#71717A]">{dict.nav.campaigns}</span>
             </div>
             <p className="mt-2 text-sm leading-relaxed opacity-75">
               {dict.creatorJourney.campaignBody}
@@ -244,9 +246,9 @@ export default async function AccountPage({
         </div>
 
         {/* --- notifications (§3.5) -------------------------------------- */}
-        <div className="mt-14 max-w-detail border-t border-hairline pt-10">
-          <p className="font-label text-eyebrow uppercase opacity-60">{copy.notifHeading}</p>
-          <p className="mt-2 text-[0.9375rem] opacity-70">{copy.notifLede}</p>
+        <div className="mt-14 max-w-detail border-t border-[#09090B]/[0.08] pt-10">
+          <p className="text-xs font-medium text-[#71717A]">{copy.notifHeading}</p>
+          <p className="mt-2 text-[0.9375rem] text-[#52525B]">{copy.notifLede}</p>
 
           {/* Any signed-in reader (2026-09-03): the Pro plan that used to gate these is gone. */}
           {viewer?.userId ? (
@@ -265,48 +267,48 @@ export default async function AccountPage({
               />
               <button
                 type="submit"
-                className="mt-6 inline-block border border-current px-6 py-3 font-label text-label uppercase"
+                className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]"
               >
                 <TextSwap>{copy.notifSave}</TextSwap>
               </button>
               {params.notif === 'saved' && (
-                <p className="text-accent mt-4 font-mono text-code">{copy.notifSaved}</p>
+                <p className="mt-4 text-sm font-medium text-[#CC1573]">{copy.notifSaved}</p>
               )}
-              {params.notif === 'err' && <p role="alert" className="mt-4 text-sm text-accent">{dict.creatorProfile.notificationError}</p>}
+              {params.notif === 'err' && <p role="alert" className="mt-4 text-sm text-[#CC1573]">{dict.creatorProfile.notificationError}</p>}
             </form>
           ) : (
-            <p className="mt-4 max-w-detail text-[0.9375rem] opacity-70">{copy.notifProOnly}</p>
+            <p className="mt-4 max-w-detail text-[0.9375rem] text-[#52525B]">{copy.notifProOnly}</p>
           )}
           {/* docs/PLATFORM-2.0.md §5.3 — the completion push for this device, and the install card. */}
           {viewer?.userId && <NotifyChoice dict={dict} context="account" />}
         </div>
 
         {/* --- activity: the two loops (docs/TEMPLATES-IA.md) ------------------------------- */}
-        <div className="mt-14 max-w-detail border-t border-hairline pt-10">
-          <p className="font-label text-eyebrow uppercase opacity-60">{copy.activityHeading}</p>
-          <p className="mt-2 text-[0.9375rem] opacity-70">{copy.activityBody}</p>
+        <div className="mt-14 max-w-detail border-t border-[#09090B]/[0.08] pt-10">
+          <p className="text-xs font-medium text-[#71717A]">{copy.activityHeading}</p>
+          <p className="mt-2 text-[0.9375rem] text-[#52525B]">{copy.activityBody}</p>
           {renders.length > 0 && (
             <div className="mt-6">
               <RenderList items={renders} locale={locale} dict={dict} />
             </div>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <a href={RENDERS_PATH} data-my-renders className="text-accent font-label text-eyebrow uppercase">
+            <a href={RENDERS_PATH} data-my-renders className="inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{dict.renders.title} →</TextSwap>
             </a>
-            <a href={MY_CAMPAIGNS_PATH} data-my-campaigns className="text-accent font-label text-eyebrow uppercase">
+            <a href={MY_CAMPAIGNS_PATH} data-my-campaigns className="inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{dict.campaigns.myCampaigns} →</TextSwap>
             </a>
-            <a href={templatesHref(locale, 'video')} className="text-accent font-label text-eyebrow uppercase">
+            <a href={templatesHref(locale, 'video')} className="inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{dict.templates.ctaVideo} →</TextSwap>
             </a>
           </div>
         </div>
 
         {/* --- account actions ------------------------------------------ */}
-        <div className="mt-14 flex max-w-detail flex-col gap-8 border-t border-hairline pt-10">
+        <div className="mt-14 flex max-w-detail flex-col gap-8 border-t border-[#09090B]/[0.08] pt-10">
           <form method="post" action="/auth/signout">
-            <button type="submit" className="font-label text-label uppercase">
+            <button type="submit" className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
               <TextSwap>{copy.signOut}</TextSwap>
             </button>
           </form>
@@ -314,24 +316,25 @@ export default async function AccountPage({
           {/* Self-serve deletion (docs/RUNBOOK-deletion.md). The confirmation step lives at
               /account/delete and falls back to the mail request until 0064 is applied. */}
           <div id="account-deletion" data-account-deletion className="scroll-mt-24">
-            <p className="font-label text-eyebrow uppercase opacity-60">{copy.deletionHeading}</p>
+            <p className="text-xs font-medium text-[#71717A]">{copy.deletionHeading}</p>
             {deletionRequest ? (
               <div className="mt-3">
                 <DeletionRequestStatus copy={dict.accountDeletion} locale={locale} request={deletionRequest} cancel={cancelDeletion} />
               </div>
             ) : (
               <>
-                <p className="mt-2 text-[0.9375rem] opacity-70">{interpolate(copy.deletionBody, { days: String(deletionGraceDays()) })}</p>
-                <a href={ACCOUNT_DELETE_PATH} data-account-deletion-link className="text-accent mt-3 inline-block font-label text-eyebrow uppercase">
+                <p className="mt-2 text-[0.9375rem] text-[#52525B]">{interpolate(copy.deletionBody, { days: String(deletionGraceDays()) })}</p>
+                <a href={ACCOUNT_DELETE_PATH} data-account-deletion-link className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
                   <TextSwap>{copy.deletionCta} →</TextSwap>
                 </a>
               </>
             )}
           </div>
         </div>
-        {process.env.TWINGS_COMMUNITY==='on'||process.env.TWINGS_FORMAT_CREATORS==='on'||process.env.TWINGS_IMAGE_REWARDS==='on'?<a href="/community" className="mt-8 mr-3 inline-flex min-h-12 items-center rounded-full border border-current px-6 py-3 text-sm">{dict.community.title}</a>:null}
-        {viewer?.userId && creatorProgramOpen() ? <a href={CREATOR_WORKSPACE_PATH} data-creator-workspace-link className="mt-8 mr-3 inline-flex min-h-12 items-center rounded-full border border-current px-6 py-3 text-sm">{dict.creatorProgram.workspaceTitle}</a> : null}
+        {process.env.TWINGS_COMMUNITY==='on'||process.env.TWINGS_FORMAT_CREATORS==='on'||process.env.TWINGS_IMAGE_REWARDS==='on'?<a href="/community" className="mt-8 mr-3 inline-flex min-h-12 items-center rounded-full border border-[#E4E4E7] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{dict.community.title}</a>:null}
+        {viewer?.userId && creatorProgramOpen() ? <a href={CREATOR_WORKSPACE_PATH} data-creator-workspace-link className="mt-8 mr-3 inline-flex min-h-12 items-center rounded-full border border-[#E4E4E7] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{dict.creatorProgram.workspaceTitle}</a> : null}
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

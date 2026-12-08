@@ -8,6 +8,7 @@ import { ACCOUNT_DELETE_PATH, ACCOUNT_DELETION_REST } from '@/lib/account/links'
 import { deletionGraceDays } from '@/lib/account/deletion';
 import { localeAlternates } from '@/lib/seo/playbook-metadata';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { DeletionFacts } from '@/components/account/deletion';
 import { deletionMailto } from '@/components/app/deletion-mailto';
 
@@ -48,46 +49,48 @@ export default async function DeleteAccountPage({ params }: Props) {
   const days = String(deletionGraceDays());
 
   return (
-    <>
+    <PersonalIdentity>
       <MarketingNav locale={locale} dict={dict} rest={ACCOUNT_DELETION_REST} initialTheme="light" />
       <main id="main" data-account-deletion-page data-section data-theme="light" className="section">
-        <div className="band pt-28 pb-24 lg:pt-36 lg:pb-32">
-          <p className="text-accent font-label text-eyebrow uppercase">{copy.eyebrow}</p>
-          <h1 className="mt-6 font-display text-[clamp(2rem,4vw,3rem)] leading-[0.95] font-black">{copy.publicTitle}</h1>
-          <p data-service-definition className="mt-6 max-w-detail text-body opacity-70">{interpolate(copy.publicDefinition, { days })}</p>
+        <div className="audience-shell pt-28 pb-24 lg:pt-32 lg:pb-28">
+          <div className="max-w-detail">
+            <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
+            <h1 className="audience-title mt-4 text-[#09090B]">{copy.publicTitle}</h1>
+            <p data-service-definition className="mt-5 text-[0.9375rem] leading-relaxed text-[#52525B]">{interpolate(copy.publicDefinition, { days })}</p>
 
-          <section data-deletion-steps aria-labelledby="deletion-how" className="mt-14 max-w-detail">
-            <h2 id="deletion-how" className="text-xl font-semibold">{copy.howHeading}</h2>
-            <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] leading-relaxed opacity-80">
-              {copy.howSteps.map((step) => <li key={step}>{step}</li>)}
-            </ol>
-            <a href={ACCOUNT_DELETE_PATH} data-deletion-signin className="mt-6 inline-flex min-h-12 items-center rounded-full bg-accent px-6 text-sm font-semibold text-white">
-              {copy.signinCta} →
-            </a>
-          </section>
+            <section data-deletion-steps aria-labelledby="deletion-how" className="mt-14">
+              <h2 id="deletion-how" className="text-xl font-semibold text-[#09090B]">{copy.howHeading}</h2>
+              <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] leading-relaxed text-[#52525B]">
+                {copy.howSteps.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+              <a href={ACCOUNT_DELETE_PATH} data-deletion-signin className="mt-6 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
+                {copy.signinCta} →
+              </a>
+            </section>
 
-          <section data-deletion-mail aria-labelledby="deletion-mail" className="mt-12 max-w-detail border-t border-hairline pt-8">
-            <h2 id="deletion-mail" className="text-xl font-semibold">{copy.mailHeading}</h2>
-            <p className="mt-3 text-[0.9375rem] leading-relaxed opacity-80">{interpolate(copy.mailBody, { email: BUSINESS.email })}</p>
-            <a href={deletionMailto(dict.account, null)} className="text-accent mt-4 inline-block font-label text-eyebrow uppercase">
-              {copy.mailCta} →
-            </a>
-          </section>
+            <section data-deletion-mail aria-labelledby="deletion-mail" className="mt-12 border-t border-[#09090B]/[0.08] pt-8">
+              <h2 id="deletion-mail" className="text-xl font-semibold text-[#09090B]">{copy.mailHeading}</h2>
+              <p className="mt-3 text-[0.9375rem] leading-relaxed text-[#52525B]">{interpolate(copy.mailBody, { email: BUSINESS.email })}</p>
+              <a href={deletionMailto(dict.account, null)} className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
+                {copy.mailCta} →
+              </a>
+            </section>
 
-          <div className="mt-12 max-w-detail border-t border-hairline pt-8">
-            <DeletionFacts copy={copy} questions />
+            <div className="mt-12 border-t border-[#09090B]/[0.08] pt-8">
+              <DeletionFacts copy={copy} questions />
+            </div>
+
+            <section data-deletion-time aria-labelledby="deletion-time" className="mt-12 border-t border-[#09090B]/[0.08] pt-8">
+              <h2 id="deletion-time" className="text-xl font-semibold text-[#09090B]">{copy.timeHeading}</h2>
+              <p className="mt-3 text-[0.9375rem] leading-relaxed text-[#52525B]">{interpolate(copy.timeBody, { days })}</p>
+              <a href={legalHref(locale, 'privacy')} data-deletion-privacy className="mt-4 inline-block text-sm font-medium text-[#09090B] underline underline-offset-4">
+                {copy.privacyLink} →
+              </a>
+            </section>
           </div>
-
-          <section data-deletion-time aria-labelledby="deletion-time" className="mt-12 max-w-detail border-t border-hairline pt-8">
-            <h2 id="deletion-time" className="text-xl font-semibold">{copy.timeHeading}</h2>
-            <p className="mt-3 text-[0.9375rem] leading-relaxed opacity-80">{interpolate(copy.timeBody, { days })}</p>
-            <a href={legalHref(locale, 'privacy')} data-deletion-privacy className="mt-4 inline-block text-sm underline underline-offset-4">
-              {copy.privacyLink} →
-            </a>
-          </section>
         </div>
       </main>
       <MarketingFooter locale={locale} dict={dict} />
-    </>
+    </PersonalIdentity>
   );
 }

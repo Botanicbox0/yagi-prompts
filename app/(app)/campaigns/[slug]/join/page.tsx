@@ -2,6 +2,7 @@ import { getViewer } from "@/lib/auth/viewer";
 import { getLocaleFromHeaders } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { AppHeader } from "@/components/app/app-header";
+import { PersonalIdentity } from "@/components/audience/personal-identity";
 import { signInHref } from "@/lib/billing/links";
 import { JoinForm } from "@/components/campaigns/collaboration-forms";
 import { collaborationCopy } from "@/messages/campaign-collaboration";
@@ -33,15 +34,18 @@ export default async function CampaignJoin({
     dict = getDictionary(locale);
   if (!sql || !(await collaborationReady(sql)))
     return (
+      <PersonalIdentity>
       <main id="main" className="mx-auto max-w-xl px-5 py-16">
         <p>{t.unavailable}</p>
       </main>
+      </PersonalIdentity>
     );
   // One SELECT supplies both the visible terms and their hash. Acceptance rechecks it.
   const landing = await loadInvitationLanding(sql, slug);
   if (!landing) notFound();
   const { campaign: c, version } = landing;
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={path} />
       <main id="main" className="mx-auto max-w-xl px-5 py-16">
@@ -57,5 +61,6 @@ export default async function CampaignJoin({
         />
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

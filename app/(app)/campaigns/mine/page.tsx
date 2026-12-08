@@ -15,6 +15,7 @@ import { renderHref } from '@/lib/renders/share';
 import { applicationStep, formatWon } from '@/lib/campaigns/state';
 import { URL_MAX } from '@/lib/campaigns/schemas';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { OPEN_CAMPAIGNS_PATH } from '@/lib/influencers/rules';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { TextSwap } from '@/components/ui/text-swap';
@@ -27,7 +28,7 @@ import { reportViewsAction, submitDraftAction, submitPostAction } from './action
  */
 export const dynamic = 'force-dynamic';
 
-const INPUT = 'w-full border border-hairline bg-transparent px-3 py-2 font-mono text-code outline-none focus:border-accent';
+const INPUT = 'w-full rounded-xl border border-[#E4E4E7] bg-white px-3 py-2 text-sm text-[#09090B] outline-none transition-colors duration-[160ms] focus:border-[#FF58AE]';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const one = (params: SearchParams, key: string): string | undefined => {
@@ -81,29 +82,30 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
   })();
 
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={MY_CAMPAIGNS_PATH} />
 
       <main id="main" className="band py-16 lg:py-20">
-        <p className="text-accent font-label text-eyebrow uppercase">{c.eyebrow}</p>
-        <h1 className="mt-4 font-display text-title font-black uppercase">{c.mineTitle}</h1>
-        <p className="mt-6 max-w-detail text-body opacity-70">{c.mineLede}</p>
+        <p className="text-xs font-medium text-[#71717A]">{c.eyebrow}</p>
+        <h1 className="audience-title mt-4 text-[#09090B]">{c.mineTitle}</h1>
+        <p className="mt-6 max-w-detail text-[0.9375rem] leading-relaxed text-[#52525B]">{c.mineLede}</p>
         <a href={OPEN_CAMPAIGNS_PATH} data-open-campaigns-link className="mt-4 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{dict.social.browse} →</a>
 
         {notice && (
-          <p role="status" data-mine-notice={ok ?? err} className={`mt-6 max-w-detail border px-4 py-3 text-[0.95rem] ${err ? 'text-accent border-accent' : 'border-hairline'}`}>
+          <p role="status" data-mine-notice={ok ?? err} className={`mt-6 max-w-detail rounded-2xl border px-4 py-3 text-[0.95rem] ${err ? 'text-[#CC1573] border-[#CC1573]/40 bg-[#FFF5FA]' : 'border-[#E4E4E7]'}`}>
             {notice}
           </p>
         )}
 
         {viewer.userId === null ? (
-          <a href={signInHref(MY_CAMPAIGNS_PATH, locale)} className="mt-10 inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase">
+          <a href={signInHref(MY_CAMPAIGNS_PATH, locale)} className="mt-10 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
             <TextSwap>{dict.auth.signIn} →</TextSwap>
           </a>
         ) : mine.length === 0 ? (
-          <div className="mt-10 max-w-detail border-t border-hairline pt-8">
-            <p className="text-body opacity-70">{c.mineEmpty}</p>
-            <a href={campaignsHref(locale)} className="text-accent mt-6 inline-block font-label text-label uppercase">
+          <div className="mt-10 max-w-detail border-t border-[#09090B]/[0.08] pt-8">
+            <p className="text-[0.9375rem] text-[#52525B]">{c.mineEmpty}</p>
+            <a href={campaignsHref(locale)} className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{c.mineBrowse} →</TextSwap>
             </a>
           </div>
@@ -113,42 +115,42 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
               const step = applicationStep(application.status);
               const title = localize(campaign.title, locale);
               return (
-                <li key={application.id} id={application.id} data-my-campaign={campaign.slug} data-status={application.status} className="border border-hairline p-6">
+                <li key={application.id} id={application.id} data-my-campaign={campaign.slug} data-status={application.status} className="rounded-[20px] border border-[#09090B]/[0.08] bg-white p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                      <a href={campaignHref(locale, campaign.slug)} className="font-display text-[1.3rem] leading-[1] font-black uppercase">
+                      <a href={campaignHref(locale, campaign.slug)} className="text-lg font-bold tracking-tight text-[#09090B] hover:underline">
                         {title}
                       </a>
-                      <p className="mt-2 font-mono text-[0.75rem] opacity-60">
+                      <p className="mt-2 text-xs text-[#71717A] tabular-nums">
                         {campaign.hostName} · {campaign.payout ? payoutSentence(campaign.payout, locale, labels.payout) : '—'}
                       </p>
                     </div>
-                    <span data-app-status={application.status} className="border border-current px-2 py-1 font-label text-[0.7rem] tracking-[0.12em] uppercase">
+                    <span data-app-status={application.status} className="rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 py-1 text-xs font-medium text-[#09090B]">
                       {c.appStatus[application.status]}
                     </span>
                   </div>
 
                   {/* The five steps, the current one in the accent. */}
-                  {linked.has(application.id) && <a className="mt-4 inline-block text-accent underline" href={`/campaigns/participations/${application.id}`}>{collaborationCopy(locale).open} →</a>}
-                  <ol className="mt-6 grid grid-cols-5 gap-2 font-label text-[0.62rem] tracking-[0.1em] uppercase">
+                  {linked.has(application.id) && <a className="mt-4 inline-block text-sm font-semibold text-[#CC1573] underline" href={`/campaigns/participations/${application.id}`}>{collaborationCopy(locale).open} →</a>}
+                  <ol className="mt-6 grid grid-cols-5 gap-2 text-[0.7rem] font-medium tabular-nums">
                     {steps.map((label, index) => (
-                      <li key={label} className={`border-t-2 pt-2 ${index + 1 <= step ? 'border-accent text-accent' : 'border-hairline opacity-40'}`}>
+                      <li key={label} className={`border-t-2 pt-2 ${index + 1 <= step ? 'border-[#FF58AE] text-[#09090B] font-semibold' : 'border-[#E4E4E7] text-[#71717A]'}`}>
                         {index + 1}. {label}
                       </li>
                     ))}
                   </ol>
 
                   {application.status === 'rejected' && application.rejectReason && (
-                    <p className="text-accent mt-5 font-mono text-[0.78rem]">
+                    <p className="mt-5 text-xs font-medium text-[#CC1573]">
                       {c.rejectedReason}: {application.rejectReason}
                     </p>
                   )}
 
-                  {production && <div data-campaign-production className="mt-6 rounded-xl border border-hairline p-5">
-                    <p className="text-sm opacity-70">{c.production.sponsored}</p>
+                  {production && <div data-campaign-production className="mt-6 rounded-2xl border border-[#E4E4E7] bg-[#FAFAFA] p-5">
+                    <p className="text-sm text-[#52525B]">{c.production.sponsored}</p>
                     <div className="mt-3 flex flex-wrap gap-3">
-                      {production.canCreate && <a href={campaignMakePath(campaign.slug)} className="rounded-full bg-accent px-5 py-3 text-sm text-white">{c.production.create} →</a>}
-                      {production.job && <a href={renderHref(production.job.id)} className="rounded-full border border-current px-5 py-3 text-sm">{c.production.result} · {c.production.states[production.job.status as keyof typeof c.production.states]} →</a>}
+                      {production.canCreate && <a href={campaignMakePath(campaign.slug)} className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{c.production.create} →</a>}
+                      {production.job && <a href={renderHref(production.job.id)} className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{c.production.result} · {c.production.states[production.job.status as keyof typeof c.production.states]} →</a>}
                     </div>
                     {!production.canCreate && !production.job && <p className="mt-3 text-sm opacity-60">{c.production.errors[production.blockedReason as keyof typeof c.production.errors] ?? c.production.unavailable}</p>}
                     {production.job?.status === 'failed' && !production.canCreate && <p className="mt-3 text-sm opacity-60">{c.production.retryPending}</p>}
@@ -171,7 +173,7 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                         />
                       </label>
                       <div>
-                        <button type="submit" className="inline-block border border-current px-5 py-2.5 font-label text-label uppercase">
+                        <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">
                           {application.draftUrl ? v2c.draftResubmitCta : v2c.draftSubmitCta}
                         </button>
                       </div>
@@ -207,7 +209,7 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                         <span>{v2c.disclosureCheckbox}</span>
                       </label>
                       <div>
-                        <button type="submit" className="inline-block bg-accent px-5 py-2.5 font-label text-label text-white uppercase">
+                        <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
                           <TextSwap>{application.status === 'rejected' ? c.postResubmit : c.postSubmit}</TextSwap>
                         </button>
                       </div>
@@ -281,7 +283,7 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                         <span className="block font-label text-eyebrow uppercase opacity-60">{c.fieldViews}</span>
                         <input type="number" name="views" min={0} step={1} defaultValue={application.viewsSnapshot ?? ''} className={`${INPUT} mt-2 w-48`} />
                       </label>
-                      <button type="submit" className="inline-block border border-current px-4 py-2.5 font-label text-eyebrow uppercase">
+                      <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-4 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">
                         {c.viewsSubmit}
                       </button>
                       <span className="basis-full font-mono text-[0.72rem] opacity-45">{c.viewsHint}</span>
@@ -325,5 +327,6 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
         )}
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

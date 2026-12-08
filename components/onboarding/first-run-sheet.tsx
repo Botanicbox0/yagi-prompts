@@ -179,8 +179,8 @@ export function FirstRunSheet({ copy, locale, endpoint = ENDPOINT, initialOpen =
   ];
   const card = cards[step]!;
   const last = step === STEPS - 1;
-  const secondary = 'inline-flex min-h-12 items-center justify-center border border-current px-5 font-label text-[0.8rem] tracking-[0.1em] uppercase transition-opacity hover:opacity-70';
-  const primary = 'inline-flex min-h-12 items-center justify-center bg-accent px-5 font-label text-[0.8rem] tracking-[0.1em] text-white uppercase transition-opacity hover:opacity-85';
+  const secondary = 'inline-flex min-h-12 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]';
+  const primary = 'inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]';
 
   const dialog = (
     <div data-theme="light">

@@ -4,6 +4,7 @@ import { getSqlRunner } from "@/lib/db/connect";
 import { getLocaleFromHeaders } from "@/lib/i18n/server";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { AppHeader } from "@/components/app/app-header";
+import { PersonalIdentity } from "@/components/audience/personal-identity";
 import { signInHref } from "@/lib/billing/links";
 import { loadParticipation } from "@/lib/campaigns/collaboration/service";
 import { ParticipantDetail } from "@/components/campaigns/participant-detail";
@@ -25,11 +26,13 @@ export default async function ParticipationPage({
   const p = await loadParticipation({ sql }, viewer, id);
   if (!p || p.role !== "creator") notFound();
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={getDictionary(locale)} rest={path} />
       <main id="main">
         <ParticipantDetail participation={p} locale={locale} />
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

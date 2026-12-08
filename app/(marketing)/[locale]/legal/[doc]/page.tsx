@@ -12,6 +12,7 @@ import {
 } from '@/lib/legal/documents';
 import { legalHref } from '@/lib/legal/links';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { Markdown } from '@/components/playbook/markdown';
 import { subscriptionLegalDocument } from '@/lib/creator-subscriptions/legal-projection';
 import { cachedSubscriptionTermsApproved } from '@/lib/creator-subscriptions/cached-availability';
@@ -68,74 +69,78 @@ export default async function LegalPage({ params }: RouteParams) {
   const rows = businessRows(locale);
 
   return (
-    <>
+    <PersonalIdentity>
       <MarketingNav locale={locale} dict={dict} rest={`/legal/${doc}`} initialTheme="light" />
 
       <main id="main" data-section data-theme="light" data-subscription-legal-status={doc === 'privacy' && !termsApproved ? undefined : termsApproved ? 'approved' : 'preparing'} className="section">
-        <div className="band pt-28 pb-24 lg:pt-36 lg:pb-32">
-          <p className="text-accent font-label text-eyebrow uppercase">{dict.legal.eyebrow}</p>
-          <h1 className="mt-6 font-display text-[clamp(2rem,4vw,3rem)] leading-[0.95] font-black uppercase">
-            {document.title}
-          </h1>
-          <p className="mt-5 max-w-detail text-body opacity-70">{document.summary}</p>
-          <p className="mt-3 font-mono text-[0.72rem] tracking-[0.06em] uppercase opacity-45">
-            {termsApproved ? dict.legal.baseEffective : dict.legal.effective} {LEGAL_EFFECTIVE}
-          </p>
-          {termsApproved && <p data-subscription-legal-version className="mt-2 text-xs opacity-60">{dict.legal.subscriptionVersion} · {SUBSCRIPTION_TERMS_VERSION}</p>}
+        <div className="audience-shell pt-28 pb-24 lg:pt-32 lg:pb-28">
+          <div className="max-w-detail">
+            <p className="text-xs font-medium text-[#71717A]">{dict.legal.eyebrow}</p>
+            <h1 className="audience-title mt-4 text-[#09090B]">
+              {document.title}
+            </h1>
+            <p className="mt-5 text-[0.9375rem] leading-relaxed text-[#52525B]">{document.summary}</p>
+            <p className="mt-3 text-xs font-medium text-[#71717A] tabular-nums">
+              {termsApproved ? dict.legal.baseEffective : dict.legal.effective} {LEGAL_EFFECTIVE}
+            </p>
+            {termsApproved && <p data-subscription-legal-version className="mt-2 text-xs text-[#71717A] tabular-nums">{dict.legal.subscriptionVersion} · {SUBSCRIPTION_TERMS_VERSION}</p>}
 
-          {/* The sibling documents, so a reviewer reaches all three from any one of them. */}
-          <nav aria-label={dict.legal.eyebrow} className="mt-8 flex flex-wrap gap-2">
-            {LEGAL_DOCS.map((name) => (
-              <a
-                key={name}
-                href={legalHref(locale, name)}
-                data-legal-link={name}
-                aria-current={name === doc ? 'page' : undefined}
-                className={[
-                  'border px-3 py-1.5 font-label text-[0.65rem] tracking-[0.12em] uppercase',
-                  name === doc ? 'border-current' : 'border-hairline opacity-60 hover:opacity-100',
-                ].join(' ')}
-              >
-                {legalDocument(name, locale).title}
-              </a>
-            ))}
-          </nav>
-
-          <article data-legal-body className="mt-12 max-w-detail">
-            <Markdown source={document.body} />
-          </article>
-
-          {/* 전자상거래법 §21 — the seller block, identical under every document. */}
-          <section data-business-info className="mt-16 border-t border-hairline pt-8">
-            <h2 className="font-label text-label uppercase">{dict.legal.businessHeading}</h2>
-            <dl className="mt-5 grid max-w-detail gap-x-8 gap-y-2 font-mono text-[0.8rem] sm:grid-cols-[auto_1fr]">
-              {rows.map(([label, value]) => (
-                <div key={label} className="contents">
-                  <dt className="opacity-50">{label}</dt>
-                  <dd>{value}</dd>
-                </div>
+            {/* The sibling documents, so a reviewer reaches all three from any one of them. */}
+            <nav aria-label={dict.legal.eyebrow} className="mt-8 flex flex-wrap gap-2">
+              {LEGAL_DOCS.map((name) => (
+                <a
+                  key={name}
+                  href={legalHref(locale, name)}
+                  data-legal-link={name}
+                  aria-current={name === doc ? 'page' : undefined}
+                  className={[
+                    'inline-flex min-h-10 items-center rounded-full border px-4 text-xs font-semibold transition-colors duration-[160ms]',
+                    name === doc
+                      ? 'border-[#09090B] bg-[#09090B] text-white'
+                      : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]',
+                  ].join(' ')}
+                >
+                  {legalDocument(name, locale).title}
+                </a>
               ))}
-            </dl>
+            </nav>
 
-            {/* 전자상거래법 §13 — the escrow enrolment is shown, and the mark opens the bank's own record. */}
-            <a
-              href={ESCROW.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-escrow-mark
-              className="mt-6 inline-flex items-center gap-4 opacity-80 transition-opacity hover:opacity-100"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- the bank hosts the mark */}
-              <img src={ESCROW.mark} alt={dict.legal.escrowAlt} width={60} height={60} />
-              <span className="max-w-[26rem] font-mono text-[0.72rem] leading-relaxed opacity-70">
-                {dict.legal.escrowMark}
-              </span>
-            </a>
-          </section>
+            <article data-legal-body className="mt-12">
+              <Markdown source={document.body} />
+            </article>
+
+            {/* 전자상거래법 §21 — the seller block, identical under every document. */}
+            <section data-business-info className="mt-16 border-t border-[#09090B]/[0.08] pt-8">
+              <h2 className="text-base font-semibold text-[#09090B]">{dict.legal.businessHeading}</h2>
+              <dl className="mt-5 grid gap-x-8 gap-y-2.5 text-sm sm:grid-cols-[auto_1fr] tabular-nums">
+                {rows.map(([label, value]) => (
+                  <div key={label} className="contents">
+                    <dt className="text-[#71717A]">{label}</dt>
+                    <dd className="text-[#09090B]">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              {/* 전자상거래법 §13 — the escrow enrolment is shown, and the mark opens the bank's own record. */}
+              <a
+                href={ESCROW.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-escrow-mark
+                className="mt-6 inline-flex items-center gap-4 text-[#52525B] transition-opacity duration-[160ms] hover:opacity-100"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- the bank hosts the mark */}
+                <img src={ESCROW.mark} alt={dict.legal.escrowAlt} width={60} height={60} className="rounded-lg" />
+                <span className="max-w-[26rem] text-xs leading-relaxed text-[#52525B]">
+                  {dict.legal.escrowMark}
+                </span>
+              </a>
+            </section>
+          </div>
         </div>
       </main>
 
       <MarketingFooter locale={locale} dict={dict} />
-    </>
+    </PersonalIdentity>
   );
 }

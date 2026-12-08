@@ -15,7 +15,7 @@ import {
 const inputClass =
   "mt-2 w-full rounded-lg border border-hairline bg-transparent p-3 text-sm";
 const buttonClass =
-  "rounded-full bg-accent px-5 py-3 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-50";
 export function CollaborationForm({
   locale,
   operation,

@@ -14,6 +14,7 @@ import { TwingsLogo } from '@/components/brand/twings-mark';
 import { siteLinks } from '@/components/marketing/chrome';
 import { FilterBar } from '@/components/library/filter-bar';
 import { LibraryEmpty, LibraryGrid, type GridLabels } from '@/components/library/grid';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 
 /**
  * `/library` — PLAN §3.2, behind the middleware session gate (§3.7).
@@ -64,6 +65,7 @@ export default async function LibraryPage({
   const filtered = isFiltered(query);
 
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <header className="border-b border-hairline">
         <div className="mx-auto flex max-w-shell items-center justify-between px-gutter py-5">
@@ -140,5 +142,6 @@ export default async function LibraryPage({
         </div>
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

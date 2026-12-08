@@ -461,7 +461,8 @@ export function TwingsAiConcierge({
     <div
       data-twings-ai-concierge
       className={[
-        'fixed right-4 z-[48] flex flex-col items-end sm:right-6 md:bottom-6',
+        'fixed right-4 z-[48] flex-col items-end sm:right-6 md:bottom-6',
+        isTemplateDetail && !isOpen ? 'hidden md:flex' : 'flex',
         isTemplateDetail ? 'bottom-20' : 'bottom-4',
       ].join(' ')}
     >
@@ -491,7 +492,7 @@ export function TwingsAiConcierge({
                   <h2 id={titleId} className="text-[0.9375rem] font-semibold tracking-tight text-[#09090B]">
                     {isKo ? 'TWINGS AI 상담센터' : 'TWINGS AI Concierge'}
                   </h2>
-                  <span className="rounded-full bg-[#09090B] px-2 py-0.5 font-mono text-[0.625rem] font-semibold text-white">
+                  <span className="rounded-full bg-[#09090B] px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums text-white">
                     24/7 LIVE
                   </span>
                 </div>
@@ -547,7 +548,7 @@ export function TwingsAiConcierge({
             {/* Frequently Asked Questions (자주 묻는 질문) */}
             <div data-concierge-faq-list className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[0.6875rem] font-semibold uppercase tracking-wider text-[#52525B]">
+                <span className="text-[0.6875rem] font-semibold text-[#52525B]">
                   {isKo ? '자주 묻는 질문 (FAQ)' : 'Frequently Asked Questions'}
                 </span>
                 {bubbles.length > 0 && (
@@ -578,7 +579,7 @@ export function TwingsAiConcierge({
                       className="flex w-full items-center justify-between gap-2 rounded-[14px] bg-[#F4F4F5] px-3 py-2.5 text-left text-xs font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
                     >
                       <span>{faq.shortLabel}</span>
-                      <span aria-hidden="true" className="shrink-0 font-mono text-[#52525B]">
+                      <span aria-hidden="true" className="shrink-0 text-[#52525B]">
                         →
                       </span>
                     </button>
@@ -663,7 +664,7 @@ export function TwingsAiConcierge({
                 className="rounded-[18px] bg-[#F4F4F5] p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[0.6875rem] font-semibold uppercase tracking-wider text-[#52525B]">
+                  <span className="text-[0.6875rem] font-semibold text-[#52525B]">
                     {isKo ? '1:1 담당 상담원 연결' : 'LIVE SPECIALIST HANDOFF'}
                   </span>
                   <span className="rounded-full bg-white px-2 py-0.5 text-[0.6875rem] font-semibold text-[#09090B]">
@@ -808,7 +809,7 @@ export function TwingsAiConcierge({
         <TwingsMark className="h-[18px] text-white transition-transform duration-200 group-hover:scale-110 sm:h-[22px]" />
         <span
           aria-hidden="true"
-          className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full border-2 border-white bg-[#0B0D12] font-mono text-[0.45rem] font-bold text-white sm:size-4 sm:text-[0.5rem]"
+          className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full border-2 border-white bg-[#0B0D12] text-[0.45rem] font-bold text-white sm:size-4 sm:text-[0.5rem]"
         >
           AI
         </span>
@@ -816,7 +817,7 @@ export function TwingsAiConcierge({
           <span
             data-concierge-unread-dot
             aria-label={isKo ? '새 답변 알림' : 'New reply'}
-            className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-[#2563EB]"
+            className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-[#FF58AE]"
           />
         )}
       </button>

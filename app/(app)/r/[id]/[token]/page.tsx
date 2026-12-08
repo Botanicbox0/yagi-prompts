@@ -18,6 +18,7 @@ import { ResultMedia } from '@/components/renders/result-media';
 import { ResultFrames } from '@/components/renders/result-frames';
 import { SaveFrames } from '@/components/renders/save-frames';
 import { TextSwap } from '@/components/ui/text-swap';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 
 /**
  * `/r/[id]/[token]` — the 3-day link from the completion message (docs/TEMPLATES-IA.md §8).
@@ -113,6 +114,7 @@ export default async function SharedRenderPage(props: RouteProps) {
   const set = frames.length > 1;
 
   return (
+    <PersonalIdentity>
     <main data-shared-render={job.id} data-share-status={resolved.status} className="mx-auto min-h-svh w-full max-w-shell px-gutter py-6 lg:py-10">
       <a href={`/${locale}`} className="inline-flex min-h-11 items-center gap-2.5">
         <TwingsMark className="h-7" />
@@ -121,10 +123,10 @@ export default async function SharedRenderPage(props: RouteProps) {
 
       {resolved.status === 'expired' ? (
         <section data-share-expired className="mt-16 max-w-detail">
-          <p className="text-accent font-label text-eyebrow uppercase">{r.detailEyebrow}</p>
-          <h1 className="mt-4 font-display text-[clamp(1.8rem,4vw,3rem)] leading-[0.95] font-black uppercase">{r.expiredTitle}</h1>
-          <p className="mt-5 text-body opacity-70">{r.expiredBody}</p>
-          <a href={signInHref(renderHref(id), locale)} className="mt-8 inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase">
+          <p className="text-xs font-medium text-[#71717A]">{r.detailEyebrow}</p>
+          <h1 className="audience-title mt-4 text-[#09090B]">{r.expiredTitle}</h1>
+          <p className="mt-5 text-[0.9375rem] leading-relaxed text-[#52525B]">{r.expiredBody}</p>
+          <a href={signInHref(renderHref(id), locale)} className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
             <TextSwap>{r.signInToView} →</TextSwap>
           </a>
         </section>
@@ -137,10 +139,10 @@ export default async function SharedRenderPage(props: RouteProps) {
           </div>
 
           <div className={set ? 'min-w-0' : 'min-w-0 lg:max-w-detail lg:pb-1'}>
-            <h1 className="mt-6 max-w-[40rem] text-[clamp(1.4rem,3.2vw,2.2rem)] leading-tight font-black break-keep">
+            <h1 className="mt-6 max-w-[40rem] text-[clamp(1.4rem,3.2vw,2.2rem)] leading-tight font-bold break-keep text-[#09090B]">
               {interpolate(r.shareCard.title, { template: titleOf(view) })}
             </h1>
-            <p className="mt-2 font-mono text-[0.78rem] text-black/70">
+            <p className="mt-2 text-xs text-[#71717A] tabular-nums">
               {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
             </p>
 
@@ -154,18 +156,18 @@ export default async function SharedRenderPage(props: RouteProps) {
               )}
             </div>
             {job.shareExpiresAt && (
-              <p className="mt-3 max-w-detail font-mono text-[0.75rem] opacity-70">
+              <p className="mt-3 max-w-detail text-xs text-[#71717A] tabular-nums">
                 {interpolate(r.shareNote, { date: formatDate(job.shareExpiresAt, locale) ?? '' })}
               </p>
             )}
 
             {/* §12 "공유 카드": whoever opens this link leaves with a way to be in the scene too. */}
-            <div className="mt-10 max-w-[40rem] border-t border-hairline pt-6">
-              <p className="text-body">{r.shareCard.description}</p>
+            <div className="mt-10 max-w-[40rem] border-t border-[#09090B]/[0.08] pt-6">
+              <p className="text-[0.9375rem] leading-relaxed text-[#52525B]">{r.shareCard.description}</p>
               <a
                 href={templateUrl}
                 data-make-yours
-                className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-accent px-6 text-base font-semibold text-white sm:w-auto"
+                className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-6 text-base font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] sm:w-auto"
               >
                 {r.makeYours} →
               </a>
@@ -174,5 +176,6 @@ export default async function SharedRenderPage(props: RouteProps) {
         </section>
       )}
     </main>
+    </PersonalIdentity>
   );
 }

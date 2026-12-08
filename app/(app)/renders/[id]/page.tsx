@@ -19,6 +19,7 @@ import { loadRenderFrames } from '@/lib/renders/frames';
 import { submitFeedbackAction } from './actions';
 import { RENDERS_PATH, renderHref, renderMediaHref, shareHref } from '@/lib/renders/share';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { AutoRefresh } from '@/components/renders/auto-refresh';
 import { ResultMedia } from '@/components/renders/result-media';
 import { ResultFrames } from '@/components/renders/result-frames';
@@ -47,9 +48,9 @@ export const dynamic = 'force-dynamic';
 /** A job still queued this long after it was created was not picked up by the enqueue request. */
 const STRANDED_AFTER_MS = 45_000;
 
-const ACTION_BASE = 'inline-flex min-h-11 items-center justify-center rounded-full px-4 py-1 text-center text-sm leading-tight font-semibold break-keep';
-const ACTION_PRIMARY = `${ACTION_BASE} bg-accent text-white`;
-const ACTION_SECONDARY = `${ACTION_BASE} border border-black/80`;
+const ACTION_BASE = 'inline-flex min-h-11 items-center justify-center rounded-full px-5 py-1 text-center text-sm leading-tight font-semibold break-keep transition-colors duration-[160ms]';
+const ACTION_PRIMARY = `${ACTION_BASE} bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]`;
+const ACTION_SECONDARY = `${ACTION_BASE} border border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]`;
 
 export default async function RenderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -110,12 +111,13 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
   const captureFrame = ready && job.resultMime!.startsWith('video/') && shareUrl !== null && extras?.ready === true && extras.posterKey === null;
 
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={`${RENDERS_PATH}/${job.id}`} />
       {(pending || held) && <AutoRefresh since={job.createdAt} />}
 
       <main id="main" data-render={job.id} data-status={job.status} className={`band ${ready ? 'pt-2 pb-16 lg:pt-6 lg:pb-20' : 'py-16 lg:py-20'}`}>
-        <a href={RENDERS_PATH} className="inline-flex min-h-11 items-center font-mono text-[0.72rem] text-black/70">
+        <a href={RENDERS_PATH} className="inline-flex min-h-11 items-center text-xs font-medium text-[#71717A] hover:text-[#09090B]">
           ← {r.title}
         </a>
 
@@ -173,11 +175,11 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 </p>
               )}
               <h1 className="mt-6 text-[1.35rem] leading-tight font-bold break-keep">{title}</h1>
-              <p className="mt-1 font-mono text-[0.75rem] text-black/70">
+              <p className="mt-1 text-xs text-[#71717A] tabular-nums">
                 {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
               </p>
               {job.shareExpiresAt && shareUrl && (
-                <p className="mt-3 font-mono text-[0.75rem] opacity-70">
+                <p className="mt-3 text-xs text-[#09090B] opacity-70 tabular-nums">
                   {interpolate(r.shareNote, { date: formatDate(job.shareExpiresAt, locale) ?? '' })}
                 </p>
               )}
@@ -187,9 +189,9 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
 
         {!ready && (
           <>
-            <p className="text-accent mt-6 font-label text-eyebrow uppercase">{r.detailEyebrow}</p>
-            <h1 className="mt-4 font-display text-[clamp(2rem,4.5vw,3.4rem)] leading-[0.95] font-black uppercase">{title}</h1>
-            <p className="mt-4 font-mono text-[0.78rem] opacity-60">
+            <p className="mt-6 text-xs font-medium text-[#71717A]">{r.detailEyebrow}</p>
+            <h1 className="audience-title mt-4 text-[#09090B]">{title}</h1>
+            <p className="mt-4 text-xs text-[#71717A] tabular-nums">
               {dict.nav[job.medium]} · {job.aspect} · {formatDate(job.createdAt, locale) ?? ''}
             </p>
           </>
@@ -198,10 +200,10 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
         {stage !== null && eta !== null && <RenderStages stage={stage} minutes={eta.minutes} dict={dict} />}
 
         {held && (
-          <section data-render-held className="mt-10 max-w-detail border-t border-hairline pt-8">
-            <p className="font-display text-[clamp(1.4rem,2.6vw,2rem)] leading-[0.95] font-black uppercase">{r.heldTitle}</p>
-            <p className="mt-5 text-body opacity-70">{r.heldBody}</p>
-            <a href={identityVerifyHref(renderHref(job.id))} data-identity-door className="mt-8 inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase">
+          <section data-render-held className="mt-10 max-w-detail border-t border-[#09090B]/[0.08] pt-8">
+            <p className="audience-heading text-[#09090B]">{r.heldTitle}</p>
+            <p className="mt-4 text-[0.9375rem] leading-relaxed text-[#52525B]">{r.heldBody}</p>
+            <a href={identityVerifyHref(renderHref(job.id))} data-identity-door className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
               <TextSwap>{dict.identity.start} →</TextSwap>
             </a>
           </section>
@@ -210,18 +212,18 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
         <NotifyChoice dict={dict} context="render" status={job.status} />
 
         {job.status === 'failed' && (
-          <section data-render-failed className="mt-10 max-w-detail border-t border-hairline pt-8">
-            <p className="font-display text-[clamp(1.4rem,2.6vw,2rem)] leading-[0.95] font-black uppercase">{r.failedTitle}</p>
-            <p className="mt-5 text-body">{failureReason(job.errorCode, locale)}</p>
+          <section data-render-failed className="mt-10 max-w-detail border-t border-[#09090B]/[0.08] pt-8">
+            <p className="audience-heading text-[#09090B]">{r.failedTitle}</p>
+            <p className="mt-4 text-[0.9375rem] text-[#09090B]">{failureReason(job.errorCode, locale)}</p>
             {/* The refund is the sentence a reader looks for first after a failure: full ink, framed. */}
-            <p data-render-refund className="mt-4 border-l-2 border-accent pl-3 text-body">{r.notCharged}</p>
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <p data-render-refund className="mt-4 border-l-2 border-[#FF58AE] pl-3 text-[0.9375rem] text-[#09090B]">{r.notCharged}</p>
+            <div className="mt-8 flex flex-wrap items-center gap-4">
               {(baseFailureCode(job.errorCode) === 'identity_required' || baseFailureCode(job.errorCode) === 'face_policy') && (
-                <a href={identityVerifyHref(`${templateUrl}#make`)} data-identity-door className="inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase">
+                <a href={identityVerifyHref(`${templateUrl}#make`)} data-identity-door className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
                   <TextSwap>{dict.identity.start} →</TextSwap>
                 </a>
               )}
-              <a href={`${templateUrl}#make`} className="inline-block border border-current px-6 py-3 font-label text-label uppercase">
+              <a href={`${templateUrl}#make`} className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-6 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
                 <TextSwap>{r.makeAgain} →</TextSwap>
               </a>
             </div>
@@ -234,26 +236,26 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
 
         {/* Founder, 2026-09-11: the complaint has a place to go, on the page it is about. */}
         {finished && (
-          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-14 max-w-detail scroll-mt-24 border-t border-hairline pt-8">
-            <p className="font-mono text-[0.75rem] leading-relaxed opacity-70">{r.aiNote}</p>
-            <p className="mt-6 font-display text-[clamp(1.2rem,2.2vw,1.6rem)] leading-[0.95] font-black uppercase">{r.feedback.title}</p>
-            <p className="mt-3 text-body opacity-70">{r.feedback.lede}</p>
+          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-14 max-w-detail scroll-mt-24 border-t border-[#09090B]/[0.08] pt-8">
+            <p className="text-xs leading-relaxed text-[#71717A]">{r.aiNote}</p>
+            <p className="mt-6 text-xl font-bold tracking-tight text-[#09090B]">{r.feedback.title}</p>
+            <p className="mt-3 text-[0.9375rem] text-[#52525B]">{r.feedback.lede}</p>
 
             {feedbackOutcome === 'sent' && (
-              <div data-feedback-sent role="status" className="mt-6 border border-accent px-4 py-3">
-                <p className="font-label text-label uppercase">{r.feedback.sentTitle}</p>
-                <p className="mt-1 text-[0.9rem] opacity-70">{r.feedback.sentBody}</p>
+              <div data-feedback-sent role="status" className="mt-6 rounded-2xl border border-[#FF58AE] bg-[#FFF5FA] px-4 py-3">
+                <p className="text-sm font-semibold text-[#09090B]">{r.feedback.sentTitle}</p>
+                <p className="mt-1 text-[0.9rem] text-[#52525B]">{r.feedback.sentBody}</p>
               </div>
             )}
             {/* Audit P2-10: every non-`sent` outcome says something — `unavailable`, `not_found`
                 and `sign_in_required` used to fail in silence. */}
             {feedbackOutcome !== null && feedbackOutcome !== 'sent' && (
-              <p data-feedback-error={feedbackOutcome === 'invalid' ? 'invalid' : 'unavailable'} role="alert" className="mt-6 border border-accent px-4 py-3 text-[0.9rem] text-accent">
+              <p data-feedback-error={feedbackOutcome === 'invalid' ? 'invalid' : 'unavailable'} role="alert" className="mt-6 rounded-2xl border border-[#CC1573]/30 bg-[#FFF5FA] px-4 py-3 text-[0.9rem] text-[#CC1573]">
                 {feedbackOutcome === 'invalid' ? r.feedback.errInvalid : r.feedback.errUnavailable}
               </p>
             )}
             {feedback && feedbackOutcome !== 'sent' && (
-              <p data-feedback-existing className="mt-6 font-mono text-[0.75rem] opacity-60">
+              <p data-feedback-existing className="mt-6 text-xs text-[#71717A] tabular-nums">
                 {interpolate(r.feedback.existing, { date: formatDate(feedback.updatedAt, locale) ?? '', status: r.feedback.statuses[feedback.status] })}
               </p>
             )}
@@ -272,20 +274,21 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 </div>
               </fieldset>
               <label>
-                <span className="block font-label text-eyebrow uppercase opacity-60">{r.feedback.message}</span>
-                <textarea name="message" rows={3} maxLength={2000} defaultValue={feedback?.message ?? ''} className="mt-2 w-full border border-hairline bg-transparent px-4 py-3 text-body focus:outline focus:outline-2 focus:outline-accent" />
-                <span className="mt-1 block font-mono text-[0.7rem] opacity-70">{r.feedback.messageHint}</span>
+                <span className="block text-xs font-medium text-[#52525B]">{r.feedback.message}</span>
+                <textarea name="message" rows={3} maxLength={2000} defaultValue={feedback?.message ?? ''} className="mt-2 w-full rounded-xl border border-[#E4E4E7] bg-white px-4 py-3 text-body outline-none transition-colors duration-[160ms] focus:border-[#FF58AE]" />
+                <span className="mt-1 block text-xs text-[#71717A]">{r.feedback.messageHint}</span>
               </label>
               <div>
-                <button type="submit" className="inline-block border border-current px-6 py-3 font-label text-label uppercase">
+                <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
                   {r.feedback.submit} →
                 </button>
               </div>
             </form>
           </section>
         )}
-        {finished&&process.env.TWINGS_COMMUNITY==='on'?<a href={`/community?render=${job.id}`} className="mt-8 inline-flex min-h-12 items-center rounded-full border border-current px-6 py-3 text-sm">{dict.community.ratingTitle}</a>:null}
+        {finished&&process.env.TWINGS_COMMUNITY==='on'?<a href={`/community?render=${job.id}`} className="mt-8 inline-flex min-h-12 items-center rounded-full border border-[#E4E4E7] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{dict.community.ratingTitle}</a>:null}
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

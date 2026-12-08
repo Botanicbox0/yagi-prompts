@@ -101,16 +101,16 @@ export function InstallCard({ copy, allowed }: { copy: Dictionary['appShell']['i
   };
 
   return (
-    <aside data-install-card={variant} aria-label={copy.title} className="mt-8 max-w-detail border border-hairline p-5 sm:p-6">
-      <p className="text-[1.0625rem] leading-snug font-semibold">{copy.title}</p>
-      <p className="mt-2 text-[0.9375rem] opacity-70">{variant === 'ios' ? copy.iosBody : copy.androidBody}</p>
+    <aside data-install-card={variant} aria-label={copy.title} className="mt-8 max-w-detail rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
+      <p className="text-[1.0625rem] leading-snug font-semibold text-[#09090B]">{copy.title}</p>
+      <p className="mt-2 text-[0.9375rem] text-[#52525B]">{variant === 'ios' ? copy.iosBody : copy.androidBody}</p>
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
         {variant === 'android' && (
-          <button type="button" onClick={install} className="inline-flex min-h-11 items-center bg-accent px-6 py-3 font-label text-label text-white uppercase">
+          <button type="button" onClick={install} className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
             {copy.androidAction}
           </button>
         )}
-        <button type="button" onClick={dismiss} data-install-dismiss className="inline-flex min-h-11 items-center text-sm underline underline-offset-4 opacity-70">
+        <button type="button" onClick={dismiss} data-install-dismiss className="inline-flex min-h-11 items-center text-sm underline underline-offset-4 text-[#52525B] hover:text-[#09090B]">
           {copy.dismiss}
         </button>
       </div>

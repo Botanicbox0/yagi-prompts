@@ -12,6 +12,7 @@ import { payoutSentence } from '@/lib/campaigns/copy';
 import { MY_CAMPAIGNS_PATH, campaignApplyPath, campaignHref } from '@/lib/campaigns/links';
 import { PITCH_MAX, URL_MAX, isApplyField, type ApplyField } from '@/lib/campaigns/schemas';
 import { AppHeader } from '@/components/app/app-header';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { campaignLabels } from '@/components/campaigns/labels';
 import { TextSwap } from '@/components/ui/text-swap';
 import { applyAction } from './actions';
@@ -25,8 +26,8 @@ import { applyAction } from './actions';
  */
 export const dynamic = 'force-dynamic';
 
-const INPUT = 'w-full border border-hairline bg-transparent px-3 py-2 font-mono text-code outline-none focus:border-accent';
-const LABEL = 'block font-label text-eyebrow uppercase opacity-60';
+const INPUT = 'w-full rounded-xl border border-[#E4E4E7] bg-white px-3 py-2 text-sm text-[#09090B] outline-none transition-colors duration-[160ms] focus:border-[#FF58AE]';
+const LABEL = 'block text-xs font-medium text-[#52525B]';
 
 type SearchParams = Record<string, string | string[] | undefined>;
 const one = (params: SearchParams, key: string): string | undefined => {
@@ -90,18 +91,19 @@ export default async function CampaignApplyPage({
   const ugcCap = campaign.participantCap ?? campaign.slots;
 
   return (
+    <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
       <AppHeader locale={locale} dict={dict} rest={campaignApplyPath(slug)} />
 
       <main id="main" className="band py-16 lg:py-20">
-        <a href={campaignHref(locale, slug)} className="font-mono text-[0.72rem] opacity-60">
+        <a href={campaignHref(locale, slug)} className="text-xs font-medium text-[#71717A] hover:text-[#09090B]">
           ← {title}
         </a>
-        <p className="text-accent mt-6 font-label text-eyebrow uppercase">{c.eyebrow}</p>
-        <h1 className="mt-4 max-w-detail font-display text-title font-black uppercase">
+        <p className="mt-6 text-xs font-medium text-[#71717A]">{c.eyebrow}</p>
+        <h1 className="audience-title mt-4 max-w-detail text-[#09090B]">
           {ok ? c.applySuccessTitle : existing && existing.status !== 'applied' ? c.applyStatusTitle : c.applyTitle}
         </h1>
-        <p className="mt-6 max-w-detail text-body opacity-70">
+        <p className="mt-5 max-w-detail text-[0.9375rem] leading-relaxed text-[#52525B]">
           {ok ? c.applySuccessBody : c.applyLede}
         </p>
 
@@ -164,29 +166,29 @@ export default async function CampaignApplyPage({
 
         {viewer.userId === null ? (
           <div className="mt-10 max-w-detail">
-            <p className="text-body opacity-70">{c.applySignInBody}</p>
+            <p className="text-[0.9375rem] text-[#52525B]">{c.applySignInBody}</p>
             <a
               href={signInHref(campaignApplyPath(slug), locale)}
               data-apply-signin
-              className="mt-6 inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase"
+              className="mt-6 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]"
             >
               <TextSwap>{dict.auth.signIn} →</TextSwap>
             </a>
           </div>
         ) : existing !== null && existing.status !== 'applied' ? (
-          <div data-apply-status={existing.status} className="mt-10 max-w-detail border border-hairline p-6">
-            <p className="font-label text-eyebrow uppercase opacity-60">{c.applyStatusLabel}</p>
-            <p className="mt-2 font-display text-[1.5rem] leading-none font-black uppercase">{c.appStatus[existing.status]}</p>
-            <a href={MY_CAMPAIGNS_PATH} className="text-accent mt-6 inline-block font-label text-label uppercase">
+          <div data-apply-status={existing.status} className="mt-10 max-w-detail rounded-2xl border border-[#E4E4E7] p-6">
+            <p className="text-xs font-medium text-[#71717A]">{c.applyStatusLabel}</p>
+            <p className="mt-2 text-2xl font-bold text-[#09090B]">{c.appStatus[existing.status]}</p>
+            <a href={MY_CAMPAIGNS_PATH} className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{c.myCampaigns} →</TextSwap>
             </a>
           </div>
         ) : state.audienceBlock ? (
           // docs/PLATFORM-2.0.md §17.2 — the terms stay readable; the form waits for a confirmed account.
-          <div data-apply-influencer-required className="mt-10 max-w-detail rounded-2xl border border-accent p-6">
-            <p className="text-base font-semibold">{dict.social.applyBlockedTitle}</p>
-            <p className="mt-2 text-body leading-relaxed opacity-70">{dict.social.applyBlockedBody}</p>
-            <a href={SOCIAL_PATH} className="mt-5 inline-flex min-h-12 items-center rounded-full bg-accent px-6 text-sm font-semibold text-white">{dict.social.applyBlockedCta} →</a>
+          <div data-apply-influencer-required className="mt-10 max-w-detail rounded-2xl border border-[#FF58AE] bg-[#FFF5FA] p-6">
+            <p className="text-base font-semibold text-[#09090B]">{dict.social.applyBlockedTitle}</p>
+            <p className="mt-2 text-[0.9375rem] leading-relaxed text-[#52525B]">{dict.social.applyBlockedBody}</p>
+            <a href={SOCIAL_PATH} className="mt-5 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{dict.social.applyBlockedCta} →</a>
           </div>
         ) : !canEdit ? (
           <p data-apply-closed className="mt-10 max-w-detail border border-hairline p-6 text-body opacity-70">
@@ -244,7 +246,7 @@ export default async function CampaignApplyPage({
               <span className={badField === 'consent' ? 'text-accent' : ''}>{c.fieldConsent}</span>
             </label>
             <div>
-              <button type="submit" className="inline-block bg-accent px-6 py-3 font-label text-label text-white uppercase">
+              <button type="submit" className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
                 <TextSwap>{existing ? c.applyUpdate : c.applySubmit}</TextSwap>
               </button>
             </div>
@@ -252,5 +254,6 @@ export default async function CampaignApplyPage({
         )}
       </main>
     </div>
+    </PersonalIdentity>
   );
 }

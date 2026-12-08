@@ -13,6 +13,7 @@ import { NativeStoreSubscription } from '@/components/billing/native-store-subsc
 import { SubscriptionUpgrade, type UpgradeOption } from '@/components/billing/subscription-upgrade';
 import { isNativeStoreApp } from '@/lib/mobile/store-bridge';
 import { requestStorePlatform } from '@/lib/mobile/store-platform-server';
+import { PersonalIdentity } from '@/components/audience/personal-identity';
 
 /**
  * `/billing/subscription/upgrade?to=creator` — a card subscriber moves to a higher plan. The page shows the
@@ -29,7 +30,7 @@ export default async function SubscriptionUpgradePage({ searchParams }: { search
   const locale = viewer.locale ?? await getRequestLocale();
   // A store binary changes plans in the store, not here: the in-app paywall (iOS) or a neutral notice (Android).
   const platform = await requestStorePlatform();
-  if (isNativeStoreApp(platform)) return <NativeStoreSubscription platform={platform} viewer={viewer} locale={locale} planId={to} />;
+  if (isNativeStoreApp(platform)) return <PersonalIdentity><NativeStoreSubscription platform={platform} viewer={viewer} locale={locale} planId={to} /></PersonalIdentity>;
 
   const copy = getDictionary(locale).creatorSubscription;
   const deps = await getSubscriptionContext();
@@ -62,8 +63,8 @@ export default async function SubscriptionUpgradePage({ searchParams }: { search
       });
     }
   }
-  return <main id="main" data-subscription-upgrade-page className="mx-auto min-h-screen max-w-2xl px-5 py-24 sm:px-8">
-    <p className="text-sm font-semibold text-accent">TWINGS</p>
+  return <PersonalIdentity><main id="main" data-subscription-upgrade-page className="mx-auto min-h-screen max-w-2xl px-5 py-24 sm:px-8">
+    <p className="text-sm font-semibold text-[#CC1573]">TWINGS</p>
     <h1 className="mt-4 text-3xl font-semibold tracking-tight">{copy.upgradeTitle}</h1>
     <p className="mt-4 text-sm leading-relaxed opacity-70">{copy.upgradeBody}</p>
     {summary
@@ -72,5 +73,5 @@ export default async function SubscriptionUpgradePage({ searchParams }: { search
           testMode={deps?.environment === 'test'} />
       : <p role="status" className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 text-sm leading-relaxed">{copy.preparing}</p>}
     <a href="/account" className="mt-7 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.account}</a>
-  </main>;
+  </main></PersonalIdentity>;
 }

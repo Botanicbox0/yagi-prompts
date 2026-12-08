@@ -31,7 +31,7 @@ export function SocialAccountCard({ copy, influencer, items }: { copy: Copy; inf
           ))}
         </ul>
       ) : null}
-      <a href={SOCIAL_PATH} data-social-account-link className="mt-4 inline-flex min-h-11 items-center bg-accent px-5 font-label text-eyebrow text-white uppercase transition-opacity hover:opacity-85">
+      <a href={SOCIAL_PATH} data-social-account-link className="mt-4 inline-flex min-h-11 items-center rounded-full bg-[#09090B] px-5 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">
         {items.length ? copy.accountManage : copy.accountCta} →
       </a>
     </section>

@@ -58,14 +58,14 @@ export function TemplatePassClient({
 
   if (signed) {
     return (
-      <section className="mt-8 rounded-xl border border-hairline p-6" data-template-pass-signed="true">
-        <p className="font-label text-eyebrow uppercase text-accent">{copy.receiptBadge}</p>
-        {signedMeta ? <p className="mt-2 text-sm opacity-75">{signedMeta}</p> : null}
-        <p className="mt-2 text-xs opacity-60">{copy.perSeatNote}</p>
+      <section className="mt-8 rounded-2xl border border-[#09090B]/[0.08] p-6" data-template-pass-signed="true">
+        <p className="text-xs font-semibold text-[#CC1573]">{copy.receiptBadge}</p>
+        {signedMeta ? <p className="mt-2 text-sm text-[#52525B]">{signedMeta}</p> : null}
+        <p className="mt-2 text-xs text-[#71717A]">{copy.perSeatNote}</p>
         <div className="mt-6 flex flex-wrap gap-3">
           <a
             href={`/${locale}/p/${encodeURIComponent(styleSlug)}?templatePass=${encodeURIComponent(code)}`}
-            className="inline-block rounded-full bg-accent px-6 py-3 font-label text-label text-white uppercase"
+            className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]"
             data-template-pass-launch
           >
             {copy.launchGeneratorCta} →
@@ -78,25 +78,25 @@ export function TemplatePassClient({
   return (
     <form onSubmit={handleSign} className="mt-8 space-y-5 rounded-xl border border-hairline p-6" data-template-pass-form>
       <label className="block">
-        <span className="block font-label text-eyebrow uppercase opacity-65">{copy.signerNameLabel}</span>
+        <span className="block text-xs font-medium text-[#52525B]">{copy.signerNameLabel}</span>
         <input
           required
           maxLength={80}
           value={signerName}
           onChange={(e) => setSignerName(e.target.value)}
-          className="mt-2 w-full border border-hairline bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
+          className="mt-2 w-full rounded-xl border border-[#E4E4E7] bg-white px-3 py-2 text-sm outline-none transition-colors duration-[160ms] focus:border-[#FF58AE]"
           data-template-pass-signer-name
         />
       </label>
 
       <label className="block">
-        <span className="block font-label text-eyebrow uppercase opacity-65">{copy.snsHandleLabel}</span>
+        <span className="block text-xs font-medium text-[#52525B]">{copy.snsHandleLabel}</span>
         <input
           maxLength={80}
           value={snsHandle}
           onChange={(e) => setSnsHandle(e.target.value)}
           placeholder="@username"
-          className="mt-2 w-full border border-hairline bg-transparent px-3 py-2 text-sm outline-none focus:border-accent"
+          className="mt-2 w-full rounded-xl border border-[#E4E4E7] bg-white px-3 py-2 text-sm outline-none transition-colors duration-[160ms] focus:border-[#FF58AE]"
           data-template-pass-handle
         />
       </label>
@@ -122,7 +122,7 @@ export function TemplatePassClient({
       <button
         type="submit"
         disabled={busy || !signerName.trim() || !consent}
-        className="inline-block rounded-full bg-accent px-6 py-3 font-label text-label text-white uppercase disabled:opacity-50"
+        className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-50"
         data-template-pass-sign-cta
       >
         {busy ? copy.signing : copy.signAndContinueCta} →

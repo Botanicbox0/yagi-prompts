@@ -55,10 +55,10 @@ describe('TWINGS design identity', () => {
     expect(personal).toMatch(/\.personal\s*\{\s*--color-black\s*:\s*var\(--id-ink\)\s*;\s*\}/);
     expect(personal).toMatch(/background-color\s*:\s*var\(--id-canvas\)/);
     expect(personal).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
-    for (const page of ['page.tsx', 'video/page.tsx', 'image/page.tsx', 'pricing/page.tsx', 'direct/page.tsx', 't/[slug]/page.tsx', 'faq/page.tsx', 'creators/page.tsx', 'makers/[handle]/page.tsx', 'campaigns/page.tsx', 'campaigns/[slug]/page.tsx']) {
+    for (const page of ['page.tsx', 'video/page.tsx', 'image/page.tsx', 'pricing/page.tsx', 'direct/page.tsx', 't/[slug]/page.tsx', 'faq/page.tsx', 'creators/page.tsx', 'makers/[handle]/page.tsx', 'campaigns/page.tsx', 'campaigns/[slug]/page.tsx', 'legal/[doc]/page.tsx', 'delete-account/page.tsx', 'p/[slug]/page.tsx']) {
       expect(readFileSync(join(process.cwd(), 'app', '(marketing)', '[locale]', page), 'utf8'), page).toContain('<PersonalIdentity>');
     }
-    for (const appPage of ['creators/workspace/page.tsx', 'creators/workspace/formats/[id]/page.tsx', 'renders/page.tsx', 'identity/selfie/page.tsx']) {
+    for (const appPage of ['creators/workspace/page.tsx', 'creators/workspace/formats/[id]/page.tsx', 'renders/page.tsx', 'renders/[id]/page.tsx', 'r/[id]/[token]/page.tsx', 'identity/selfie/page.tsx', 'identity/verify/page.tsx', 'identity/social/page.tsx', 'account/page.tsx', 'account/delete/page.tsx', 'billing/toss/[id]/page.tsx', 'billing/subscription/page.tsx']) {
       expect(readFileSync(join(process.cwd(), 'app', '(app)', appPage), 'utf8'), appPage).toContain('<PersonalIdentity>');
     }
   });

@@ -182,7 +182,7 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
             {examples.length ? <div className="mt-7 grid gap-6 sm:grid-cols-3">{examples.map(card => {
               const title = locale === 'ko' ? card.titleKo || card.title : card.title;
               return <article key={card.slug} data-pricing-example={card.slug} className="min-w-0">
-                <CreatorPreview poster={card.poster} video={card.video} title={title} href={templateHref(locale, card.slug)} ratio="4 / 3" priority={false} fallback={null} labels={{ play: dict.creatorJourney.playPreview, pause: dict.creatorJourney.pausePreview }} />
+                <CreatorPreview poster={card.poster} video={card.video} title={title} href={templateHref(locale, card.slug)} ratio="4 / 5" priority={false} fallback={null} labels={{ play: dict.creatorJourney.playPreview, pause: dict.creatorJourney.pausePreview }} />
                 <div className="mt-3 flex items-start justify-between gap-4"><a href={templateHref(locale, card.slug)} className="min-w-0 text-sm leading-relaxed font-medium text-[#09090B]">{title} ↗</a>{card.runtimeSeconds && <span className="shrink-0 text-xs leading-6 text-[#71717A] tabular-nums">{interpolate(dict.studio.runtimeLabel, { seconds: String(card.runtimeSeconds) })}</span>}</div>
               </article>;
             })}</div> : <p className="mt-7 text-sm text-[#52525B]">{p.examplesEmpty}</p>}
