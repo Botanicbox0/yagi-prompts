@@ -1,12 +1,15 @@
 import { requireAdmin } from '@/lib/auth/viewer';
+import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { interpolate } from '@/lib/i18n/format';
+import { listCompanyMakers } from '@/lib/makers/company';
 import { DEFAULT_IMAGE_ASPECT, IMAGE_ASPECTS, IMAGE_ENGINES, isImageEngine, type ImageEngineId } from '@/lib/images/engines';
 import { IMAGE_SET_FRAMES_MAX, IMAGE_SET_FRAMES_MIN } from '@/lib/prompts/schemas';
 import { ADMIN_PROMPT_NEW_PATH, ADMIN_PROMPT_NEW_SET_PATH } from '@/lib/prompts/links';
 import { MAKER_ENGINE_IDS, STUDIO_RECIPE_ENGINE_IDS } from '@/lib/recipes/schema';
 import { AdminShell, Field, INPUT, OpForm, Panel } from '@/components/admin/chrome';
+import { CompanyMakerPicker } from '@/components/admin/company-maker-picker';
 import { UseCaseChecks } from '@/components/admin/prompt-fields';
 import { ImageSetFields } from '@/components/admin/image-set-form';
 
@@ -22,7 +25,8 @@ export default async function AdminImageSetNewPage() {
   // The layout's check is not enough on its own: a client navigation request can ask for this page
   // segment alone, and then the layout does not run. Every admin page verifies the admin itself.
   await requireAdmin();
-  const locale = await getLocaleFromHeaders();
+  const [locale, sql] = await Promise.all([getLocaleFromHeaders(), getSqlRunner()]);
+  const companyMakers = sql ? await listCompanyMakers(sql).catch(() => []) : [];
   const dict = getDictionary(locale);
   const a = dict.admin;
 
@@ -51,6 +55,12 @@ export default async function AdminImageSetNewPage() {
               <input type="text" name="titleKo" required minLength={1} className={INPUT} />
             </Field>
           </div>
+          <CompanyMakerPicker
+            mode="selector"
+            initialMakers={companyMakers}
+            defaultValue=""
+            labels={a.companyMakerManager}
+          />
           <div>
             <span className="block font-label text-eyebrow uppercase opacity-60">{a.colUseCase}</span>
             <div className="mt-1.5">

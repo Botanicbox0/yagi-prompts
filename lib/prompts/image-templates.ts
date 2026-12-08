@@ -238,7 +238,7 @@ export async function writeImageTemplateSet(
   id: string,
   set: ImageTemplateSet,
   staged: ReadonlyMap<string, AssetRef>,
-  extra: { useCase?: string[] } = {},
+  extra: { useCase?: string[]; authorId?: string | null; authorHandle?: string | null } = {},
 ): Promise<void> {
   if (!(await recipeSchemaReady(deps.sql))) throw new Error('recipe tables are missing (migration 0059): a set cannot render without them');
   const { media } = await publishPromptMedia(deps.storage, {
@@ -252,8 +252,8 @@ export async function writeImageTemplateSet(
       id,
       slug: set.slug,
       source: 'yagi',
-      authorId: null,
-      authorHandle: null,
+      authorId: extra.authorId ?? null,
+      authorHandle: extra.authorHandle ?? null,
       status: 'published',
       models: [set.engine],
       title: set.title,

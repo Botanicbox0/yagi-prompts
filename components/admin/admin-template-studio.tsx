@@ -16,7 +16,8 @@ import {
 import { formatPromptChars, promptCharLimit } from '@/lib/engines/prompt-limits';
 import { interpolate } from '@/lib/i18n/format';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
-import type { CompanyMakerOption } from '@/lib/makers/company';
+import type { CompanyMakerOption } from '@/lib/makers/company-handle';
+import { CompanyMakerPicker } from '@/components/admin/company-maker-picker';
 import type { AdminMcpClientSnippet, AdminMcpTokenWire } from '@/lib/admin/mcp-tokens';
 import type { Visibility } from '@/lib/content/visibility';
 import { visibilityOptions } from '@/components/admin/labels';
@@ -1422,27 +1423,25 @@ export function AdminTemplateStudio({
             </label>
           </div>
 
-          {companyMakers.length > 0 && (
-            <label className="admin-field block">
-              <span className={LABEL_CLS}>{a.fieldCompanyMaker}</span>
-              <select
-                name="companyMakerId"
-                value={companyMakerId}
-                disabled={makerLocked}
-                onChange={(ev) => setCompanyMakerId(ev.target.value)}
-                className={`mt-1 ${CONTROL_CLS}`}
-              >
-                <option value="">{a.companyMakerStudioDefault}</option>
-                {companyMakers.map((maker) => (
-                  <option key={maker.userId} value={maker.userId}>
-                    @{maker.handle}{maker.displayName ? ` · ${maker.displayName}` : ''}
-                  </option>
-                ))}
-              </select>
-              {makerLocked && (
-                <input type="hidden" name="companyMakerId" value={row?.authorId ?? ''} />
-              )}
-            </label>
+          {(creating || row?.source === 'yagi') && (
+            <CompanyMakerPicker
+              mode="selector"
+              initialMakers={companyMakers}
+              value={companyMakerId}
+              onChange={setCompanyMakerId}
+              locked={makerLocked}
+              lockedAuthorId={row?.authorId ?? ''}
+              lockedHandle={row?.authorHandle ?? null}
+              onMakerUpdated={(updated, prevHandle) => {
+                if (
+                  companyMakerId === updated.userId &&
+                  (handle === prevHandle || handle === `@${prevHandle}` || handle === '')
+                ) {
+                  setHandle(updated.publicProfile ? updated.handle : '');
+                }
+              }}
+              labels={a.companyMakerManager}
+            />
           )}
 
           {/* Attached Fixed Reference Chips (up to 24) */}

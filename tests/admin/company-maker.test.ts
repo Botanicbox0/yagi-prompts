@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { administerPlatform } from '@/lib/creator-platform/admin';
 import { dispatchAdminMcpJsonRpc } from '@/lib/admin/mcp-server';
 import { hasLinkedPlatformFormat, listCompanyMakers, resolveCompanyMaker } from '@/lib/makers/company';
+import { createCompanyMaker, updateCompanyMaker } from '@/lib/makers/company-admin';
+import { suggestCompanyMakerHandle } from '@/lib/makers/company-handle';
 import { saveMakerProfile } from '@/lib/makers/profile';
 import { loadPromptById, loadPromptBySlug } from '@/lib/prompts/repo';
 import { createLocalRenderStore, type RenderStore } from '@/lib/renders/store';
 import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
 import { FIXTURE_USERS } from '@/scripts/fixtures';
-import { ADMIN_VIEWER, adminHarness, expectOk, viewerOf, type AdminHarness } from '../helpers/admin';
+import { ADMIN_VIEWER, adminHarness, expectOk, upload, viewerOf, type AdminHarness } from '../helpers/admin';
 import { runner } from '../helpers/pglite';
 
 async function pngFile(name = 'poster.png'): Promise<File> {
@@ -294,5 +296,271 @@ describe('company maker (payout = company) admin attribution & MCP', () => {
   it('blocks non-company external creator lookup by viewerId', async () => {
     const ext = viewerOf('free');
     expect(await resolveCompanyMaker(runner(harness.db), { userId: ext.userId })).toBeNull();
+  });
+
+  it('suggests normalized handles cleanly from display names', () => {
+    expect(suggestCompanyMakerHandle('ai.creative bakery')).toBe('ai_creative_bakery');
+    expect(suggestCompanyMakerHandle('@AI.Creative Bakery!!')).toBe('ai_creative_bakery');
+    expect(suggestCompanyMakerHandle('very_long_studio_persona_name_exceeding_limit')).toBe('very_long_studio_per');
+    expect(suggestCompanyMakerHandle('야기 베이커리')).toBe('');
+    expect(suggestCompanyMakerHandle('ab')).toBe('');
+  });
+
+  it('creates new studio-managed company AI creative accounts and assigns them to templates and image sets', async () => {
+    const sql = runner(harness.db);
+
+    const forbidden = await createCompanyMaker(sql, FIXTURE_USERS.free.id, {
+      displayName: 'ai.creative bakery',
+    });
+    expect(forbidden).toEqual({ ok: false, error: 'forbidden' });
+
+    const created = await createCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+      displayName: 'ai.creative bakery',
+      headline: 'Bakery studio visuals',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(created.maker).toMatchObject({
+      handle: 'ai_creative_bakery',
+      displayName: 'ai.creative bakery',
+      headline: 'Bakery studio visuals',
+      publicProfile: true,
+    });
+
+    // Studio-managed account has no real email so it never surfaces in staff/customer mailers.
+    const profileRow = (
+      await sql.query<{ email: string | null; display_name: string | null; is_admin: boolean }>(
+        'select email, display_name, is_admin from profiles where id = $1',
+        [created.maker.userId],
+      )
+    ).rows[0]!;
+    expect(profileRow).toEqual({ email: null, display_name: 'ai.creative bakery', is_admin: false });
+
+    const listed = await listCompanyMakers(sql);
+    expect(listed.map((m) => m.handle)).toEqual(['ai_creative_bakery', 'yunseolfromseoul']);
+
+    // Assign directly on prompt.createSet.
+    const framePrompt = (n: number) =>
+      `Image 1 portrait frame ${n}.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`;
+    const setOutcome = expectOk(
+      await harness.run('prompt.createSet', {
+        title: 'Bakery Lookbook Trio',
+        titleKo: '베이커리 룩북 3컷',
+        engine: 'nano-banana-pro',
+        aspect: '4:5',
+        frameCount: '3',
+        thumbnail: '0',
+        frame0Prompt: framePrompt(1),
+        frame1Prompt: framePrompt(2),
+        frame2Prompt: framePrompt(3),
+        frame0Size: '1856x2304',
+        frame1Size: '1856x2304',
+        frame2Size: '1856x2304',
+        frame0: upload('one.webp', 'ONE', 'image/webp'),
+        frame1: upload('two.webp', 'TWO', 'image/webp'),
+        frame2: upload('three.webp', 'THREE', 'image/webp'),
+        companyMakerId: created.maker.userId,
+      }),
+    );
+    const setRow = (await loadPromptBySlug(sql, setOutcome.detail!))!;
+    expect(setRow.authorId).toBe(created.maker.userId);
+    expect(setRow.authorHandle).toBe('ai_creative_bakery');
+
+    // Duplicate handle and reserved handle refusals.
+    expect(
+      await createCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+        displayName: 'Another Bakery',
+        handle: 'ai_creative_bakery',
+      }),
+    ).toEqual({ ok: false, error: 'handle_taken' });
+
+    expect(
+      await createCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+        displayName: 'Impersonator',
+        handle: 'twings',
+      }),
+    ).toEqual({ ok: false, error: 'reserved_handle' });
+
+    // Compensating Auth cleanup on DB failure (e.g. unique conflict inside transaction).
+    const orphanId = randomUUID();
+    const deletedOrphans: string[] = [];
+    const conflictingSql: typeof sql = {
+      query: sql.query,
+      transaction<T>(fn: (tx: typeof sql) => Promise<T>): Promise<T> {
+        return sql.transaction(async (tx) =>
+          fn({
+            query: async (text, params) => {
+              if (text.includes('insert into platform_creators')) {
+                throw Object.assign(new Error('duplicate handle'), { code: '23505' });
+              }
+              return tx.query(text, params);
+            },
+            transaction: tx.transaction,
+          }),
+        );
+      },
+    };
+    const rollbackRes = await createCompanyMaker(
+      conflictingSql,
+      ADMIN_VIEWER.userId!,
+      { displayName: 'Rollback Check', handle: 'rollback_check' },
+      {
+        authAdmin: {
+          async createStudioAuthUser() {
+            await sql.query('insert into auth.users (id) values ($1)', [orphanId]);
+            return orphanId;
+          },
+          async deleteStudioAuthUser(userId) {
+            deletedOrphans.push(userId);
+            await sql.query('delete from auth.users where id = $1', [userId]);
+          },
+        },
+      },
+    );
+    expect(rollbackRes).toEqual({ ok: false, error: 'handle_taken' });
+    expect(deletedOrphans).toEqual([orphanId]);
+    expect((await sql.query('select id from auth.users where id = $1', [orphanId])).rows).toHaveLength(0);
+    expect((await sql.query('select id from profiles where id = $1', [orphanId])).rows).toHaveLength(0);
+  });
+
+  it('renames existing company accounts freely, syncs templates via DB trigger, and preserves staff profiles', async () => {
+    const sql = runner(harness.db);
+
+    const created = await createCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+      displayName: 'ai.creative bakery',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const makerId = created.maker.userId;
+
+    const filmOutcome = expectOk(
+      await harness.run('prompt.create', {
+        title: 'Croissant Film',
+        titleKo: '크루아상 영상',
+        promptText: `Portrait choreography featuring @Image 1.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+        useCase: ['mv'],
+        textVisibility: 'pro',
+        models: ['seedance-2.5'],
+        medium: 'video',
+        engine: 'seedance-2.5',
+        aspectDefault: '16:9',
+        runtimeSeconds: '10',
+        companyMakerId: makerId,
+        poster: await pngFile(),
+      }),
+    );
+    const createdFilm = (await loadPromptBySlug(sql, filmOutcome.detail!))!;
+    expect(createdFilm.authorHandle).toBe('ai_creative_bakery');
+
+    // Rename displayName + @handle -> Postgres maker_profile_sync updates prompt_items.author_handle.
+    const renamed = await updateCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+      userId: makerId,
+      displayName: 'Bakery Atelier',
+      handle: 'bakery_atelier',
+    });
+    expect(renamed.ok).toBe(true);
+    if (!renamed.ok) return;
+    expect(renamed.previousHandle).toBe('ai_creative_bakery');
+    expect(renamed.syncedTemplateCount).toBe(1);
+    expect(renamed.maker).toMatchObject({
+      userId: makerId,
+      displayName: 'Bakery Atelier',
+      handle: 'bakery_atelier',
+    });
+
+    const syncedFilm = (await loadPromptById(sql, createdFilm.id))!;
+    expect(syncedFilm.authorHandle).toBe('bakery_atelier');
+
+    // Renaming a real staff-linked company maker (profiles.email IS NOT NULL) keeps personal profiles.display_name intact.
+    const staffBefore = (
+      await sql.query<{ display_name: string | null }>('select display_name from profiles where id = $1', [
+        companyUser,
+      ])
+    ).rows[0]!.display_name;
+
+    const staffRenamed = await updateCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+      userId: companyUser,
+      displayName: 'YAGI Editorial',
+    });
+    expect(staffRenamed.ok).toBe(true);
+    const staffAfter = (
+      await sql.query<{ display_name: string | null }>('select display_name from profiles where id = $1', [
+        companyUser,
+      ])
+    ).rows[0]!.display_name;
+    expect(staffAfter).toBe(staffBefore);
+
+    const listedAfter = await listCompanyMakers(sql);
+    expect(listedAfter.find((m) => m.userId === companyUser)?.displayName).toBe('YAGI Editorial');
+
+    // Keeping own reserved handle while changing displayName stays allowed.
+    const reservedOwnerId = FIXTURE_USERS.free.id;
+    await sql.query(
+      `update platform_creators set payout = 'company', handle = 'yagi' where user_id = $1`,
+      [reservedOwnerId],
+    );
+    const reservedOwnerUpdate = await updateCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+      userId: reservedOwnerId,
+      displayName: 'Yagi Brand Label',
+      handle: 'yagi',
+    });
+    expect(reservedOwnerUpdate.ok).toBe(true);
+
+    // Non-company (external) creators cannot be updated through company maker management.
+    await sql.query(`update platform_creators set payout = 'external' where user_id = $1`, [externalUser]);
+    expect(
+      await updateCompanyMaker(sql, ADMIN_VIEWER.userId!, {
+        userId: externalUser,
+        displayName: 'Should Fail',
+      }),
+    ).toEqual({ ok: false, error: 'not_found' });
+  });
+
+  it('creates and updates company makers via Admin MCP tools', async () => {
+    const sql = runner(harness.db);
+    const mcpCtx = { sql, store, adminUserId: ADMIN_VIEWER.userId!, origin: 'https://admin.twings.test' };
+
+    const createdRes = await dispatchAdminMcpJsonRpc(mcpCtx, {
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: {
+        name: 'admin_create_company_maker',
+        arguments: { displayName: 'ai.creative bakery', headline: 'Studio Bakehouse' },
+      },
+    });
+    expect(createdRes.kind).toBe('json');
+    if (createdRes.kind !== 'json' || Array.isArray(createdRes.payload)) return;
+    const createdContent = (
+      createdRes.payload.result as { structuredContent: { ok: boolean; maker: { userId: string; handle: string } } }
+    ).structuredContent;
+    expect(createdContent.ok).toBe(true);
+    expect(createdContent.maker.handle).toBe('ai_creative_bakery');
+
+    const updatedRes = await dispatchAdminMcpJsonRpc(mcpCtx, {
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: {
+        name: 'admin_update_company_maker',
+        arguments: {
+          currentHandle: 'ai_creative_bakery',
+          displayName: 'Pastry Lab',
+          handle: 'pastry_lab',
+        },
+      },
+    });
+    expect(updatedRes.kind).toBe('json');
+    if (updatedRes.kind !== 'json' || Array.isArray(updatedRes.payload)) return;
+    const updatedContent = (
+      updatedRes.payload.result as {
+        structuredContent: { ok: boolean; previousHandle: string; maker: { displayName: string; handle: string } };
+      }
+    ).structuredContent;
+    expect(updatedContent).toMatchObject({
+      ok: true,
+      previousHandle: 'ai_creative_bakery',
+      maker: { displayName: 'Pastry Lab', handle: 'pastry_lab' },
+    });
   });
 });
