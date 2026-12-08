@@ -76,12 +76,15 @@ import {
 import { promptCharLimit } from '@/lib/engines/prompt-limits';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
 import { promptLengthRefusal, promptLengthUpdateRefusal, type TemplateLengthInput } from '@/lib/prompts/prompt-length';
+import { resolveSubmittedTemplatePrices } from '@/lib/twings/auto-price';
 import {
   parseFixedReferencesJson,
+  totalReferenceVideoSeconds,
   validatePromptFixedReferences,
   type FixedReferenceBindingInput,
 } from '@/lib/renders/studio-reference-contract';
 import {
+  listPromptReferences,
   loadStudioReferenceById,
   loadStudioReferencesByIds,
   replacePromptReferences,
@@ -323,9 +326,11 @@ async function validateFixedReferencesForPrompt(
     engine: string | null;
     promptText: string;
   },
-): Promise<{ ok: true; items: FixedReferenceBindingInput[] | null } | { ok: false; detail: string }> {
+): Promise<
+  { ok: true; items: FixedReferenceBindingInput[] | null; referenceVideoSeconds: number } | { ok: false; detail: string }
+> {
   const parsed = parseFixedReferencesJson(args.rawJson);
-  if (parsed === null) return { ok: true, items: null };
+  if (parsed === null) return { ok: true, items: null, referenceVideoSeconds: 0 };
   if (!parsed.ok) return { ok: false, detail: parsed.detail };
 
   const ready = await studioReferencesSchemaReady(ctx.sql);
@@ -333,11 +338,11 @@ async function validateFixedReferencesForPrompt(
     if (parsed.items.length > 0) {
       return { ok: false, detail: 'fixedReferences: migration 0214 required' };
     }
-    return { ok: true, items: null };
+    return { ok: true, items: null, referenceVideoSeconds: 0 };
   }
 
   if (parsed.items.length === 0) {
-    return { ok: true, items: [] };
+    return { ok: true, items: [], referenceVideoSeconds: 0 };
   }
 
   const assets = await loadStudioReferencesByIds(
@@ -371,7 +376,7 @@ async function validateFixedReferencesForPrompt(
   if (!check.ok) {
     return { ok: false, detail: check.errors.join('; ') };
   }
-  return { ok: true, items: parsed.items };
+  return { ok: true, items: parsed.items, referenceVideoSeconds: totalReferenceVideoSeconds(hydrated) };
 }
 
 async function validatePostProcessForPrompt(
@@ -674,7 +679,7 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       return fail('invalid', 'companyMakerId: active company maker not found');
     }
     const fixedRefsCheck = recipeCheck.recipe
-      ? { ok: true as const, items: null }
+      ? { ok: true as const, items: null, referenceVideoSeconds: 0 }
       : await validateFixedReferencesForPrompt(ctx, {
           rawJson: f.str(form, 'fixedReferencesJson'),
           medium: fields.medium,
@@ -708,6 +713,15 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
         : null
       : (await publishPromptMedia(ctx.storage, staged.value)).media;
 
+    const resolvedPrices = resolveSubmittedTemplatePrices(fields, {
+      medium: fields.medium,
+      engine: fields.engine,
+      runtimeSeconds: fields.runtimeSeconds,
+      aspectDefault: fields.aspectDefault,
+      referenceVideoSeconds: fixedRefsCheck.referenceVideoSeconds,
+      recipe: recipeCheck.recipe ?? null,
+    });
+
     await insertPrompt(ctx.sql, {
       id,
       slug,
@@ -727,6 +741,7 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       useCase: input.useCase,
       featured: isDraft ? false : input.featured,
       ...fields,
+      ...resolvedPrices,
       publishedAt: isDraft ? null : 'now',
     });
     if (recipeCheck.recipe) {
@@ -1064,7 +1079,11 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     }
     const usingRecipe = Boolean(nextRecipeSource.recipeReady && nextRecipeSource.recipe);
     const fixedRefsCheck = usingRecipe
-      ? { ok: true as const, items: recipeCheck.recipe ? ([] as FixedReferenceBindingInput[]) : null }
+      ? {
+          ok: true as const,
+          items: recipeCheck.recipe ? ([] as FixedReferenceBindingInput[]) : null,
+          referenceVideoSeconds: 0,
+        }
       : await validateFixedReferencesForPrompt(ctx, {
           rawJson: f.str(form, 'fixedReferencesJson'),
           medium: fields.medium,
@@ -1091,6 +1110,32 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
         : (await publishPromptMedia(ctx.storage, staged.value)).media;
     await updatePromptMedia(ctx.sql, input.id, Object.keys(mediaToSave).length === 0 ? null : mediaToSave);
 
+    const effectiveRecipe =
+      !linkedFormat && recipeCheck.recipe !== undefined
+        ? recipeCheck.recipe
+        : before.recipe
+          ? (() => {
+              const checked = parseRecipe(before.recipe, { studio: true });
+              return checked.ok ? checked.recipe : null;
+            })()
+          : null;
+    const effectiveRefVideoSeconds =
+      fixedRefsCheck.items !== null
+        ? fixedRefsCheck.referenceVideoSeconds
+        : fields.priceKrw <= 0 &&
+            fields.priceCents <= 0 &&
+            (await studioReferencesSchemaReady(ctx.sql))
+          ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, input.id))
+          : 0;
+    const resolvedPrices = resolveSubmittedTemplatePrices(fields, {
+      medium: fields.medium,
+      engine: fields.engine,
+      runtimeSeconds: fields.runtimeSeconds,
+      aspectDefault: fields.aspectDefault,
+      referenceVideoSeconds: effectiveRefVideoSeconds,
+      recipe: effectiveRecipe,
+    });
+
     const saved = await updatePrompt(ctx.sql, {
       id: input.id,
       slug: input.slug,
@@ -1108,6 +1153,7 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       textVisibility: nextTextVisibility,
       featured: input.featured,
       ...fields,
+      ...resolvedPrices,
     });
     if (!saved) return fail('notFound', NOT_FOUND_DETAIL);
     if (!linkedFormat && recipeCheck.recipe !== undefined) {

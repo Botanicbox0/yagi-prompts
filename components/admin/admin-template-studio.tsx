@@ -8,7 +8,6 @@ import {
   VIDEO_ASPECTS,
   VIDEO_ENGINES,
   enginesForMedium,
-  estimateImageUsd,
   isImageEngine,
   isVideoEngine,
   resolveEngine,
@@ -68,12 +67,10 @@ import {
 } from '@/lib/renders/studio-reference-contract';
 import { checkLockBlock, TEMPLATE_LOCK_EXAMPLE, lockRulesText } from '@/lib/template-director/locks';
 import { checkStylingBlock, TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
+import { centsForKrw } from '@/lib/recipes/pricing';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
-import { costFloor } from '@/lib/twings/cost-model';
+import { computeAutoTemplatePrices } from '@/lib/twings/auto-price';
 import { formatKrw, suggestedKrw } from '@/lib/twings/products';
-import { is1080pOnlyTemplate } from '@/lib/twings/resolution';
-import { baseKrw } from '@/lib/twings/template-price';
-import { videoModelForEngine } from '@/lib/video/models';
 import { MediaDrop, type MediaDropLabels } from '@/components/admin/media-drop';
 import { TemplatePostProcess } from '@/components/admin/template-post-process';
 import { TemplateStylingHelper } from '@/components/admin/template-styling-helper';
@@ -261,10 +258,30 @@ export function AdminTemplateStudio({
   const [models, setModels] = useState<string[]>(row?.models ?? [DEFAULT_PROMPT_MODEL]);
   const [promptText, setPromptText] = useState<string>(row?.promptText ?? '');
   const [useCases, setUseCases] = useState<string[]>(row?.useCase ?? []);
-  const [priceCents, setPriceCents] = useState<string>(String(row?.priceCents ?? 0));
-  const [priceKrw, setPriceKrw] = useState<string>(String(row?.priceKrw ?? 0));
-  const [price1080Cents, setPrice1080Cents] = useState<string>(String(row?.price1080Cents ?? 0));
-  const [price1080Krw, setPrice1080Krw] = useState<string>(String(row?.price1080Krw ?? 0));
+  const initialPriceAutoSync = creating || ((row?.priceKrw ?? 0) === 0 && (row?.priceCents ?? 0) === 0);
+  const initialAutoPrices = initialPriceAutoSync
+    ? computeAutoTemplatePrices({
+        medium: row?.medium ?? 'video',
+        engine: row?.engine ?? null,
+        runtimeSeconds: row?.runtimeSeconds ?? null,
+        aspectDefault: row?.aspectDefault ?? '9:16',
+        referenceVideoSeconds: totalReferenceVideoSeconds(fixedReferences),
+        recipe: initialRecipe ?? null,
+      })
+    : null;
+  const [priceAutoSync, setPriceAutoSync] = useState<boolean>(initialPriceAutoSync);
+  const [priceCents, setPriceCents] = useState<string>(
+    String(initialPriceAutoSync && initialAutoPrices ? initialAutoPrices.priceCents : (row?.priceCents ?? 0)),
+  );
+  const [priceKrw, setPriceKrw] = useState<string>(
+    String(initialPriceAutoSync && initialAutoPrices ? initialAutoPrices.priceKrw : (row?.priceKrw ?? 0)),
+  );
+  const [price1080Cents, setPrice1080Cents] = useState<string>(
+    String(initialPriceAutoSync && initialAutoPrices ? initialAutoPrices.price1080Cents : (row?.price1080Cents ?? 0)),
+  );
+  const [price1080Krw, setPrice1080Krw] = useState<string>(
+    String(initialPriceAutoSync && initialAutoPrices ? initialAutoPrices.price1080Krw : (row?.price1080Krw ?? 0)),
+  );
   const [textVisibility, setTextVisibility] = useState<Visibility>(
     row?.textVisibility ?? (creating ? 'pro' : 'public'),
   );
@@ -485,46 +502,60 @@ export function AdminTemplateStudio({
   const lockCheck = useMemo(() => checkLockBlock(promptText), [promptText]);
   const stylingCheck = useMemo(() => checkStylingBlock(promptText), [promptText]);
 
-  // Live cost-floor calculation for Stage 2 pricing box
+  // Live deterministic auto-pricing & cost-floor calculation for Stage 2 pricing box
+  const autoPrices = useMemo(
+    () =>
+      computeAutoTemplatePrices({
+        medium: effectiveMedium,
+        engine: effectiveEngine,
+        runtimeSeconds: effectiveRuntime,
+        aspectDefault: aspectDefault || '9:16',
+        referenceVideoSeconds: videoSeconds,
+        recipe: workflowMode === 'recipe' && compiledRecipe?.ok ? compiledRecipe.recipe : null,
+        imageFrames: workflowMode === 'recipe' ? Math.max(1, workflowSteps.length) : 1,
+      }),
+    [
+      effectiveMedium,
+      effectiveEngine,
+      effectiveRuntime,
+      aspectDefault,
+      videoSeconds,
+      workflowMode,
+      compiledRecipe,
+      workflowSteps.length,
+    ],
+  );
+
+  useEffect(() => {
+    if (!priceAutoSync || !autoPrices) return;
+    setPriceKrw(String(autoPrices.priceKrw));
+    setPriceCents(String(autoPrices.priceCents));
+    setPrice1080Krw(String(autoPrices.price1080Krw));
+    setPrice1080Cents(String(autoPrices.price1080Cents));
+  }, [priceAutoSync, autoPrices]);
+
   const liveCostFloor = useMemo(() => {
-    if (effectiveMedium === 'image') {
+    if (!autoPrices) return null;
+    if (autoPrices.mode === 'image' || autoPrices.mode === 'recipe-image') {
       const eng = resolveEngine(effectiveEngine, 'image');
       if (!isImageEngine(eng)) return null;
       const frames = workflowMode === 'recipe' ? Math.max(1, workflowSteps.length) : 1;
-      const cost = { medium: 'image' as const, providerUsd: estimateImageUsd(eng, 1) * frames };
       return {
         kind: 'image' as const,
         engineLabel: IMAGE_ENGINES[eng].label,
         frames,
-        proposed: baseKrw(cost),
+        proposed: autoPrices.priceKrw,
       };
     }
-    const sec = effectiveRuntime ?? 5;
-    const only1080 = is1080pOnlyTemplate({ medium: 'video', engine: effectiveEngine, runtimeSeconds: sec });
-    const eng = effectiveEngine && isVideoEngine(effectiveEngine) ? effectiveEngine : null;
-    const { model, seconds } = videoModelForEngine(eng, sec);
-    const q1080 = costFloor({
-      model,
-      resolution: '1080p',
-      seconds,
-      aspect: aspectDefault || '9:16',
-      referenceVideoSeconds: videoSeconds,
-    });
-    if (!q1080) return null;
-    const film = (usd: number) => baseKrw({ medium: 'video', providerUsd: usd });
-    if (only1080) {
-      return { kind: 'video1080' as const, p1080: film(q1080.providerUsd) };
+    if (
+      autoPrices.mode === 'video-1080' ||
+      autoPrices.mode === 'recipe-video-1080' ||
+      autoPrices.price1080Krw === 0
+    ) {
+      return { kind: 'video1080' as const, p1080: autoPrices.priceKrw };
     }
-    const q720 = costFloor({
-      model,
-      resolution: '720p',
-      seconds,
-      aspect: aspectDefault || '9:16',
-      referenceVideoSeconds: videoSeconds,
-    });
-    if (!q720) return null;
-    return { kind: 'videoDual' as const, p720: film(q720.providerUsd), p1080: film(q1080.providerUsd) };
-  }, [effectiveMedium, effectiveEngine, effectiveRuntime, workflowMode, workflowSteps.length, aspectDefault, videoSeconds]);
+    return { kind: 'videoDual' as const, p720: autoPrices.priceKrw, p1080: autoPrices.price1080Krw };
+  }, [autoPrices, effectiveEngine, workflowMode, workflowSteps.length]);
 
   function addAssetToLibraryAndAttach(asset: StudioReferenceAsset, autoBindRole = true) {
     setAssetLibrary((prev) => (prev.some((a) => a.id === asset.id) ? prev : [asset, ...prev]));
@@ -573,6 +604,71 @@ export function AdminTemplateStudio({
   }
 
   function applyDraftToBlueprint(draft: TemplateCopilotDraft, turnId?: string) {
+    const nextMedium = draft.medium ?? medium;
+    const nextCast = draft.cast ?? cast;
+    const nextEngine = draft.engine ?? (engine || null);
+    const nextAspect =
+      draft.aspectDefault ?? (aspectDefault || (nextMedium === 'image' ? '4:5' : '9:16'));
+    const nextRuntime =
+      draft.runtimeSeconds != null
+        ? draft.runtimeSeconds
+        : nextMedium === 'video'
+          ? (Number(runtimeSeconds) > 0 ? Math.round(Number(runtimeSeconds)) : null)
+          : null;
+    const nextAudioAssetId =
+      draft.outputAudioAssetId !== undefined ? (draft.outputAudioAssetId ?? '') : outputAudioAssetId;
+    const nextAudioStartSec =
+      draft.outputAudioStartSec != null ? draft.outputAudioStartSec : (Number(outputAudioStartSec) || 0);
+
+    let nextAttachedRefs = attachedRefs;
+    if (draft.fixedReferenceIds && draft.fixedReferenceIds.length > 0) {
+      const next: AttachedAssetItem[] = [];
+      for (const id of draft.fixedReferenceIds) {
+        const hit =
+          attachedRefs.find((r) => r.assetId === id) ??
+          (() => {
+            const lib = assetLibrary.find((l) => l.id === id);
+            return lib ? fromStudioAsset(lib) : null;
+          })();
+        if (hit && !next.some((n) => n.assetId === hit.assetId)) next.push(hit);
+      }
+      if (next.length > 0) nextAttachedRefs = next;
+    }
+
+    const nextWorkflowMode =
+      draft.workflowSteps && draft.workflowSteps.length > 0
+        ? 'recipe'
+        : draft.promptText
+          ? 'single'
+          : workflowMode;
+    const nextWorkflowSteps =
+      draft.workflowSteps && draft.workflowSteps.length > 0 ? draft.workflowSteps : workflowSteps;
+    const nextCompiled =
+      nextWorkflowMode === 'recipe' && nextWorkflowSteps.length > 0
+        ? compileAdminWorkflowToRecipe({
+            cast: nextCast,
+            workflowSteps: nextWorkflowSteps,
+            attachedAssets: nextAttachedRefs.map((item) => ({
+              assetId: item.assetId,
+              kind: item.kind,
+              role: item.role,
+              label: item.label,
+              durationSeconds: item.durationSeconds,
+            })),
+            outputAudioAssetId: nextAudioAssetId || null,
+            outputAudioStartSec: nextAudioStartSec,
+          })
+        : null;
+    const nextAutoPrices = computeAutoTemplatePrices({
+      medium: nextCompiled?.ok ? nextCompiled.medium : nextMedium,
+      engine: nextCompiled?.ok ? nextCompiled.engine : nextEngine,
+      runtimeSeconds: nextCompiled?.ok ? nextCompiled.runtimeSeconds : nextRuntime,
+      aspectDefault: nextCompiled?.ok ? nextCompiled.aspectDefault : nextAspect,
+      referenceVideoSeconds: totalReferenceVideoSeconds(nextAttachedRefs),
+      recipe: nextCompiled?.ok ? nextCompiled.recipe : null,
+      imageFrames: nextWorkflowMode === 'recipe' ? Math.max(1, nextWorkflowSteps.length) : 1,
+    });
+
     if (draft.title) setTitle(draft.title);
     if (draft.titleKo) setTitleKo(draft.titleKo);
     if (draft.slug && mode === 'edit') setSlug(draft.slug);
@@ -585,31 +681,38 @@ export function AdminTemplateStudio({
     if (draft.promptText) setPromptText(draft.promptText);
     if (draft.processMd !== undefined && draft.processMd !== null) setProcessMd(draft.processMd);
     if (draft.processMdKo !== undefined && draft.processMdKo !== null) setProcessMdKo(draft.processMdKo);
-    if (draft.suggestedPriceCents != null) setPriceCents(String(draft.suggestedPriceCents));
-    if (draft.suggestedPriceKrw != null) setPriceKrw(String(draft.suggestedPriceKrw));
-    if (draft.suggestedPrice1080Cents != null) setPrice1080Cents(String(draft.suggestedPrice1080Cents));
-    if (draft.suggestedPrice1080Krw != null) setPrice1080Krw(String(draft.suggestedPrice1080Krw));
-    if (draft.suggestedPriceKrw != null) {
+    if (draft.suggestedPriceKrw != null && draft.suggestedPriceKrw > 0) {
+      const nextCents = draft.suggestedPriceCents ?? centsForKrw(draft.suggestedPriceKrw);
+      const next1080Krw = draft.suggestedPrice1080Krw ?? 0;
+      const next1080Cents =
+        draft.suggestedPrice1080Cents ?? (next1080Krw > 0 ? centsForKrw(next1080Krw) : 0);
+      setPriceKrw(String(draft.suggestedPriceKrw));
+      setPriceCents(String(nextCents));
+      setPrice1080Krw(String(next1080Krw));
+      setPrice1080Cents(String(next1080Cents));
       setAiPriceSuggestion({
         p720: draft.suggestedPriceKrw,
-        p1080: draft.suggestedPrice1080Krw ?? draft.suggestedPriceKrw,
+        p1080: next1080Krw > 0 ? next1080Krw : draft.suggestedPriceKrw,
       });
+      setPriceAutoSync(
+        nextAutoPrices != null &&
+          draft.suggestedPriceKrw === nextAutoPrices.priceKrw &&
+          next1080Krw === nextAutoPrices.price1080Krw,
+      );
+    } else {
+      setPriceAutoSync(true);
+      if (nextAutoPrices) {
+        setPriceKrw(String(nextAutoPrices.priceKrw));
+        setPriceCents(String(nextAutoPrices.priceCents));
+        setPrice1080Krw(String(nextAutoPrices.price1080Krw));
+        setPrice1080Cents(String(nextAutoPrices.price1080Cents));
+      }
     }
     if (draft.useCase && draft.useCase.length > 0) {
       setUseCases(draft.useCase.slice(0, USE_CASE_MAX));
     }
-    if (draft.fixedReferenceIds && draft.fixedReferenceIds.length > 0) {
-      const next: AttachedAssetItem[] = [];
-      for (const id of draft.fixedReferenceIds) {
-        const hit =
-          attachedRefs.find((r) => r.assetId === id) ??
-          (() => {
-            const lib = assetLibrary.find((l) => l.id === id);
-            return lib ? fromStudioAsset(lib) : null;
-          })();
-        if (hit && !next.some((n) => n.assetId === hit.assetId)) next.push(hit);
-      }
-      if (next.length > 0) setAttachedRefs(next);
+    if (nextAttachedRefs !== attachedRefs) {
+      setAttachedRefs(nextAttachedRefs);
     }
     if (draft.workflowSteps && draft.workflowSteps.length > 0) {
       setWorkflowMode('recipe');
@@ -2120,6 +2223,31 @@ export function AdminTemplateStudio({
             </div>
           </div>
 
+          <div
+            data-auto-price-sync={priceAutoSync ? 'true' : 'false'}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-hairline bg-[var(--surface)]/40 px-3 py-2 text-[12px]"
+          >
+            <span className="font-mono text-[0.72rem] font-medium">
+              {priceAutoSync ? ts.autoPriceBadge : ts.autoPriceManualBadge}
+            </span>
+            {!priceAutoSync && autoPrices && (
+              <button
+                type="button"
+                data-auto-price-reset
+                onClick={() => {
+                  setPriceAutoSync(true);
+                  setPriceKrw(String(autoPrices.priceKrw));
+                  setPriceCents(String(autoPrices.priceCents));
+                  setPrice1080Krw(String(autoPrices.price1080Krw));
+                  setPrice1080Cents(String(autoPrices.price1080Cents));
+                }}
+                className="font-mono text-[11.5px] font-semibold text-accent underline underline-offset-4"
+              >
+                {ts.autoPriceResetBtn}
+              </button>
+            )}
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-4">
             <label className="admin-field block">
               <span className={LABEL_CLS}>{a.fieldTemplatePrice}</span>
@@ -2129,7 +2257,10 @@ export function AdminTemplateStudio({
                 min={0}
                 step={1}
                 value={priceCents}
-                onChange={(ev) => setPriceCents(ev.target.value)}
+                onChange={(ev) => {
+                  setPriceAutoSync(false);
+                  setPriceCents(ev.target.value);
+                }}
                 className={`mt-1 ${CONTROL_CLS}`}
               />
             </label>
@@ -2142,7 +2273,10 @@ export function AdminTemplateStudio({
                 step={100}
                 value={priceKrw}
                 placeholder={String(suggestedKrw(Number(priceCents) || 0))}
-                onChange={(ev) => setPriceKrw(ev.target.value)}
+                onChange={(ev) => {
+                  setPriceAutoSync(false);
+                  setPriceKrw(ev.target.value);
+                }}
                 className={`mt-1 ${CONTROL_CLS}`}
               />
             </label>
@@ -2154,7 +2288,10 @@ export function AdminTemplateStudio({
                 min={0}
                 step={1}
                 value={price1080Cents}
-                onChange={(ev) => setPrice1080Cents(ev.target.value)}
+                onChange={(ev) => {
+                  setPriceAutoSync(false);
+                  setPrice1080Cents(ev.target.value);
+                }}
                 className={`mt-1 ${CONTROL_CLS}`}
               />
             </label>
@@ -2166,7 +2303,10 @@ export function AdminTemplateStudio({
                 min={0}
                 step={100}
                 value={price1080Krw}
-                onChange={(ev) => setPrice1080Krw(ev.target.value)}
+                onChange={(ev) => {
+                  setPriceAutoSync(false);
+                  setPrice1080Krw(ev.target.value);
+                }}
                 className={`mt-1 ${CONTROL_CLS}`}
               />
             </label>

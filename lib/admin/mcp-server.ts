@@ -27,11 +27,14 @@ import { toTemplateAudience } from '@/lib/template-look/look';
 import { enginesForMedium, aspectsForMedium } from '@/lib/images/engines';
 import { personalMagi2Open } from '@/lib/flags';
 import type { RenderStore } from '@/lib/renders/store';
+import { centsForKrw } from '@/lib/recipes/pricing';
+import { computeAutoTemplatePrices, resolveSubmittedTemplatePrices } from '@/lib/twings/auto-price';
 import {
   STUDIO_REF_ASSET_ID_RE,
   STUDIO_REF_KINDS,
   STUDIO_REF_ROLES,
   computeTemplateReferenceSlots,
+  totalReferenceVideoSeconds,
   validatePromptFixedReferences,
   type FixedReferenceBindingInput,
   type StudioRefKind,
@@ -623,6 +626,22 @@ async function callAdminMcpTool(
       const useCase = draft.useCase && draft.useCase.length > 0 ? draft.useCase : ['brand-ad'];
       const textVisibility = draft.textVisibility ?? 'pro';
 
+      const resolvedPrices = resolveSubmittedTemplatePrices(
+        {
+          priceKrw: draft.suggestedPriceKrw ?? 0,
+          priceCents: draft.suggestedPriceCents ?? 0,
+          price1080Krw: 0,
+          price1080Cents: 0,
+        },
+        {
+          medium,
+          engine,
+          runtimeSeconds,
+          aspectDefault,
+          referenceVideoSeconds: totalReferenceVideoSeconds(assetsLoaded.items),
+        },
+      );
+
       await insertPrompt(ctx.sql, {
         id,
         slug,
@@ -642,8 +661,10 @@ async function callAdminMcpTool(
         featured: false,
         medium,
         cast,
-        priceCents: draft.suggestedPriceCents ?? 0,
-        priceKrw: draft.suggestedPriceKrw ?? 0,
+        priceCents: resolvedPrices.priceCents,
+        priceKrw: resolvedPrices.priceKrw,
+        price1080Cents: resolvedPrices.price1080Cents,
+        price1080Krw: resolvedPrices.price1080Krw,
         runtimeSeconds,
         engine,
         aspectDefault,
@@ -725,6 +746,7 @@ async function callAdminMcpTool(
       if (coreErr) return toolFailure('invalid', coreErr);
 
       let assetsToBind: FixedReferenceBindingInput[] | null = null;
+      let loadedRefItems: Array<{ kind: StudioRefKind; durationSeconds: number | null }> | null = null;
       if (patch.fixedReferenceIds !== undefined) {
         const loaded = await loadValidatedAssetsForIds(ctx.sql, patch.fixedReferenceIds);
         if (!loaded.ok) return toolFailure('invalid', loaded.message);
@@ -739,6 +761,7 @@ async function callAdminMcpTool(
           if (!refCheck.ok) return toolFailure('invalid', refCheck.errors.join('; '));
         }
         assetsToBind = loaded.bindings;
+        loadedRefItems = loaded.items;
       }
 
       let postSpecToSave: PostProcessSpec | null | undefined;
@@ -783,6 +806,50 @@ async function callAdminMcpTool(
       }
       const nextTextVisibility = patch.textVisibility ?? existing.textVisibility;
 
+      let pricePatch: {
+        priceKrw?: number;
+        priceCents?: number;
+        price1080Krw?: number;
+        price1080Cents?: number;
+      } = {};
+      if (existing.status !== 'published') {
+        const wantsZeroClear =
+          (patch.suggestedPriceKrw !== undefined || patch.suggestedPriceCents !== undefined) &&
+          (patch.suggestedPriceKrw ?? 0) <= 0 &&
+          (patch.suggestedPriceCents ?? 0) <= 0;
+        if ((patch.suggestedPriceKrw !== undefined || patch.suggestedPriceCents !== undefined) && !wantsZeroClear) {
+          pricePatch = {
+            ...(patch.suggestedPriceKrw !== undefined ? { priceKrw: patch.suggestedPriceKrw } : {}),
+            ...(patch.suggestedPriceCents !== undefined
+              ? { priceCents: patch.suggestedPriceCents }
+              : patch.suggestedPriceKrw !== undefined && patch.suggestedPriceKrw > 0
+                ? { priceCents: centsForKrw(patch.suggestedPriceKrw) }
+                : {}),
+          };
+        } else if (wantsZeroClear || (existing.priceKrw === 0 && existing.priceCents === 0)) {
+          const refVideoSeconds = loadedRefItems !== null
+            ? totalReferenceVideoSeconds(loadedRefItems)
+            : (await studioReferencesSchemaReady(ctx.sql))
+              ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, existing.id))
+              : 0;
+          const auto = computeAutoTemplatePrices({
+            medium,
+            engine,
+            runtimeSeconds,
+            aspectDefault,
+            referenceVideoSeconds: refVideoSeconds,
+          });
+          if (auto) {
+            pricePatch = {
+              priceKrw: auto.priceKrw,
+              priceCents: auto.priceCents,
+              price1080Krw: auto.price1080Krw,
+              price1080Cents: auto.price1080Cents,
+            };
+          }
+        }
+      }
+
       await updatePrompt(ctx.sql, {
         id: existing.id,
         slug: existing.slug,
@@ -803,8 +870,7 @@ async function callAdminMcpTool(
         runtimeSeconds,
         engine,
         aspectDefault,
-        ...(existing.status !== 'published' && patch.suggestedPriceKrw !== undefined ? { priceKrw: patch.suggestedPriceKrw } : {}),
-        ...(existing.status !== 'published' && patch.suggestedPriceCents !== undefined ? { priceCents: patch.suggestedPriceCents } : {}),
+        ...pricePatch,
       });
 
       if (patch.look && (await promptLookSchemaReady(ctx.sql))) {
