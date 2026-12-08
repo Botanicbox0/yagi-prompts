@@ -11,7 +11,7 @@ import { claimPremiumEditRequest } from './budget';
  * If a worker dies after dispatch but before saving its answer, mark it uncertain/failed after
  * its lease expires; never repeat an ambiguous paid request automatically.
  */
-export async function prepareSubscriptionPrompt(sql: SqlRunner, store: RenderStore, request: SubscriptionRenderRequest, now: Date, editor?: PremiumEditClient | null): Promise<{ promptText: string; seconds: number }> {
+export async function prepareSubscriptionPrompt(sql: SqlRunner, store: RenderStore, request: SubscriptionRenderRequest, now: Date, editor?: PremiumEditClient | null): Promise<{ promptText: string; seconds: number | null }> {
   const ready = (plan: unknown) => {
     const verified = validateEditPlan(plan, request.allowed_scopes);
     if (!verified?.approved) throw new RenderFailure('edit_invalid', 'edit_invalid', false);

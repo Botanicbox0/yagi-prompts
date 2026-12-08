@@ -4,14 +4,25 @@ import { PREPARING_SUBSCRIPTION_AVAILABILITY, type PublicSubscriptionAvailabilit
 import { ANON_VIEWER, type Viewer } from '@/lib/auth/identity';
 
 const viewer: Viewer = { ...ANON_VIEWER, userId: '00000000-0000-4000-8000-000000000001', tier: 'free' };
-const live: PublicSubscriptionAvailability = { ...PREPARING_SUBSCRIPTION_AVAILABILITY, status:'open',plans:{creator:{status:'open'},premium:{status:'preparing'}} };
+const live: PublicSubscriptionAvailability = {
+  ...PREPARING_SUBSCRIPTION_AVAILABILITY,
+  status: 'open',
+  plans: {
+    starter: { status: 'open' },
+    creator: { status: 'open' },
+    pro: { status: 'preparing' },
+    ultra: { status: 'preparing' },
+  },
+};
 describe('subscription entry is server controlled', () => {
   it('never allows an anonymous enrollment', () => {
     expect(mayEnrollSubscription(ANON_VIEWER,'creator',live,'live',{})).toBe(false);
   });
-  it('allows a verified live creator offer but not an unready premium offer', () => {
+  it('allows verified live open plans and blocks unready plans', () => {
+    expect(mayEnrollSubscription(viewer,'starter',live,'live',{})).toBe(true);
     expect(mayEnrollSubscription(viewer,'creator',live,'live',{})).toBe(true);
-    expect(mayEnrollSubscription(viewer,'premium',live,'live',{})).toBe(false);
+    expect(mayEnrollSubscription(viewer,'pro',live,'live',{})).toBe(false);
+    expect(mayEnrollSubscription(viewer,'ultra',live,'live',{})).toBe(false);
   });
   it('closed test mode is limited to actual administrators or the PG review account with explicit QA flag', () => {
     const env={CREATOR_SUBSCRIPTION_QA:'on'};

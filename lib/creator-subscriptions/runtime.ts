@@ -5,8 +5,10 @@ import { createBillingKeyCipher } from './crypto';
 import { subscriptionSchemaReady } from './repo';
 import { SUBSCRIPTION_TERMS_VERSION } from './legal';
 import { getCreatorSubscriptionAvailability } from './availability';
-import type { SubscriptionDeps } from './types';
+import type { BillingEnvironment, SubscriptionDeps } from './types';
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import type { Viewer } from '@/lib/auth/identity';
+import { resolveLedgerEnvironment } from '@/lib/mobile/iap/apple-subscriptions';
 import { subscriptionRenderSchemaReady } from '@/lib/premium-editing/repo';
 import { SUBSCRIPTION_PLAN_VERSION } from './plans';
 import { SUBSCRIPTION_RELEASE_VERSION } from './availability';
@@ -24,6 +26,24 @@ export async function getSubscriptionContext() {
     if (!sql || !await subscriptionSchemaReady(sql)) return null;
     const deps: SubscriptionDeps = { sql, gateway: createSubscriptionGateway(config), cipher, environment: config.kind, consentVersion: SUBSCRIPTION_TERMS_VERSION, premiumEditLimit: configuredPremiumEditLimit() };
     return { ...deps, clientKey: config.clientKey };
+  } catch { return null; }
+}
+
+/**
+ * Where a member's makes are charged and their plan is read: the database and the ledger (`test`/`live`).
+ * Unlike `getSubscriptionContext` this needs no card-payment configuration — a subscription the App Store
+ * sells works on a deployment with no card keys — and a QA viewer whose only active subscription is a
+ * Sandbox store purchase reads the `test` ledger (`resolveLedgerEnvironment`).
+ */
+export async function getSubscriptionLedger(viewer: Viewer): Promise<{ sql: SqlRunner; environment: BillingEnvironment } | null> {
+  try {
+    const deps = await getSubscriptionContext();
+    if (deps) return { sql: deps.sql, environment: await resolveLedgerEnvironment(viewer, deps.sql, deps.environment) };
+    // No card context. A broken card configuration stays closed; an absent one is simply a store-only deployment.
+    const fallback = billingConfigFromEnv()?.kind ?? 'live';
+    const sql = await getSqlRunner();
+    if (!sql || !await subscriptionSchemaReady(sql)) return null;
+    return { sql, environment: await resolveLedgerEnvironment(viewer, sql, fallback) };
   } catch { return null; }
 }
 

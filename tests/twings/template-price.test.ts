@@ -18,7 +18,9 @@ import {
   simulateMakerTemplateRevenue,
 } from '@/lib/twings/template-price';
 import { templateCreditsByResolution } from '@/lib/twings/credits';
-import { quoteSelectiveRecipe, sliceImageSetRecipe } from '@/lib/recipes/pricing';
+import { quoteSelectiveRecipe } from '@/lib/recipes/pricing';
+import { sliceCarouselRecipe } from '@/lib/twings/selective-frames';
+import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
 import { parseRecipe } from '@/lib/recipes/schema';
 
 /** docs/PLATFORM-2.0.md §19.2 (founder, 2026-11-02): the numbers the founder agreed to, as a contract. */
@@ -27,10 +29,10 @@ const film = (seconds: number) => quoteVideo({ model: 'seedance-2.5', seconds, r
 const set = (engine: 'nano-banana-2.1' | 'seedream-5.5', n: number) => estimateImageUsd(engine, 1) * n;
 
 describe('template price', () => {
-  it('puts an image set at cost × 1.12 and a film at a 6% margin, in 10원 credits', () => {
-    expect(baseCredits({ medium: 'image', providerUsd: set('nano-banana-2.1', 5) })).toBe(41);
-    expect(baseCredits({ medium: 'image', providerUsd: set('seedream-5.5', 5) })).toBe(34);
-    expect(baseCredits({ medium: 'image', providerUsd: 0.09 * 5 })).toBe(71);
+  it('puts an image set at a 7% margin and a film at a 6% margin, in 10원 credits', () => {
+    expect(baseCredits({ medium: 'image', providerUsd: set('nano-banana-2.1', 5) })).toBe(40);
+    expect(baseCredits({ medium: 'image', providerUsd: set('seedream-5.5', 5) })).toBe(33);
+    expect(baseCredits({ medium: 'image', providerUsd: 0.09 * 5 })).toBe(68);
     expect(baseCredits({ medium: 'video', providerUsd: film(10) })).toBe(345);
     expect(baseCredits({ medium: 'video', providerUsd: film(15) })).toBe(517);
   });
@@ -43,7 +45,7 @@ describe('template price', () => {
 
   it('sells credits in won after VAT and the contract card fee, never an image under 200원', () => {
     expect(NET_SHARE).toBeCloseTo(0.8751, 4);
-    expect(creditsToKrw(41, 'image')).toBe(500);
+    expect(creditsToKrw(40, 'image')).toBe(500);
     expect(creditsToKrw(6, 'image')).toBe(200);
   });
 
@@ -66,36 +68,46 @@ describe('template price', () => {
     expect([-100, 50, 5100, 1.5].some(isRaise)).toBe(false);
   });
 
-  it('defines the 3-tier founder credit plans (4,900원 Image-Only 370cr / 24,900원 1,890cr / 49,000원 3,720cr)', () => {
-    expect(FOUNDER_CREDIT_PLANS.image_only.priceKrw).toBe(4900);
-    expect(FOUNDER_CREDIT_PLANS.image_only.monthlyCredits).toBe(370);
-    expect(FOUNDER_CREDIT_PLANS.image_only.allowsVideo).toBe(false);
-    expect(FOUNDER_CREDIT_PLANS.image_only.maxSingleImagesSeedream).toBe(24);
-    expect(FOUNDER_CREDIT_PLANS.image_only.maxImageSetsNanoBanana).toBe(9);
+  it('defines the 4-tier founder credit plans (Starter 4,900 / Creator 24,900 / Pro 49,000 / Ultra 99,000)', () => {
+    expect(FOUNDER_CREDIT_PLANS.starter.priceKrw).toBe(4900);
+    expect(FOUNDER_CREDIT_PLANS.starter.appStorePriceKrw).toBe(5700);
+    expect(FOUNDER_CREDIT_PLANS.starter.monthlyCredits).toBe(430);
+    expect(FOUNDER_CREDIT_PLANS.starter.allowsVideo).toBe(false);
+    expect(FOUNDER_CREDIT_PLANS.starter.maxSingleImagesSeedream55).toBe(61);
+    expect(FOUNDER_CREDIT_PLANS.starter.maxImageSetsNanoBanana).toBe(10);
 
     expect(FOUNDER_CREDIT_PLANS.creator.priceKrw).toBe(24900);
-    expect(FOUNDER_CREDIT_PLANS.creator.monthlyCredits).toBe(1890);
-    expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s720p).toBe(5);
+    expect(FOUNDER_CREDIT_PLANS.creator.appStorePriceKrw).toBe(29000);
+    expect(FOUNDER_CREDIT_PLANS.creator.monthlyCredits).toBe(2180);
+    expect(FOUNDER_CREDIT_PLANS.creator.allowsVideo).toBe(true);
+    expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s720p).toBe(6);
 
-    expect(FOUNDER_CREDIT_PLANS.premium.priceKrw).toBe(49000);
-    expect(FOUNDER_CREDIT_PLANS.premium.monthlyCredits).toBe(3720);
-    expect(FOUNDER_CREDIT_PLANS.premium.maxFilms10s720p).toBe(10);
-    expect(FOUNDER_CREDIT_PLANS.premium.upscaleIncluded).toBe(true);
+    expect(FOUNDER_CREDIT_PLANS.pro.priceKrw).toBe(49000);
+    expect(FOUNDER_CREDIT_PLANS.pro.appStorePriceKrw).toBe(57000);
+    expect(FOUNDER_CREDIT_PLANS.pro.monthlyCredits).toBe(4300);
+    expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s720p).toBe(12);
+    expect(FOUNDER_CREDIT_PLANS.pro.upscaleIncluded).toBe(true);
+
+    expect(FOUNDER_CREDIT_PLANS.ultra.priceKrw).toBe(99000);
+    expect(FOUNDER_CREDIT_PLANS.ultra.appStorePriceKrw).toBe(115000);
+    expect(FOUNDER_CREDIT_PLANS.ultra.monthlyCredits).toBe(8700);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s720p).toBe(25);
+    expect(FOUNDER_CREDIT_PLANS.ultra.upscaleIncluded).toBe(true);
   });
 
   it('calculates selective frame credits and KRW proportionally when picking 1..5 shots out of a 5-shot set', () => {
     expect(estimateImageUsd('seedream-5.5', 1)).toBe(0.043);
-    const seedreamUsd = 0.09; // Founder credit plan baseline benchmark ($0.09/shot → 71 cr set)
+    const seedreamUsd = 0.09; // Benchmark ($0.09/shot → 68 cr set at 7% margin)
     const shot1 = quoteSelectiveImageSet({
       perFrameProviderUsd: seedreamUsd,
       totalFrames: 5,
       selectedFrameIndices: [0],
     });
     expect(shot1.selectedCount).toBe(1);
-    expect(shot1.totalCredits).toBe(15);
+    expect(shot1.totalCredits).toBe(14);
     expect(shot1.totalKrw).toBe(200);
-    expect(shot1.fullSetCredits).toBe(71);
-    expect(shot1.savedCredits).toBe(56);
+    expect(shot1.fullSetCredits).toBe(68);
+    expect(shot1.savedCredits).toBe(54);
 
     const shot3 = quoteSelectiveImageSet({
       perFrameProviderUsd: seedreamUsd,
@@ -103,9 +115,9 @@ describe('template price', () => {
       selectedFrameIndices: [0, 2, 4],
     });
     expect(shot3.selectedCount).toBe(3);
-    expect(shot3.totalCredits).toBe(43);
+    expect(shot3.totalCredits).toBe(41);
     expect(shot3.totalKrw).toBe(500);
-    expect(shot3.savedCredits).toBe(28);
+    expect(shot3.savedCredits).toBe(27);
 
     const all5 = quoteSelectiveImageSet({
       perFrameProviderUsd: seedreamUsd,
@@ -114,8 +126,8 @@ describe('template price', () => {
     });
     expect(all5.selectedCount).toBe(5);
     expect(all5.isPartialSelection).toBe(false);
-    expect(all5.totalCredits).toBe(71);
-    expect(all5.totalKrw).toBe(900);
+    expect(all5.totalCredits).toBe(68);
+    expect(all5.totalKrw).toBe(800);
     expect(all5.savedCredits).toBe(0);
   });
 
@@ -137,7 +149,8 @@ describe('template price', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
-    const sliced = sliceImageSetRecipe(parsed.recipe, [1, 3]); // 2nd and 4th shots
+    // One slicer: the quote cuts the set with the function the render pass runs (lib/twings/selective-frames.ts).
+    const sliced = sliceCarouselRecipe(parsed.recipe, [1, 3]); // 2nd and 4th shots
     const rechecked = parseRecipe(sliced, { studio: true });
     expect(rechecked.ok).toBe(true);
     expect(sliced.steps.map((s) => s.id)).toEqual(['shot2', 'shot4']);
@@ -145,7 +158,7 @@ describe('template price', () => {
 
     const quote2 = quoteSelectiveRecipe(parsed.recipe, [1, 3], 1000);
     expect(quote2.selectedCount).toBe(2);
-    expect(quote2.baseCredits).toBe(14);
+    expect(quote2.baseCredits).toBe(13);
     expect(quote2.savedCredits).toBe(20);
   });
 
@@ -190,13 +203,17 @@ describe('template price', () => {
     expect(multi.draftWorkflow.draftSavedCreditsVs1080p).toBe(693);
     expect(multi.draftWorkflow.draftThen720pTotalCredits).toBe(499);
 
-    expect(FOUNDER_CREDIT_PLANS.creator.maxDrafts10s480p).toBe(12);
-    expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s720p).toBe(5);
+    expect(FOUNDER_CREDIT_PLANS.creator.maxDrafts10s480p).toBe(14);
+    expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s720p).toBe(6);
     expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s1080p).toBe(2);
 
-    expect(FOUNDER_CREDIT_PLANS.premium.maxDrafts10s480p).toBe(24);
-    expect(FOUNDER_CREDIT_PLANS.premium.maxFilms10s720p).toBe(10);
-    expect(FOUNDER_CREDIT_PLANS.premium.maxFilms10s1080p).toBe(4);
+    expect(FOUNDER_CREDIT_PLANS.pro.maxDrafts10s480p).toBe(27);
+    expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s720p).toBe(12);
+    expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s1080p).toBe(5);
+
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxDrafts10s480p).toBe(56);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s720p).toBe(25);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s1080p).toBe(10);
 
     const cardByRes = templateCreditsByResolution({
       engine: 'seedance-2.5',
@@ -212,13 +229,19 @@ describe('template price', () => {
     });
   });
 
-  it('locks in Global USD Subscription Pricing ($4.99 / $19.99 / $39.99 tax-exclusive) and anti-abuse velocity/trial guardrails', () => {
-    expect(FOUNDER_CREDIT_PLANS.image_only.priceUsd).toBe(4.99);
-    expect(FOUNDER_CREDIT_PLANS.image_only.netStoreRevenueUsd).toBe(4.24);
-    expect(FOUNDER_CREDIT_PLANS.creator.priceUsd).toBe(19.99);
-    expect(FOUNDER_CREDIT_PLANS.creator.netStoreRevenueUsd).toBe(16.99);
-    expect(FOUNDER_CREDIT_PLANS.premium.priceUsd).toBe(39.99);
-    expect(FOUNDER_CREDIT_PLANS.premium.netStoreRevenueUsd).toBe(33.99);
+  it('locks in Global USD Subscription Pricing ($3.69 / $18.99 / $36.99 / $74.99 tax-exclusive, 15% store fee) and anti-abuse velocity/trial guardrails', () => {
+    expect(FOUNDER_CREDIT_PLANS.starter.priceUsd).toBe(3.69);
+    expect(FOUNDER_CREDIT_PLANS.starter.netStoreRevenueUsd).toBe(3.1365);
+    expect(FOUNDER_CREDIT_PLANS.creator.priceUsd).toBe(18.99);
+    expect(FOUNDER_CREDIT_PLANS.creator.netStoreRevenueUsd).toBe(16.1415);
+    expect(FOUNDER_CREDIT_PLANS.pro.priceUsd).toBe(36.99);
+    expect(FOUNDER_CREDIT_PLANS.pro.netStoreRevenueUsd).toBe(31.4415);
+    expect(FOUNDER_CREDIT_PLANS.ultra.priceUsd).toBe(74.99);
+    expect(FOUNDER_CREDIT_PLANS.ultra.netStoreRevenueUsd).toBe(63.7415);
+    // Derived, never typed twice: the table reads the one plan table.
+    for (const id of ['starter', 'creator', 'pro', 'ultra'] as const) {
+      expect(FOUNDER_CREDIT_PLANS[id]).toMatchObject({ priceKrw: SUBSCRIPTION_PLANS[id].amountKrw, appStorePriceKrw: SUBSCRIPTION_PLANS[id].appStoreAmountKrw, priceUsd: SUBSCRIPTION_PLANS[id].appStoreAmountUsd, monthlyCredits: SUBSCRIPTION_PLANS[id].monthlyUnits });
+    }
 
     expect(GLOBAL_SUBSCRIPTION_GUARDRAILS.unifiedGlobalCreditLedger).toBe(true);
     expect(GLOBAL_SUBSCRIPTION_GUARDRAILS.globalPricingTaxMode).toBe('tax_exclusive_usd_base');

@@ -22,11 +22,12 @@ import { getTossGateway, type TossGateway } from '@/lib/billing/toss-gateway';
 import { addTossReport, billingErrorCode, emptyTossReport, logBilling, reconcileTossPayments, renderPaymentStatus, type TossReconcileReport } from '@/lib/billing/toss-service';
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
-import { aspectsForMedium, engineProvider, isEngineId, isImageAspect, isImageEngine, isSunraEngine, isVideoAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
+import { aspectsForMedium, defaultAspect, engineProvider, isEngineId, isImageAspect, isImageEngine, isSunraEngine, isVideoAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
 import { loadPromptById, loadPromptBySlug, type PromptRow } from '@/lib/prompts/repo';
 import { isForSale } from '@/lib/twings/products';
-import { DEFAULT_CREATOR_RESOLUTION, isCreatorResolution, renderResolution, renderableResolution, type CreatorResolution } from '@/lib/twings/resolution';
+import { DEFAULT_CREATOR_RESOLUTION, isSubscriptionVideoResolution, renderResolution, renderableResolution } from '@/lib/twings/resolution';
 import { reserveSubscriptionUsage, settleSubscriptionUsage } from '@/lib/creator-subscriptions/usage';
+import { subscriptionColumnsExist } from '@/lib/creator-subscriptions/repo';
 import type { BillingEnvironment } from '@/lib/creator-subscriptions/types';
 import { EDIT_REFERENCE_RETENTION_DAYS, MAX_SUBSCRIPTION_BODY_BYTES, type EditReference, type EditValidationCode } from '@/lib/premium-editing/contract';
 import { cleanEditReferences, PREMIUM_EDIT_GUIDE_VERSION, validateEditRequest } from '@/lib/premium-editing/guard';
@@ -38,7 +39,7 @@ import type { PremiumEditClient } from '@/lib/premium-editing/provider';
 import { RenderFailure, baseFailureCode, pollVideoRender, runImageRender, startVideoRender, videoModelFor, type EngineOutput, type RenderEngineDeps, type RenderFailureCode, type RenderPhoto, type StepReference } from './engines';
 import { ensureJobRecipe, ensureMakerSandbox, insertJobOutputs, insertJobRecipe, loadJobRecipe, loadTemplateRecipe, MAKER_SANDBOX_ID, MAKER_SANDBOX_SLUG, renderPurpose, saveStepRecord, type JobRecipe, type RecipeState, type StepRecord } from '@/lib/recipes/repo';
 import { nextPendingVideoStep, recordedUsd, runRecipe, stepReferenceVideoSeconds, type RecipeResult } from '@/lib/recipes/execute';
-import { recipeAtResolution } from '@/lib/recipes/resolution';
+import { recipeAtExecutionResolution } from '@/lib/recipes/resolution';
 import { primaryStep, recipeNeedsIdentity, recipeOutputAudioSlot, recipeRequiresVideoAssembly, type Recipe } from '@/lib/recipes/schema';
 import { compileDirectorPrompt } from '@/lib/template-director/flash-director';
 import { parseDirectorSpecInput, type PersonalDirectorSpec } from '@/lib/template-director/schema';
@@ -47,7 +48,7 @@ import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { toNativeIapOs } from '@/lib/mobile/iap/verify';
 import { readMakerFile, resolveMakerFileMeta } from '@/lib/recipes/assets';
 import { totalReferenceVideoSeconds } from './studio-reference-contract';
-import { loadRenderJobReferences, loadStudioReferenceById, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
+import { listPromptReferences, loadRenderJobReferences, loadStudioReferenceById, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
 import { hasActivePostProcess } from './post-process-contract';
 import {
   createMediaRendererClient,
@@ -333,23 +334,40 @@ export interface CreateSubscriptionRenderInput {
   references?: readonly EditReference[];
   /** Includes the disclosed OpenAI processing of the optional reference images. */
   referencesConsent?: boolean;
-  /** 720p when left out. 1080p only where the template sells it; it takes more of the month. */
+  /** Video resolution (`480p` Draft, `720p` Standard, `1080p` Master). Omit for images. */
   resolution?: string;
+  /** Optional validated aspect ratio; defaults to the template's aspectDefault. */
+  aspect?: string;
+  /** Optional 0-based frame indices for partial image-set generation. */
+  selectedFrames?: readonly number[] | null;
+  /**
+   * The credits the member was shown for this make. When present and different from the server's quote,
+   * nothing is reserved and the answer is `price_changed`. Never the amount charged: the server's quote is.
+   */
+  expectedCredits?: number;
 }
-export type CreateSubscriptionRenderOutcome = { ok: true; id: string; held: boolean } | { ok: false; code: CreateRenderFailure | EditValidationCode | 'consent_required' | 'bad_request' | 'unsupported_template' | 'subscription_required' | 'premium_required' | 'usage_exhausted' | 'conflict' | 'not_open' | 'edit_unavailable' | 'edit_request_limit' };
+export type CreateSubscriptionRenderOutcome = { ok: true; id: string; held: boolean } | { ok: false; code: CreateRenderFailure | EditValidationCode | 'consent_required' | 'bad_request' | 'unsupported_template' | 'subscription_required' | 'video_plan_required' | 'premium_required' | 'usage_exhausted' | 'conflict' | 'not_open' | 'edit_unavailable' | 'edit_request_limit' | 'price_changed' };
 class SubscriptionEnqueueAbort extends Error { constructor(readonly code: CreateRenderFailure | 'edit_unavailable' | 'edit_request_limit') { super(code); } }
 const SUBSCRIPTION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** Paid monthly usage is an independent authorization path. It never impersonates an admin,
- * creates a free regeneration, accepts a recipe/storage key or derives entitlement from a quote.
+/** Paid monthly usage is an independent authorization path across image, 480p/720p/1080p video,
+ * and recipe templates. An image-only plan (Starter) is blocked from every make that runs a film step,
+ * a recipe's intermediate film included (`video_plan_required`), judged under the subscription lock.
+ *
+ * The credits reserved are `subscriptionCreditQuote`'s (lib/twings/subscription-credits.ts) — the same
+ * function the access call shows the member — computed after the `request_id` replay check and before
+ * the reservation: a retry returns the first job and is never re-priced, and a template or recipe edited
+ * since the member saw the number answers `price_changed` with nothing reserved.
  */
 export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { environment: BillingEnvironment }, viewer: Viewer, input: CreateSubscriptionRenderInput): Promise<CreateSubscriptionRenderOutcome> {
   if (!viewer.userId) return { ok: false, code: 'sign_in_required' };
   if (input.ownFaceConsent !== true) return { ok: false, code: 'consent_required' };
-  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution'];
-  // Refused, never downgraded: a member who asked for 1080p must not be handed 720p (lib/twings/resolution.ts).
-  if (input.resolution !== undefined && input.resolution !== '' && !isCreatorResolution(input.resolution)) return { ok: false, code: 'bad_request' };
-  const resolution: CreatorResolution = isCreatorResolution(input.resolution) ? input.resolution : DEFAULT_CREATOR_RESOLUTION;
+  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits'];
+  if (input.expectedCredits !== undefined && (!Number.isSafeInteger(input.expectedCredits) || input.expectedCredits <= 0)) return { ok: false, code: 'bad_request' };
+  if (input.resolution !== undefined && input.resolution !== '' && !isSubscriptionVideoResolution(input.resolution)) return { ok: false, code: 'bad_request' };
+  const requestedResolution: string | undefined = isSubscriptionVideoResolution(input.resolution) ? input.resolution : undefined;
+  const requestedAspect = typeof input.aspect === 'string' ? input.aspect.trim() : '';
+  const selectedFrames = Array.isArray(input.selectedFrames) && input.selectedFrames.length > 0 ? input.selectedFrames : null;
   if (!SUBSCRIPTION_UUID.test(input.requestId) || typeof input.templateSlug !== 'string' || !['test', 'live'].includes(deps.environment) || Object.keys(input).some(key => !allowedKeys.includes(key)) || (input.editText !== undefined && typeof input.editText !== 'string') || (input.references !== undefined && !Array.isArray(input.references))) return { ok: false, code: 'bad_request' };
   const references = input.references ?? [];
   const wantsEdit = !!input.editText?.trim() || references.length > 0;
@@ -364,10 +382,14 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
     input.selfieId ? null : input.photo ? createHash('sha256').update(input.photo.bytes).digest('hex') : null,
     input.selfieId ? null : input.photo?.mime ?? null, text?.ok ? text.text : null,
     cleaned.references.map(reference => createHash('sha256').update(reference.bytes).digest('hex')),
-    // Only a non-default resolution joins the fingerprint, so a request made before this field existed still matches its retry.
-    ...(resolution === DEFAULT_CREATOR_RESOLUTION ? [] : [resolution])])).digest('hex');
+    // Preserve retry idempotency for legacy default 720p payloads without explicit fields.
+    ...(requestedResolution && requestedResolution !== DEFAULT_CREATOR_RESOLUTION ? [requestedResolution] : []),
+    ...(requestedAspect ? [requestedAspect] : []),
+    ...(selectedFrames ? [selectedFrames] : []),
+  ])).digest('hex');
   const now = deps.now ?? new Date();
   const writtenKeys: string[] = [];
+  const quoteColumnsReady = await subscriptionColumnsExist(deps.sql, 'creator_subscription_renders', 'quoted_credits', 'quoted_provider_usd', 'quote_basis');
   try {
     return await deps.sql.transaction(async sql => {
       // Serializes this account's request keys without blocking foreign-key KEY SHARE locks.
@@ -381,23 +403,63 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
       const template = await loadPromptBySlug(sql, input.templateSlug);
       if (!template || template.status !== 'published' || template.audience === 'brand') return { ok: false, code: 'not_found' };
       if (!isForSale(template)) return { ok: false, code: 'not_for_sale' };
-      const eligibility = subscriptionTemplateEligibility(template, resolution);
+      const templateRecipe = await loadTemplateRecipe(sql, template.id);
+      // A film template without a recipe may carry fixed reference video the provider bills by the second.
+      const fixedReferenceVideoSeconds = !templateRecipe && template.medium === 'video'
+        ? totalReferenceVideoSeconds(await listPromptReferences(sql, template.id))
+        : 0;
+      const eligibility = subscriptionTemplateEligibility(template, requestedResolution, { selectedFrames, recipe: templateRecipe, fixedReferenceVideoSeconds });
       if (!eligibility) return { ok: false, code: 'unsupported_template' };
-      // A paid edit rewrites one prompt; a maker recipe has several and is not offered for it.
-      if (await loadTemplateRecipe(sql, template.id)) return { ok: false, code: 'unsupported_template' };
-      const { quote, scopes } = eligibility;
+      // Not part of the fingerprint: the same request retried after a price change still finds its first job above.
+      if (input.expectedCredits !== undefined && input.expectedCredits !== eligibility.quote.units) return { ok: false, code: 'price_changed' };
+      const resolvedAspect = requestedAspect || template.aspectDefault || defaultAspect(template.medium);
+      if (!(aspectsForMedium(template.medium) as readonly string[]).includes(resolvedAspect)) return { ok: false, code: 'bad_aspect' };
+      // A paid edit rewrites one prompt; a recipe or non-editable template cannot take prompt edits.
+      if (wantsEdit && (!eligibility.supportsEditing || templateRecipe)) {
+        return { ok: false, code: 'edit_unavailable' };
+      }
+      const { quote, scopes, resolution: resolvedResolution } = eligibility;
       const photo = input.selfieId ? await savedSelfiePhoto(sql, deps.store, viewer.userId!, input.selfieId) : input.photo ?? null;
       if (input.selfieId && !photo) return { ok: false, code: 'identity_required' };
       const id = randomUUID();
-      const reservation = await reserveSubscriptionUsage(sql, { userId: viewer.userId!, renderRef: id, units: quote.units, environment: deps.environment, now, premium: wantsEdit });
-      if (!reservation.ok) return { ok: false, code: reservation.code === 'premium_required' ? 'premium_required' : reservation.code === 'insufficient_allowance' ? 'usage_exhausted' : 'subscription_required' };
+      const reservation = await reserveSubscriptionUsage(sql, {
+        userId: viewer.userId!,
+        renderRef: id,
+        units: quote.units,
+        environment: deps.environment,
+        now,
+        premium: wantsEdit,
+        requiresVideo: eligibility.requiresVideo,
+      });
+      if (!reservation.ok) {
+        return {
+          ok: false,
+          code:
+            reservation.code === 'video_plan_required'
+              ? 'video_plan_required'
+              : reservation.code === 'premium_required'
+                ? 'premium_required'
+                : reservation.code === 'insufficient_allowance'
+                  ? 'usage_exhausted'
+                  : 'subscription_required',
+        };
+      }
       if (wantsEdit) {
         const budget = await getPremiumEditBudget(sql, viewer.userId!, { environment: deps.environment, now });
         if (!budget) throw new SubscriptionEnqueueAbort('edit_unavailable');
         if (!budget.remaining) throw new SubscriptionEnqueueAbort('edit_request_limit');
       }
       if (photo) writtenKeys.push(`${id}/input.${extensionFor(photo.mime)}`);
-      const result = await createAuthorizedRender({ ...deps, sql }, viewer, { templateSlug: template.slug, aspect: template.aspectDefault ?? '9:16', photo, selfieId: input.selfieId, locale: input.locale, resolution, holdForIdentity: true }, id);
+      const result = await createAuthorizedRender({ ...deps, sql }, viewer, {
+        templateSlug: template.slug,
+        aspect: resolvedAspect,
+        photo,
+        selfieId: input.selfieId,
+        locale: input.locale,
+        resolution: resolvedResolution,
+        selectedFrames: template.medium === 'image' ? eligibility.selectedFrames : null,
+        holdForIdentity: true,
+      }, id);
       if (!result.ok) throw new SubscriptionEnqueueAbort(result.code);
       const referenceKeys: string[] = [];
       for (const [index, reference] of cleaned.references.entries()) {
@@ -406,8 +468,15 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         await deps.store.put(key, reference.bytes, reference.mime);
         referenceKeys.push(key);
       }
-      await sql.query(`insert into creator_subscription_renders(render_ref,user_id,environment,request_id,fingerprint,base_prompt,runtime_seconds,edit_text,allowed_scopes,reference_keys,guide_version,edit_status,references_expire_at,created_at)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14)`, [id, viewer.userId, deps.environment, input.requestId, fingerprint, template.promptText, template.runtimeSeconds, text?.ok ? text.text : null, scopes, JSON.stringify(referenceKeys), PREMIUM_EDIT_GUIDE_VERSION, wantsEdit ? 'pending' : 'not_requested', new Date(now.getTime() + EDIT_REFERENCE_RETENTION_DAYS * 86400000), now]);
+      const requestRow = [id, viewer.userId, deps.environment, input.requestId, fingerprint, template.promptText ?? '', template.runtimeSeconds ?? null, text?.ok ? text.text : null, scopes, JSON.stringify(referenceKeys), PREMIUM_EDIT_GUIDE_VERSION, wantsEdit ? 'pending' : 'not_requested', new Date(now.getTime() + EDIT_REFERENCE_RETENTION_DAYS * 86400000), now];
+      // The quote columns arrive with 0227. The catalog was asked before the transaction: a failed statement would abort it.
+      if (quoteColumnsReady) {
+        await sql.query(`insert into creator_subscription_renders(render_ref,user_id,environment,request_id,fingerprint,base_prompt,runtime_seconds,edit_text,allowed_scopes,reference_keys,guide_version,edit_status,references_expire_at,created_at,quoted_credits,quoted_provider_usd,quote_basis)
+          values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17)`, [...requestRow, quote.units, quote.providerUsd, quote.basis]);
+      } else {
+        await sql.query(`insert into creator_subscription_renders(render_ref,user_id,environment,request_id,fingerprint,base_prompt,runtime_seconds,edit_text,allowed_scopes,reference_keys,guide_version,edit_status,references_expire_at,created_at)
+          values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14)`, requestRow);
+      }
       return result;
     });
   } catch (error) {
@@ -473,7 +542,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     try { primary = await cleanSlotPhoto(input.photo); } catch { return { ok: false, code: 'bad_photo' }; }
     // A paid render's pet was checked when its order was made (lib/renders/cast-form.ts); a photo posted
     // straight here is checked now. A person in the pet slot would skip every face rule.
-    if (reservedId === undefined) {
+    if (!input.paymentOrderId) {
       const refused = petRefusal(await (deps.petCheck ?? checkPetPhoto)(primary));
       if (refused) return { ok: false, code: refused };
     }
@@ -1060,7 +1129,7 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
     const request = deps.subscriptionSchemaReady ? await loadSubscriptionRender(deps.sql, job.id) : null;
     const recipe = await loadJobRecipe(deps.sql, job.id);
     const effectiveRecipe = recipe?.recipe ? sliceCarouselRecipe(recipe.recipe, job.selectedFrames) : null;
-    const sizedRecipe = effectiveRecipe ? recipeAtResolution(effectiveRecipe, job.resolution) : null;
+    const sizedRecipe = effectiveRecipe ? recipeAtExecutionResolution(effectiveRecipe, job.resolution) : null;
     const activeStep = sizedRecipe ? (nextPendingVideoStep(sizedRecipe, recipe!.state) ?? primaryStep(sizedRecipe)) : null;
     const hasMoreVideoSteps = Boolean(
       sizedRecipe &&
@@ -1171,8 +1240,13 @@ async function jobRecipeFor(deps: RenderPassDeps, job: RenderJob): Promise<JobRe
   const recipe = job.templateId === MAKER_SANDBOX_ID ? await loadJobRecipe(deps.sql, job.id) : await ensureJobRecipe(deps.sql, job.id, job.templateId);
   if (recipe === null && job.templateId === MAKER_SANDBOX_ID) throw new RenderFailure('engine_error', 'a sandbox job without its recipe', false);
   if (recipe !== null && recipe.recipe === null) throw new RenderFailure('engine_error', 'the stored recipe no longer passes the recipe rules', false);
-  // A paid edit interprets one prompt; a recipe template is not offered for it (createSubscriptionRenderJob).
-  if (recipe !== null && deps.subscriptionSchemaReady && await loadSubscriptionRender(deps.sql, job.id)) throw new RenderFailure('edit_unavailable', 'recipe templates take no subscription edit', false);
+  // A paid custom edit rewrites one prompt; a non-edited subscription render of a recipe template runs normally.
+  if (recipe !== null && deps.subscriptionSchemaReady) {
+    const subRender = await loadSubscriptionRender(deps.sql, job.id);
+    if (subRender && subRender.edit_status !== 'not_requested') {
+      throw new RenderFailure('edit_unavailable', 'recipe templates take no subscription edit', false);
+    }
+  }
   return recipe;
 }
 
@@ -1192,7 +1266,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
   const photo = await readPhoto(deps.store, job);
   // The buyer's resolution, not the one the recipe was written at (lib/recipes/resolution.ts): the
   // order was priced for it. A test or review render carries the recipe's own, so nothing moves there.
-  const effectiveRecipe = recipeAtResolution(sliceCarouselRecipe(recipe.recipe!, job.selectedFrames), job.resolution);
+  const effectiveRecipe = recipeAtExecutionResolution(sliceCarouselRecipe(recipe.recipe!, job.selectedFrames), job.resolution);
   const userSlots = await loadSlotPhotos(deps.sql, deps.store, job.id);
   const run = await runRecipe({
     jobId: job.id,
@@ -1344,7 +1418,7 @@ async function assembleStitchedRecipeVideo(
         : null,
       letterboxBlack: true,
       audioLoudness: hasExternalAudio ? 'reels_music_9lufs' : 'keep',
-      outputResolution: renderResolution(job.resolution),
+      outputResolution: renderResolution(job.resolution) === '1080p' ? '1080p' : '720p',
     });
   } catch (error) {
     const retryable = error instanceof MediaRendererError ? error.retryable : true;

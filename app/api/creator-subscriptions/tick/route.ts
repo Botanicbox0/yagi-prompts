@@ -3,6 +3,7 @@ import { authorizeSubscriptionCron,publicAnswerChanged,runSubscriptionMaintenanc
 import { getSubscriptionContext,SUBSCRIPTION_HEADERS } from '@/lib/creator-subscriptions/runtime';
 import { cachedPublicSubscriptionAnswer,freshPublicSubscriptionAnswer } from '@/lib/creator-subscriptions/cached-availability';
 import { revalidateSubscriptions } from '@/lib/cache';
+import { runStoreSubscriptionMaintenance } from '@/lib/mobile/iap/maintenance';
 
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -13,6 +14,9 @@ async function tick(request:Request) {
     return NextResponse.json({ok:false,code:'unauthorized'},{status:401,headers:SUBSCRIPTION_HEADERS});
   try {
     const context=await getSubscriptionContext();
+    // Store-paid subscriptions first: no card configuration and no network call is needed to close the ones
+    // whose period ended without word from the store, so this runs even where card billing is not set up.
+    await runStoreSubscriptionMaintenance(context?.sql);
     if (!context) return NextResponse.json({ok:false,code:'unavailable'},{status:503,headers:SUBSCRIPTION_HEADERS});
     try {
       const result=await runSubscriptionMaintenance(context);

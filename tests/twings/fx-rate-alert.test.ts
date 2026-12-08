@@ -6,6 +6,8 @@ import {
   FX_ALERT_THRESHOLD_KRW_PER_USD,
   runLiveFxThresholdAlertCheck
 } from '@/lib/twings/fx-rate-alert';
+import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
+import { NET_SHARE, quoteVideoResolutionTiers } from '@/lib/twings/template-price';
 
 describe('USD/KRW > 1,400원 threshold guard and founder email alert', () => {
   it('stays silent when USD/KRW is at or below 1,400원', async () => {
@@ -68,7 +70,7 @@ describe('USD/KRW > 1,400원 threshold guard and founder email alert', () => {
     expect(sentMail.text).toContain('손익분기 환율');
   });
 
-  it('computes accurate break-even exchange rates for 1080p single card (~1,492원) and Creator store plan (~1,503원)', () => {
+  it('computes break-even rates for the 1080p single card (~1,492원) and for the Creator plan per channel: web (~1,494원) and app store (~1,537원)', () => {
     const summary = evaluateFxThresholdAlert({
       liveKrwPerUsd: 1420,
       now: new Date('2026-11-05T03:00:00Z')
@@ -79,15 +81,34 @@ describe('USD/KRW > 1,400원 threshold guard and founder email alert', () => {
     expect(summary.breakEvenKrwPerUsd1080pSingleCard).toBeGreaterThanOrEqual(1490);
     expect(summary.breakEvenKrwPerUsd1080pSingleCard).toBeLessThanOrEqual(1495);
 
-    // Creator store plan: 18,900 KRW net / $12.5713 max video spend = ~1,503 KRW/USD
-    expect(summary.breakEvenKrwPerUsdCreatorPlanStore).toBeGreaterThanOrEqual(1500);
-    expect(summary.breakEvenKrwPerUsdCreatorPlanStore).toBeLessThanOrEqual(1505);
+    // Both channels spend the same dollars: every Creator credit on video (2,180 cr ≈ $14.58).
+    const film720 = quoteVideoResolutionTiers({ seconds: 10 }).tiers['720p'];
+    const maxVideoUsd = (film720.providerUsd / film720.baseCredits) * SUBSCRIPTION_PLANS.creator.monthlyUnits;
+    // Web: the web price after VAT and the 3.4% card fee (24,900원 → ~21,790원) ≈ 1,494 KRW/USD.
+    const webNet = Math.round(SUBSCRIPTION_PLANS.creator.amountKrw * NET_SHARE);
+    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBe(Math.floor(webNet / maxVideoUsd));
+    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBeGreaterThanOrEqual(1485);
+    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBeLessThanOrEqual(1505);
+    // App store: ITS price, VAT off, then the store's 15% (29,000원 ÷ 1.1 × 0.85 ≈ 22,409원) ≈ 1,537 KRW/USD.
+    const storeNet = Math.round((SUBSCRIPTION_PLANS.creator.appStoreAmountKrw / 1.1) * 0.85);
+    expect(storeNet).toBe(22409);
+    expect(summary.breakEvenKrwPerUsdCreatorPlanAppStore).toBe(Math.floor(storeNet / maxVideoUsd));
+    expect(summary.breakEvenKrwPerUsdCreatorPlanAppStore).toBeGreaterThan(summary.breakEvenKrwPerUsdCreatorPlanWeb);
+    // The old single field mixed the two (web net revenue under an app-store label); it is gone.
+    expect(summary).not.toHaveProperty('breakEvenKrwPerUsdCreatorPlanStore');
 
     const email = buildFxThresholdAlertEmail({
       summary,
       toEmail: 'founder@yagiworkshop.xyz',
       originUrl: 'https://twings.app'
     });
+    // One row per channel, each with its own number, and the price labels come from the live tier quote.
+    expect(email.text).toContain(`크리에이터 구독 (웹 카드결제): ${summary.breakEvenKrwPerUsdCreatorPlanWeb.toLocaleString('ko-KR')}원`);
+    expect(email.text).toContain(`크리에이터 구독 (앱스토어, 수수료 15%): ${summary.breakEvenKrwPerUsdCreatorPlanAppStore.toLocaleString('ko-KR')}원`);
+    expect(email.text).toContain(`10초 720p 단건 마진 (${summary.video10s720p.singleCardPriceKrw.toLocaleString('ko-KR')}원)`);
+    expect(email.text).toContain(`10초 1080p 단건 마진 (${summary.video10s1080p.singleCardPriceKrw.toLocaleString('ko-KR')}원)`);
+    expect(summary.video10s720p.singleCardPriceKrw).toBe(quoteVideoResolutionTiers({ seconds: 10 }).tiers['720p'].totalKrw);
+    expect(summary.video10s1080p.singleCardPriceKrw).toBe(quoteVideoResolutionTiers({ seconds: 10 }).tiers['1080p'].totalKrw);
     expect(email.to).toBe('founder@yagiworkshop.xyz');
     expect(email.html).toContain('1,420.00원');
     expect(email.html).toContain('https://admin.twings.app/admin');

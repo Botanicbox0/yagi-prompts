@@ -4,7 +4,7 @@ import type { EditPlan, EditScope, PublicEditSummary } from './contract';
 
 export interface SubscriptionRenderRequest {
   render_ref: string; user_id: string; environment: 'test' | 'live'; request_id: string;
-  fingerprint: string; base_prompt: string; runtime_seconds: number; edit_text: string | null;
+  fingerprint: string; base_prompt: string; runtime_seconds: number | null; edit_text: string | null;
   allowed_scopes: EditScope[]; reference_keys: string[];
   edit_status: 'not_requested' | 'pending' | 'preparing' | 'prepared' | 'failed';
   prepared_plan: EditPlan | null; failure_code: string | null; prepare_started_at: string | Date | null;

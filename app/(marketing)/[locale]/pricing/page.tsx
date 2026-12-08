@@ -8,13 +8,17 @@ import { SITE_TWITTER_CARD, siteOgImage } from '@/lib/seo/og';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FaqSection } from '@/lib/seo/faq-section';
-import { CREATOR_PLANS, quoteSubscriptionVideo, type CreatorPlanId } from '@/lib/twings/subscription-plan';
+import { CREATOR_PLANS, CREATOR_PLAN_IDS, quoteSubscriptionVideo } from '@/lib/twings/subscription-plan';
 import { SubscriptionPlanComparison, SubscriptionPricingText, SubscriptionEditingPreview, type PublicCreatorPlan } from '@/components/twings/subscription-plan-comparison';
 import { SubscriptionAvailabilityProvider } from '@/components/twings/subscription-availability';
 import { CreatorPreview } from '@/components/audience/creator-preview';
-import { formatKrw } from '@/lib/twings/products';
+import { formatKrw, isForSale } from '@/lib/twings/products';
+import { engineOrdersOpen } from '@/lib/twings/resolution';
+import { templateCredits } from '@/lib/twings/credits';
 import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
 import { storefrontOpen } from '@/lib/auth/purchase-gate';
+import { singlePurchaseOpen } from '@/lib/flags';
+import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
 
 /**
  * Single purchases plus the upcoming Creator and Premium subscription designs.
@@ -59,34 +63,64 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   const p = dict.pricing;
 
   const [catalog, availability] = await Promise.all([getPromptCatalog(), cachedSubscriptionAvailability()]);
-  const plans: PublicCreatorPlan[] = (Object.keys(CREATOR_PLANS) as CreatorPlanId[]).map(id => ({
-    id,
-    price: locale === 'ko' ? formatKrw(CREATOR_PLANS[id].priceKrw) : `₩${CREATOR_PLANS[id].priceKrw.toLocaleString('en-US')}`,
-    filmCounts: {
-      10: quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, id)!.maxPerMonth,
-      15: quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, id)!.maxPerMonth,
-      30: quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, id)!.maxPerMonth,
-    },
-  }));
+  // Image counts come from what is on sale, not from one engine's price: the costliest and the cheapest image
+  // template a plan can make today (each card's own quote, lib/twings/subscription-credits.ts). With no image
+  // template on sale, one image at the default engine's base credits stands in, and the basis line says so.
+  const imageCredits = catalog.image
+    .filter((card) => isForSale(card) && engineOrdersOpen(card))
+    .map((card) => card.subscriptionCredits?.default ?? templateCredits(card))
+    .filter((credits): credits is number => typeof credits === 'number' && Number.isSafeInteger(credits) && credits > 0);
+  const imageBasis = imageCredits.length > 0 ? 'catalog' as const : 'single' as const;
+  const oneImageCredits = templateCredits({ medium: 'image', engine: null, runtimeSeconds: null, aspectDefault: null, gallery: [] }) ?? 1;
+  const cheapestImage = imageCredits.length > 0 ? Math.min(...imageCredits) : oneImageCredits;
+  const costliestImage = imageCredits.length > 0 ? Math.max(...imageCredits) : oneImageCredits;
+  const plans: PublicCreatorPlan[] = CREATOR_PLAN_IDS.map((id) => {
+    const plan = CREATOR_PLANS[id];
+    const monthlyCredits = plan.monthlyCredits;
+    return {
+      id,
+      price: locale === 'ko' ? formatKrw(plan.priceKrw) : `₩${plan.priceKrw.toLocaleString('en-US')}`,
+      // Shown only inside the iOS app, where the web price and the web checkout are never offered.
+      appStorePrice: locale === 'ko' ? formatKrw(plan.appStorePriceKrw) : `₩${plan.appStorePriceKrw.toLocaleString('en-US')}`,
+      appStoreProductId: SUBSCRIPTION_PLANS[id].appStoreProductId,
+      monthlyCredits,
+      allowsVideo: plan.allowsVideo,
+      imageMakes: { min: Math.floor(monthlyCredits / costliestImage), max: Math.floor(monthlyCredits / cheapestImage) },
+      draft10sCount: plan.allowsVideo ? quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' }, id)!.maxPerMonth : 0,
+      filmCounts: {
+        10: plan.allowsVideo ? quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, id)!.maxPerMonth : 0,
+        15: plan.allowsVideo ? quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, id)!.maxPerMonth : 0,
+        30: plan.allowsVideo ? quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, id)!.maxPerMonth : 0,
+      },
+    };
+  });
   const examples = catalog.video.filter(card => card.poster && card.video).slice(0, 3);
   // Deliberately exclude legacy dictionary entries from the public client payload.
   const comparisonCopy = {
     subscriptionDurationLabel: p.subscriptionDurationLabel, subscriptionDuration: p.subscriptionDuration,
     subscriptionPlans: p.subscriptionPlans, subscriptionPeriod: p.subscriptionPeriod,
     subscriptionTax: p.subscriptionTax, subscriptionFilmCount: p.subscriptionFilmCount,
-    subscriptionFilmLength: p.subscriptionFilmLength, subscriptionEditingTitle: p.subscriptionEditingTitle,
+    subscriptionFilmLength: p.subscriptionFilmLength, subscriptionCredits: p.subscriptionCredits,
+    subscriptionImageOnlyBadge: p.subscriptionImageOnlyBadge, subscriptionStarterNoVideo: p.subscriptionStarterNoVideo,
+    subscriptionPopularBadge: p.subscriptionPopularBadge,
+    subscriptionImageMakes: p.subscriptionImageMakes, subscriptionImageMakesRange: p.subscriptionImageMakesRange,
+    subscriptionImageMakesNote: p.subscriptionImageMakesNote,
+    subscriptionImageBasisCatalog: p.subscriptionImageBasisCatalog, subscriptionImageBasisSingle: p.subscriptionImageBasisSingle,
+    subscriptionDraftFilmCount: p.subscriptionDraftFilmCount, subscriptionQualityNote: p.subscriptionQualityNote,
+    subscriptionEditingTitle: p.subscriptionEditingTitle,
     subscriptionEditingStatus: p.subscriptionEditingStatus, subscriptionMore: p.subscriptionMore,
     subscriptionBrowse: p.subscriptionBrowse, subscriptionCountBasis: p.subscriptionCountBasis,
     subscriptionTitle: p.subscriptionTitle, subscriptionStatus: p.subscriptionStatus,
     subscriptionUnavailable: p.subscriptionUnavailable, subscriptionUnavailableSingleOpen: p.subscriptionUnavailableSingleOpen, subscriptionOpenTitle: p.subscriptionOpenTitle,
-    subscriptionOpenStatus: p.subscriptionOpenStatus, subscriptionOpenBody: p.subscriptionOpenBody,
+    subscriptionOpenStatus: p.subscriptionOpenStatus, subscriptionOpenBody: p.subscriptionOpenBody, subscriptionOpenBodyApp: p.subscriptionOpenBodyApp,
     subscriptionPausedStatus: p.subscriptionPausedStatus, subscriptionPausedBody: p.subscriptionPausedBody,
     subscriptionStart: p.subscriptionStart, subscriptionEditingOpenStatus: p.subscriptionEditingOpenStatus,
     subscriptionEditRequestLimit: p.subscriptionEditRequestLimit, subscriptionEditCountNotice: p.subscriptionEditCountNotice,
   };
   const textCopy = { lede: p.lede, subscriptionOpenLede: p.subscriptionOpenLede, singleLede: p.singleLede, filmsBody: p.filmsBody, filmsOpenBody: p.filmsOpenBody, singleOpenBody: p.singleOpenBody };
+  const singleAvailable = singlePurchaseOpen();
   const shopOpen = storefrontOpen();
-  const singleFirst = shopOpen || availability.status !== 'open';
+  const singleFirst = shopOpen || (singleAvailable && availability.status !== 'open');
   const editingCopy = { subscriptionEditingStatus: p.subscriptionEditingStatus, subscriptionEditingOpenStatus: p.subscriptionEditingOpenStatus, subscriptionEditingTitle: p.subscriptionEditingTitle, subscriptionPromptEditingSoon: p.subscriptionPromptEditingSoon, subscriptionEditingOpenBody: p.subscriptionEditingOpenBody, subscriptionEditingExample: p.subscriptionEditingExample, subscriptionEditingBoundary: p.subscriptionEditingBoundary };
 
   // Single films: what a reader can buy today when the storefront is open — a card on top, then.
@@ -103,10 +137,15 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   // Monthly plans: below as a "준비 중" teaser while preparing; first only when they are the open offer.
   const monthlyBlock = (
     <section id="monthly" className={`${singleFirst ? 'mt-10' : ''} scroll-mt-24`}>
-      <SubscriptionPlanComparison plans={plans} copy={comparisonCopy} browseHref={templatesHref(locale)} oneTimeAvailable={shopOpen} />
-      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-[#09090B]">
-        <p className="font-semibold">{p.subscriptionShared}</p>
-        {[p.subscriptionFeatureFace, p.subscriptionFeatureVideo].map(feature => <p key={feature}><span aria-hidden="true" className="mr-2 text-[#09090B]">✓</span>{feature}</p>)}
+      <SubscriptionPlanComparison plans={plans} copy={comparisonCopy} browseHref={templatesHref(locale)} oneTimeAvailable={shopOpen} imageBasis={imageBasis} />
+      {/* Only the face line is common to every plan. Video is named by plan, and Starter's absence of it is its own line. */}
+      <div data-starter-image-only="features" className="mt-6 space-y-2 text-sm text-[#09090B]">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <p className="font-semibold">{p.subscriptionShared}</p>
+          <p data-plan-feature="all"><span aria-hidden="true" className="mr-2 text-[#09090B]">✓</span>{p.subscriptionFeatureFace}</p>
+        </div>
+        <p data-plan-feature="video-plans"><span aria-hidden="true" className="mr-2 text-[#09090B]">✓</span>{p.subscriptionFeatureVideoPlans}</p>
+        <p data-plan-feature="starter" className="font-medium"><span aria-hidden="true" className="mr-2">–</span>{p.subscriptionFeatureStarterNoVideo}</p>
       </div>
       <details className="group mt-6 border-y border-[#09090B]/[0.08] py-1">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-[#09090B] [&::-webkit-details-marker]:hidden">{p.subscriptionMixedLabel}<span aria-hidden="true" className="text-[#09090B] group-open:hidden">+</span><span aria-hidden="true" className="hidden text-[#09090B] group-open:block">−</span></summary>
@@ -130,7 +169,7 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
             </header>
             {/* Reading order is selling order: what can be bought first (docs/PLATFORM-2.0.md §15.3-3). */}
             <div data-pricing-order={singleFirst ? 'single-first' : 'monthly-first'} className="mt-6">
-              {singleFirst ? <>{singleBlock}{monthlyBlock}</> : <>{monthlyBlock}{singleBlock}</>}
+              {singleFirst ? <>{singleBlock}{monthlyBlock}</> : singleAvailable ? <>{monthlyBlock}{singleBlock}</> : monthlyBlock}
             </div>
           </div>
         </section>

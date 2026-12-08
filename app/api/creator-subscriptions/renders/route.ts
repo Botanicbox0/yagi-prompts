@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { getViewer } from '@/lib/auth/viewer';
 import { isSameOrigin } from '@/lib/billing/toss-runtime';
-import { getSubscriptionContext, premiumEditingOperational } from '@/lib/creator-subscriptions/runtime';
+import { getSubscriptionLedger, premiumEditingOperational } from '@/lib/creator-subscriptions/runtime';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { MAX_SUBSCRIPTION_FORM_BYTES, readBoundedBody, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
 import { createSubscriptionRenderJob } from '@/lib/renders/service';
@@ -9,17 +9,37 @@ import { getRenderStore } from '@/lib/renders/store';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
 import { renderHref } from '@/lib/renders/share';
 import { identityVerifyHref } from '@/lib/identity/links';
+import { parseSelectedFrames } from '@/lib/twings/selective-frames';
+import { isSubscriptionVideoResolution } from '@/lib/twings/resolution';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
-const FIELDS = new Set(['requestId', 'template', 'locale', 'ownFaceConsent', 'selfieId', 'photo', 'editText', 'references', 'referencesConsent']);
+const FIELDS = new Set([
+  'requestId',
+  'template',
+  'locale',
+  'ownFaceConsent',
+  'selfieId',
+  'photo',
+  'editText',
+  'references',
+  'referencesConsent',
+  'resolution',
+  'aspect',
+  'selectedFrames',
+  'expectedCredits',
+]);
+/** The credits the member was shown: a plain positive integer, or the request is malformed. */
+const CREDITS = /^[1-9]\d{0,8}$/;
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return subscriptionFailure('forbidden');
   const viewer = await getViewer();
   if (!viewer.userId) return subscriptionFailure('sign_in_required');
   try {
-    const deps = await getSubscriptionContext();
+    // The ledger this member's plan lives in. No card configuration is needed to make with a plan the App
+    // Store sells, and a QA viewer's Sandbox store purchase is read from `test` (getSubscriptionLedger).
+    const deps = await getSubscriptionLedger(viewer);
     if (!deps) return subscriptionFailure('unavailable');
     if (deps.environment === 'test' && !subscriptionQaAllowed(viewer)) return subscriptionFailure('forbidden');
     const body = await readBoundedBody(request, MAX_SUBSCRIPTION_FORM_BYTES);
@@ -31,6 +51,21 @@ export async function POST(request: Request) {
     catch { return subscriptionFailure('bad_request'); }
     if ([...form.keys()].some(key => !FIELDS.has(key)) || [...FIELDS].some(key => key !== 'references' && form.getAll(key).length > 1)) return subscriptionFailure('bad_request');
     if (form.get('ownFaceConsent') !== '1') return subscriptionFailure('consent_required');
+    const rawResolution = form.get('resolution');
+    if (rawResolution !== null) {
+      if (typeof rawResolution !== 'string') return subscriptionFailure('bad_request');
+      if (rawResolution.trim() !== '' && !isSubscriptionVideoResolution(rawResolution.trim())) {
+        return subscriptionFailure('bad_request');
+      }
+    }
+    const rawAspect = form.get('aspect');
+    if (rawAspect !== null) {
+      if (typeof rawAspect !== 'string' || !/^\d{1,2}:\d{1,2}$/.test(rawAspect.trim())) {
+        return subscriptionFailure('bad_request');
+      }
+    }
+    const rawExpected = form.get('expectedCredits');
+    if (rawExpected !== null && (typeof rawExpected !== 'string' || !CREDITS.test(rawExpected))) return subscriptionFailure('bad_request');
     const photos = form.get('photo');
     const rawReferences = form.getAll('references');
     if (rawReferences.length > 3) return subscriptionFailure('too_many_references');
@@ -40,7 +75,7 @@ export async function POST(request: Request) {
     const editText = typeof rawEdit === 'string' ? rawEdit : undefined;
     if ((editText?.trim() || rawReferences.length) && !await premiumEditingOperational(deps.sql, deps.environment)) return subscriptionFailure('editing_unavailable');
     const selfie = form.get('selfieId');
-    const resolution = form.get('resolution');
+    const selectedFrames = parseSelectedFrames(form.get('selectedFrames'));
     const outcome = await createSubscriptionRenderJob({ sql: deps.sql, environment: deps.environment, store: await getRenderStore() }, viewer, {
       requestId: String(form.get('requestId') ?? ''), templateSlug: String(form.get('template') ?? ''),
       ownFaceConsent: true, locale: String(form.get('locale') ?? ''),
@@ -48,7 +83,10 @@ export async function POST(request: Request) {
       photo: photos instanceof File ? { bytes: new Uint8Array(await photos.arrayBuffer()), mime: photos.type } : null,
       editText, references: await Promise.all(rawReferences.map(async reference => ({ bytes: new Uint8Array(await (reference as File).arrayBuffer()), mime: (reference as File).type }))),
       referencesConsent: form.get('referencesConsent') === '1',
-      ...(typeof resolution === 'string' && resolution ? { resolution } : {}),
+      ...(typeof rawResolution === 'string' && rawResolution.trim() ? { resolution: rawResolution.trim() } : {}),
+      ...(typeof rawAspect === 'string' && rawAspect.trim() ? { aspect: rawAspect.trim() } : {}),
+      ...(selectedFrames && selectedFrames.length > 0 ? { selectedFrames } : {}),
+      ...(typeof rawExpected === 'string' ? { expectedCredits: Number(rawExpected) } : {}),
     });
     if (!outcome.ok) return subscriptionFailure(outcome.code);
     if (outcome.held) return subscriptionJson({ ok: true, id: outcome.id, href: renderHref(outcome.id), held: true, verifyHref: identityVerifyHref(renderHref(outcome.id)) }, 201);

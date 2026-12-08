@@ -9,10 +9,14 @@
  *    without a browser address bar.
  * 2. Apple Guideline 3.1.1 and Google Play Payments policy forbid raw web PG checkout
  *    inside a store-distributed WebView for digital goods unless In-App Purchase (15–30%)
- *    or Korea alternative billing (26%) is used. Because TWINGS template prices run on a
- *    5% floor margin (docs/TOSS-CONTRACT.md), the store binary runs in Companion Studio
- *    mode (`companion`) by default: format discovery, native camera selfie capture,
- *    completion push notifications, render gallery/download/share, and creator campaigns.
+ *    or Korea alternative billing (26%) is used. So a store binary never reaches the web card
+ *    checkout (`storeCheckoutPolicy`, `tossCheckoutBlocked`):
+ *      · iOS (`store-iap`): monthly plans are sold as App Store auto-renewable subscriptions at their
+ *        own store prices (lib/creator-subscriptions/plans.ts `appStoreAmountKrw`).
+ *      · Android (`companion`): no purchase in the app yet — format discovery, native camera selfie
+ *        capture, completion push notifications, render gallery/download/share, creator campaigns.
+ *
+ * This module is imported by the edge middleware: no Node API, no server-only import.
  */
 
 export const DEFAULT_APP_BUNDLE_ID = 'app.twings.client';
@@ -155,24 +159,48 @@ export interface StoreCheckoutPolicy {
   /** Whether direct Toss Payments web widget checkout is allowed in this surface. */
   allowWebPgCheckout: boolean;
   /**
-   * `direct`: standard web / installed PWA Toss checkout.
-   * `companion`: iOS/Android store binary where 5% floor margin prevents 15-30% IAP fee;
-   * users manage selfies, push notifications, finished renders, and creator campaigns in-app.
+   * `direct`: standard web / installed PWA card checkout.
+   * `store-iap`: the iOS store binary — plans are bought through the store's own subscription sheet.
+   * `companion`: the Android store binary — nothing is sold in the app; selfies, push notifications,
+   * finished renders and creator campaigns only.
    */
-  mode: 'direct' | 'companion';
+  mode: 'direct' | 'companion' | 'store-iap';
 }
 
 export function storeCheckoutPolicy(platform: StorePlatform): StoreCheckoutPolicy {
-  if (platform === 'ios-store' || platform === 'android-store') {
-    return {
-      platform,
-      allowWebPgCheckout: false,
-      mode: 'companion',
-    };
-  }
+  if (platform === 'ios-store') return { platform, allowWebPgCheckout: false, mode: 'store-iap' };
+  if (platform === 'android-store') return { platform, allowWebPgCheckout: false, mode: 'companion' };
   return {
     platform,
     allowWebPgCheckout: true,
     mode: 'direct',
   };
+}
+
+/** The refusal a store binary gets from every web card checkout request. */
+export const STORE_CHECKOUT_UNAVAILABLE = 'store_checkout_unavailable';
+
+const TOSS_CHECKOUT_PATHS: readonly RegExp[] = [
+  /^\/api\/creator-subscriptions\/?$/,
+  /^\/api\/creator-subscriptions\/confirm\/?$/,
+  /^\/api\/creator-subscriptions\/[^/]+\/upgrade\/?$/,
+  /^\/api\/billing\/toss\/orders(?:\/.*)?$/,
+  /^\/api\/billing\/toss\/confirm\/?$/,
+  /^\/api\/billing\/checkout\/?$/,
+];
+
+/**
+ * Whether this request starts or completes a web card payment: enrolling in a plan, registering the card,
+ * upgrading, and the single-order checkout. Reads (GET/HEAD) are never blocked here, and neither is stopping
+ * a renewal or asking for a refund — a member can always do those from the app. Pure and edge-safe.
+ */
+export function tossCheckoutBlocked(pathname: string, method: string): boolean {
+  const verb = method.toUpperCase();
+  if (verb === 'GET' || verb === 'HEAD' || verb === 'OPTIONS') return false;
+  return TOSS_CHECKOUT_PATHS.some((pattern) => pattern.test(pathname));
+}
+
+/** A route handler's own copy of the middleware gate: is this caller a store binary that may not pay by card? */
+export function storeCheckoutRefused(request: Pick<Request, 'headers'>): boolean {
+  return !storeCheckoutPolicy(detectStorePlatformFromRequest(request)).allowWebPgCheckout;
 }

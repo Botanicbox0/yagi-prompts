@@ -266,3 +266,126 @@ describe('§14.1 names: one term object per locale', () => {
     expect(ko.creatorProfile.fallbackName).toBe('회원님');
   });
 });
+
+describe('Starter is "image only, no video" in one fixed wording, everywhere it is said', () => {
+  const FIXED = { ko: '이미지 전용 · 영상 생성 불가', en: 'image only · no video generation' } as const;
+  const dictionaries = { ko, en } as const;
+
+  it('carries the fixed wording on the plan card, the feature row, the studio notice and both checkout steps', () => {
+    for (const locale of ['ko', 'en'] as const) {
+      const { pricing, creatorSubscription } = dictionaries[locale];
+      for (const [key, value] of [
+        ['pricing.subscriptionStarterNoVideo', pricing.subscriptionStarterNoVideo],
+        ['pricing.subscriptionFeatureStarterNoVideo', pricing.subscriptionFeatureStarterNoVideo],
+        ['creatorSubscription.studioSubscribeVideoNote', creatorSubscription.studioSubscribeVideoNote],
+        ['creatorSubscription.starterNoVideoNotice', creatorSubscription.starterNoVideoNotice],
+      ] as const) expect(value.toLowerCase(), `${locale}.${key}`).toContain(FIXED[locale].toLowerCase());
+      // The confirmation a member ticks, the way to a video plan, and the answer to a missing tick.
+      for (const key of ['starterAck', 'starterAckRequired', 'starterSwitchToCreator', 'studioSubscribeVideoCta', 'studioPriceChanged'] as const) {
+        expect(creatorSubscription[key].trim(), `${locale}.creatorSubscription.${key}`).not.toBe('');
+      }
+    }
+    expect(ko.creatorSubscription.starterAck).toContain('영상을 만들 수 없다');
+    expect(en.creatorSubscription.starterAck).toMatch(/cannot make videos/);
+  });
+
+  it('never lists video as common to every plan: the old shared line is gone and video is named by plan', () => {
+    for (const locale of ['ko', 'en'] as const) {
+      const pricing = dictionaries[locale].pricing as Record<string, unknown>;
+      expect(pricing).not.toHaveProperty('subscriptionFeatureVideo');
+      // The fixed per-make image figures went with it: counts are a catalogue range now.
+      expect(pricing).not.toHaveProperty('subscriptionImageSetCount');
+      expect(pricing).not.toHaveProperty('subscriptionSingleImageCount');
+    }
+    expect(ko.pricing.subscriptionFeatureVideoPlans).toMatch(/^크리에이터·프로·울트라/);
+    expect(ko.pricing.subscriptionFeatureVideoPlans).not.toContain('스타터');
+    expect(en.pricing.subscriptionFeatureVideoPlans).toMatch(/^Creator, Pro and Ultra/);
+    expect(en.pricing.subscriptionFeatureVideoPlans).not.toMatch(/Starter|all plans/i);
+    expect(ko.pricing.subscriptionFeatureFace).not.toMatch(/영상/);
+    expect(en.pricing.subscriptionFeatureFace).not.toMatch(/video/i);
+  });
+
+  it('says what the image counts are based on, without naming an engine or a tool', () => {
+    for (const locale of ['ko', 'en'] as const) {
+      const { pricing, creatorSubscription } = dictionaries[locale];
+      expect(pricing.subscriptionCountBasis).toContain(locale === 'ko' ? '템플릿마다 필요한 크레딧이 다릅니다' : 'Each template needs a different number of credits');
+      expect(placeholders(pricing.subscriptionImageMakes)).toEqual(['count']);
+      expect(placeholders(pricing.subscriptionImageMakesRange)).toEqual(['max', 'min']);
+      const customerCopy = [...flatten(pricing), ...flatten(creatorSubscription)];
+      for (const [key, value] of customerCopy) {
+        expect(value, `${locale}.${key}`).not.toMatch(/Seedance|SEEDANCE|ModelArk|Sunra|Nano Banana|Seedream|Toss|토스|RECIPE V2|In-App Purchase|StoreKit|Flare|GPT Image/i);
+      }
+    }
+  });
+});
+
+describe('plan upgrade and in-app subscription copy', () => {
+  const dictionaries = { ko, en } as const;
+  const UPGRADE = ['upgradeLink', 'upgradeTitle', 'upgradeBody', 'upgradeCurrent', 'upgradeChoose', 'upgradePayNow', 'upgradeProration', 'upgradeCreditsAdded', 'upgradeExpiry', 'upgradeNextBilling',
+    'upgradeConsent', 'upgradeConfirm', 'upgradeDoneTitle', 'upgradeDoneBody', 'upgradeNone', 'upgradeNotUpgradable', 'upgradeCancelScheduled', 'upgradePeriodExpired',
+    'upgradeRenewalImminent', 'upgradePriceChanged', 'upgradeStoreManaged', 'upgradeNotOpen', 'upgradeRefunded', 'upgradeRefundPending', 'upgradeAlreadyProcessed', 'videoPlanUpgradeCta',
+    'downgradeLink', 'downgradeTitle', 'downgradeBody', 'downgradeChoose', 'downgradeConfirm', 'downgradeScheduledBadge', 'downgradeCancel', 'downgradeConsent', 'downgradeNotDowngradable'] as const;
+  const STORE = ['storeBody', 'storeSubscribe', 'storeChange', 'storeCurrent', 'storeRenewalNotice', 'storeUpgradeUsageNotice', 'storeRestore', 'storeManage', 'storeManagedNotice',
+    'storePreparing', 'storeBlockedExisting', 'storePending', 'storeFailed', 'storeSyncFailed', 'storeAccountMismatch', 'storeRestored'] as const;
+
+  it('has every line in both languages, with the same blanks to fill', () => {
+    for (const key of [...UPGRADE, ...STORE]) {
+      expect(ko.creatorSubscription[key].trim(), `ko.${key}`).not.toBe('');
+      expect(en.creatorSubscription[key].trim(), `en.${key}`).not.toBe('');
+      expect(ko.creatorSubscription[key], key).not.toBe(en.creatorSubscription[key]);
+      expect(placeholders(ko.creatorSubscription[key]), key).toEqual(placeholders(en.creatorSubscription[key]));
+    }
+    for (const locale of ['ko', 'en'] as const) {
+      const copy = dictionaries[locale].creatorSubscription;
+      expect(placeholders(copy.upgradePayNow)).toEqual(['price']);
+      expect(placeholders(copy.upgradeProration)).toEqual(['credit', 'days']);
+      expect(placeholders(copy.upgradeCreditsAdded)).toEqual(['credits']);
+      expect(placeholders(copy.upgradeExpiry)).toEqual(['date']);
+      expect(placeholders(copy.upgradeNextBilling)).toEqual(['date', 'price']);
+      expect(placeholders(copy.upgradeConfirm)).toEqual(['price']);
+      expect(placeholders(copy.upgradeCurrent)).toEqual(['plan']);
+      expect(placeholders(copy.downgradeBody)).toEqual(['date']);
+      expect(placeholders(copy.downgradeScheduledBadge)).toEqual(['date', 'plan', 'price']);
+      expect(placeholders(copy.downgradeConsent)).toEqual(['date', 'plan', 'price']);
+      expect(placeholders(copy.storeSubscribe)).toEqual(['plan']);
+      expect(placeholders(copy.storeChange)).toEqual(['plan']);
+      expect(placeholders(dictionaries[locale].studio.nativeCreditsNeeded)).toEqual(['credits']);
+      for (const key of ['nativeCreditsBadge', 'nativeCreditsNeeded', 'nativeCreditsBody'] as const) expect(dictionaries[locale].studio[key].trim(), `${locale}.studio.${key}`).not.toBe('');
+      expect(dictionaries[locale].pricing.subscriptionOpenBodyApp.trim()).not.toBe('');
+    }
+  });
+
+  it('tells the member the four things a Cycle Reset upgrade does before they agree: charged now, new cycle credits, new end date, reset billing date', () => {
+    expect(ko.creatorSubscription.upgradeBody).toMatch(/남은 기간/);
+    expect(ko.creatorSubscription.upgradeExpiry).toMatch(/새로 시작/);
+    expect(ko.creatorSubscription.upgradeNextBilling).toMatch(/다음 결제일도/);
+    expect(ko.creatorSubscription.upgradeConsent).toMatch(/업그레이드 결제/);
+    expect(ko.creatorSubscription.upgradeConsent).toMatch(/자동 결제에 동의/);
+    expect(en.creatorSubscription.upgradeBody).toMatch(/prorated/i);
+    expect(en.creatorSubscription.upgradeExpiry).toMatch(/starts today/i);
+    expect(en.creatorSubscription.upgradeNextBilling).toMatch(/resets to/i);
+    expect(en.creatorSubscription.upgradeConsent).toMatch(/agree/);
+  });
+
+  it('keeps every line shown inside a store binary free of the web checkout, payment tools and store jargon', () => {
+    for (const locale of ['ko', 'en'] as const) {
+      const { creatorSubscription, pricing, studio } = dictionaries[locale];
+      const inApp: Array<[string, string]> = [
+        ...STORE.map((key): [string, string] => [`creatorSubscription.${key}`, creatorSubscription[key]]),
+        ['creatorSubscription.videoPlanRequiredNative', creatorSubscription.videoPlanRequiredNative],
+        ['creatorSubscription.studioSubscribeNative', creatorSubscription.studioSubscribeNative],
+        ['pricing.subscriptionOpenBodyApp', pricing.subscriptionOpenBodyApp],
+        ['studio.nativeCreditsBadge', studio.nativeCreditsBadge],
+        ['studio.nativeCreditsNeeded', studio.nativeCreditsNeeded],
+        ['studio.nativeCreditsBody', studio.nativeCreditsBody],
+      ];
+      for (const [key, value] of inApp) {
+        expect(value, `${locale}.${key}`).not.toMatch(/Toss|토스|In-App Purchase|인앱결제|StoreKit|Google Play|twings\.app|https?:|웹에서|웹사이트|on the web|website|카드 등록|register (?:my|your) card/i);
+      }
+      // An auto-renewing plan says that it renews and where it is cancelled.
+      expect(creatorSubscription.storeRenewalNotice).toMatch(locale === 'ko' ? /자동으로 갱신/ : /renews every month/);
+      expect(creatorSubscription.storeRenewalNotice).toMatch(locale === 'ko' ? /해지/ : /[Cc]ancel/);
+      expect(creatorSubscription.storeUpgradeUsageNotice).toMatch(locale === 'ko' ? /이미 사용한 크레딧/ : /already used/);
+    }
+  });
+});

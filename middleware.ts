@@ -28,6 +28,7 @@ import {
 } from '@/lib/i18n/config';
 import { createNonce, needsWorkspaceCsp, NONCE_HEADER, workspaceCsp } from '@/lib/security/workspace-csp';
 import { BRAND_LANDING_PATH } from '@/lib/brands/workspace/home';
+import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused, tossCheckoutBlocked } from '@/lib/mobile/store-bridge';
 
 /**
  * Edge middleware first checks the host/path boundary, including API/auth/static requests.
@@ -84,6 +85,11 @@ export async function middleware(request: NextRequest) {
       (!['GET', 'HEAD'].includes(request.method) && !sameOriginMutation(requestUrl, request.headers))) {
       return new NextResponse(null, { status: 404, headers: privateHeaders });
     }
+  }
+  // A store binary never reaches the web card checkout (lib/mobile/store-bridge.ts). The route handlers
+  // refuse the same requests themselves; this is the second fence, before any session or route work.
+  if (tossCheckoutBlocked(pathname, request.method) && storeCheckoutRefused(request)) {
+    return NextResponse.json({ ok: false, code: STORE_CHECKOUT_UNAVAILABLE }, { status: 403, headers: privateHeaders });
   }
   const { locale: urlLocale, rest } = splitLocale(pathname);
   const cookieLocale = request.cookies.get(LOCALE_COOKIE)?.value ?? null;

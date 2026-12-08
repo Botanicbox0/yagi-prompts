@@ -77,6 +77,7 @@ describe('billing.payment.recheck admin operation', () => {
 
   beforeEach(async () => {
     gate.mode = 'on';
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
     vi.stubEnv('TOSS_CLIENT_KEY', '');
     vi.stubEnv('TOSS_SECRET_KEY', '');
     delete (globalThis as { __twingsFakeToss?: unknown }).__twingsFakeToss;

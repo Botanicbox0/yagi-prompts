@@ -20,11 +20,11 @@ describe('template credits', () => {
     expect(templateCreditsByResolution(magi10)).toEqual({ '1080p': 126 });
   });
 
-  it('prices a set on all its frames together, at cost × 1.12', () => {
+  it('prices a set on all its frames together at 7% image margin (cost / 0.93)', () => {
     const picture = { medium: 'image' as const, engine: 'seedream-5.5', runtimeSeconds: null, aspectDefault: '3:4' };
     expect(templateCredits({ ...picture, gallery: [] })).toBe(7);
-    expect(templateCredits({ ...picture, gallery: frames(5) })).toBe(34);
-    expect(templateCredits({ ...picture, engine: 'nano-banana-2.1', gallery: frames(5) })).toBe(41);
+    expect(templateCredits({ ...picture, gallery: frames(5) })).toBe(33);
+    expect(templateCredits({ ...picture, engine: 'nano-banana-2.1', gallery: frames(5) })).toBe(40);
   });
 
   it('has no number for a film without a length', () => {

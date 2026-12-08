@@ -1,7 +1,7 @@
 import { estimateImageUsd, isImageEngine, resolveEngine } from '@/lib/images/engines';
 import type { PromptRow } from '@/lib/prompts/repo';
 import { outputSteps, type Recipe } from '@/lib/recipes/schema';
-import { chargeKrwFor, type CreatorResolution } from './resolution';
+import { chargeKrwFor, type SubscriptionVideoResolution } from './resolution';
 import {
   RAISE_MAX_KRW,
   RAISE_STEP_KRW,
@@ -112,9 +112,13 @@ export function selectiveOrderKrw(
   >,
   recipe: Recipe | null,
   selectedFrames: readonly number[] | null | undefined,
-  resolution: CreatorResolution | null,
+  resolution: SubscriptionVideoResolution | null,
 ): { amountKrw: number | null; normalizedFrames: number[] | null } {
-  const fullKrw = chargeKrwFor(template, resolution);
+  if (template.medium === 'video' && resolution === '480p') {
+    return { amountKrw: null, normalizedFrames: null };
+  }
+  const resolvedCreatorRes = resolution === '720p' || resolution === '1080p' ? resolution : null;
+  const fullKrw = chargeKrwFor(template, resolvedCreatorRes);
   if (fullKrw === null || template.medium !== 'image') {
     return { amountKrw: fullKrw, normalizedFrames: null };
   }

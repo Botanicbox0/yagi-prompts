@@ -63,6 +63,7 @@ import { middleware } from '@/middleware';
 import { GET as signIn } from '@/app/auth/signin/route';
 import { GET as callback } from '@/app/auth/callback/route';
 import { POST as confirm } from '@/app/api/billing/toss/confirm/route';
+import { POST as createOrderRoute } from '@/app/api/billing/toss/orders/route';
 import { GET as status, POST as consent } from '@/app/api/billing/toss/orders/[id]/route';
 import { POST as retry } from '@/app/api/billing/toss/orders/[id]/retry/route';
 import { GET as webhookGet, POST as webhook } from '@/app/api/billing/toss/webhook/route';
@@ -116,6 +117,7 @@ async function refusedAtApproval() {
 
 beforeEach(async () => {
   gate.mode = 'on';
+  vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
   vi.stubEnv('TOSS_CLIENT_KEY', '');
   vi.stubEnv('TOSS_SECRET_KEY', '');
   delete (globalThis as { __twingsFakeToss?: unknown }).__twingsFakeToss;
@@ -461,5 +463,40 @@ describe('POST /api/billing/toss/orders/[id]/retry — a pet order', () => {
     expect(refused.status).toBe(410);
     expect(await refused.json()).toEqual({ ok: false, code: 'photos_gone' });
     expect(await row(order.id)).toMatchObject({ retried_by: null });
+  });
+});
+
+describe('POST /api/billing/toss/orders — standalone single purchases retired by default', () => {
+  it('still refuses anonymous callers with 401 sign_in_required before checking retirement', async () => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', undefined);
+    mocks.viewer.mockResolvedValue(anon);
+    const res = await createOrderRoute(
+      new NextRequest(`${ORIGIN}/api/billing/toss/orders`, {
+        method: 'POST',
+        headers: { host: 'twings.app', origin: ORIGIN },
+        body: new FormData(),
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(await res.json()).toEqual({ ok: false, code: 'sign_in_required' });
+  });
+
+  it('returns 410 single_purchase_retired for signed-in callers unless TWINGS_SINGLE_PURCHASE=on', async () => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', undefined);
+    const form = new FormData();
+    form.set('template', input.templateSlug);
+    form.set('aspect', input.aspect);
+    form.set('locale', input.locale);
+    form.set('photo', new File([Buffer.from(input.photo.bytes)], 'face.jpg', { type: input.photo.mime }));
+    const res = await createOrderRoute(
+      new NextRequest(`${ORIGIN}/api/billing/toss/orders`, {
+        method: 'POST',
+        headers: { host: 'twings.app', origin: ORIGIN },
+        body: form,
+      }),
+    );
+    expect(res.status).toBe(410);
+    expect(await res.json()).toEqual({ ok: false, code: 'single_purchase_retired' });
   });
 });

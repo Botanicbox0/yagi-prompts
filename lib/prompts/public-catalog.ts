@@ -68,6 +68,7 @@ async function readPromptCatalog(): Promise<PromptCatalog> {
 /** 2026-11-25 (`v17-template-look`): `PromptCard.look` (docs/PERSONAL-STUDIO.md §3.4.10), only while `TWINGS_TEMPLATE_LOOK=on` (part of the key). */
 /** 2026-11-25 (`v18-edits-closed`): `PromptCard.editsClosed`, a template whose text leaves no room for a buyer's edits (lib/prompts/prompt-length.ts). */
 /** 2026-11-28 (`v19-catalog-listed`): `prompt_items.catalog_listed` (0208) omits unlisted blog-make formats from the public storefront catalog (`./cache-version.ts`). */
+/** 2026-12-08 (`v20-subscription-credits`): `PromptCard.subscriptionCredits`, the member's credits quoted with the recipe and fixed reference video (lib/twings/subscription-credits.ts). */
 
 /** The cache key: every input that changes the projection's shape, so a flag flip never serves the other shape. */
 export function promptCatalogCacheKey(): string[] {

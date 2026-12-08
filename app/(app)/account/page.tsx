@@ -34,6 +34,8 @@ import { CREATOR_WORKSPACE_PATH, creatorProgramOpen } from '@/lib/creator-platfo
 import { SubscriptionStatus } from '@/components/billing/subscription-status';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { billingConfigFromEnv } from '@/lib/creator-subscriptions/gateway';
+import { resolveLedgerEnvironment } from '@/lib/mobile/iap/apple-subscriptions';
+import { requestStorePlatform } from '@/lib/mobile/store-platform-server';
 import { getSubscriptionSummary } from '@/lib/creator-subscriptions/service';
 import type { SubscriptionSummary } from '@/lib/creator-subscriptions/types';
 import { NotifyChoice } from '@/components/notify/notify-choice';
@@ -106,6 +108,8 @@ export default async function AccountPage({
   const params = (await searchParams) ?? {};
 
   let viewer = null as Awaited<ReturnType<typeof getViewer>> | null;
+  // A store binary must not receive a link into the web pricing/card checkout on initial SSR either.
+  const storePlatform = await requestStorePlatform();
   let preferences: NotificationPreferences = PREFERENCES_OFF;
   let renders: RenderView[] = [];
   let profile: CreatorProfile | null = null;
@@ -124,7 +128,8 @@ export default async function AccountPage({
       const sql = await getSqlRunner();
       if (sql !== null) {
         const userId = viewer.userId;
-        const subEnv = billingConfigFromEnv()?.kind === 'test' && subscriptionQaAllowed(viewer) ? 'test' : 'live';
+        // A QA viewer whose only active plan is a Sandbox store purchase sees that one (the `test` ledger).
+        const subEnv = await resolveLedgerEnvironment(viewer, sql, billingConfigFromEnv()?.kind === 'test' && subscriptionQaAllowed(viewer) ? 'test' : 'live');
         const [prefs, works, creator, monthly, face, deletion] = await Promise.allSettled([
           loadPreferences(sql, userId), listMyRenders(sql, userId, 3), loadCreatorProfile(sql, userId),
           getSubscriptionSummary(sql, userId, { environment: subEnv }), selfieLibrary(sql, userId, selfieLimit()),
@@ -224,7 +229,7 @@ export default async function AccountPage({
             </div>
           </section>
         )}
-        {viewer?.userId && <SubscriptionStatus initial={subscription} copy={dict.creatorSubscription} locale={locale} unavailable={!subscriptionLoaded} />}
+        {viewer?.userId && <SubscriptionStatus initial={subscription} copy={dict.creatorSubscription} locale={locale} unavailable={!subscriptionLoaded} storePlatform={storePlatform} />}
         <div className="mt-8 max-w-detail">
           <dl>
             <Row term={copy.languageHeading}>

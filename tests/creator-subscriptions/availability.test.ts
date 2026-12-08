@@ -17,9 +17,16 @@ describe('one creator subscription launch decision', () => {
     expect(workerHeartbeatFresh(new Date(now-3599999),now)).toBe(true);
     for(const date of [undefined,'invalid',new Date(now+1),new Date(now-3600000)]) expect(workerHeartbeatFresh(date,now)).toBe(false);
   });
-  it('opens only verified live creator and premium plans', () => {
-    expect(evaluateSubscriptionAvailability(ready()).status).toBe('open');
-    expect(evaluateSubscriptionAvailability(ready()).plans.premium.status).toBe('open');
+  it('opens all four verified live plans (starter, creator, pro, ultra)', () => {
+    const res = evaluateSubscriptionAvailability(ready());
+    expect(res.status).toBe('open');
+    expect(res.plans).toEqual({
+      starter: { status: 'open' },
+      creator: { status: 'open' },
+      pro: { status: 'open' },
+      ultra: { status: 'open' },
+    });
+    expect(res.editing).toBe('open');
   });
   it.each(SUBSCRIPTION_REQUIRED_STEPS)('missing %s evidence closes enrollment', (step) => {
     const input = ready(); input.evidence = input.evidence.filter(e => e.step !== step);
@@ -32,10 +39,14 @@ describe('one creator subscription launch decision', () => {
   it('explicit pause blocks new enrollment without erasing existing ledgers', () => {
     expect(evaluateSubscriptionAvailability({ ...ready(), requested: 'paused' }).status).toBe('paused');
   });
-  it('missing editing access closes only Premium', () => {
+  it('missing editing access closes only editing while keeping all four credit plans open', () => {
     const value = evaluateSubscriptionAvailability({ ...ready(), premiumReady: false });
-    expect(value.plans.creator.status).toBe('open');
-    expect(value.plans.premium.status).toBe('preparing');
+    expect(value.plans).toEqual({
+      starter: { status: 'open' },
+      creator: { status: 'open' },
+      pro: { status: 'open' },
+      ultra: { status: 'open' },
+    });
     expect(value.editing).toBe('preparing');
   });
   it('version mismatch and claimed failed proofs cannot open enrollment', () => {

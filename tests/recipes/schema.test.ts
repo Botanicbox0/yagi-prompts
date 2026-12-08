@@ -5,6 +5,7 @@ import {
   personInputs, primaryStep, promptTokens, recipeAssets, recipeMedium, recipeNeedsIdentity, type Recipe, type RecipeIssueCode,
 } from '@/lib/recipes/schema';
 import { isRoyalty, quoteRecipe, ROYALTY_DEFAULT_KRW } from '@/lib/recipes/pricing';
+import { IMAGE_MARGIN } from '@/lib/twings/template-price';
 import { DEFAULT_PROMPT_CHARS } from '@/lib/engines/prompt-limits';
 
 /** docs/PLATFORM-2.0.md §7.3 — the recipe rules, as accepted and refused examples. */
@@ -183,7 +184,7 @@ describe('maker price (§19.2, founder 2026-11-02)', () => {
     const three = quoteRecipe((parseRecipe(carousel(3)) as { ok: true; recipe: Recipe }).recipe, 0);
     expect(three.medium).toBe('image');
     expect(three.floorKrw).toBe(three.proposedKrw);
-    expect(three.baseCredits * 10).toBeGreaterThanOrEqual(three.providerKrw * 1.12);
+    expect(three.baseCredits * 10).toBeGreaterThanOrEqual(three.providerKrw / (1 - IMAGE_MARGIN.target));
     expect(three.proposedCents).toBe(Math.ceil(three.proposedKrw / 1400 * 100));
   });
 });

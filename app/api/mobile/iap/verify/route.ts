@@ -90,9 +90,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   const transactionId = typeof body.transactionId === 'string' ? body.transactionId : '';
   const purchaseToken = typeof body.purchaseToken === 'string' ? body.purchaseToken : null;
   const signedPayload = typeof body.signedPayload === 'string' ? body.signedPayload : null;
+  // The production deployment decides its own environment: a request cannot name `sandbox` to reach a
+  // development verifier there.
   const rawEnv = body.environment;
   const environment =
-    rawEnv === 'sandbox' || rawEnv === 'local' ? rawEnv : 'production';
+    process.env.VERCEL_ENV === 'production'
+      ? 'production'
+      : rawEnv === 'sandbox' || rawEnv === 'local' ? rawEnv : 'production';
 
   const outcome = await verifyAndCreditStorePurchase(sql, {
     userId: viewer.userId,

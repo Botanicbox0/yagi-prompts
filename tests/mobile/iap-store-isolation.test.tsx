@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,6 +112,7 @@ describe('Mobile store isolation, native IAP ledger & Apple auth gating', () => 
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     if (prevPublic === undefined) delete process.env.RENDER_PIPELINE_PUBLIC;
     else process.env.RENDER_PIPELINE_PUBLIC = prevPublic;
     if (prevSecret === undefined) delete process.env.STORE_IAP_SANDBOX_SECRET;
@@ -271,6 +273,21 @@ describe('Mobile store isolation, native IAP ledger & Apple auth gating', () => 
     expect(needed).toBeGreaterThanOrEqual(10);
 
     const requestId = randomUUID();
+    const retired = await createStoreIapRenderJob(
+      { sql: h.sql, store, mode: 'virtual', pipelineMode: 'on' },
+      member,
+      {
+        storePlatform: 'ios-store',
+        requestId,
+        templateSlug: tpl.slug,
+        aspect: tpl.aspect_default,
+        photo: { bytes: new Uint8Array([1, 2, 3, 4]), mime: 'image/png' },
+        locale: 'ko',
+      },
+    );
+    expect(retired).toEqual({ ok: false, code: 'not_open' });
+
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
     const closed = await createStoreIapRenderJob(
       { sql: h.sql, store, mode: 'virtual', pipelineMode: 'off' },
       member,
@@ -376,19 +393,49 @@ describe('Mobile store isolation, native IAP ledger & Apple auth gating', () => 
     expect(webHtml).not.toContain(STORE_IAP_PACKS[0]!.productId);
     expect(webHtml).toContain(studioLabels.payNote);
 
-    const iosHtml = renderToStaticMarkup(
+    // The credit sheet belongs to single orders. With single purchases retired (the default) a store shell
+    // shows no sheet and no pack, whatever the template costs.
+    const nativeLabels: StudioLabels = {
+      ...studioLabels,
+      nativeCredits: { badge: en.studio.nativeCreditsBadge, needed: en.studio.nativeCreditsNeeded, body: en.studio.nativeCreditsBody },
+    };
+    const ios = (snapshot: typeof access & { singlePurchaseOpen?: boolean }, labels: StudioLabels = nativeLabels) => renderToStaticMarkup(
       <TwingsStudio
         styles={studioStyles}
-        labels={studioLabels}
+        labels={labels}
         initialStyleId="seoul-90s"
         live={studioLive}
-        initialAccess={access}
+        initialAccess={snapshot}
         storePlatform="ios-store"
       />,
     );
+    const retiredHtml = ios(access);
+    expect(retiredHtml).not.toContain('data-native-iap-sheet');
+    expect(retiredHtml).not.toContain('twings.credits.1000');
+    expect(retiredHtml).not.toContain(studioLabels.payNote);
+
+    // While single orders are on sale, the sheet shows — only in a store shell, and in the dictionary's words.
+    const iosHtml = ios({ ...access, singlePurchaseOpen: true });
     expect(iosHtml).toContain('data-native-iap-sheet="ios-store"');
     expect(iosHtml).toContain('twings.credits.1000');
+    expect(iosHtml).toContain(en.studio.nativeCreditsBadge);
+    expect(iosHtml).toContain(en.studio.nativeCreditsBody);
     expect(iosHtml).not.toContain(studioLabels.payNote);
+    // No store or payment-tool name is written on the screen, in either shell.
+    const androidHtml = renderToStaticMarkup(
+      <TwingsStudio styles={studioStyles} labels={nativeLabels} initialStyleId="seoul-90s" live={studioLive} initialAccess={{ ...access, singlePurchaseOpen: true }} storePlatform="android-store" />,
+    );
+    expect(androidHtml).toContain('data-native-iap-sheet="android-store"');
+    for (const html of [iosHtml, androidHtml]) expect(html).not.toMatch(/In-App Purchase|Google Play Billing|StoreKit|인앱결제/);
+    // Without the dictionary's words there is no sheet: nothing about it is hardcoded in the component.
+    expect(ios({ ...access, singlePurchaseOpen: true }, studioLabels)).not.toContain('data-native-iap-sheet');
+    // The web never shows it, on sale or not.
+    expect(renderToStaticMarkup(
+      <TwingsStudio styles={studioStyles} labels={nativeLabels} initialStyleId="seoul-90s" live={studioLive} initialAccess={{ ...access, singlePurchaseOpen: true }} />,
+    )).not.toContain('data-native-iap-sheet');
+    const source = readFileSync('components/twings/studio.tsx', 'utf8');
+    expect(source).not.toMatch(/\*\s*1400|\/\s*1400/);
+    expect(source).not.toContain('App Store In-App Purchase');
   });
 
   it('enables Apple Sign In on iOS store shell, extends WebView helper, exposes 4th maker tab, and ships Apple nav allowlist', () => {

@@ -8,12 +8,14 @@ import {
 import { confirmTossOrder, loadOwnTossOrder } from '@/lib/billing/toss-service';
 import type { FakeTossGateway } from '@/lib/billing/toss-fake';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
+import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 export async function POST(request: Request) {
   const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: TOSS_HEADERS });
+  if (storeCheckoutRefused(request)) return json({ ok: false, code: STORE_CHECKOUT_UNAVAILABLE }, 403);
   if (!isSameOrigin(request)) return json({ ok: false }, 403);
   const viewer = await getViewer();
   if (!viewer.userId) return json({ ok: false, code: 'sign_in_required' }, 401);

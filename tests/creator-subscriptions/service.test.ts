@@ -20,9 +20,12 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
   beforeAll(async () => {
     db = new PGlite();
     await db.exec(`create table profiles(id uuid primary key); insert into profiles values('${userId}');
+      create table render_jobs(id uuid primary key, resolution text);
+      create table billing_payments(id uuid primary key, resolution text);
       create role anon; create role authenticated; create role service_role bypassrls;`);
-    await db.exec(readFileSync('supabase/migrations/0042_core_creator_subscriptions.sql','utf8'));
-    await db.exec(readFileSync('supabase/migrations/0127_glue_creator_subscriptions.sql','utf8'));
+    for (const file of ['0042_core_creator_subscriptions.sql','0127_glue_creator_subscriptions.sql','0043_core_premium_edits.sql','0128_glue_premium_edits.sql','0226_core_creator_subscriptions_4tier.sql','0227_core_subscription_upgrade_store_iap.sql','0228_glue_subscription_upgrade_store_iap.sql']) {
+      await db.exec(readFileSync(`supabase/migrations/${file}`,'utf8'));
+    }
     const wrap = (target: { query: PGlite['query'] }): SqlRunner => ({
       query: async <T>(text: string, params?: unknown[]) => ({ rows: (await target.query<T>(text, params)).rows }),
       transaction: async fn => fn(wrap(target)),
@@ -30,7 +33,7 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
     sql = { ...wrap(db), transaction: fn => db.transaction(tx => fn(wrap(tx as unknown as PGlite))) };
   });
   beforeEach(async () => {
-    await db.exec('truncate creator_subscription_key_cleanup,creator_subscription_usage,creator_subscription_periods,creator_subscriptions');
+    await db.exec('truncate creator_subscription_plan_changes,store_subscription_transactions,creator_subscription_key_cleanup,creator_subscription_usage,creator_subscription_periods,creator_subscriptions');
     now = new Date('2028-01-31T00:30:00+09:00');
     payments = new Map();
     gateway = {
@@ -50,11 +53,11 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
     deps = { sql,gateway,cipher:createBillingKeyCipher(Buffer.alloc(32,1).toString('base64')),environment:'test',consentVersion,premiumEditLimit:30,now:()=>now };
   });
   afterAll(async () => { await db.close(); });
-  async function begin(planId: 'creator' | 'premium' = 'creator') {
-    const r = await beginSubscription(deps, viewer, {planId,locale:'ko',consentVersion});
+  async function begin(planId: 'starter' | 'creator' | 'pro' | 'ultra' = 'creator') {
+    const r = await beginSubscription(deps, viewer, {planId,locale:'ko',consentVersion,starterImageOnlyAck:planId==='starter'});
     if (!r.ok) throw new Error(r.code); return r;
   }
-  async function activate(planId: 'creator' | 'premium' = 'creator') {
+  async function activate(planId: 'starter' | 'creator' | 'pro' | 'ultra' = 'creator') {
     const r = await begin(planId);
     expect((await completeSubscription(deps,viewer,{subscriptionId:r.subscriptionId,customerKey:r.customerKey,authKey:'authorized-test'})).ok).toBe(true);
     return r;
@@ -62,31 +65,37 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
   const summary = () => getSubscriptionSummary(sql,userId,{environment:'test',now});
   const reserve = (renderRef: string, units = 100) => reserveSubscriptionUsage(sql,{userId,renderRef,units,environment:'test',now});
 
-  it('rejects new Premium contracts without a valid funded editing limit', async () => {
-    for (const premiumEditLimit of [undefined,null,0,29,30.5,1001,NaN]) {
-      expect(await beginSubscription({...deps,premiumEditLimit},viewer,{planId:'premium',locale:'ko',consentVersion}))
-        .toEqual({ok:false,code:'unavailable'});
-    }
-    expect((await sql.query('select id from creator_subscriptions')).rows).toHaveLength(0);
-    expect(gateway.issue).not.toHaveBeenCalled();
+  it('allows Pro and Ultra enrollment without a configured editing limit (null) while storing funded limits when present', async () => {
+    const rNull = await beginSubscription({...deps,premiumEditLimit:null},viewer,{planId:'ultra',locale:'ko',consentVersion});
+    expect(rNull.ok).toBe(true);
+    if (!rNull.ok) return;
+    expect((await sql.query('select plan_id,amount_krw,monthly_units,premium_edit_limit from creator_subscriptions where id=$1',[rNull.subscriptionId])).rows[0])
+      .toEqual({plan_id:'ultra',amount_krw:99000,monthly_units:8700,premium_edit_limit:null});
+    await cancelSubscription(deps,viewer,rNull.subscriptionId);
+
+    const starter = await beginSubscription(deps,viewer,{planId:'starter',locale:'ko',consentVersion,starterImageOnlyAck:true});
+    expect(starter.ok).toBe(true);
+    if (!starter.ok) return;
+    expect((await sql.query('select plan_id,amount_krw,monthly_units,premium_edit_limit from creator_subscriptions where id=$1',[starter.subscriptionId])).rows[0])
+      .toEqual({plan_id:'starter',amount_krw:4900,monthly_units:430,premium_edit_limit:null});
   });
-  it('keeps accepted Premium price, allowance and editing limit through config changes and renewal', async () => {
+  it('keeps accepted Pro price, allowance and editing limit through config changes and renewal', async () => {
     deps.premiumEditLimit=50;
-    const r=await begin('premium');
+    const r=await begin('pro');
     deps.premiumEditLimit=null;
-    expect((await begin('premium')).subscriptionId).toBe(r.subscriptionId);
+    expect((await begin('pro')).subscriptionId).toBe(r.subscriptionId);
     expect(await completeSubscription(deps,viewer,{subscriptionId:r.subscriptionId,customerKey:r.customerKey,authKey:'authorized-test'}))
       .toMatchObject({ok:true});
     deps.premiumEditLimit=30;
     now=new Date('2028-02-29T00:31:00+09:00');
     await processSubscriptionRenewals(deps,{limit:2,now});
     expect((await sql.query('select amount_krw,monthly_units,premium_edit_limit from creator_subscriptions')).rows)
-      .toEqual([{amount_krw:49000,monthly_units:1200,premium_edit_limit:50}]);
+      .toEqual([{amount_krw:49000,monthly_units:4300,premium_edit_limit:50}]);
     expect((await sql.query('select amount_krw,monthly_units from creator_subscription_periods order by period_index')).rows)
-      .toEqual([{amount_krw:49000,monthly_units:1200},{amount_krw:49000,monthly_units:1200}]);
+      .toEqual([{amount_krw:49000,monthly_units:4300},{amount_krw:49000,monthly_units:4300}]);
     expect(gateway.charge).toHaveBeenCalledTimes(2);
   });
-  it('never grants editing requests to Creator from a global Premium setting', async () => {
+  it('never grants editing requests to Creator or Starter from a global editing setting', async () => {
     await activate('creator');
     expect((await sql.query('select premium_edit_limit from creator_subscriptions')).rows[0]).toEqual({premium_edit_limit:null});
   });
@@ -219,20 +228,20 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
   it('cancellation atomically fails an unstarted pending renewal while preserving this paid month', async () => {
     const r=await activate();
     await sql.query(`insert into creator_subscription_periods(id,subscription_id,period_index,environment,starts_at,ends_at,amount_krw,monthly_units)
-      values($1,$2,1,'test','2028-02-28T15:30:00Z','2028-03-30T15:30:00Z',24900,604)`,[randomUUID(),r.subscriptionId]);
+      values($1,$2,1,'test','2028-02-28T15:30:00Z','2028-03-30T15:30:00Z',24900,2180)`,[randomUUID(),r.subscriptionId]);
     await cancelSubscription(deps,viewer,r.subscriptionId);
     expect((await sql.query('select status,failure_code from creator_subscription_periods where period_index=1')).rows[0]).toEqual({status:'failed',failure_code:'canceled_before_charge'});
     expect((await summary())?.hasAccess).toBe(true);
     now=new Date('2028-02-28T15:30:00Z');await processSubscriptionRenewals(deps,{limit:2,now});
     expect(gateway.charge).toHaveBeenCalledTimes(1);
   });
-  it('renews only once per original-anchor month and never rolls remaining units forward', async () => {
-    await activate(); await reserve(randomUUID(),600);
+  it('renews only once per original-anchor month and never rolls remaining credits forward', async () => {
+    await activate(); await reserve(randomUUID(),2170);
     now = new Date('2028-02-28T15:30:00.000Z');
     await processSubscriptionRenewals(deps,{limit:10,now});
     await processSubscriptionRenewals(deps,{limit:10,now});
     expect(gateway.charge).toHaveBeenCalledTimes(2);
-    expect(await summary()).toMatchObject({remainingPercent:100,periodEnd:'2028-03-30T15:30:00.000Z'});
+    expect(await summary()).toMatchObject({remainingPercent:100,remainingCredits:2180,monthlyCredits:2180,periodEnd:'2028-03-30T15:30:00.000Z'});
   });
   it('reconciles an approved-but-timed-out charge without charging again', async () => {
     const original = gateway.charge;
@@ -346,12 +355,12 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
   });
   it('prevents overspend, duplicate reservation and double release', async () => {
     await activate(); const ref = randomUUID();
-    expect(await reserve(ref,600)).toMatchObject({ok:true,remainingUnits:4});
-    expect(await reserve(ref,600)).toMatchObject({ok:true,alreadyReserved:true,remainingUnits:4});
-    expect(await reserve(randomUUID(),5)).toMatchObject({ok:false,code:'insufficient_allowance'});
+    expect(await reserve(ref,2170)).toMatchObject({ok:true,remainingUnits:10});
+    expect(await reserve(ref,2170)).toMatchObject({ok:true,alreadyReserved:true,remainingUnits:10});
+    expect(await reserve(randomUUID(),15)).toMatchObject({ok:false,code:'insufficient_allowance'});
     await settleSubscriptionUsage(sql,ref,'failed');await settleSubscriptionUsage(sql,ref,'failed');
     expect((await summary())?.remainingPercent).toBe(100);
-    expect(await reserve(ref,600)).toMatchObject({ok:false,code:'reservation_released'});
+    expect(await reserve(ref,2170)).toMatchObject({ok:false,code:'reservation_released'});
   });
   it('settled consumption cannot be undone by a later duplicate failure', async () => {
     await activate(); const ref=randomUUID();await reserve(ref,100);
@@ -360,9 +369,9 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
   });
   it('serializes concurrent reservations so their total cannot exceed the allowance', async () => {
     await activate();
-    const result=await Promise.all([reserve(randomUUID(),400),reserve(randomUUID(),400)]);
+    const result=await Promise.all([reserve(randomUUID(),1500),reserve(randomUUID(),1500)]);
     expect(result.filter(r=>r.ok)).toHaveLength(1);
-    expect((await sql.query<{reserved_units:number}>('select reserved_units from creator_subscription_periods')).rows[0]!.reserved_units).toBe(400);
+    expect((await sql.query<{reserved_units:number}>('select reserved_units from creator_subscription_periods')).rows[0]!.reserved_units).toBe(1500);
   });
   it('refund and a simultaneous new reservation have exactly one winner', async () => {
     const r=await activate();
@@ -413,8 +422,14 @@ describe('subscription payment and allowance invariants on real Postgres', () =>
     now=new Date(now.getTime()+181_000);await processSubscriptionRenewals(deps,{limit:10,now});
     expect(gateway.cancel).toHaveBeenCalledTimes(1);expect((await summary())?.status).toBe('refunded');
   });
-  it('checks Premium eligibility from a paid row and rejects quote-only access', async () => {
-    expect(await reserve(randomUUID())).toMatchObject({ok:false});await activate();
+  it('checks Starter video restriction and editing eligibility from a paid row', async () => {
+    expect(await reserve(randomUUID())).toMatchObject({ok:false});
+    const st = await activate('starter');
+    expect(await reserveSubscriptionUsage(sql,{userId,renderRef:randomUUID(),units:154,environment:'test',now,requiresVideo:true})).toMatchObject({ok:false,code:'video_plan_required'});
+    expect(await reserveSubscriptionUsage(sql,{userId,renderRef:randomUUID(),units:8,environment:'test',now,requiresVideo:false})).toMatchObject({ok:true});
+    await cancelSubscription(deps,viewer,st.subscriptionId);
+    await sql.query("update creator_subscriptions set status='ended'");
+    await activate('creator');
     expect(await reserveSubscriptionUsage(sql,{userId,renderRef:randomUUID(),units:10,environment:'test',now,premium:true})).toMatchObject({ok:false,code:'premium_required'});
   });
   it('probes RLS and browser privilege protection; no client can read billing ciphertext', async () => {

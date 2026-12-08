@@ -19,7 +19,7 @@ const film = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/flags', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/flags')>()), templateLookOpen: () => state.look }));
 vi.mock('@/lib/creator-subscriptions/cached-availability', () => ({
-  cachedSubscriptionAvailability: async () => ({ status: 'preparing', version: 'verified', plans: { creator: { status: 'preparing' }, premium: { status: 'preparing' } }, editing: 'preparing', premiumEditRequestsPerPeriod: null }),
+  cachedSubscriptionAvailability: async () => ({ status: 'preparing', version: 'verified', plans: { starter: { status: 'preparing' }, creator: { status: 'preparing' }, pro: { status: 'preparing' }, ultra: { status: 'preparing' } }, editing: 'preparing', premiumEditRequestsPerPeriod: null }),
 }));
 vi.mock('@/lib/prompts/public-catalog', () => ({ getPromptCatalog: async () => ({ video: [film], image: [], makers: [] }) }));
 vi.mock('@/lib/campaigns/public-catalog', () => ({ getCampaignCatalog: async () => ({ campaigns: [] }) }));

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
 /**
  * `POST /api/billing/checkout` — RETIRED (audit P1-4).
@@ -20,6 +21,10 @@ const HEADERS: Record<string, string> = {
   'X-Robots-Tag': 'noindex, nofollow',
 };
 
-export async function POST(): Promise<NextResponse> {
+export async function POST(request?: Request): Promise<NextResponse> {
+  // A store binary gets the same answer every web checkout gives it (lib/mobile/store-bridge.ts).
+  if (request && storeCheckoutRefused(request)) {
+    return NextResponse.json({ ok: false, code: STORE_CHECKOUT_UNAVAILABLE }, { status: 403, headers: HEADERS });
+  }
   return NextResponse.json({ error: 'subscription_retired' }, { status: 410, headers: HEADERS });
 }

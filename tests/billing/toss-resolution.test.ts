@@ -37,12 +37,14 @@ describe('creator resolution through checkout, order, job and provider', () => {
   let gateway: ReturnType<typeof createFakeTossGateway>;
   beforeEach(async () => {
     gate.open = true;
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
     h = await promptHarness();
     gateway = createFakeTossGateway();
     // The fixture's base won price is the suggestion (0); checkout charges only a row's own price.
     await h.sql.query('update prompt_items set price_krw = 5900 where slug = $1', [FILM]);
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await h.close();
   });
   const deps = () => ({ sql: h.sql, store: createLocalRenderStore(h.root), gateway, createRender: createRenderJob });

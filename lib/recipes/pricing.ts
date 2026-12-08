@@ -2,12 +2,13 @@ import { estimateImageUsd, isImageEngine, isVideoEngine } from '@/lib/images/eng
 import { quoteVideo, videoModelForEngine } from '@/lib/video/models';
 import { COST_ASSUMPTIONS } from '@/lib/twings/cost-model';
 import { baseCredits, baseKrw, isRaise, RAISE_MAX_KRW, RAISE_STEP_KRW, type PriceMedium } from '@/lib/twings/template-price';
-import { recipeAtResolution, recipeResolutions, type FilmResolution } from './resolution';
+import { sliceCarouselRecipe } from '@/lib/twings/selective-frames';
+import { outputFilmNotAt, recipeAtExecutionResolution, recipeResolutions, type FilmResolution } from './resolution';
 import type { Recipe } from './schema';
 
 /**
  * The price of a maker template (docs/PLATFORM-2.0.md §19.2, founder decision 2026-11-02): the base
- * price of everything the recipe renders (lib/twings/template-price.ts — images at cost × 1.12, films
+ * price of everything the recipe renders (lib/twings/template-price.ts — images at a 7% margin, films
  * at a 6% margin) plus the creative's raise R. The base is the floor: a creative may only go up.
  * Settlement is untouched — marginSplit gives 80% of the whole margin to the creative.
  *
@@ -85,9 +86,20 @@ export function stepCosts(recipe: Recipe): StepCost[] {
 /**
  * `resolution` is the one the buyer orders (lib/recipes/resolution.ts): the film is rendered at it,
  * so it is priced at it. Left out, the recipe is priced as written — what a test render costs.
+ *
+ * The recipe is sized by the SAME function the render pass uses (`recipeAtExecutionResolution`), which
+ * also knows the 480p draft. That function leaves a recipe untouched when its engine cannot render the
+ * resolution, so a named resolution is checked afterwards: a film still at another resolution means
+ * the price would be for something else than what was asked, and the quote refuses (`unquotable_step`)
+ * rather than fall back in silence.
  */
-export function quoteRecipe(recipe: Recipe, royaltyKrw: number, resolution?: FilmResolution | null): RecipeQuote {
-  const steps = stepCosts(recipeAtResolution(recipe, resolution));
+export function quoteRecipe(recipe: Recipe, royaltyKrw: number, resolution?: FilmResolution | '480p' | null): RecipeQuote {
+  const sized = recipeAtExecutionResolution(recipe, resolution);
+  if (resolution != null) {
+    const mismatch = outputFilmNotAt(sized, resolution);
+    if (mismatch) throw new RecipePricingError('unquotable_step', mismatch.id, mismatch.engine);
+  }
+  const steps = stepCosts(sized);
   const providerUsd = Math.round(steps.reduce((sum, step) => sum + step.providerUsd, 0) * 10000) / 10000;
   const medium: PriceMedium = recipe.steps.some((step) => step.kind === 'video') ? 'video' : 'image';
   const floorKrw = baseKrw({ medium, providerUsd });
@@ -143,74 +155,11 @@ export function centsForKrw(krw: number): number {
 }
 
 /**
- * Slices a multi-frame carousel Recipe v2 (`output: { frames: [...] }`) down to the subset of
- * 0-based frame indices chosen by the user (e.g., picking 2 or 3 shots out of a 5-shot series).
- * Preserves any prerequisite intermediate steps referenced by the selected frames and keeps the
- * resulting recipe valid under `parseRecipe(sliced, { studio: true })`.
- */
-export function sliceImageSetRecipe(
-  recipe: Recipe,
-  selectedFrameIndices: readonly number[]
-): Recipe {
-  if (!('frames' in recipe.output)) {
-    return recipe;
-  }
-
-  const allFrames = recipe.output.frames;
-  const totalFrames = allFrames.length;
-  const normalizedIndices = Array.from(
-    new Set(
-      selectedFrameIndices
-        .map((i) => Math.floor(i))
-        .filter((i) => i >= 0 && i < totalFrames)
-    )
-  ).sort((a, b) => a - b);
-
-  const activeIndices = normalizedIndices.length > 0 ? normalizedIndices : [0];
-  if (activeIndices.length === totalFrames) {
-    return recipe;
-  }
-
-  const chosenFrameStepIds = activeIndices.map((idx) => allFrames[idx]!);
-  const neededStepIds = new Set<string>(chosenFrameStepIds);
-
-  // Walk backwards through steps so any prerequisite image step read by a chosen frame is retained.
-  for (let i = recipe.steps.length - 1; i >= 0; i -= 1) {
-    const step = recipe.steps[i]!;
-    if (neededStepIds.has(step.id)) {
-      for (const inputName of step.inputs) {
-        if (!recipe.slots[inputName]) {
-          neededStepIds.add(inputName);
-        }
-      }
-    }
-  }
-
-  const slicedSteps = recipe.steps.filter((step) => neededStepIds.has(step.id));
-  const usedSlots = new Set<string>();
-  for (const step of slicedSteps) {
-    for (const inputName of step.inputs) {
-      if (recipe.slots[inputName]) {
-        usedSlots.add(inputName);
-      }
-    }
-  }
-
-  const slicedSlots = Object.fromEntries(
-    Object.entries(recipe.slots).filter(([slotName]) => usedSlots.has(slotName))
-  );
-
-  return {
-    ...recipe,
-    slots: slicedSlots,
-    steps: slicedSteps,
-    output: { frames: chosenFrameStepIds },
-  };
-}
-
-/**
  * Quotes a multi-shot image recipe when the user selects only a subset of frames (`selectedFrameIndices`).
  * Prorates any maker raise (`royaltyKrw`) proportionally to the number of selected frames.
+ *
+ * The subset is cut by `sliceCarouselRecipe` (lib/twings/selective-frames.ts) — the one slicer the render
+ * pass runs — so the steps priced here are exactly the steps that run (tests/recipes/slice-parity.test.ts).
  */
 export function quoteSelectiveRecipe(
   recipe: Recipe,
@@ -250,7 +199,7 @@ export function quoteSelectiveRecipe(
     };
   }
 
-  const sliced = sliceImageSetRecipe(recipe, activeIndices);
+  const sliced = sliceCarouselRecipe(recipe, activeIndices);
   const proratedRoyalty =
     Math.round(((royaltyKrw * selectedCount) / totalFrames) / ROYALTY_STEP_KRW) *
     ROYALTY_STEP_KRW;

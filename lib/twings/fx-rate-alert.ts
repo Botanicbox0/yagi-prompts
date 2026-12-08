@@ -3,7 +3,8 @@ import type { EmailMessage, Mailer, SendOutcome } from '@/lib/notify/mailer';
 import { getMailer } from '@/lib/notify/service';
 import { adminUrl } from '@/lib/seo/site-url';
 import { COST_ASSUMPTIONS } from './cost-model';
-import { FOUNDER_CREDIT_PLANS, NET_SHARE, quoteVideoResolutionTiers } from './template-price';
+import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
+import { NET_SHARE, STORE_FEE_RATE_SMALL_BUSINESS, quoteVideoResolutionTiers } from './template-price';
 
 /**
  * USD/KRW Exchange Rate Threshold Guard & Founder Email Alert (Founder Decision, 2026-11-05):
@@ -11,10 +12,11 @@ import { FOUNDER_CREDIT_PLANS, NET_SHARE, quoteVideoResolutionTiers } from './te
  * - All TWINGS Korean template floors (`COST_ASSUMPTIONS.krwPerUsd = 1400`) and Korean subscription
  *   credit allocations (`1 cr = 10 KRW net`) are calibrated at `1 USD = 1,400 KRW`.
  * - As long as USD/KRW stays `<= 1,400 KRW`, Korean card single-purchases and subscriptions preserve
- *   or exceed their target margins (`6%` on video, `12%` markup on images).
+ *   or exceed their target margins (`6%` on video, `7%` on images).
  * - Whenever the live USD/KRW rate crosses ABOVE `1,400 KRW`, we send a one-per-day email alert
  *   to the founder (`FOUNDER_ALERT_EMAIL` or `BUSINESS.email`) detailing the exact KRW API cost
- *   increase and remaining net margin across `720p` / `1080p` and Korean subscription plans.
+ *   increase and remaining net margin across `720p` / `1080p`, and the break-even rate of the
+ *   Creator plan on each sales channel (web card payment, Korean app store).
  */
 
 export const FX_ALERT_THRESHOLD_KRW_PER_USD = COST_ASSUMPTIONS.krwPerUsd; // 1400
@@ -26,18 +28,20 @@ export interface FxMarginImpactSummary {
   deltaKrwPerUsd: number;
   deltaPercent: number;
   observedDateUtc: string;
-  /** 10s Seedance 2.5 720p ($2.3079 USD, 345 cr / 4,000 KRW single card price) */
+  /** 10s Seedance 2.5 720p: its provider cost, and the single card price the tier quote gives today */
   video10s720p: {
     providerUsd: number;
+    singleCardPriceKrw: number;
     baselineCostKrw: number;
     liveCostKrw: number;
     singleCardNetRevenueKrw: number;
     liveSingleCardMarginKrw: number;
     liveSingleCardMarginPercent: number;
   };
-  /** 10s Seedance 2.5 1080p ($5.6862 USD, 847 cr / 9,700 KRW single card price) */
+  /** 10s Seedance 2.5 1080p: its provider cost, and the single card price the tier quote gives today */
   video10s1080p: {
     providerUsd: number;
+    singleCardPriceKrw: number;
     baselineCostKrw: number;
     liveCostKrw: number;
     singleCardNetRevenueKrw: number;
@@ -46,8 +50,10 @@ export interface FxMarginImpactSummary {
   };
   /** Break-even USD/KRW exchange rate where a 10s 1080p single-card purchase (9,700 KRW) hits 0원 margin */
   breakEvenKrwPerUsd1080pSingleCard: number;
-  /** Break-even USD/KRW exchange rate where Korean Creator Plan (24,900 KRW -> 18,900 KRW net after 15% store fee) hits 0원 margin if 100% spent on videos */
-  breakEvenKrwPerUsdCreatorPlanStore: number;
+  /** Break-even USD/KRW rate where the Creator plan bought on the web (card: VAT and the 3.4% fee off the web price) hits 0원 margin if every credit goes to video */
+  breakEvenKrwPerUsdCreatorPlanWeb: number;
+  /** The same for the Creator plan bought in the Korean app store (its own price, VAT off, then the store's 15% fee) */
+  breakEvenKrwPerUsdCreatorPlanAppStore: number;
 }
 
 export function evaluateFxThresholdAlert(input: {
@@ -80,11 +86,16 @@ export function evaluateFxThresholdAlert(input: {
   // Break-even USD/KRW rate where net revenue in KRW == providerUsd * rate
   const breakEvenKrwPerUsd1080pSingleCard = Math.floor(net1080Krw / q1080.providerUsd);
 
-  // On Creator plan (1,890 cr = 18,900 KRW net after 10% VAT and 15% store fee),
-  // max video spend is 5x 720p (1,725 cr -> $11.5395) + remaining 165 cr on 1x 480p (154 cr -> $1.0318) = $12.5713 USD
-  const creatorMaxVideoUsd = q720.providerUsd * 5 + tiers10s.tiers['480p'].providerUsd;
-  const creatorNetStoreKrw = FOUNDER_CREDIT_PLANS.creator.monthlyCredits * 10; // 18,900 KRW
-  const breakEvenKrwPerUsdCreatorPlanStore = Math.floor(creatorNetStoreKrw / creatorMaxVideoUsd);
+  // The Creator plan with every credit spent on video costs the same dollars whichever way it was bought;
+  // what differs is the won each channel leaves. Web: the web price after VAT and the card fee. App store:
+  // its own price, VAT off, then the store's 15% Small Business fee.
+  const creatorMaxVideoUsd = (q720.providerUsd / q720.baseCredits) * SUBSCRIPTION_PLANS.creator.monthlyUnits;
+  const creatorNetWebKrw = Math.round(SUBSCRIPTION_PLANS.creator.amountKrw * NET_SHARE);
+  const creatorNetAppStoreKrw = Math.round(
+    (SUBSCRIPTION_PLANS.creator.appStoreAmountKrw / (1 + COST_ASSUMPTIONS.vatRate)) * (1 - STORE_FEE_RATE_SMALL_BUSINESS),
+  );
+  const breakEvenKrwPerUsdCreatorPlanWeb = Math.floor(creatorNetWebKrw / creatorMaxVideoUsd);
+  const breakEvenKrwPerUsdCreatorPlanAppStore = Math.floor(creatorNetAppStoreKrw / creatorMaxVideoUsd);
 
   return {
     triggered: liveKrwPerUsd > threshold,
@@ -95,6 +106,7 @@ export function evaluateFxThresholdAlert(input: {
     observedDateUtc,
     video10s720p: {
       providerUsd: q720.providerUsd,
+      singleCardPriceKrw: q720.totalKrw,
       baselineCostKrw: base720CostKrw,
       liveCostKrw: live720CostKrw,
       singleCardNetRevenueKrw: net720Krw,
@@ -104,6 +116,7 @@ export function evaluateFxThresholdAlert(input: {
     },
     video10s1080p: {
       providerUsd: q1080.providerUsd,
+      singleCardPriceKrw: q1080.totalKrw,
       baselineCostKrw: base1080CostKrw,
       liveCostKrw: live1080CostKrw,
       singleCardNetRevenueKrw: net1080Krw,
@@ -112,7 +125,8 @@ export function evaluateFxThresholdAlert(input: {
         Math.round((live1080MarginKrw / net1080Krw) * 1000) / 10
     },
     breakEvenKrwPerUsd1080pSingleCard,
-    breakEvenKrwPerUsdCreatorPlanStore
+    breakEvenKrwPerUsdCreatorPlanWeb,
+    breakEvenKrwPerUsdCreatorPlanAppStore
   };
 }
 
@@ -148,16 +162,24 @@ export function buildFxThresholdAlertEmail(args: {
     ['설계 기준 환율', `${summary.baselineKrwPerUsd.toLocaleString('ko-KR')}원 / $1`],
     ['기준 대비 상승폭', deltaStr],
     [
-      '10초 720p 단건 마진 (4,000원)',
+      `10초 720p 단건 마진 (${summary.video10s720p.singleCardPriceKrw.toLocaleString('ko-KR')}원)`,
       `원가 ${summary.video10s720p.baselineCostKrw.toLocaleString('ko-KR')}원 → ${summary.video10s720p.liveCostKrw.toLocaleString('ko-KR')}원 (순마진 ${summary.video10s720p.liveSingleCardMarginKrw.toLocaleString('ko-KR')}원 / ${summary.video10s720p.liveSingleCardMarginPercent}%)`
     ],
     [
-      '10초 1080p 단건 마진 (9,700원)',
+      `10초 1080p 단건 마진 (${summary.video10s1080p.singleCardPriceKrw.toLocaleString('ko-KR')}원)`,
       `원가 ${summary.video10s1080p.baselineCostKrw.toLocaleString('ko-KR')}원 → ${summary.video10s1080p.liveCostKrw.toLocaleString('ko-KR')}원 (순마진 ${summary.video10s1080p.liveSingleCardMarginKrw.toLocaleString('ko-KR')}원 / ${summary.video10s1080p.liveSingleCardMarginPercent}%)`
     ],
     [
-      '손익분기 환율 (Break-even)',
-      `1080p 단건 카드결제: ${summary.breakEvenKrwPerUsd1080pSingleCard.toLocaleString('ko-KR')}원 / 앱스토어 구독(15% 수수료): ${summary.breakEvenKrwPerUsdCreatorPlanStore.toLocaleString('ko-KR')}원`
+      '손익분기 환율 · 1080p 단건 카드결제',
+      `${summary.breakEvenKrwPerUsd1080pSingleCard.toLocaleString('ko-KR')}원`
+    ],
+    [
+      '손익분기 환율 · 크리에이터 구독 (웹 카드결제)',
+      `${summary.breakEvenKrwPerUsdCreatorPlanWeb.toLocaleString('ko-KR')}원`
+    ],
+    [
+      '손익분기 환율 · 크리에이터 구독 (앱스토어, 수수료 15%)',
+      `${summary.breakEvenKrwPerUsdCreatorPlanAppStore.toLocaleString('ko-KR')}원`
     ]
   ];
 

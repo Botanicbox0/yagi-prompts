@@ -1,6 +1,7 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { constantTimeEqual } from '@/lib/renders/share';
 import { getStoreIapPack } from './catalog';
+import { assertConsumableTransaction, verifyAppleJws } from './apple-jws';
 
 export type NativeIapOs = 'ios' | 'android';
 
@@ -15,6 +16,8 @@ export interface VerifyReceiptInput {
   purchaseToken?: string | null;
   signedPayload?: string | null;
   environment: 'sandbox' | 'production' | 'local';
+  /** The signed-in member the purchase must have been made for (the store's `appAccountToken`). */
+  userId?: string;
 }
 
 export type VerifyReceiptResult =
@@ -24,13 +27,33 @@ export type VerifyReceiptResult =
 export type StoreReceiptVerifier = (input: VerifyReceiptInput) => Promise<VerifyReceiptResult>;
 
 /**
- * Default verifier fails closed unless `STORE_IAP_SANDBOX_SECRET` matches in a non-production
- * environment. Production App Store JWS / Google Play Developer API verifiers inject here.
+ * The default verifier, fail-closed:
+ *   · iOS with a signed transaction: the App Store's own signature is verified (lib/mobile/iap/apple-jws.ts)
+ *     and the payload must be THIS consumable, THIS transaction, bought for THIS member. On the production
+ *     deployment only a Production transaction counts (a Sandbox purchase costs nothing).
+ *   · `STORE_IAP_SANDBOX_SECRET`: a development stand-in for a receipt. It never works on the production
+ *     deployment (`VERCEL_ENV`), whatever environment the request names.
+ *   · Anything else (Android has no verifier yet): `iap_verifier_unconfigured`.
  */
 export const defaultStoreReceiptVerifier: StoreReceiptVerifier = async (input) => {
+  const production = process.env.VERCEL_ENV === 'production';
+  if (input.platform === 'ios' && input.signedPayload) {
+    const verified = verifyAppleJws(input.signedPayload);
+    if (!verified.ok || !input.userId) return { ok: false, code: 'invalid_receipt' };
+    const transaction = assertConsumableTransaction(verified.payload, {
+      productId: input.productId, transactionId: input.transactionId, appAccountToken: input.userId,
+    });
+    if (!transaction || (production && transaction.environment !== 'Production')) return { ok: false, code: 'invalid_receipt' };
+    return {
+      ok: true,
+      environment: transaction.environment === 'Production' ? 'production' : 'sandbox',
+      meta: { mode: 'apple_jws', storefront: transaction.storefront, signedAt: transaction.signedDate.toISOString() },
+    };
+  }
   const sandboxSecret = process.env.STORE_IAP_SANDBOX_SECRET?.trim();
   const token = input.purchaseToken?.trim() ?? '';
   if (
+    !production &&
     sandboxSecret &&
     sandboxSecret.length >= 16 &&
     input.environment !== 'production' &&
@@ -109,6 +132,7 @@ export async function verifyAndCreditStorePurchase(
     purchaseToken: input.purchaseToken,
     signedPayload: input.signedPayload,
     environment,
+    userId: input.userId,
   });
   if (!verdict.ok) return verdict;
 

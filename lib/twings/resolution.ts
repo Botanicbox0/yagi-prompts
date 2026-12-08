@@ -23,10 +23,16 @@ type Env = Record<string, string | undefined>;
 
 export const CREATOR_RESOLUTIONS = ['720p', '1080p'] as const;
 export type CreatorResolution = (typeof CREATOR_RESOLUTIONS)[number];
+export const SUBSCRIPTION_VIDEO_RESOLUTIONS = ['480p', '720p', '1080p'] as const;
+export type SubscriptionVideoResolution = (typeof SUBSCRIPTION_VIDEO_RESOLUTIONS)[number];
 export const DEFAULT_CREATOR_RESOLUTION: CreatorResolution = '720p';
 
 export function isCreatorResolution(value: unknown): value is CreatorResolution {
   return typeof value === 'string' && (CREATOR_RESOLUTIONS as readonly string[]).includes(value);
+}
+
+export function isSubscriptionVideoResolution(value: unknown): value is SubscriptionVideoResolution {
+  return typeof value === 'string' && (SUBSCRIPTION_VIDEO_RESOLUTIONS as readonly string[]).includes(value);
 }
 
 type ResolutionTemplate = Pick<PromptCard, 'medium' | 'engine' | 'runtimeSeconds'>;
@@ -49,8 +55,8 @@ export function defaultCreatorResolution(template: ResolutionTemplate): CreatorR
 }
 
 /** A stored value (NULL on legacy, image and brand rows) as the resolution the provider gets. */
-export function renderResolution(stored: string | null | undefined, template?: ResolutionTemplate): CreatorResolution {
-  if (isCreatorResolution(stored)) return stored;
+export function renderResolution(stored: string | null | undefined, template?: ResolutionTemplate): SubscriptionVideoResolution {
+  if (isSubscriptionVideoResolution(stored)) return stored;
   return template ? defaultCreatorResolution(template) : DEFAULT_CREATOR_RESOLUTION;
 }
 
@@ -85,8 +91,21 @@ export function offeredResolutions(template: ResolutionPriced, env: Env = proces
   return hd ? ['720p', '1080p'] : ['720p'];
 }
 
+/**
+ * The resolutions a subscription video template supports in order (`480p` Draft, `720p` Standard, `1080p` Master),
+ * filtered by what the underlying video engine can render while `engineOrdersOpen` holds.
+ */
+export function subscriptionResolutions(template: ResolutionTemplate, env: Env = process.env): SubscriptionVideoResolution[] {
+  if (template.medium !== 'video') return [];
+  if (!engineOrdersOpen(template, env)) return [];
+  const engine = template.engine && isVideoEngine(template.engine) ? template.engine : null;
+  const { model } = videoModelForEngine(engine, template.runtimeSeconds ?? 5);
+  const supported = videoResolutions(model);
+  return SUBSCRIPTION_VIDEO_RESOLUTIONS.filter((resolution) => supported.includes(resolution));
+}
+
 export type ResolutionChoice =
-  | { ok: true; resolution: CreatorResolution | null }
+  | { ok: true; resolution: SubscriptionVideoResolution | null }
   | { ok: false };
 
 /**
@@ -94,7 +113,11 @@ export type ResolutionChoice =
  * resolution at all (NULL); anything not offered for THIS template is refused, never downgraded —
  * silently rendering 720p for someone who chose 1080p is the one outcome worse than an error.
  */
-export function chooseResolution(template: ResolutionPriced, requested: string | null | undefined, env: Env = process.env): ResolutionChoice {
+export function chooseResolution(
+  template: ResolutionPriced,
+  requested: string | null | undefined,
+  env: Env = process.env,
+): { ok: true; resolution: CreatorResolution | null } | { ok: false } {
   const raw = (requested ?? '').trim();
   if (template.medium !== 'video') return raw === '' ? { ok: true, resolution: null } : { ok: false };
   if (raw === '') return { ok: true, resolution: defaultCreatorResolution(template) };
@@ -113,8 +136,9 @@ export function renderableResolution(template: ResolutionTemplate, requested: st
   const raw = (requested ?? '').trim();
   if (template.medium !== 'video') return raw === '' ? { ok: true, resolution: null } : { ok: false };
   if (raw === '') return { ok: true, resolution: defaultCreatorResolution(template) };
-  if (!isCreatorResolution(raw)) return { ok: false };
-  return supportedCreatorResolutions(template).includes(raw) ? { ok: true, resolution: raw } : { ok: false };
+  if (!isSubscriptionVideoResolution(raw)) return { ok: false };
+  const { model } = videoModelForEngine(template.engine && isVideoEngine(template.engine) ? template.engine : null, template.runtimeSeconds ?? 5);
+  return videoResolutions(model).includes(raw) ? { ok: true, resolution: raw } : { ok: false };
 }
 
 /**

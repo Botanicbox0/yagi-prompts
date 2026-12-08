@@ -1,4 +1,5 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import { isEditEligiblePlan, planAllowsVideo } from './plans';
 import { UUID } from './repo';
 import type { BillingEnvironment, Failure, PeriodRow, SubscriptionRow } from './types';
 
@@ -6,9 +7,9 @@ interface UsageRow { render_ref: string; subscription_id: string; period_id: str
   environment: BillingEnvironment; units: number; state: 'reserved' | 'consumed' | 'released' }
 export type UsageReservation = { ok: true; subscriptionId: string; periodId: string; remainingUnits: number; alreadyReserved: boolean } | Failure;
 
-/** The caller derives units from the stored catalog and validated render options, never the browser. */
+/** The caller derives credits/units from the stored catalog and validated render options, never the browser. */
 export async function reserveSubscriptionUsage(sql: SqlRunner, input: {
-  userId: string; renderRef: string; units: number; environment: BillingEnvironment; now?: Date; premium?: boolean;
+  userId: string; renderRef: string; units: number; environment: BillingEnvironment; now?: Date; premium?: boolean; requiresVideo?: boolean;
 }): Promise<UsageReservation> {
   if (!UUID.test(input.userId) || !UUID.test(input.renderRef) || !Number.isSafeInteger(input.units) || input.units <= 0 ||
     !['test','live'].includes(input.environment)) return { ok: false, code: 'bad_request' };
@@ -18,7 +19,8 @@ export async function reserveSubscriptionUsage(sql: SqlRunner, input: {
     const s = (await tx.query<SubscriptionRow>(`select * from creator_subscriptions where user_id=$1 and environment=$2
       and status in ('active','past_due') order by created_at desc limit 1 for update`, [input.userId,input.environment])).rows[0];
     if (!s) return {ok:false,code:'subscription_required'};
-    if (input.premium && s.plan_id !== 'premium') return {ok:false,code:'premium_required'};
+    if (input.requiresVideo && !planAllowsVideo(s.plan_id)) return {ok:false,code:'video_plan_required'};
+    if (input.premium && !isEditEligiblePlan(s.plan_id)) return {ok:false,code:'premium_required'};
     const existing = (await tx.query<UsageRow>('select * from creator_subscription_usage where render_ref=$1', [input.renderRef])).rows[0];
     if (existing) {
       if (existing.user_id !== input.userId || existing.environment !== input.environment || existing.units !== input.units || existing.subscription_id !== s.id)

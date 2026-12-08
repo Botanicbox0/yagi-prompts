@@ -19,11 +19,17 @@ export function TemplateSubscriptionNote({ copy, count, premiumCount, locale }: 
   count: number; premiumCount: number; locale: Locale;
 }) {
   const availability = useSubscriptionAvailability();
-  const creatorOpen = availability.status === 'open' && availability.plans.creator.status === 'open';
-  const premiumOpen = creatorOpen && availability.plans.premium.status === 'open' && availability.editing === 'open';
+  const plansOpen = availability.status === 'open' && availability.plans.creator.status === 'open' && availability.plans.pro.status === 'open';
+  const editingOpen = plansOpen && availability.editing === 'open';
   const paused = availability.status === 'paused';
-  const note = paused ? copy.subscriptionTemplatePausedNote : premiumOpen ? copy.subscriptionTemplateOpenNote : creatorOpen ? copy.subscriptionTemplateCreatorNote : copy.subscriptionTemplateNote;
-  return <div data-template-subscription={paused ? 'paused' : premiumOpen ? 'premium' : creatorOpen ? 'creator' : 'preparing'} className="mt-4 text-sm leading-relaxed opacity-70">
+  const note = paused
+    ? copy.subscriptionTemplatePausedNote
+    : editingOpen
+      ? copy.subscriptionTemplateOpenNote
+      : plansOpen
+        ? copy.subscriptionTemplateCreatorNote
+        : copy.subscriptionTemplateNote;
+  return <div data-template-subscription={paused ? 'paused' : editingOpen ? 'premium' : plansOpen ? 'creator' : 'preparing'} className="mt-4 text-sm leading-relaxed opacity-70">
     <p>{interpolate(note, { count: formatCount(count, locale), premiumCount: formatCount(premiumCount, locale) })}</p>
     <a href={`/${locale}/pricing#monthly`} className="mt-1 inline-block underline underline-offset-4">{copy.subscriptionDetailLink} →</a>
   </div>;

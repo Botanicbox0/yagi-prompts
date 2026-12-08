@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createSubmitGuard } from './submit-guard';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import { formatCount, interpolate } from '@/lib/i18n/format';
+import { KRW_PER_USD } from '@/lib/twings/products';
 import { SelfieUploader } from '@/components/identity/selfie-uploader';
 import { SelfieSheet, type SheetChoice } from '@/components/identity/selfie-sheet';
 import type { SelfieLibrary, SelfieView } from '@/lib/identity/selfie-service';
@@ -23,6 +24,8 @@ import type { EditScope } from '@/lib/premium-editing/contract';
 import { publishViewerSelfie } from '@/lib/twings/viewer-selfie';
 import { publishViewerAccess } from '@/lib/twings/viewer-access';
 import { CastPhotoFields, castPhotoHint, castPhotosReady, EMPTY_CAST_PHOTOS, type CastPhotoState } from './cast-photos';
+import type { SubscriptionPlanId } from '@/lib/creator-subscriptions/types';
+import { isEditEligiblePlan, SUBSCRIPTION_PLAN_IDS } from '@/lib/creator-subscriptions/plans';
 import {
   detectStorePlatform,
   isNativeStoreApp,
@@ -115,6 +118,11 @@ export interface StudioLabels {
   resolutionLabel?: string;
   resolutionDefault?: string;
   resolutionNote?: string;
+  /**
+   * The words of the store binary's own credit sheet (single orders inside the app). Shown only while single
+   * purchases are on sale; without these words the sheet is not rendered at all.
+   */
+  nativeCredits?: { badge: string; needed: string; body: string };
 }
 
 /**
@@ -196,20 +204,33 @@ type Phase = 'photo' | 'style' | 'pay';
 export function buildSubscriptionRenderForm(input: {
   requestId: string; template: string; locale: string; selfieId?: string | null; photo?: Blob | null;
   editText: string; references: Blob[]; referencesConsent: boolean;
-  /** The resolution the member chose; left out, the server renders 720p. */
+  /** The resolution the member chose; left out, the server renders the template default (720p). */
   resolution?: string | null;
+  /** Optional validated aspect ratio; left out to keep the template default. */
+  aspect?: string | null;
+  /** Optional 0-based frame indices for partial multi-shot image-set generation. */
+  selectedFrames?: readonly number[] | null;
+  /** The credits this screen showed for the make. The server refuses (`price_changed`) when its own quote differs. */
+  expectedCredits?: number | null;
 }) {
   const form = new FormData();
   form.set('requestId', input.requestId);
   form.set('template', input.template);
+  if (typeof input.expectedCredits === 'number' && Number.isSafeInteger(input.expectedCredits) && input.expectedCredits > 0) {
+    form.set('expectedCredits', String(input.expectedCredits));
+  }
   if (input.resolution) form.set('resolution', input.resolution);
+  if (input.aspect) form.set('aspect', input.aspect);
+  if (input.selectedFrames && input.selectedFrames.length > 0) {
+    form.set('selectedFrames', JSON.stringify(input.selectedFrames));
+  }
   form.set('locale', input.locale);
   form.set('ownFaceConsent', '1');
   if (input.selfieId) form.set('selfieId', input.selfieId);
   else if (input.photo) form.set('photo', input.photo, input.photo.type === 'image/png' ? 'photo.png' : 'photo.jpg');
   if (input.editText.trim()) form.set('editText', input.editText.trim());
   if (input.references.length && input.referencesConsent) {
-    form.set('referenceConsent', '1');
+    form.set('referencesConsent', '1');
     input.references.forEach((reference, index) => form.append('references', reference, `reference-${index + 1}.${reference.type === 'image/png' ? 'png' : 'jpg'}`));
   }
   return form;
@@ -268,7 +289,8 @@ export function ResolutionPicker({
   labels: Pick<StudioLabels, 'resolutionLabel' | 'resolutionDefault' | 'resolutionNote'>;
 }) {
   if (options.length < 2) return null;
-  const current = selected ?? options[0]!.id;
+  const current = selected ?? (options.some((o) => o.id === '720p') ? '720p' : options[0]!.id);
+  const has720p = options.some((o) => o.id === '720p');
   return (
     <fieldset data-resolution-picker className="mt-5">
       <legend className="text-sm text-black/65">{labels.resolutionLabel}</legend>
@@ -285,7 +307,7 @@ export function ResolutionPicker({
               option.id === current ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B] hover:border-[#09090B] hover:text-[#09090B]',
             ].join(' ')}
           >
-            <span>{index === 0 && labels.resolutionDefault ? `${option.id} · ${labels.resolutionDefault}` : option.id}</span>
+            <span>{(has720p ? option.id === '720p' : index === 0) && labels.resolutionDefault ? `${option.id} · ${labels.resolutionDefault}` : option.id}</span>
             <span className="font-mono normal-case tracking-normal tabular-nums">{option.price}</span>
           </button>
         ))}
@@ -302,6 +324,22 @@ export interface StudioAccessSnapshot {
   signedIn: boolean;
   /** Present only while the Sunra face switch is on (docs/PERSONAL-STUDIO.md §6.1); see /api/renders/access. */
   adultConfirmed?: boolean;
+  /** `singlePurchaseOpen` of the access answer: single orders are on sale (the store binary's credit sheet follows it). */
+  singlePurchaseOpen?: boolean;
+  /** The access answer's verdict that this member's plan cannot make this template (an image-only plan, a film). */
+  subscriptionVideoBlocked?: boolean;
+  /** The access answer's verdict that monthly subscriptions are open on this site (used by test seam). */
+  subscriptionOpen?: boolean;
+  /** Whether the template can run on a monthly subscription (used by test seam). */
+  subscriptionEligible?: boolean;
+  /** The credits quoted for the make (used by test seam). */
+  subscriptionCreditsRequired?: number | null;
+  /** The member's plan as the access answer gives it: which plan, and who takes the payment. */
+  subscription?: StudioSubscription | null;
+}
+export interface StudioSubscription {
+  id?: string; periodStart?: string | null; hasAccess: boolean; planId: SubscriptionPlanId | null; monthlyCredits?: number; remainingCredits?: number;
+  allowsVideo?: boolean; remainingPercent: number; status: string; provider?: 'toss' | 'apple';
 }
 
 /** Where the phone's sticky CTA hands the focus: the first thing to press in the make card, in page order. */
@@ -368,8 +406,18 @@ export function TwingsStudio({
   const [styleId, setStyleId] = useState<string>(initialStyleId ?? styles[0]?.id ?? '');
   const [aspect, setAspect] = useState<string>(styles.find((item) => item.id === (initialStyleId ?? styles[0]?.id))?.defaultAspect ?? styles[0]?.defaultAspect ?? '');
   const [resolution, setResolution] = useState<string>(styles.find((item) => item.id === (initialStyleId ?? styles[0]?.id))?.resolutions?.[0]?.id ?? '');
-  const [subscription, setSubscription] = useState<{ id?: string; periodStart?: string | null; hasAccess: boolean; planId: 'creator' | 'premium' | null; remainingPercent: number; status: string } | null>(null);
-  const [subscriptionEligible, setSubscriptionEligible] = useState(false);
+  const [subscription, setSubscription] = useState<StudioSubscription | null>(initialAccess?.subscription ?? null);
+  const [singlePurchaseAvailable, setSinglePurchaseAvailable] = useState(initialAccess?.singlePurchaseOpen ?? false);
+  const [subscriptionOpen, setSubscriptionOpen] = useState(initialAccess?.subscriptionOpen ?? false);
+  const [subscriptionVideoBlocked, setSubscriptionVideoBlocked] = useState(initialAccess?.subscriptionVideoBlocked ?? false);
+  // The server's word on whether this make runs a film step (a recipe's intermediate film counts); null = not answered.
+  const [subscriptionRequiresVideo, setSubscriptionRequiresVideo] = useState<boolean | null>(null);
+  // The frame selection the access call's credits were quoted for ('' = the whole set).
+  const [quotedFramesKey, setQuotedFramesKey] = useState('');
+  const refreshAccess = useRef<(() => Promise<void>) | null>(null);
+  const [subscriptionCreditsRequired, setSubscriptionCreditsRequired] = useState<number | null>(initialAccess?.subscriptionCreditsRequired ?? null);
+  const [subscriptionCreditsByResolution, setSubscriptionCreditsByResolution] = useState<Record<string, number> | null>(null);
+  const [subscriptionEligible, setSubscriptionEligible] = useState(initialAccess?.subscriptionEligible ?? false);
   const [editing, setEditing] = useState(false);
   const [editFields, setEditFields] = useState<EditScope[]>([]);
   const [subscriptionUsePercent, setSubscriptionUsePercent] = useState<number | null>(null);
@@ -381,6 +429,7 @@ export function TwingsStudio({
   const [paymentMode, setPaymentMode] = useState<'monthly' | 'single'>('monthly');
   const [usageExhausted, setUsageExhausted] = useState(false);
   const [selectedFrames, setSelectedFrames] = useState<number[] | null>(null);
+  const [selectiveCreditsOverride, setSelectiveCreditsOverride] = useState<number | null>(null);
   // §3.4.9 (S2): the buyer's hair and makeup choice on a styled template ("템플릿 스타일" by default), and the make card's
   // "add an outfit photo" request to the edit panel.
   const [styleChoices, setStyleChoices] = useState<StyleChoices>({});
@@ -399,6 +448,9 @@ export function TwingsStudio({
     }
   }, [storePlatform]);
   const nativeStoreActive = isNativeStoreApp(effectiveStorePlatform);
+  // The Android app sells nothing yet, so it gets one plain sentence and no way to a plan. The iOS app sells the
+  // monthly plans itself: the same addresses the web uses open its in-app paywall there, never a card checkout.
+  const storeNoSale = effectiveStorePlatform === 'android-store';
   const payRef = useRef<HTMLButtonElement>(null);
   const selfiePanelRef = useRef<HTMLDivElement>(null);
   const studioRef = useRef<HTMLElement>(null);
@@ -423,19 +475,43 @@ export function TwingsStudio({
   const chosenResolution = chosen?.resolutions?.find((option) => option.id === resolution) ?? chosen?.resolutions?.[0] ?? null;
   const chosenPrice = selectivePriceOverride ?? chosenResolution?.price ?? chosen?.price ?? '';
   // A pet or couple template is a recipe template: no monthly edit path takes it (lib/renders/service.ts).
-  const subscriptionAvailable = Boolean(live?.subscription && subscription?.hasAccess && subscriptionEligible) && needs.selfie && !needsCast;
+  const subscriptionAvailable = Boolean(live?.subscription && subscription?.hasAccess && subscriptionEligible && !subscriptionVideoBlocked) && needs.selfie && !needsCast;
   const monthly = subscriptionAvailable && paymentMode === 'monthly';
   const subscriptionCopy = live?.subscription?.copy;
-  const editorAvailable = monthly && subscription?.planId === 'premium' && editing && editFields.length > 0;
+  const subscriptionPlanId = subscription?.planId ?? null;
+  const editorAvailable = monthly && subscriptionPlanId !== null && isEditEligiblePlan(subscriptionPlanId) && editing && editFields.length > 0;
   const editBudgetExhausted = editRequestLimitReached || premiumEditBudget?.remaining === 0;
   const editorOpen = editorAvailable && premiumEditBudget !== null && premiumEditBudget.remaining > 0 && !editRequestLimitReached;
-  // A member picks the resolution too: each takes its own share of the month (1080p more than 720p).
-  const monthlyResolutions = Object.entries(subscriptionUseByResolution ?? {})
-    .filter(([, percent]) => typeof percent === 'number' && Number.isFinite(percent))
-    .map(([id, percent]) => ({ id, price: `${Math.round(percent * 10) / 10}%` }));
-  const monthlyResolution = monthlyResolutions.find((option) => option.id === resolution) ?? monthlyResolutions[0] ?? null;
+  // A member picks the resolution too (`480p` Draft, `720p` Standard, `1080p` HD), falling back to legacy percentages.
+  const creditEntries = Object.entries(subscriptionCreditsByResolution ?? {})
+    .filter(([, credits]) => typeof credits === 'number' && Number.isFinite(credits) && credits > 0);
+  const monthlyResolutions = creditEntries.length > 0
+    ? creditEntries.map(([id, credits]) => ({
+        id,
+        price: `${credits.toLocaleString('en-US')} ${live?.locale === 'en' ? 'cr' : '크레딧'}`,
+      }))
+    : Object.entries(subscriptionUseByResolution ?? {})
+        .filter(([, percent]) => typeof percent === 'number' && Number.isFinite(percent))
+        .map(([id, percent]) => ({ id, price: `${Math.round(percent * 10) / 10}%` }));
+  const monthlyResolution =
+    monthlyResolutions.find((option) => option.id === resolution) ??
+    monthlyResolutions.find((option) => option.id === '720p') ??
+    monthlyResolutions[0] ??
+    null;
   const monthlyUsePercent = monthlyResolution ? subscriptionUseByResolution?.[monthlyResolution.id] ?? subscriptionUsePercent : subscriptionUsePercent;
-  const insufficientUsage = monthlyUsePercent !== null && (subscription?.remainingPercent ?? 0) < monthlyUsePercent;
+  const creditCostFromRes = monthlyResolution && subscriptionCreditsByResolution
+    ? subscriptionCreditsByResolution[monthlyResolution.id] ?? null
+    : null;
+  // A partial frame selection is quoted by the server (the access call carries the selection). Until that answer
+  // arrives, the panel's own estimate stands in; once it has, only the server's number is shown and sent.
+  const framesKey = selectedFrames && selectedFrames.length > 0 ? selectedFrames.join(',') : '';
+  const activeCredits = quotedFramesKey === framesKey
+    ? creditCostFromRes ?? subscriptionCreditsRequired
+    : selectiveCreditsOverride ?? creditCostFromRes ?? subscriptionCreditsRequired;
+  const insufficientUsage =
+    typeof subscription?.remainingCredits === 'number' && typeof activeCredits === 'number'
+      ? subscription.remainingCredits < activeCredits
+      : monthlyUsePercent !== null && (subscription?.remainingPercent ?? 0) < monthlyUsePercent;
   // §3.4.9 (S2): what the customer's edits change explicitly wins over the choice (the server rule, `ownChoiceFor`).
   const partRowsLive = live?.parts?.rows ?? [];
   // Founder 2026-11-25 — a "내 사진 그대로" switch that, with the switches already made, would not fit the clip.
@@ -468,7 +544,7 @@ export function TwingsStudio({
   // Static page, per-viewer answer: ask once whether this reader renders for real, whether a
   // payment is taken, and whether this template needs their verified face first.
   const accessUrl = live
-    ? `${live.accessEndpoint}?template=${encodeURIComponent(live.template)}&locale=${encodeURIComponent(live.locale)}`
+    ? `${live.accessEndpoint}?template=${encodeURIComponent(live.template)}&locale=${encodeURIComponent(live.locale)}${framesKey ? `&selectedFrames=${encodeURIComponent(framesKey)}` : ''}`
     : null;
   useEffect(() => {
     if (accessUrl === null) return;
@@ -478,12 +554,19 @@ export function TwingsStudio({
       const request = ++latest;
       return fetch(accessUrl, { cache: 'no-store', credentials: 'same-origin' })
       .then((response) => (response.ok ? response.json() : { live: false }))
-      .then((json: { open?: boolean; live?: boolean; charge?: boolean; identityRequired?: boolean; identity?: string; signedIn?: boolean; interest?: boolean; selfie?: SelfieView | null; subscription?: typeof subscription; subscriptionEligible?: boolean; editing?: boolean; subscriptionUsePercent?: number | null; subscriptionUseByResolution?: Record<string, number> | null; editFields?: string[]; premiumEditBudget?: unknown; recipe?: PublicRecipe | null; adultConfirmed?: boolean }) => {
+      .then((json: { open?: boolean; singlePurchaseOpen?: boolean; subscriptionOpen?: boolean; live?: boolean; charge?: boolean; identityRequired?: boolean; identity?: string; signedIn?: boolean; interest?: boolean; selfie?: SelfieView | null; subscription?: typeof subscription; subscriptionEligible?: boolean; subscriptionVideoBlocked?: boolean; subscriptionRequiresVideo?: boolean; subscriptionCreditsRequired?: number | null; subscriptionCreditsByResolution?: Record<string, number> | null; editing?: boolean; subscriptionUsePercent?: number | null; subscriptionUseByResolution?: Record<string, number> | null; editFields?: string[]; premiumEditBudget?: unknown; recipe?: PublicRecipe | null; adultConfirmed?: boolean }) => {
         if (cancelled || request !== latest) return;
         setAccessKnown(true);
         setAdultConfirmed(typeof json.adultConfirmed === 'boolean' ? json.adultConfirmed : null);
         setLiveMode(json.live === true);
         setShopOpen(json.open === true);
+        setSinglePurchaseAvailable(json.singlePurchaseOpen === true);
+        setSubscriptionOpen(json.subscriptionOpen === true);
+        setSubscriptionVideoBlocked(json.subscriptionVideoBlocked === true);
+        setSubscriptionRequiresVideo(typeof json.subscriptionRequiresVideo === 'boolean' ? json.subscriptionRequiresVideo : null);
+        setQuotedFramesKey(framesKey);
+        setSubscriptionCreditsRequired(typeof json.subscriptionCreditsRequired === 'number' && Number.isFinite(json.subscriptionCreditsRequired) ? json.subscriptionCreditsRequired : null);
+        setSubscriptionCreditsByResolution(json.subscriptionCreditsByResolution && typeof json.subscriptionCreditsByResolution === 'object' ? json.subscriptionCreditsByResolution : null);
         setCharge(json.charge !== false);
         setIdentityRequired(json.identityRequired === true);
         setIdentity(typeof json.identity === 'string' ? json.identity : 'not_needed');
@@ -524,15 +607,18 @@ export function TwingsStudio({
       });
     };
     const onFocus = () => { void refresh(); };
+    refreshAccess.current = refresh;
     void refresh();
     window.addEventListener('focus', onFocus);
     window.addEventListener('pageshow', onFocus);
     return () => {
       cancelled = true;
+      refreshAccess.current = null;
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('pageshow', onFocus);
     };
-  }, [accessUrl, single]);
+    // `framesKey` is part of `accessUrl`: a new selection is a new URL and a new call.
+  }, [accessUrl, single, framesKey]);
 
   const identityBlocked = liveMode && identityRequired && identity !== 'active';
 
@@ -621,7 +707,19 @@ export function TwingsStudio({
           setLiveError(subscriptionCopy?.studioReferenceLarge ?? live.labels.errors.generic ?? null);
           return;
         }
-        form = buildSubscriptionRenderForm({ requestId, template: live.template, locale: live.locale, selfieId: chosenSelfie!.id, editText: edit.editText, references, referencesConsent: edit.referencesConsent, resolution: monthlyResolution?.id ?? null });
+        form = buildSubscriptionRenderForm({
+          requestId,
+          template: live.template,
+          locale: live.locale,
+          selfieId: chosenSelfie!.id,
+          editText: edit.editText,
+          references,
+          referencesConsent: edit.referencesConsent,
+          resolution: monthlyResolution?.id ?? null,
+          aspect: chosen && aspect && aspect !== chosen.defaultAspect ? aspect : null,
+          selectedFrames,
+          expectedCredits: activeCredits,
+        });
       } else {
         form = new FormData();
         form.set('template', live.template);
@@ -688,8 +786,12 @@ export function TwingsStudio({
       }
       if (monthly && ['insufficient_usage', 'usage_exhausted'].includes(json.code ?? '')) setUsageExhausted(true);
       if (monthly && json.code === 'edit_request_limit') setEditRequestLimitReached(true);
+      // The template changed after this screen quoted it: nothing was reserved. Show the new credits before a second try.
+      if (monthly && json.code === 'price_changed') void refreshAccess.current?.();
       const monthlyErrors: Record<string, string | undefined> = {
+        price_changed: subscriptionCopy?.studioPriceChanged,
         insufficient_usage: subscriptionCopy?.studioExhausted, usage_exhausted: subscriptionCopy?.studioExhausted,
+        video_plan_required: subscriptionCopy?.videoPlanRequiredBody,
         edit_unavailable: subscriptionCopy?.studioEditUnavailable, editing_unavailable: subscriptionCopy?.studioEditUnavailable,
         invalid_edit: subscriptionCopy?.studioEditInvalid, edit_rejected: subscriptionCopy?.studioEditInvalid,
         edit_refused: subscriptionCopy?.studioEditInvalid, bad_edit: subscriptionCopy?.studioEditInvalid,
@@ -818,6 +920,85 @@ export function TwingsStudio({
         >
           {labels.signedOutCta}
         </a>
+        {sticky}
+      </section>
+    );
+  }
+
+  // Signed-in Starter plan on a video template: clear image-only upgrade notice, and the one way up from here.
+  if (signedIn && subscriptionVideoBlocked && subscriptionCopy && live) {
+    /**
+     * Where "make this" leads for a member whose plan makes no video:
+     *   · on the web, a card subscriber on Starter goes straight to the upgrade to Creator (the difference is
+     *     charged, the period stays); anyone else compares the plans;
+     *   · in the iOS app the same address is the in-app paywall — the page never sends a card checkout to a
+     *     store binary — and a card subscriber, who cannot change plan there, gets no button;
+     *   · in the Android app nothing is sold, so there is one plain sentence and no button.
+     */
+    const iosApp = effectiveStorePlatform === 'ios-store';
+    const cardStarter = (subscription?.provider ?? 'toss') === 'toss' && subscription?.planId === 'starter';
+    const upgradeHref = nativeStoreActive
+      ? (iosApp && subscription?.provider === 'apple' ? '/billing/subscription/upgrade?to=creator' : null)
+      : cardStarter ? '/billing/subscription/upgrade?to=creator' : `/${live.locale}/pricing#monthly`;
+    const offersUpgrade = upgradeHref !== null && (nativeStoreActive || cardStarter);
+    return (
+      <section ref={studioRef} data-twings-studio data-phase="video-plan-required" data-single={single ? 'true' : 'false'} data-live="false" data-subscription-video-blocked className="mt-5 scroll-mt-24">
+        <div className="rounded-xl border border-hairline bg-black/[0.03] p-4">
+          <p className="text-[0.95rem] font-semibold">{nativeStoreActive && !iosApp ? subscriptionCopy.videoPlanRequiredNative : subscriptionCopy.videoPlanRequiredTitle}</p>
+          {(!nativeStoreActive || iosApp) && (
+            <p className="mt-1.5 text-sm leading-relaxed text-black/75">
+              {nativeStoreActive ? subscriptionCopy.videoPlanRequiredNative : subscriptionCopy.videoPlanRequiredBody}
+            </p>
+          )}
+        </div>
+        {upgradeHref !== null && (
+          <a
+            href={upgradeHref}
+            data-make-cta="card"
+            data-video-plan-upgrade={offersUpgrade ? 'creator' : undefined}
+            className="mt-4 flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 font-label text-[0.85rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F]"
+          >
+            {offersUpgrade ? subscriptionCopy.videoPlanUpgradeCta : subscriptionCopy.browsePlans}
+          </a>
+        )}
+        {sticky}
+      </section>
+    );
+  }
+
+  // Signed-in non-subscriber while subscriptions are open and standalone single purchases are retired.
+  if (signedIn && !liveMode && subscriptionOpen && !singlePurchaseAvailable && subscriptionCopy && live) {
+    // A template that makes a film: say before anyone subscribes that the image-only plan cannot make it, and send
+    // the button to a plan that can. The server's answer wins; before it, the style's own shape (a film has a length).
+    const videoTemplate = subscriptionRequiresVideo ?? (chosen ? isVideoStyle(chosen) : false);
+    return (
+      <section ref={studioRef} data-twings-studio data-phase="subscribe-required" data-single={single ? 'true' : 'false'} data-live="false" data-studio-subscribe-required className="mt-5 scroll-mt-24">
+        <div className="rounded-xl border border-hairline bg-black/[0.03] p-4">
+          <p className="text-[0.95rem] font-semibold">
+            {storeNoSale ? subscriptionCopy.studioSubscribeNative : subscriptionCopy.studioSubscribeTitle}
+          </p>
+          {!storeNoSale && (
+            <p className="mt-1.5 text-sm leading-relaxed text-black/75">{subscriptionCopy.studioSubscribeBody}</p>
+          )}
+          {!storeNoSale && videoTemplate && (
+            <p data-starter-image-only="studio" className="mt-2 text-sm leading-relaxed font-medium">{subscriptionCopy.studioSubscribeVideoNote}</p>
+          )}
+        </div>
+        {!storeNoSale && (
+          <a
+            href={
+              videoTemplate
+                ? `/billing/subscription?plan=creator&locale=${live.locale}`
+                : effectiveStorePlatform === 'ios-store'
+                  ? `/billing/subscription?locale=${live.locale}`
+                  : `/${live.locale}/pricing#monthly`
+            }
+            data-make-cta="card"
+            className="mt-4 flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 font-label text-[0.85rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F]"
+          >
+            {videoTemplate ? subscriptionCopy.studioSubscribeVideoCta : subscriptionCopy.studioSubscribeCta}
+          </a>
+        )}
         {sticky}
       </section>
     );
@@ -985,7 +1166,7 @@ export function TwingsStudio({
               )}
 
               {/* The aspect: the template's own by default, folded; the rest one press away ("다른 비율"). */}
-              {!monthly && chosen && chosen.aspects.length > 1 && (
+              {chosen && chosen.aspects.length > 1 && (
                 <fieldset data-aspect-picker data-aspect-open={aspectOpen ? 'true' : 'false'} className="mt-1">
                   <legend className="sr-only">{labels.aspectLabel}</legend>
                   <div className="flex items-center justify-between gap-3 text-sm">
@@ -1022,12 +1203,49 @@ export function TwingsStudio({
               )}
 
               {monthly && subscriptionCopy && <div data-subscription-studio-summary className="mt-5 space-y-3">
-                <p className="text-sm font-medium">{interpolate(subscriptionCopy.studioRemaining, { percent: String(Math.max(0, Math.min(100, Math.round(subscription?.remainingPercent ?? 0)))) })}</p>
+                <p className="text-sm font-medium">
+                  {typeof subscription?.remainingCredits === 'number' && typeof subscription?.monthlyCredits === 'number'
+                    ? interpolate(subscriptionCopy.remainingCredits, {
+                        remaining: formatCount(subscription.remainingCredits, live.locale),
+                        total: formatCount(subscription.monthlyCredits, live.locale),
+                      })
+                    : interpolate(subscriptionCopy.studioRemaining, { percent: String(Math.max(0, Math.min(100, Math.round(subscription?.remainingPercent ?? 0)))) })}
+                </p>
                 {monthlyResolutions.length > 1 && <ResolutionPicker options={monthlyResolutions} selected={monthlyResolution?.id ?? null} onSelect={(id) => { setResolution(id); subscriptionRequestId.current = null; }} labels={{ resolutionLabel: labels.resolutionLabel, resolutionDefault: labels.resolutionDefault }} />}
-                {monthlyUsePercent !== null && <p className="text-sm opacity-70">{interpolate(subscriptionCopy.studioEstimate, { percent: String(Math.round(monthlyUsePercent * 10) / 10) })}</p>}
+                {typeof activeCredits === 'number' ? (
+                  <p className="text-sm opacity-70">{interpolate(subscriptionCopy.studioCreditsEstimate, { credits: formatCount(activeCredits, live.locale) })}</p>
+                ) : monthlyUsePercent !== null && (
+                  <p className="text-sm opacity-70">{interpolate(subscriptionCopy.studioEstimate, { percent: String(Math.round(monthlyUsePercent * 10) / 10) })}</p>
+                )}
+                {!singlePurchaseAvailable && (insufficientUsage || usageExhausted) && (() => {
+                  const iosApp = effectiveStorePlatform === 'ios-store';
+                  const currentPlanIdx = subscription?.planId ? SUBSCRIPTION_PLAN_IDS.indexOf(subscription.planId) : -1;
+                  const nextHigherPlan = currentPlanIdx >= 0 ? (SUBSCRIPTION_PLAN_IDS[currentPlanIdx + 1] ?? null) : null;
+                  const cardCanUpgrade = !nativeStoreActive && (subscription?.provider ?? 'toss') === 'toss' && nextHigherPlan !== null;
+                  const exhaustedHref = storeNoSale
+                    ? null
+                    : iosApp
+                      ? (subscription?.provider === 'apple' ? '/billing/subscription' : null)
+                      : cardCanUpgrade
+                        ? `/billing/subscription/upgrade?to=${nextHigherPlan}`
+                        : `/${live.locale}/pricing#monthly`;
+                  const exhaustedCtaLabel = (iosApp || cardCanUpgrade) ? subscriptionCopy.upgradeLink : subscriptionCopy.browsePlans;
+                  return (
+                    <div data-subscription-credits-exhausted className="rounded-xl border border-hairline p-4 text-sm">
+                      <p className="font-medium">
+                        {storeNoSale ? subscriptionCopy.studioSubscribeNative : subscriptionCopy.studioCreditsExhausted}
+                      </p>
+                      {exhaustedHref !== null && (
+                        <a href={exhaustedHref} className="mt-2 inline-block underline underline-offset-4">
+                          {exhaustedCtaLabel}
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>}
               {subscriptionAvailable && subscriptionCopy && <SubscriptionPaymentChoice
-                available={charge && (insufficientUsage || usageExhausted)}
+                available={singlePurchaseAvailable && charge && (insufficientUsage || usageExhausted)}
                 selected={paymentMode === 'single'}
                 price={chosenPrice}
                 copy={subscriptionCopy}
@@ -1051,7 +1269,7 @@ export function TwingsStudio({
                   setEdit(value);
                 }}
               />}
-              {monthly && subscription?.planId === 'premium' && !editorAvailable && subscriptionCopy && <p className="mt-5 text-sm leading-relaxed opacity-65">{editing ? subscriptionCopy.studioTemplateEditsUnavailable : subscriptionCopy.studioPreparingEdits}</p>}
+              {monthly && subscriptionPlanId !== null && isEditEligiblePlan(subscriptionPlanId) && !editorAvailable && subscriptionCopy && <p className="mt-5 text-sm leading-relaxed opacity-65">{editing ? subscriptionCopy.studioTemplateEditsUnavailable : subscriptionCopy.studioPreparingEdits}</p>}
               {monthly && !editorOpen && (edit.editText || edit.references.length > 0) && subscriptionCopy && <button type="button" className="mt-3 self-start text-sm underline underline-offset-4" onClick={() => { setEdit({ editText: '', references: [], referencesConsent: false }); subscriptionRequestId.current = null; }}>{subscriptionCopy.studioRemoveChanges}</button>}
               {!editorOpen && live.editsClosed && (
                 <p data-edits-closed className="mt-5 text-sm leading-relaxed opacity-70">{live.editsClosed}</p>
@@ -1072,12 +1290,14 @@ export function TwingsStudio({
                   onSelectedFramesChange={(indices, quote) => {
                     setSelectedFrames(indices);
                     if (quote.isPartialSelection) {
+                      setSelectiveCreditsOverride(quote.baseCredits);
                       setSelectivePriceOverride(
                         live.locale === 'ko'
                           ? `${quote.totalKrw.toLocaleString('ko-KR')}원`
-                          : `$${(Math.ceil((quote.totalKrw / 1400) * 100) / 100).toFixed(2)}`
+                          : `$${(Math.ceil((quote.totalKrw / KRW_PER_USD) * 100) / 100).toFixed(2)}`
                       );
                     } else {
+                      setSelectiveCreditsOverride(null);
                       setSelectivePriceOverride(null);
                     }
                   }}
@@ -1105,13 +1325,15 @@ export function TwingsStudio({
               )}
 
               <div className="mt-auto pt-6">
-                {nativeStoreActive && chosen && !monthly && (() => {
+                {/* The store binary's credit sheet belongs to single orders: it exists only while those are on sale
+                    (`singlePurchaseOpen`), never beside the monthly plans, and its words come from the dictionary. */}
+                {nativeStoreActive && singlePurchaseAvailable && labels.nativeCredits && chosen && !monthly && (() => {
                   const koMatch = /([\d,]+)\s*원/.exec(chosenPrice);
                   const usdMatch = /\$([\d.]+)/.exec(chosenPrice);
                   const estimatedKrw = koMatch?.[1]
                     ? Number(koMatch[1].replace(/,/g, ''))
                     : usdMatch?.[1]
-                      ? Math.round(Number(usdMatch[1]) * 1400)
+                      ? Math.round(Number(usdMatch[1]) * KRW_PER_USD)
                       : 1900;
                   const creditsNeeded = creditsRequiredForKrw(estimatedKrw);
                   const isKo = live?.locale !== 'en';
@@ -1121,17 +1343,13 @@ export function TwingsStudio({
                       className="mb-4 rounded-[16px] border border-[#E4E4E7] bg-[#F4F4F5] p-4 text-[#09090B]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#CC1573]">
-                          {effectiveStorePlatform === 'ios-store' ? 'App Store In-App Purchase' : 'Google Play Billing'}
-                        </span>
+                        <span className="text-xs font-semibold text-[#CC1573]">{labels.nativeCredits.badge}</span>
                         <span className="font-mono text-xs font-bold tabular-nums">
-                          {isKo ? `${creditsNeeded} 크레딧 필요` : `${creditsNeeded} Credits`}
+                          {interpolate(labels.nativeCredits.needed, { credits: formatCount(creditsNeeded, isKo ? 'ko' : 'en') })}
                         </span>
                       </div>
                       <p className="mt-1.5 text-xs leading-relaxed text-[#52525B]" style={{ wordBreak: 'keep-all' }}>
-                        {isKo
-                          ? '앱 내에서는 스토어 인앱결제로 충전한 크레딧으로 바로 생성합니다.'
-                          : 'Use App Store / Google Play in-app credit packs to render inside the mobile app.'}
+                        {labels.nativeCredits.body}
                       </p>
                       <div className="mt-2.5 grid grid-cols-2 gap-1.5">
                         {STORE_IAP_PACKS.map((pack) => (

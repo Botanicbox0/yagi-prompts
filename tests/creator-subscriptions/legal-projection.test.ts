@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { LEGAL_DOCS, legalDocument } from "@/lib/legal/documents";
-import { subscriptionLegalDocument } from "@/lib/creator-subscriptions/legal-projection";
+import { SUBSCRIPTION_WITH_SINGLE_PURCHASE_NOTE, subscriptionLegalDocument } from "@/lib/creator-subscriptions/legal-projection";
 import {
   SUBSCRIPTION_PREPARING_NOTICE,
   SUBSCRIPTION_TERMS_DRAFT,
+  SUBSCRIPTION_TERMS_VERSION,
 } from "@/lib/creator-subscriptions/legal";
 import { subscriptionTermsDigest } from "@/lib/creator-subscriptions/evidence";
 
@@ -40,20 +41,18 @@ describe("approved monthly legal projection", () => {
       }
     }
   });
-  it("preserves campaign refund scope and all section 8 conditions when replacing the template description", () => {
+  it("preserves all section 8 brand campaign refund conditions when projecting monthly refund terms", () => {
     for (const locale of ["ko", "en"] as const) {
       const source = legalDocument("refund", locale).body;
       const campaign = source
-        .slice(source.indexOf(locale === "ko" ? "## 8." : "## 8."))
+        .slice(source.indexOf("## 8."))
         .trim();
-      const scope = source.split("\n\n")[1];
       for (const approved of [false, true]) {
         const projected = subscriptionLegalDocument(
           "refund",
           locale,
           approved,
         ).body;
-        expect(projected).toContain(scope);
         expect(projected).toContain(campaign.replace(/^## /gm, "### "));
         expect(projected).not.toMatch(/not a subscription|정기결제가 아닌/);
       }
@@ -81,7 +80,7 @@ describe("approved monthly legal projection", () => {
       );
     }
   });
-  it("preserves one-time purchase terms and keeps preparing and approved policies identical apart from the notice", () => {
+  it("keeps preparing and approved policies identical apart from the notice and covers 4-tier unified credits", () => {
     for (const locale of ["ko", "en"] as const)
       for (const doc of ["terms", "refund"] as const) {
         const approved = subscriptionLegalDocument(doc, locale, true).body;
@@ -90,18 +89,18 @@ describe("approved monthly legal projection", () => {
           `${SUBSCRIPTION_PREPARING_NOTICE[locale]}\n\n${approved}`,
         );
         expect(approved).not.toContain(SUBSCRIPTION_PREPARING_NOTICE[locale]);
-        for (const body of [approved, preparing])
-          expect(body).toContain(
+        if (doc === "terms") {
+          expect(approved).toContain(
             locale === "ko"
-              ? "충전식 재화, 포인트, 이용권"
-              : "stored value, points or credits",
+              ? "스타터는 월 4,900원(월 430 크레딧 · 이미지 전용)"
+              : "Starter costs KRW 4,900/month (430 credits · images only)",
           );
-        if (doc === "terms")
           expect(approved).toContain(
             locale === "ko"
               ? "완성 알림이 이메일로 발송됩니다"
-              : "an email tells you when it is ready",
+              : "an email tells you when a result is ready",
           );
+        }
       }
   });
   it("removes conflicting single-purchase payment text while preserving own-face verification", () => {
@@ -120,12 +119,12 @@ describe("approved monthly legal projection", () => {
       );
     }
   });
-  it("separates monthly refund rights from one-time purchase deadlines and explains OpenAI processing", () => {
+  it("separates monthly refund rights from brand campaign section 8 and explains OpenAI processing", () => {
     const refund = subscriptionLegalDocument("refund", "ko", true).body;
     expect(refund.indexOf("월 구독의 해지와 환불")).toBeLessThan(
-      refund.indexOf("템플릿 단건 구매의 환불"),
+      refund.indexOf("8. 브랜드 캠페인 서비스 대금"),
     );
-    expect(refund).toContain("현재 결제 기간의 제작량을 사용하지 않았고");
+    expect(refund).toContain("현재 결제 기간의 크레딧을 사용하지 않았고");
     expect(refund).toContain("관련 법령에 따른 권리");
     const privacy = subscriptionLegalDocument("privacy", "ko", true).body;
     expect(privacy).toContain("참고 이미지 최대 3장");
@@ -136,14 +135,60 @@ describe("approved monthly legal projection", () => {
     expect(privacy).not.toContain("즉시 삭제됩니다");
     expect(subscriptionTermsDigest()).toMatch(/^[a-f0-9]{64}$/);
   });
-  it("keeps automated unused refunds distinct from used-period and statutory refund rights", () => {
+  it("while single purchase is still sold, keeps Article 4 and the single-purchase refund clauses and adds the monthly terms after them", () => {
+    for (const locale of ["ko", "en"] as const) {
+      const ko = locale === "ko";
+      const singleArticle = ko ? "## 제4조 (템플릿 결과물 결제)" : "## 4. Payment for template results";
+      const monthlyArticle = ko ? "## 제4조 (결제)" : "## 4. Payment\n";
+      const retired = ko ? "단건 결제는 제공하지 않습니다" : "one-time template purchases are not offered";
+      for (const approved of [false, true]) {
+        const notice = approved ? "" : `${SUBSCRIPTION_PREPARING_NOTICE[locale]}\n\n`;
+        // Terms: the original document, whole, then the monthly terms.
+        const source = legalDocument("terms", locale).body;
+        const terms = subscriptionLegalDocument("terms", locale, approved, { singlePurchase: true }).body;
+        expect(source).toContain(singleArticle);
+        expect(terms.startsWith(`${notice}${source}`)).toBe(true);
+        expect(terms).toContain(singleArticle);
+        expect(terms).not.toContain(monthlyArticle);
+        expect(terms).not.toContain(retired);
+        expect(terms).toContain(SUBSCRIPTION_WITH_SINGLE_PURCHASE_NOTE[locale]);
+        expect(terms).toContain(SUBSCRIPTION_TERMS_DRAFT[locale].replace(/^## /gm, "### "));
+        expect(terms.indexOf(singleArticle)).toBeLessThan(terms.indexOf(SUBSCRIPTION_WITH_SINGLE_PURCHASE_NOTE[locale]));
+        expect(terms.split(ko ? "## 월 구독 약관" : "## Monthly subscription terms")).toHaveLength(2);
+        expect(terms).not.toMatch(/^# /m);
+
+        // Refund: the original document, whole (single-purchase clauses and section 8), then monthly cancellation and refunds.
+        const refundSource = legalDocument("refund", locale).body;
+        const refund = subscriptionLegalDocument("refund", locale, approved, { singlePurchase: true });
+        expect(refund.body.startsWith(`${notice}${refundSource}`)).toBe(true);
+        expect(refund.summary).toBe(legalDocument("refund", locale).summary);
+        expect(refund.body).toContain(ko ? "## 월 구독의 해지와 환불" : "## Monthly subscription cancellation and refunds");
+        expect(refund.body).toContain(ko ? "현재 결제 기간의 크레딧을 사용하지 않았고" : "none of its credits have been used");
+        expect(refund.body.indexOf("## 8.")).toBeLessThan(refund.body.indexOf(SUBSCRIPTION_WITH_SINGLE_PURCHASE_NOTE[locale]));
+      }
+      // Single purchase retired (the default, and what the launch-evidence digest reads): the current projection, unchanged.
+      for (const doc of ["terms", "refund"] as const) {
+        const current = subscriptionLegalDocument(doc, locale, true);
+        expect(subscriptionLegalDocument(doc, locale, true, { singlePurchase: false })).toEqual(current);
+        expect(subscriptionLegalDocument(doc, locale, true, {})).toEqual(current);
+        expect(current.body).not.toContain(SUBSCRIPTION_WITH_SINGLE_PURCHASE_NOTE[locale]);
+      }
+      const retiredTerms = subscriptionLegalDocument("terms", locale, true).body;
+      expect(retiredTerms).toContain(retired);
+      expect(retiredTerms).not.toContain(singleArticle);
+      // Privacy has no payment article: the option changes nothing there.
+      expect(subscriptionLegalDocument("privacy", locale, true, { singlePurchase: true })).toEqual(subscriptionLegalDocument("privacy", locale, true));
+    }
+  });
+  it("keeps automated unused credit refunds distinct from used-period and statutory refund rights", () => {
     const ko = subscriptionLegalDocument("refund", "ko", false).body;
     const en = subscriptionLegalDocument("refund", "en", false).body;
-    expect(ko).toContain("환불 처리 중에는 영상 제작과 다음 자동결제가 중단");
-    expect(ko).toContain("해당 작업에 사용한 제작량");
+    expect(ko).toContain("환불 처리 중에는 결과물 생성과 다음 자동결제가 중단");
+    expect(ko).toContain("해당 작업에 사용된 크레딧");
     expect(ko).toContain("아직 제공받지 않은 부분");
     expect(ko).toContain("청약철회 의사를 전달한 날부터 3영업일");
-    expect(en).toContain("unused capacity for that job");
+    expect(en).toContain("none of its credits have been used");
+    expect(en).toContain("credits reserved for that job");
     expect(en).toContain("unprovided parts");
     expect(en).toContain("within 3 business days of receiving your withdrawal");
     for (const locale of ["ko", "en"] as const)
@@ -154,5 +199,18 @@ describe("approved monthly legal projection", () => {
           /The only paid item|TWINGS의 유료 상품은|not a subscription|정기결제가 아닌/,
         );
       }
+  });
+  it("documents v4 Cycle Reset upgrades and next-billing-date scheduled downgrades in both languages", () => {
+    expect(SUBSCRIPTION_TERMS_VERSION).toBe("creator-subscription-2026-12-08-v4");
+    const ko = subscriptionLegalDocument("terms", "ko", true).body;
+    const en = subscriptionLegalDocument("terms", "en", true).body;
+    expect(ko).toContain("결제일 리셋");
+    expect(ko).toContain("일(day) 단위로 뺀 금액");
+    expect(ko).toContain("다운그레이드를 예약하면");
+    expect(ko).toContain("스타터 플랜으로 변경을 예약할 때는 이미지 전용 조건");
+    expect(en).toContain("Cycle Reset");
+    expect(en).toContain("calculated by remaining days");
+    expect(en).toContain("schedule a downgrade");
+    expect(en).toContain("Starter is limited to image templates");
   });
 });

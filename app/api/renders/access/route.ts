@@ -11,7 +11,9 @@ import { canStartRender, shouldUseStaffSunraLane } from '@/lib/renders/service';
 import { currentSelfie, selfieView, type SelfieView } from '@/lib/identity/selfie-service';
 import { getSubscriptionSummary, getSubscriptionUsePercent } from '@/lib/creator-subscriptions/repo';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
+import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
 import { billingConfigFromEnv } from '@/lib/creator-subscriptions/gateway';
+import { isEditEligiblePlan } from '@/lib/creator-subscriptions/plans';
 import { premiumEditingOperational } from '@/lib/creator-subscriptions/runtime';
 import { subscriptionTemplateEligibility } from '@/lib/premium-editing/eligibility';
 import type { SubscriptionSummary } from '@/lib/creator-subscriptions/types';
@@ -22,27 +24,14 @@ import { loadPublicRecipe, recordRecipeOpen, type PublicRecipe } from '@/lib/rec
 import { publicRecipeText } from '@/lib/template-director/public-text';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
 import { recipeNeedsIdentity } from '@/lib/recipes/schema';
-import { personalSunraFacesOpen } from '@/lib/flags';
+import { personalSunraFacesOpen, singlePurchaseOpen } from '@/lib/flags';
+import { subscriptionQuoteResolutions } from '@/lib/twings/subscription-credits';
+import { parseSelectedFrames } from '@/lib/twings/selective-frames';
+import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contract';
+import { listPromptReferences } from '@/lib/renders/studio-references';
 import { isAdultConfirmed } from '@/lib/account/adult-confirmation';
+import { resolveLedgerEnvironment } from '@/lib/mobile/iap/apple-subscriptions';
 
-/**
- * `GET /api/renders/access?template=slug` — what THIS viewer's make button should do on THIS
- * template. The template page is static (one HTML for everyone), so the studio asks at mount:
- *
- *   open              is the SHOP open at all — a signed-out visitor should be offered "sign in to
- *                     buy" rather than "곧 열립니다". Distinct from `live`, which is about THIS viewer.
- *   live              may this viewer start a real render at all (the same rule the enqueue route applies)
- *   charge            will a payment be taken — false for operators (@yagiworkshop.xyz admins test for
- *                     free, founder 2026-09-10) and, until payment is wired, for everyone
- *   identityRequired  does the template's engine need a verified face (ModelArk) — docs §8.2
- *   identity          where this viewer stands on that: none · pending · active · failed · not_needed
- *   selfie            the saved photo every order reuses (docs/IDENTITY-SELFIE.md), or null to upload inline
- *   recipe            the full "만드는 법" for a signed-in member — the one recipe gate (§20.3); null otherwise
- *   adultConfirmed    ONLY while the Sunra face switch is on (docs/PERSONAL-STUDIO.md §6.1): has this account
- *                     a stored, passing 19+ answer. Absent when the switch is off, so the make card asks nothing.
- *
- * A viewer who forges any of this only reaches the refusals the enqueue route already carries.
- */
 export const dynamic = 'force-dynamic';
 
 const HEADERS: Record<string, string> = {
@@ -59,13 +48,21 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   let identityRequired = false;
   let identity: string = 'not_needed';
-  // The closed studio's one question: has this person already asked to be told when it opens?
   let interest = false;
   let selfie: SelfieView | null = null;
   let subscription: SubscriptionSummary | null = null;
   let subscriptionEligible = false;
+  let subscriptionVideoBlocked = false;
+  /**
+   * The make runs a film step, so an image-only plan cannot start it (shown before anyone subscribes).
+   * `null` = not judged here (no quote for this template or viewer): the screen falls back to the template's own shape.
+   */
+  let subscriptionRequiresVideo: boolean | null = null;
+  // The frames a member picked on an image set: the quote below is for exactly those (`0,2,4`).
+  const selectedFrames = parseSelectedFrames(new URL(request.url).searchParams.get('selectedFrames') ?? '');
+  let subscriptionCreditsRequired: number | null = null;
+  let subscriptionCreditsByResolution: Record<string, number> | null = null;
   let subscriptionUsePercent: number | null = null;
-  // What one make takes from the month at each resolution the template sells (720p first).
   let subscriptionUseByResolution: Record<string, number> | null = null;
   let editing = false;
   let editFields: EditScope[] = [];
@@ -75,6 +72,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   let adultConfirmed = false;
   const localeParam = new URL(request.url).searchParams.get('locale');
   const locale = localeParam === 'ko' ? 'ko' : 'en';
+
+  const availability = await cachedSubscriptionAvailability().catch(() => null);
+  const subscriptionOpen = availability?.status === 'open';
+
   if (viewer.userId !== null) {
     const sql = await getSqlRunner();
     if (sql !== null) {
@@ -96,8 +97,6 @@ export async function GET(request: Request): Promise<NextResponse> {
           : null;
       if (template !== null) {
         const mr = getDictionary(locale).makerRecipe;
-        // docs/PERSONAL-STUDIO.md §3.3–§3.4.9: the member reads and copies the steps without the compiler's lock and
-        // styling blocks.
         recipe = publicRecipeText(
           await loadPublicRecipe(sql, template.id, {
             selfie: mr.selfieLabel,
@@ -105,50 +104,97 @@ export async function GET(request: Request): Promise<NextResponse> {
             step: mr.stepResultLabel,
           }).catch(() => null),
         );
-        // §20.3: the creative's studio counts members who opened the recipe — (template, member) once a minute.
         const userId = viewer.userId;
         if (recipe) after(() => recordRecipeOpen(sql, template.id, userId));
       }
-      // A quote describes use; only a paid, owned, unexpired ledger grants access.
+      const templateRecipe = template ? await loadTemplateRecipe(sql, template.id) : null;
       try {
-        const environment = billingConfigFromEnv()?.kind ?? 'live';
+        // The same ledger the enqueue path charges (getSubscriptionLedger): a QA viewer's Sandbox store plan reads `test`.
+        const environment = await resolveLedgerEnvironment(viewer, sql, billingConfigFromEnv()?.kind ?? 'live');
         if (environment === 'live' || subscriptionQaAllowed(viewer)) {
           subscription = await getSubscriptionSummary(sql, viewer.userId, { environment });
-          const eligibility = template ? subscriptionTemplateEligibility(template) : null;
+          // The same inputs the enqueue path quotes on (lib/renders/service.ts), so the number shown is the number reserved.
+          const fixedReferenceVideoSeconds = template && !templateRecipe && template.medium === 'video'
+            ? totalReferenceVideoSeconds(await listPromptReferences(sql, template.id))
+            : 0;
+          const quoteOptions = { recipe: templateRecipe, fixedReferenceVideoSeconds };
+          const eligibility = template ? subscriptionTemplateEligibility(template, null, { ...quoteOptions, selectedFrames }) : null;
           subscriptionEligible = Boolean(eligibility);
+          subscriptionRequiresVideo = eligibility ? eligibility.requiresVideo : null;
           if (subscription?.hasAccess && eligibility) {
-            live = true;
-            subscriptionUsePercent = await getSubscriptionUsePercent(sql, viewer.userId, environment, eligibility.quote.units);
-            if (subscriptionUsePercent !== null && template) {
-              const byResolution: Record<string, number> = { '720p': subscriptionUsePercent };
-              const hd = subscriptionTemplateEligibility(template, '1080p');
-              const hdPercent = hd ? await getSubscriptionUsePercent(sql, viewer.userId, environment, hd.quote.units) : null;
-              if (hdPercent !== null) byResolution['1080p'] = hdPercent;
-              subscriptionUseByResolution = byResolution;
+            subscriptionVideoBlocked = eligibility.requiresVideo && !subscription.allowsVideo;
+            if (!subscriptionVideoBlocked) {
+              live = true;
+              subscriptionCreditsRequired = eligibility.quote.credits;
+              subscriptionUsePercent = await getSubscriptionUsePercent(sql, viewer.userId, environment, eligibility.quote.units);
+              if (template && template.medium === 'video') {
+                const byResolutionPercent: Record<string, number> = {};
+                const byResolutionCredits: Record<string, number> = {};
+                for (const res of subscriptionQuoteResolutions(template, templateRecipe)) {
+                  const resEligibility = subscriptionTemplateEligibility(template, res, quoteOptions);
+                  if (!resEligibility) continue;
+                  byResolutionCredits[res] = resEligibility.quote.credits;
+                  const pct = await getSubscriptionUsePercent(sql, viewer.userId, environment, resEligibility.quote.units);
+                  if (pct !== null) byResolutionPercent[res] = pct;
+                }
+                if (Object.keys(byResolutionCredits).length > 0) {
+                  subscriptionCreditsByResolution = byResolutionCredits;
+                }
+                if (Object.keys(byResolutionPercent).length > 0) {
+                  subscriptionUseByResolution = byResolutionPercent;
+                }
+              }
+              editing = Boolean(
+                isEditEligiblePlan(subscription.planId) &&
+                  eligibility.supportsEditing &&
+                  (await premiumEditingOperational(sql, environment)),
+              );
+              editFields = editing ? eligibility.scopes : [];
+              if (editing) premiumEditBudget = await getPremiumEditBudget(sql, viewer.userId, { environment });
             }
-            editing = subscription.planId === 'premium' && await premiumEditingOperational(sql, environment);
-            editFields = editing ? eligibility.scopes : [];
-            if (editing) premiumEditBudget = await getPremiumEditBudget(sql, viewer.userId, { environment });
           }
         }
-      } catch { /* Deploying before the new ledger exists retains the existing one-time studio. */ }
+      } catch { /* Retaining safe fallback when ledger read is unavailable. */ }
       if (template !== null) {
-        // Only the liveness mode has a camera step to announce; the virtual library needs nothing from the person.
         const mode = assetLibraryMode();
-        // The render service's own rule (lib/renders/service.ts): a recipe needs the check only when a
-        // face reaches ModelArk — never for a pet (docs/CAST-CATEGORIES.md §3).
         const resolved = resolveEngine(template.engine, template.medium);
-        const recipe = await loadTemplateRecipe(sql, template.id);
-        const usesStaffSunra = staff && shouldUseStaffSunraLane(template, recipe, resolved);
+        const usesStaffSunra = staff && shouldUseStaffSunraLane(template, templateRecipe, resolved);
         identityRequired = usesStaffSunra
           ? false
-          : recipe
-            ? mode === 'liveness' && recipeNeedsIdentity(recipe)
+          : templateRecipe
+            ? mode === 'liveness' && recipeNeedsIdentity(templateRecipe)
             : needsLiveness(resolved, mode);
         if (identityRequired) identity = await identityStatusFor(sql, viewer.userId, mode);
       }
     }
   }
 
-  return NextResponse.json({ open: storefrontOpen(), live, charge: canStartRender(viewer) && !staff, identityRequired, identity, signedIn, interest, selfie, subscription, subscriptionEligible, subscriptionUsePercent, subscriptionUseByResolution, editing, editFields, premiumEditBudget, recipe, ...(askAdult ? { adultConfirmed } : {}) }, { headers: HEADERS });
+  return NextResponse.json(
+    {
+      open: singlePurchaseOpen() ? storefrontOpen() : subscriptionOpen,
+      singlePurchaseOpen: storefrontOpen(),
+      subscriptionOpen,
+      live,
+      charge: singlePurchaseOpen() && canStartRender(viewer) && !staff,
+      identityRequired,
+      identity,
+      signedIn,
+      interest,
+      selfie,
+      subscription,
+      subscriptionEligible,
+      subscriptionVideoBlocked,
+      subscriptionRequiresVideo,
+      subscriptionCreditsRequired,
+      subscriptionCreditsByResolution,
+      subscriptionUsePercent,
+      subscriptionUseByResolution,
+      editing,
+      editFields,
+      premiumEditBudget,
+      recipe,
+      ...(askAdult ? { adultConfirmed } : {}),
+    },
+    { headers: HEADERS },
+  );
 }

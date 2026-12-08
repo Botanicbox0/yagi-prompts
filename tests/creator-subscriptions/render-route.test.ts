@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/server', async importOriginal => ({ ...(await importOriginal<object>()), after: state.after }));
 vi.mock('@/lib/auth/viewer', () => ({ getViewer: async () => state.viewer }));
 vi.mock('@/lib/creator-subscriptions/runtime', () => ({
-  getSubscriptionContext: async () => ({ sql: {}, environment: state.environment }),
+  getSubscriptionLedger: async () => ({ sql: {}, environment: state.environment }),
   premiumEditingOperational: async () => state.editing,
   SUBSCRIPTION_HEADERS: { 'Cache-Control': 'private, no-store' },
 }));
@@ -37,11 +37,37 @@ describe('monthly render boundary', () => {
     state.environment = 'test'; expect((await POST(request())).status).toBe(403);
     expect(state.enqueue).not.toHaveBeenCalled();
   });
-  it('rejects client recipe, resolution and storage overrides', async () => {
+  it('rejects client recipe overrides and forged resolution/aspect inputs while forwarding valid options', async () => {
     for (const key of ['prompt', 'basePrompt', 'resolution', 'aspect', 'inputKey']) {
       expect((await POST(request({ [key]: 'forged' }))).status).toBe(400);
     }
     expect(state.enqueue).not.toHaveBeenCalled();
+
+    const validRes = await POST(request({ resolution: '480p', aspect: '9:16', selectedFrames: '[0, 2]' }));
+    expect(validRes.status).toBe(201);
+    expect(state.enqueue.mock.calls[0]![2]).toMatchObject({
+      resolution: '480p',
+      aspect: '9:16',
+      selectedFrames: [0, 2],
+    });
+  });
+  it('forwards the credits the member was shown as a number, refuses anything that is not a plain positive integer, and answers a changed price with 409', async () => {
+    for (const forged of ['abc', '0', '-1', '1.5', '1e3', ' 345', '0345', '']) {
+      expect((await POST(request({ expectedCredits: forged }))).status, forged).toBe(400);
+    }
+    expect(state.enqueue).not.toHaveBeenCalled();
+
+    expect((await POST(request({ expectedCredits: '345' }))).status).toBe(201);
+    expect(state.enqueue.mock.calls[0]![2]).toMatchObject({ expectedCredits: 345 });
+    // Left out, nothing is invented: the server quotes on its own.
+    await POST(request());
+    expect(state.enqueue.mock.calls[1]![2]).not.toHaveProperty('expectedCredits');
+
+    state.enqueue.mockResolvedValue({ ok: false, code: 'price_changed' });
+    const changed = await POST(request({ expectedCredits: '345' }));
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ ok: false, code: 'price_changed' });
+    expect(state.after).not.toHaveBeenCalledTimes(3);
   });
   it('requires own-face consent independently of payment', async () => {
     expect((await POST(request({ ownFaceConsent: '0' }))).status).toBe(400);

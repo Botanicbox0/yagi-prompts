@@ -1,5 +1,6 @@
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
-const mock=vi.hoisted(()=>({context:vi.fn(),run:vi.fn(),shown:vi.fn(),current:vi.fn(),tag:vi.fn(),path:vi.fn()}));
+const mock=vi.hoisted(()=>({context:vi.fn(),run:vi.fn(),store:vi.fn(),shown:vi.fn(),current:vi.fn(),tag:vi.fn(),path:vi.fn()}));
+vi.mock('@/lib/mobile/iap/maintenance',()=>({runStoreSubscriptionMaintenance:mock.store}));
 vi.mock('next/cache',()=>({revalidateTag:mock.tag,revalidatePath:mock.path}));
 vi.mock('@/lib/creator-subscriptions/cached-availability',()=>({cachedPublicSubscriptionAnswer:mock.shown,freshPublicSubscriptionAnswer:mock.current}));
 vi.mock('@/lib/creator-subscriptions/runtime',()=>({
@@ -29,14 +30,26 @@ describe('subscription tick route',()=>{
     mock.tag.mockClear();mock.path.mockClear();
     vi.stubEnv('CRON_SECRET','fixture-private-cron');mock.context.mockReset().mockResolvedValue({environment:'test',sql});
     mock.run.mockReset().mockResolvedValue({ok:true,processed:1,pending:0,hasMore:false,remaining:0,heartbeatRecorded:false});
+    mock.store.mockReset().mockResolvedValue({closed:0});
     mock.shown.mockReset().mockResolvedValue(answer('open'));mock.current.mockReset().mockResolvedValue(answer('open'));
   });
   afterEach(()=>{vi.unstubAllEnvs();});
   it('rejects unset and incorrect credentials before touching database or payment runtime',async()=>{
     vi.stubEnv('CRON_SECRET','');expect((await POST(request())).status).toBe(401);
     vi.stubEnv('CRON_SECRET','fixture-private-cron');expect((await GET(request('wrong'))).status).toBe(401);
-    expect(mock.context).not.toHaveBeenCalled();expect(mock.run).not.toHaveBeenCalled();
+    expect(mock.context).not.toHaveBeenCalled();expect(mock.run).not.toHaveBeenCalled();expect(mock.store).not.toHaveBeenCalled();
     expect(mock.shown).not.toHaveBeenCalled();expect(mock.current).not.toHaveBeenCalled();
+  });
+  it('runs the store-side maintenance on every authorized tick, before the card side and even where card billing is not configured',async()=>{
+    expect((await POST(request('fixture-private-cron'))).status).toBe(200);
+    // With a card context its database is reused; the store pass still ran first.
+    expect(mock.store).toHaveBeenCalledExactlyOnceWith(sql);
+    expect(mock.store.mock.invocationCallOrder[0]).toBeLessThan(mock.run.mock.invocationCallOrder[0]!);
+    // No card configuration: the card side answers 503, and store subscriptions were still closed out.
+    mock.store.mockClear();mock.run.mockClear();mock.context.mockResolvedValue(null);
+    expect((await POST(request('fixture-private-cron'))).status).toBe(503);
+    expect(mock.store).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(mock.run).not.toHaveBeenCalled();
   });
   it('uses a bounded node endpoint and returns only the maintenance projection with no cache',async()=>{
     expect(maxDuration).toBe(300);

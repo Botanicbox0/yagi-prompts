@@ -23,7 +23,7 @@ export async function getPremiumEditBudget(sql: SqlRunner, userId: string, optio
         and e.user_id=s.user_id and e.environment=s.environment and e.edit_request_started_at is not null
     ) as attempted
     from creator_subscriptions s join creator_subscription_periods p on p.subscription_id=s.id and p.period_index=s.current_period_index and p.environment=s.environment
-    where s.user_id=$1 and s.environment=$2 and s.plan_id='premium' and s.status in ('active','past_due') and s.premium_edit_limit between 1 and 1000
+    where s.user_id=$1 and s.environment=$2 and s.plan_id in ('pro','ultra','premium') and s.status in ('active','past_due') and s.premium_edit_limit between 1 and 1000
       and p.status='paid' and p.starts_at<=$3 and p.ends_at>$3 order by s.created_at desc limit 1`, [userId, options.environment, options.now ?? new Date()]);
   return rows[0] ? { limit: rows[0].limit, attempted: rows[0].attempted, remaining: Math.max(0, rows[0].limit - rows[0].attempted) } : null;
 }
@@ -38,7 +38,7 @@ export async function claimPremiumEditRequest(sql: SqlRunner, input: {
   if (!found) return { ok: false, code: 'edit_unavailable' };
   return sql.transaction(async tx => {
     const subscription = (await tx.query<{ id: string; premium_edit_limit: number }>(`select id,premium_edit_limit from creator_subscriptions where id=$1 and user_id=$2 and environment=$3
-      and plan_id='premium' and status in ('active','past_due') and premium_edit_limit between 1 and 1000 for update`, [found.subscription_id, input.userId, input.environment])).rows[0];
+      and plan_id in ('pro','ultra','premium') and status in ('active','past_due') and premium_edit_limit between 1 and 1000 for update`, [found.subscription_id, input.userId, input.environment])).rows[0];
     if (!subscription) return { ok: false, code: 'edit_unavailable' };
     const period = (await tx.query<{ id: string }>(`select id from creator_subscription_periods where id=$1 and subscription_id=$2 and environment=$3
       and status='paid' and starts_at<=$4 and ends_at>$4 for update`, [found.period_id, subscription.id, input.environment, input.now])).rows[0];

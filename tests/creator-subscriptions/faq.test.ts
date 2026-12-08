@@ -12,7 +12,7 @@ describe('FAQ answers follow the storefront', () => {
 
     it(`${locale}: an open storefront never says single-film checkout is closed`, () => {
       for (const id of ['browsing', 'pricing', 'subscription-availability']) {
-        expect(answer(id, true)).not.toMatch(/일반 결제|결제와 구독|마무리 점검|Public checkout|video generation are/);
+        expect(answer(id, true)).not.toMatch(/일반 결제|마무리 점검|Public checkout|video generation are/);
       }
       expect(answer('subscription-availability', true)).toBe(dict.faq.a17);
     });
@@ -29,9 +29,19 @@ describe('subscription public answers', () => {
     for (const locale of ['ko', 'en'] as const) {
       const dict = getDictionary(locale); const original = faqItems(dict);
       expect(subscriptionFaqItems(original, dict.faq, PREPARING_SUBSCRIPTION_AVAILABILITY)).toEqual(original);
-      for (const premium of ['preparing', 'open'] as const) {
-        const availability = { ...PREPARING_SUBSCRIPTION_AVAILABILITY, status: 'open' as const, plans: { creator: { status: 'open' as const }, premium: { status: premium } }, editing: premium };
-        const copy = premium === 'open' ? dict.faq.subscriptionOpen : dict.faq.subscriptionCreatorOpen;
+      for (const editingState of ['preparing', 'open'] as const) {
+        const availability = {
+          ...PREPARING_SUBSCRIPTION_AVAILABILITY,
+          status: 'open' as const,
+          plans: {
+            starter: { status: 'open' as const },
+            creator: { status: 'open' as const },
+            pro: { status: 'open' as const },
+            ultra: { status: 'open' as const },
+          },
+          editing: editingState,
+        };
+        const copy = editingState === 'open' ? dict.faq.subscriptionOpen : dict.faq.subscriptionCreatorOpen;
         const current = subscriptionFaqItems(original, dict.faq, availability);
         expect(current.find(item => item.id === 'pricing')?.a).toBe(copy.a2);
         const structured = faqStructuredData('https://twings.app', `/${locale}/faq`, locale, current);

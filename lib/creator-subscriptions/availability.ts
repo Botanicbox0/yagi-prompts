@@ -3,15 +3,16 @@ import { billingConfigFromEnv } from './gateway';
 import { isSubscriptionSchemaError, subscriptionSchemaReady } from './repo';
 import { SUBSCRIPTION_PLAN_VERSION } from './plans';
 import { SUBSCRIPTION_TERMS_VERSION } from './legal';
+import type { SubscriptionPlanId } from './types';
 import { subscriptionRenderSchemaReady } from '@/lib/premium-editing/repo';
 import { configuredPremiumEditLimit } from '@/lib/premium-editing/budget';
 import { premiumEditConfigFromEnv } from '@/lib/premium-editing/provider';
 import { createBillingKeyCipher } from './crypto';
 import { launchConfigurationDigest, premiumConfigurationDigest, subscriptionTermsDigest, currentImplementationSha } from './evidence';
 
-export const SUBSCRIPTION_RELEASE_VERSION = 'creator-monthly-2026-10-09-v1';
+export const SUBSCRIPTION_RELEASE_VERSION = 'creator-monthly-2026-12-07-v2';
 export const SUBSCRIPTION_REQUIRED_STEPS = ['contract', 'costs', 'terms', 'registration', 'approval', 'renewal', 'cancellation', 'refund', 'render', 'worker'] as const;
-// premium_editing is a separately verified, optional feature: Creator can open before Premium.
+// Prompt editing is verified independently and stays optional on Pro/Ultra without blocking credit tiers.
 export type SubscriptionStatus = 'preparing' | 'open' | 'paused';
 export interface SubscriptionEvidence {
   step: string; planVersion: string; releaseVersion: string; termsVersion: string; passed: boolean; verifiedAt?: string | Date;
@@ -25,13 +26,19 @@ export interface SubscriptionReadinessInput {
 }
 export interface PublicSubscriptionAvailability {
   status: SubscriptionStatus; version: string;
-  plans: { creator: { status: SubscriptionStatus }; premium: { status: SubscriptionStatus } };
+  plans: Record<SubscriptionPlanId, { status: SubscriptionStatus }>;
   editing: 'preparing' | 'open';
   premiumEditRequestsPerPeriod?: number | null;
 }
 export const PREPARING_SUBSCRIPTION_AVAILABILITY: PublicSubscriptionAvailability = {
   status: 'preparing', version: SUBSCRIPTION_RELEASE_VERSION,
-  plans: { creator: { status: 'preparing' }, premium: { status: 'preparing' } }, editing: 'preparing',
+  plans: {
+    starter: { status: 'preparing' },
+    creator: { status: 'preparing' },
+    pro: { status: 'preparing' },
+    ultra: { status: 'preparing' },
+  },
+  editing: 'preparing',
 };
 
 export function workerHeartbeatFresh(verifiedAt: string | Date | undefined, now=Date.now()): boolean {
@@ -49,8 +56,17 @@ export function evaluateSubscriptionAvailability(input: SubscriptionReadinessInp
     Boolean(input.configurationDigest && /^[0-9a-f]{64}$/.test(input.configurationDigest)) &&
     input.cipherReady && input.schemaReady && input.renderReady && input.workerReady && SUBSCRIPTION_REQUIRED_STEPS.every(validProof);
   const status: SubscriptionStatus = input.requested === 'paused' ? 'paused' : ready ? 'open' : 'preparing';
-  const premiumStatus = status === 'open' && !input.premiumReady ? 'preparing' : status;
-  return { status, version: SUBSCRIPTION_RELEASE_VERSION, plans: { creator: { status }, premium: { status: premiumStatus } }, editing: premiumStatus === 'open' ? 'open' : 'preparing' };
+  return {
+    status,
+    version: SUBSCRIPTION_RELEASE_VERSION,
+    plans: {
+      starter: { status },
+      creator: { status },
+      pro: { status },
+      ultra: { status },
+    },
+    editing: status === 'open' && input.premiumReady ? 'open' : 'preparing',
+  };
 }
 
 /** Public output contains only status/version. Deployment credentials and evidence stay on the server. */
@@ -69,8 +85,7 @@ export async function getCreatorSubscriptionAvailability(sql: SqlRunner | null, 
       implementation_sha as "implementationSha", configuration_digest as "configurationDigest", evidence_digest as "evidenceDigest" from creator_subscription_launch_evidence where environment='live'`)).rows : [];
     const key = env.TOSS_BILLING_ENCRYPTION_KEY?.trim();
     const cipherReady = Boolean(key && createBillingKeyCipher(key));
-    const catalogReady = (await sql.query<{ ready: boolean }>(`select exists(select 1 from prompt_items where status='published' and medium='video' and audience='public' and (price_cents>0 or price_krw>0)
-      and runtime_seconds between 4 and 30 and (engine='seedance-2.5' or ((engine is null or engine='seedance-2.0') and runtime_seconds>15))) as ready`)).rows[0]?.ready === true;
+    const catalogReady = (await sql.query<{ ready: boolean }>(`select exists(select 1 from prompt_items where status='published' and medium in ('image','video') and audience='public' and (price_cents>0 or price_krw>0)) as ready`)).rows[0]?.ready === true;
     const renderReady = catalogReady && Boolean(env.ARK_API_KEY?.trim() && env.ARK_ACCESS_KEY?.trim() && env.ARK_SECRET_KEY?.trim());
     const implementationSha = currentImplementationSha(env);
     const configurationDigest = launchConfigurationDigest(env);
@@ -80,7 +95,6 @@ export async function getCreatorSubscriptionAvailability(sql: SqlRunner | null, 
     const workerReady = Boolean(env.CRON_SECRET?.trim()) && workerHeartbeatFresh(heartbeat?.verifiedAt);
     return { ...evaluateSubscriptionAvailability({ requested: env.CREATOR_SUBSCRIPTION_PUBLIC, environment: env.VERCEL_ENV, billingEnvironment: config?.kind ?? null, cipherReady, schemaReady, renderReady, workerReady, premiumReady, evidence, implementationSha, configurationDigest }), premiumEditRequestsPerPeriod: premiumEditLimit };
   } catch {
-    // Older installations retain their one-time flow until every new migration has landed.
     return PREPARING_SUBSCRIPTION_AVAILABILITY;
   }
 }
@@ -99,14 +113,6 @@ function recordingOutages(sql: SqlRunner, outages: unknown[]): SqlRunner {
   };
 }
 
-/**
- * The fresh read above, for a result that will be cached. A database that failed to answer gave no
- * answer, so this rejects and `unstable_cache` stores nothing (lib/db/read-policy.ts): the last good
- * answer stays up, instead of an hour of "preparing" over an open launch.
- *
- * A pool timeout and a bad billing key are both plain Errors, and the bad key must stay `preparing`.
- * So the runner records what the database did, rather than this reading messages after the catch.
- */
 export async function cacheableSubscriptionAvailability(sql: SqlRunner | null, env: NodeJS.ProcessEnv = process.env): Promise<PublicSubscriptionAvailability> {
   const outages: unknown[] = [];
   const availability = await getCreatorSubscriptionAvailability(sql && recordingOutages(sql, outages), env);
