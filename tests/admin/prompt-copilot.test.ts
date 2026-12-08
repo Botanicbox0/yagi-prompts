@@ -265,4 +265,70 @@ describe('Admin Template Copilot contract & endpoint', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it('strips LLM-guessed suggested prices when video runtime is missing everywhere', async () => {
+    requireAdminMock.mockResolvedValue({
+      userId: '11111111-1111-4111-8111-111111111111',
+      email: 'admin@yagi.kr',
+      isAdmin: true,
+    });
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      assistantMessage: '길이를 정해 주세요.',
+                      warnings: [],
+                      draft: {
+                        title: 'Unfinished Film',
+                        titleKo: '미정 길이 영상',
+                        medium: 'video',
+                        cast: 'solo',
+                        engine: 'seedance-2.5',
+                        aspectDefault: '9:16',
+                        runtimeSeconds: null,
+                        suggestedPriceKrw: 1200,
+                        suggestedPriceCents: 86,
+                        suggestedPrice1080Krw: 2400,
+                        suggestedPrice1080Cents: 172,
+                        promptText: `${TEMPLATE_STYLING_DEFAULT_BLOCK}\n@Image1 walks forward.`,
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    try {
+      const req = new NextRequest('https://admin.twings.app/api/admin/prompt-copilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: '세로 영상 초안만 만들어줘' }],
+          currentForm: { medium: 'video', runtimeSeconds: null },
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.ok).toBe(true);
+      expect(data.reply.draft.suggestedPriceKrw).toBeUndefined();
+      expect(data.reply.draft.suggestedPriceCents).toBeUndefined();
+      expect(data.reply.draft.suggestedPrice1080Krw).toBeUndefined();
+      expect(data.reply.draft.suggestedPrice1080Cents).toBeUndefined();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

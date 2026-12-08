@@ -76,7 +76,10 @@ import {
 import { promptCharLimit } from '@/lib/engines/prompt-limits';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
 import { promptLengthRefusal, promptLengthUpdateRefusal, type TemplateLengthInput } from '@/lib/prompts/prompt-length';
-import { resolveSubmittedTemplatePrices } from '@/lib/twings/auto-price';
+import {
+  checkTemplatePriceFloor,
+  resolveTemplatePricesOrRefuse,
+} from '@/lib/twings/auto-price';
 import {
   parseFixedReferencesJson,
   totalReferenceVideoSeconds,
@@ -693,6 +696,16 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       medium: fields.medium,
     });
     if (!postProcessCheck.ok) return fail('invalid', postProcessCheck.detail);
+    const resolvedPrices = resolveTemplatePricesOrRefuse(fields, {
+      medium: fields.medium,
+      engine: fields.engine,
+      runtimeSeconds: fields.runtimeSeconds,
+      aspectDefault: fields.aspectDefault,
+      referenceVideoSeconds: fixedRefsCheck.referenceVideoSeconds,
+      recipe: recipeCheck.recipe ?? null,
+    });
+    if (!resolvedPrices.ok) return fail('invalid', resolvedPrices.detail);
+
     const id = randomUUID();
     const staged = await applyUploads(ctx, id, form, {});
     if (!staged.ok) return fail('upload', staged.detail);
@@ -713,15 +726,6 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
         : null
       : (await publishPromptMedia(ctx.storage, staged.value)).media;
 
-    const resolvedPrices = resolveSubmittedTemplatePrices(fields, {
-      medium: fields.medium,
-      engine: fields.engine,
-      runtimeSeconds: fields.runtimeSeconds,
-      aspectDefault: fields.aspectDefault,
-      referenceVideoSeconds: fixedRefsCheck.referenceVideoSeconds,
-      recipe: recipeCheck.recipe ?? null,
-    });
-
     await insertPrompt(ctx.sql, {
       id,
       slug,
@@ -741,7 +745,7 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       useCase: input.useCase,
       featured: isDraft ? false : input.featured,
       ...fields,
-      ...resolvedPrices,
+      ...resolvedPrices.prices,
       publishedAt: isDraft ? null : 'now',
     });
     if (recipeCheck.recipe) {
@@ -928,8 +932,11 @@ const approve: AdminOperation<z.infer<typeof ApprovalSchema>> = {
     const row = await loadPromptById(ctx.sql, input.id);
     if (row === null || row.audience === 'brand') return fail('notFound', NOT_FOUND_DETAIL);
     // Founder 2026-11-25: approving makes it live, so every Seedance 2.5 clip must fit (lib/prompts/prompt-length.ts).
-    const length = promptLengthRefusal('promptText', await lengthSource(ctx.sql, row));
+    const lenSrc = await lengthSource(ctx.sql, row);
+    const length = promptLengthRefusal('promptText', lenSrc);
     if (length !== null) return fail('invalid', length);
+    const floorRefusal = await existingPromptFloorRefusal(ctx.sql, row, lenSrc);
+    if (floorRefusal !== null) return fail('invalid', floorRefusal);
 
     // §13.1 lifecycle: the copy to public keys happens at APPROVAL, which is the first moment the
     // bytes become marketing surface. Before that they sit in private staging, visible to admin
@@ -1119,6 +1126,32 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     });
     if (!postProcessCheck.ok) return fail('invalid', postProcessCheck.detail);
 
+    const effectiveRecipe =
+      !linkedFormat && recipeCheck.recipe !== undefined
+        ? recipeCheck.recipe
+        : before.recipe
+          ? (() => {
+              const checked = parseRecipe(before.recipe, { studio: true });
+              return checked.ok ? checked.recipe : null;
+            })()
+          : null;
+    const effectiveRefVideoSeconds = effectiveRecipe
+      ? 0
+      : fixedRefsCheck.items !== null
+        ? fixedRefsCheck.referenceVideoSeconds
+        : (await studioReferencesSchemaReady(ctx.sql))
+          ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, input.id))
+          : 0;
+    const resolvedPrices = resolveTemplatePricesOrRefuse(fields, {
+      medium: fields.medium,
+      engine: fields.engine,
+      runtimeSeconds: fields.runtimeSeconds,
+      aspectDefault: fields.aspectDefault,
+      referenceVideoSeconds: effectiveRefVideoSeconds,
+      recipe: effectiveRecipe,
+    });
+    if (!resolvedPrices.ok) return fail('invalid', resolvedPrices.detail);
+
     const staged = await applyUploads(ctx, input.id, form, parsePromptMedia(row.media));
     if (!staged.ok) return fail('upload', staged.detail);
     if (willPublish && !staged.value.poster) {
@@ -1130,32 +1163,6 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
         ? staged.value
         : (await publishPromptMedia(ctx.storage, staged.value)).media;
     await updatePromptMedia(ctx.sql, input.id, Object.keys(mediaToSave).length === 0 ? null : mediaToSave);
-
-    const effectiveRecipe =
-      !linkedFormat && recipeCheck.recipe !== undefined
-        ? recipeCheck.recipe
-        : before.recipe
-          ? (() => {
-              const checked = parseRecipe(before.recipe, { studio: true });
-              return checked.ok ? checked.recipe : null;
-            })()
-          : null;
-    const effectiveRefVideoSeconds =
-      fixedRefsCheck.items !== null
-        ? fixedRefsCheck.referenceVideoSeconds
-        : fields.priceKrw <= 0 &&
-            fields.priceCents <= 0 &&
-            (await studioReferencesSchemaReady(ctx.sql))
-          ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, input.id))
-          : 0;
-    const resolvedPrices = resolveSubmittedTemplatePrices(fields, {
-      medium: fields.medium,
-      engine: fields.engine,
-      runtimeSeconds: fields.runtimeSeconds,
-      aspectDefault: fields.aspectDefault,
-      referenceVideoSeconds: effectiveRefVideoSeconds,
-      recipe: effectiveRecipe,
-    });
 
     const saved = await updatePrompt(ctx.sql, {
       id: input.id,
@@ -1174,7 +1181,7 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       textVisibility: nextTextVisibility,
       featured: input.featured,
       ...fields,
-      ...resolvedPrices,
+      ...resolvedPrices.prices,
     });
     if (!saved) return fail('notFound', NOT_FOUND_DETAIL);
     if (!linkedFormat && recipeCheck.recipe !== undefined) {
@@ -1254,8 +1261,11 @@ const archive: AdminOperation<z.infer<typeof Archive>> = {
       // Founder 2026-11-25: back on sale only when every Seedance 2.5 clip fits (lib/prompts/prompt-length.ts).
       const row = await loadPromptById(ctx.sql, input.id);
       if (row === null) return fail('notFound', NOT_FOUND_DETAIL);
-      const length = promptLengthRefusal('promptText', await lengthSource(ctx.sql, row));
+      const lenSrc = await lengthSource(ctx.sql, row);
+      const length = promptLengthRefusal('promptText', lenSrc);
       if (length !== null) return fail('invalid', length);
+      const floorRefusal = await existingPromptFloorRefusal(ctx.sql, row, lenSrc);
+      if (floorRefusal !== null) return fail('invalid', floorRefusal);
     }
     const changed = await setPromptArchived(ctx.sql, input.id, input.archived);
     if (!changed) return fail('notFound', NOT_FOUND_DETAIL);
@@ -1369,6 +1379,30 @@ const marks: AdminOperation<z.infer<typeof Marks>> = {
 /** The saved row as the clip-length check reads it: its text, its recipe and the model it renders on. */
 async function lengthSource(sql: AdminContext['sql'], row: PromptRow): Promise<TemplateLengthInput> {
   return { promptText: row.promptText, ...(await loadStylingSource(sql, row.id)), medium: row.medium, engine: row.engine, runtimeSeconds: row.runtimeSeconds };
+}
+
+/** Rejects approving/unarchiving a priced template whose stored prices fall below the 5% cost floor. */
+async function existingPromptFloorRefusal(
+  sql: AdminContext['sql'],
+  row: PromptRow,
+  lenSrc: TemplateLengthInput,
+): Promise<string | null> {
+  if (row.priceKrw <= 0 && row.price1080Krw <= 0) return null;
+  const checkedRecipe = lenSrc.recipeReady && lenSrc.recipe ? parseRecipe(lenSrc.recipe, { studio: true }) : null;
+  const recipe = checkedRecipe?.ok ? checkedRecipe.recipe : null;
+  const referenceVideoSeconds =
+    recipe || !(await studioReferencesSchemaReady(sql))
+      ? 0
+      : totalReferenceVideoSeconds(await listPromptReferences(sql, row.id));
+  const floorCheck = checkTemplatePriceFloor(row, {
+    medium: row.medium,
+    engine: row.engine,
+    runtimeSeconds: row.runtimeSeconds,
+    aspectDefault: row.aspectDefault,
+    referenceVideoSeconds,
+    recipe,
+  });
+  return floorCheck.ok ? null : floorCheck.detail;
 }
 
 /** The row's raw recipe and whether the render pass takes the recipe path at all (lib/template-director/compile-prompts.ts). */

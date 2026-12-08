@@ -1,4 +1,4 @@
-import { estimateImageUsd, isImageEngine, isVideoEngine } from '@/lib/images/engines';
+import { estimateImageUsd, isImageEngine, isVideoEngine, normalizeLegacyEngineId } from '@/lib/images/engines';
 import { quoteVideo, videoModelForEngine } from '@/lib/video/models';
 import { COST_ASSUMPTIONS } from '@/lib/twings/cost-model';
 import { baseCredits, baseKrw, isRaise, RAISE_MAX_KRW, RAISE_STEP_KRW, type PriceMedium } from '@/lib/twings/template-price';
@@ -55,13 +55,14 @@ export interface RecipeQuote {
 
 export function stepCosts(recipe: Recipe): StepCost[] {
   return recipe.steps.map((step) => {
+    const engine = normalizeLegacyEngineId(step.engine);
     if (step.kind === 'image') {
-      if (!isImageEngine(step.engine)) throw new RecipePricingError('unknown_engine', step.id, step.engine);
-      return { step: step.id, providerUsd: estimateImageUsd(step.engine, step.inputs.length) };
+      if (!isImageEngine(engine)) throw new RecipePricingError('unknown_engine', step.id, step.engine);
+      return { step: step.id, providerUsd: estimateImageUsd(engine, step.inputs.length) };
     }
     if (step.kind === 'video') {
-      if (!isVideoEngine(step.engine)) throw new RecipePricingError('unknown_engine', step.id, step.engine);
-      const { model, seconds } = videoModelForEngine(step.engine, step.params.duration);
+      if (!isVideoEngine(engine)) throw new RecipePricingError('unknown_engine', step.id, step.engine);
+      const { model, seconds } = videoModelForEngine(engine, step.params.duration);
       const referenceVideoSeconds = step.inputs.reduce((sum, inputName) => {
         const slot = recipe.slots[inputName];
         if (slot?.source === 'creator' && slot.kind === 'video') {

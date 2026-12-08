@@ -302,7 +302,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const draftAspect =
         draft.aspectDefault ?? parsed.data.currentForm?.aspectDefault ?? (draftMedium === 'image' ? '4:5' : '9:16');
       const draftRuntime =
-        draftMedium === 'video' ? (draft.runtimeSeconds ?? parsed.data.currentForm?.runtimeSeconds ?? 5) : null;
+        draftMedium === 'video' ? (draft.runtimeSeconds ?? parsed.data.currentForm?.runtimeSeconds ?? null) : null;
       const attachedList = parsed.data.attachedReferences ?? [];
       const compiled = draft.workflowSteps?.length
         ? compileAdminWorkflowToRecipe({
@@ -351,6 +351,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         } else if (!draft.suggestedPrice1080Cents) {
           draft.suggestedPrice1080Cents = centsForKrw(draft.suggestedPrice1080Krw);
         }
+      } else {
+        delete draft.suggestedPriceKrw;
+        delete draft.suggestedPriceCents;
+        delete draft.suggestedPrice1080Krw;
+        delete draft.suggestedPrice1080Cents;
       }
     }
 
