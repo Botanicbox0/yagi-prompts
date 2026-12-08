@@ -9,46 +9,46 @@ html[data-brand-workspace] {
   --stack-label: var(--bw-font);
   --stack-mono: var(--ys-mono);
 
-  /* TWINGS Studio v2 Editorial Dark UI: 95% Obsidian/Graphite Monochrome (#09090B / #111113 / #18181B)
-     + <=5% Magnific Pink (#FF58AE) reserved exclusively for primary creation CTAs with #09090B ink. */
-  --ys-stage: #09090b;
-  --ys-stage-surface: #111113;
-  --ys-stage-vignette: radial-gradient(circle at 50% 38%, #18181b 0%, #111113 54%, #09090b 100%);
+  /* TWINGS Studio v2.1 Editorial Dark UI: Obsidian/Graphite Monochrome (#08080A / #101013 / #17171C)
+     + <=5% Magnific Pink (#FF58AE) reserved exclusively for primary creation CTAs & focus outlines. */
+  --ys-stage: #08080a;
+  --ys-stage-surface: #101013;
+  --ys-stage-vignette: radial-gradient(circle at 50% 38%, #17171c 0%, #101013 54%, #08080a 100%);
   --ys-stage-border: rgba(255, 255, 255, 0.08);
-  --ys-canvas: #09090b;
-  --ys-bg: #09090b;
-  --ys-surface: #111113;
-  --ys-sidebar: #111113;
-  --ys-panel: #18181b;
-  --ys-raised: #18181b;
+  --ys-canvas: #08080a;
+  --ys-bg: #08080a;
+  --ys-surface: #101013;
+  --ys-sidebar: #101013;
+  --ys-panel: #17171c;
+  --ys-raised: #17171c;
   --ys-hover: #27272a;
-  --ys-input-bg: #111113;
-  --ys-subtle-bg: #18181b;
-  --ys-media-bg: #09090b;
-  --ys-card-media: #111113;
+  --ys-input-bg: #101013;
+  --ys-subtle-bg: #17171c;
+  --ys-media-bg: #08080a;
+  --ys-card-media: #101013;
   --ys-glass: rgba(24, 24, 27, 0.88);
   --ys-glass-dark: rgba(9, 9, 11, 0.82);
   --ys-hairline: rgba(255, 255, 255, 0.08);
   --ys-line: rgba(255, 255, 255, 0.08);
   --ys-line-strong: rgba(255, 255, 255, 0.18);
-  --ys-ink: #ededed;
+  --ys-ink: #efeff1;
   --ys-ink-hover: #ffffff;
   --ys-ink-secondary: rgba(255, 255, 255, 0.64);
   --ys-ink-muted: rgba(255, 255, 255, 0.64);
   --ys-placeholder: rgba(255, 255, 255, 0.42);
-  --ys-active-bg: #ededed;
+  --ys-active-bg: #efeff1;
   --ys-active-fg: #09090b;
   --ys-accent: #ff58ae;
   --ys-accent-hover: #ff389f;
   --ys-accent-active: #ff1a90;
   --ys-cta-shadow: none;
   /* Pastel blue tints are strictly banned: soft/line tokens resolve to neutral dark graphite surfaces. */
-  --ys-accent-soft: #18181b;
+  --ys-accent-soft: #17171c;
   --ys-accent-line: rgba(255, 255, 255, 0.18);
   --ys-accent-text: color-mix(in srgb, var(--ys-accent) 82%, #fff);
   --ys-select: var(--ys-ink);
   --ys-select-soft: #27272a;
-  --ys-focus: var(--ys-ink);
+  --ys-focus: var(--ys-accent);
   --ys-danger: #f87171;
   --ys-danger-hover: #ef4444;
   --ys-danger-soft: rgba(248, 113, 113, 0.12);
@@ -84,13 +84,13 @@ html[data-brand-workspace] {
   --ys-float: var(--ys-rim), 0 0 0 1px var(--ys-line-strong);
   --ys-well: inset 0 0 0 1px var(--ys-hairline);
 
-  /* Concentric radius: outer = inner + padding. */
+  /* Concentric radius: outer = inner + padding (v2.1 scale). */
   --ys-r-frame: 28px;
-  --ys-r-panel: 16px;
-  --ys-r-card: 16px;
+  --ys-r-panel: 20px;
+  --ys-r-card: 20px;
   --ys-r-media: 10px; /* inside a card with 6px of mat */
-  --ys-r-control: 12px;
-  --ys-r-sm: 8px;
+  --ys-r-control: 14px;
+  --ys-r-sm: 10px;
   --ys-r-pill: 999px;
 
   /* One spring. linear() where supported, an out-expo cubic-bezier otherwise; never linear/ease. */
@@ -133,10 +133,10 @@ html[data-workspace-admin] {
   --ys-stage: #09090b;
   --ys-bg: #ffffff;
   --ys-surface: #ffffff;
-  --ys-raised: #f4f4f5;
+  --ys-raised: #f6f6f7;
   --ys-input-bg: #ffffff;
-  --ys-subtle-bg: #f4f4f5;
-  --ys-media-bg: #f4f4f5;
+  --ys-subtle-bg: #f6f6f7;
+  --ys-media-bg: #f6f6f7;
   --ys-glass: rgba(255, 255, 255, 0.88);
   --ys-line: rgba(0, 0, 0, 0.04);
   --ys-line-strong: rgba(0, 0, 0, 0.12);

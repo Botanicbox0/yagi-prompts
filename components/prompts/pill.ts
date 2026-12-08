@@ -4,7 +4,7 @@
  * pill, so "selected" looks the same wherever the reader meets it.
  */
 const BASE =
-  'inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 py-2 text-xs font-medium whitespace-nowrap transition-colors duration-200';
+  'inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 py-2 text-xs font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] duration-[120ms] ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100';
 
 export function pillClassName(on: boolean): string {
   // Selected is the ink fill, unselected a white chip with the line (components/brand-studio/v7.module.css `.chip`).

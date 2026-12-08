@@ -97,7 +97,7 @@ describe('the make sheet', () => {
     expect(html).toMatch(/^<dialog[^>]*data-make-sheet/);
     expect(html).not.toMatch(/<dialog[^>]*\sopen/);
     expect(html).toContain('overscroll-contain');
-    expect(html).toContain('rounded-t-[24px]');
+    expect(html).toContain('rounded-t-[28px]');
     expect(html).toContain('data-make-sheet-handle');
     expect(html).toContain('id="make"');
     expect(html).toContain('data-make-sheet-close');

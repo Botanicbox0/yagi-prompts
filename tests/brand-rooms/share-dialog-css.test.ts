@@ -49,6 +49,6 @@ describe("share dialog colours", () => {
   it("finds dark workspace tokens for that glass and ink", () => {
     const workspace = readFileSync(path.join(process.cwd(), "app/(brand)/workspace.css"), "utf8");
     expect(workspace).toMatch(/--ys-glass:\s*rgba\(24, 24, 27/);
-    expect(workspace).toMatch(/--ys-ink:\s*#ededed/);
+    expect(workspace).toMatch(/--ys-ink:\s*#efeff1/);
   });
 });
