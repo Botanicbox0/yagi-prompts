@@ -75,4 +75,5 @@ export const INVENTORY: readonly InventoryEntry[] = [
   { file: 'app/api/admin/prompt-copilot/route.ts', kind: 'gemini-json', count: 1, audit: '#37 (staff only, admin copilot draft)', status: 'not-yet', by: 'Admin Copilot (staff only)' },
   { file: 'app/api/brand-studio/editor-transcribe/route.ts', kind: 'gemini-json', count: 1, audit: '#38 (editor-v2 audio STT, no user prompt text)', status: 'not-yet', by: 'Editor v2 STT (audio-only transcription)' },
   { file: 'lib/makers/format-ai.ts', kind: 'gemini-json', count: 1, audit: '#39 (creator studio title translation & workflow copilot)', status: 'not-yet', by: 'Creator Format Studio (no brand memory; strict MakerSchema validation)' },
+  { file: 'lib/freestyle/director.ts', kind: 'gemini-json', count: 1, audit: '#40 (freestyle studio multimodal pdf brief & director chat)', status: 'not-yet', by: 'Freestyle Studio (personal/creator multimodal studio)' },
 ];
