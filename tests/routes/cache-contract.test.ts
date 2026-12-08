@@ -878,13 +878,14 @@ describe('render queue (docs/TEMPLATES-IA.md §8)', () => {
     expect(read('lib', 'routing', 'surfaces.ts')).toContain('auth\\/|r\\/');
   });
 
-  it('keeps every render surface out of the index and on the daily tick', () => {
+  it('keeps every render surface out of the index and on the 2-minute tick', () => {
     const sitemap = read('lib', 'seo', 'sitemap.ts');
     expect(sitemap).toContain("'/renders'");
     expect(sitemap).toContain("'/r/'");
     const vercel = JSON.parse(read('vercel.json')) as { crons?: Array<{ path: string; schedule: string }> };
     expect(vercel.crons).toEqual([
-      { path: '/api/renders/tick', schedule: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
+      // Render reconciliation tick (Vercel Pro cron): every 2 minutes so completed/stuck passes settle promptly.
+      { path: '/api/renders/tick', schedule: '*/2 * * * *' },
       { path: '/api/brands/inquiries/tick', schedule: expect.stringMatching(/^\d+ \d+ \* \* \*$/) },
       // Project room notices (docs/BRAND-ROOMS-FEEDBACK.md §2.2): every 10 minutes, which needs Vercel Pro
       // (docs/SCALE-RISKS-2026-11.md R-02). The bundled mail's 10-minute wait is measured on this tick.

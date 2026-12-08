@@ -6,7 +6,7 @@
   "crons": [
     {
       "path": "/api/renders/tick",
-      "schedule": "0 18 * * *"
+      "schedule": "*/2 * * * *"
     },
     {
       "path": "/api/brands/inquiries/tick",

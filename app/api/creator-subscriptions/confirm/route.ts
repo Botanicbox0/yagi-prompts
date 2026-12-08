@@ -3,7 +3,7 @@ import { isSameOrigin } from '@/lib/billing/toss-runtime';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { getSubscriptionContext } from '@/lib/creator-subscriptions/runtime';
 import { completeSubscription } from '@/lib/creator-subscriptions/service';
-import { readSubscriptionJson, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
+import { logSubscriptionApiError, readSubscriptionJson, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
 import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
 export const dynamic='force-dynamic';
@@ -20,5 +20,5 @@ export async function POST(request: Request) {
     // Ownership, stored consent, customerKey and environment are all re-checked inside the service.
     const result=await completeSubscription(deps,viewer,{subscriptionId:input.subscriptionId,authKey:input.authKey,customerKey:input.customerKey});
     return result.ok?subscriptionJson({ok:true,href:'/account?subscription=active'}):subscriptionFailure(result.code);
-  }catch{return subscriptionFailure('unavailable');}
+  } catch (error) { logSubscriptionApiError('POST /api/creator-subscriptions/confirm', error); return subscriptionFailure('unavailable'); }
 }

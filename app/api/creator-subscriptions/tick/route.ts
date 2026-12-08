@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { logSubscriptionApiError } from '@/lib/creator-subscriptions/http';
 import { authorizeSubscriptionCron,publicAnswerChanged,runSubscriptionMaintenance } from '@/lib/creator-subscriptions/maintenance';
 import { getSubscriptionContext,SUBSCRIPTION_HEADERS } from '@/lib/creator-subscriptions/runtime';
 import { cachedPublicSubscriptionAnswer,freshPublicSubscriptionAnswer } from '@/lib/creator-subscriptions/cached-availability';
@@ -25,8 +26,9 @@ async function tick(request:Request) {
       // After the heartbeat is written, and after a failed run too: a worker that keeps failing lets it lapse.
       if (await publicAnswerChanged(cachedPublicSubscriptionAnswer,()=>freshPublicSubscriptionAnswer(context.sql))) revalidateSubscriptions();
     }
-  } catch {
+  } catch (error) {
     // Request headers, billing keys, SQL parameters, and provider bodies never enter this response.
+    logSubscriptionApiError('CRON /api/creator-subscriptions/tick', error);
     return NextResponse.json({ok:false,code:'maintenance_failed'},{status:503,headers:SUBSCRIPTION_HEADERS});
   }
 }

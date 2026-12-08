@@ -84,6 +84,7 @@ import {
   type RenderJob,
   type RenderProvider,
 } from './repo';
+import { beginCollect, endCollect, failUnlessCollected } from './collect';
 import { markRenderFinishing } from './extras';
 import { loadRenderFrames } from './frames';
 import { constantTimeEqual, isRenderId, isShareExpired, isShareTokenShape, newShareToken, shareExpiresAt } from './share';
@@ -1124,6 +1125,9 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
     return;
   }
   if (!isVideoEngine(job.engine)) return;
+  const passId = randomUUID();
+  let collecting = false;
+  const collector = (): string | null => (collecting ? passId : null);
   try {
     const template = await loadPromptById(deps.sql, job.templateId);
     const request = deps.subscriptionSchemaReady ? await loadSubscriptionRender(deps.sql, job.id) : null;
@@ -1149,11 +1153,15 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
         resolution: renderResolution(job.resolution),
         aspect: job.aspect,
         ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
-        ...(hasMoreVideoSteps ? {} : { onProviderDone: () => markRenderFinishing(deps.sql, job.id, now) }),
+        onProviderDone: async () => {
+          collecting = (await beginCollect(deps.sql, job, passId, now)) === 'collecting';
+          if (!hasMoreVideoSteps) await markRenderFinishing(deps.sql, job.id, now);
+        },
       },
       engineDepsForJob(deps, job, now),
     );
     if (polled.status === 'pending') {
+      if (collecting) await endCollect(deps.sql, job.id, passId);
       report.waiting += 1;
       return;
     }
@@ -1171,6 +1179,10 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
         const updatedState: RecipeState = { steps: { ...(recipe?.state.steps ?? {}), [activeStep.id]: record } };
         const nextStep = nextPendingVideoStep(sizedRecipe, updatedState);
         if (nextStep !== null) {
+          if (collecting) {
+            collecting = false;
+            await endCollect(deps.sql, job.id, passId);
+          }
           const advanced = await advanceRenderVideoStep(deps.sql, job.id, job.providerTaskId);
           if (!advanced) {
             report.waiting += 1;
@@ -1183,6 +1195,11 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
         }
         const totalUsd = recordedUsd(updatedState);
         if (recipeRequiresVideoAssembly(sizedRecipe)) {
+          // Clips are already persisted in R2 by `saveStepRecord`; assembly/stitch failures must retry via normal requeue.
+          if (collecting) {
+            collecting = false;
+            await endCollect(deps.sql, job.id, passId);
+          }
           await assembleStitchedRecipeVideo(deps, job, sizedRecipe, updatedState, polled.output.provider, totalUsd, now);
         } else {
           await finishRecipe(deps, job, [{ step: activeStep.id, key, mime: polled.output.mime, bytes: polled.output.bytes.byteLength }], totalUsd, polled.output, now);
@@ -1191,9 +1208,9 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
       report.succeeded += 1;
       return;
     }
-    await settleFailure(deps, job, activeStep ? new RenderFailure(polled.failure.code, `[${activeStep.id}] ${polled.failure.message}`, polled.failure.retryable, activeStep.id) : polled.failure, now, report);
+    await settleFailure(deps, job, activeStep ? new RenderFailure(polled.failure.code, `[${activeStep.id}] ${polled.failure.message}`, polled.failure.retryable, activeStep.id) : polled.failure, now, report, collector());
   } catch (error) {
-    await settleFailure(deps, job, error, now, report);
+    await settleFailure(deps, job, error, now, report, collector());
   }
 }
 
@@ -1603,7 +1620,12 @@ async function finish(deps: RenderPassDeps, job: RenderJob, output: EngineOutput
   });
 }
 
-async function settleFailure(deps: RenderPassDeps, job: RenderJob, error: unknown, now: Date, report: RenderPassReport): Promise<void> {
+/**
+ * `collector`: this pass's id when it was collecting a film the provider had finished (`pollAwaiting`).
+ * Such a failure is about this pass's download or copy, not about the film, so it ends the job only
+ * when no other pass is collecting the same film — and it never sends the job back to the provider.
+ */
+async function settleFailure(deps: RenderPassDeps, job: RenderJob, error: unknown, now: Date, report: RenderPassReport, collector: string | null = null): Promise<void> {
   const rawFailure = error instanceof RenderFailure ? error : new RenderFailure('engine_error', error instanceof Error ? error.message : String(error), false);
   const privateRequest = deps.subscriptionSchemaReady ? await loadSubscriptionRender(deps.sql, job.id) : null;
   const failure = privateRequest ? new RenderFailure(rawFailure.code, rawFailure.code, rawFailure.retryable) : rawFailure;
@@ -1612,6 +1634,23 @@ async function settleFailure(deps: RenderPassDeps, job: RenderJob, error: unknow
   // A recipe step failure is recorded as `code:step`; readers strip the step (`baseFailureCode`).
   const code = failure.step ? `${failure.code}:${failure.step}` : failure.code;
   report.errors.push(`${job.id}: ${code} — ${failure.message}`);
+  if (collector !== null) {
+    // The film exists at the provider: a retryable trouble is the next poll's to try, not a new paid task.
+    if (failure.retryable) {
+      await endCollect(deps.sql, job.id, collector);
+      report.waiting += 1;
+      return;
+    }
+    const outcome = await deps.sql.transaction(async sql => {
+      const settled = await failUnlessCollected(sql, job.id, collector, { code, message: failure.message, finishedAt: now, now });
+      if (settled === 'failed' && deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'failed');
+      return settled;
+    });
+    if (outcome === 'failed') report.failed += 1;
+    // Another pass has this film in hand: the job is still its to deliver.
+    else if (outcome === 'deferred') report.waiting += 1;
+    return;
+  }
   // Overlapping polls: when another pass has already ended or requeued this job, this failure is not the job's.
   if (failure.retryable && job.attempts < MAX_ATTEMPTS) {
     if (await requeueRenderJob(deps.sql, job.id, { code, message: failure.message })) report.requeued += 1;
