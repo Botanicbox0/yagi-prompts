@@ -542,7 +542,7 @@ async function callAdminMcpTool(
       const slug = typeof args.slug === 'string' ? args.slug.trim() : '';
       if (!id && !slug) return toolFailure('invalid', 'Provide either id or slug.');
       const row = id ? await loadPromptById(ctx.sql, id) : await loadPromptBySlug(ctx.sql, slug);
-      if (!row) return toolFailure('not_found', 'Template not found.');
+      if (!row || row.deletedAt || row.purgedAt) return toolFailure('not_found', 'Template not found.');
       const refs = await listPromptReferences(ctx.sql, row.id);
       const slotPlan = computeTemplateReferenceSlots({ cast: row.cast, items: refs });
       return toolSuccess({
@@ -801,7 +801,7 @@ async function callAdminMcpTool(
     case 'admin_update_template_draft': {
       const id = typeof args.id === 'string' ? args.id.trim() : '';
       const existing = id ? await loadPromptById(ctx.sql, id) : null;
-      if (!existing) return toolFailure('not_found', 'Template not found.');
+      if (!existing || existing.deletedAt || existing.purgedAt) return toolFailure('not_found', 'Template not found.');
 
       const { id: _ignoreId, ...rest } = args;
       const parsedDraft = TemplateCopilotDraftSchema.safeParse(rest);

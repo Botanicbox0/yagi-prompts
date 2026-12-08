@@ -55,9 +55,11 @@ export type PromptDetailResult = PromptDetailOk | { status: 'not_found' };
 
 export const PROMPT_NOT_FOUND = { status: 'not_found' } as const;
 
-/** A published item is visible to everyone; everything else does not exist on the public surface. */
-export function isPubliclyVisible(row: Pick<PromptRow, 'status' | 'audience'>): boolean {
-  return row.status === 'published' && row.audience !== 'brand';
+/** A published non-deleted item is visible to everyone; everything else does not exist on the public surface. */
+export function isPubliclyVisible(
+  row: Pick<PromptRow, 'status' | 'audience' | 'deletedAt' | 'purgedAt'>,
+): boolean {
+  return row.status === 'published' && row.audience !== 'brand' && !row.deletedAt && !row.purgedAt;
 }
 
 function toRowInput(row: PromptRow) {

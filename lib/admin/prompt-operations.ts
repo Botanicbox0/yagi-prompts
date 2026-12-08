@@ -51,9 +51,11 @@ import {
   type TemplateCast,
   type TemplateMedium,
 } from '@/lib/prompts/schemas';
+import { revalidateMakerProfile } from '@/lib/cache';
 import { ADMIN_PROMPTS_PATH, adminPromptPath } from '@/lib/prompts/links';
 import { announceTemplate, markPromptAnnounced } from '@/lib/prompts/announce';
 import { buildImageTemplateSet, writeImageTemplateSet } from '@/lib/prompts/image-templates';
+import { restorePrompt, trashPrompt } from '@/lib/prompts/trash';
 import { aspectsForMedium, enginesForMedium, imageFitsAspect, isImageAspect, isImageEngine, isVideoEngine, type ImageAspect, type ImageEngineId } from '@/lib/images/engines';
 import { personalMagi2Open } from '@/lib/flags';
 import { is1080pOnlyTemplate } from '@/lib/twings/resolution';
@@ -1001,7 +1003,9 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
   },
   async run(ctx, { input, form }) {
     const row = await loadPromptById(ctx.sql, input.id);
-    if (row === null || row.audience === 'brand') return fail('notFound', NOT_FOUND_DETAIL);
+    if (row === null || row.audience === 'brand' || row.deletedAt || row.purgedAt) {
+      return fail('notFound', NOT_FOUND_DETAIL);
+    }
     const saveMode = f.str(form, 'saveMode');
     const publishNow = f.bool(form, 'publishNow') || saveMode === 'publish';
     const willPublish = publishNow && row.status === 'pending' && row.source === 'yagi';
@@ -1253,7 +1257,7 @@ const archive: AdminOperation<z.infer<typeof Archive>> = {
     if (!input.archived) {
       // Founder 2026-11-25: back on sale only when every Seedance 2.5 clip fits (lib/prompts/prompt-length.ts).
       const row = await loadPromptById(ctx.sql, input.id);
-      if (row === null) return fail('notFound', NOT_FOUND_DETAIL);
+      if (row === null || row.deletedAt || row.purgedAt) return fail('notFound', NOT_FOUND_DETAIL);
       const length = promptLengthRefusal('promptText', await lengthSource(ctx.sql, row));
       if (length !== null) return fail('invalid', length);
     }
@@ -1261,6 +1265,59 @@ const archive: AdminOperation<z.infer<typeof Archive>> = {
     if (!changed) return fail('notFound', NOT_FOUND_DETAIL);
     ctx.revalidatePrompts?.();
     return ok(input.archived ? 'archived' : 'unarchived', { to: BACK });
+  },
+};
+
+const TrashDelete = z.object({ id: Uuid, confirmed: z.boolean() });
+
+/** Moves any active non-brand template into the 30-day recovery trash. */
+const deletePrompt: AdminOperation<z.infer<typeof TrashDelete>> = {
+  parse: (form) =>
+    parsed(TrashDelete, {
+      id: f.str(form, 'id'),
+      confirmed: f.str(form, '_confirm') === '1',
+    }),
+  async run(ctx, input) {
+    if (!input.confirmed) {
+      return fail('invalid', 'confirm: please tick the confirmation checkbox');
+    }
+    const res = await trashPrompt(ctx.sql, {
+      id: input.id,
+      actorId: ctx.viewer.userId ?? null,
+    });
+    if (!res.ok) return fail(res.code === 'unavailable' ? 'not_available_yet' : res.code, res.detail ?? NOT_FOUND_DETAIL);
+    ctx.revalidatePrompts?.();
+    if (res.authorHandle) {
+      try {
+        revalidateMakerProfile([res.authorHandle]);
+      } catch {
+        // Ignore missing Next static store outside HTTP requests.
+      }
+    }
+    return ok('trashed', { detail: res.slug, to: `${ADMIN_PROMPTS_PATH}?tab=trash` });
+  },
+};
+
+const RestoreFromTrash = z.object({ id: Uuid });
+
+/** Restores a trashed template to its pre-deletion status within the 30-day grace window. */
+const restorePromptOp: AdminOperation<z.infer<typeof RestoreFromTrash>> = {
+  parse: (form) => parsed(RestoreFromTrash, { id: f.str(form, 'id') }),
+  async run(ctx, input) {
+    const res = await restorePrompt(ctx.sql, {
+      id: input.id,
+      actorId: ctx.viewer.userId ?? null,
+    });
+    if (!res.ok) return fail(res.code === 'unavailable' ? 'not_available_yet' : res.code, res.detail ?? NOT_FOUND_DETAIL);
+    ctx.revalidatePrompts?.();
+    if (res.authorHandle) {
+      try {
+        revalidateMakerProfile([res.authorHandle]);
+      } catch {
+        // Ignore missing Next static store outside HTTP requests.
+      }
+    }
+    return ok('restored', { detail: res.slug, to: adminPromptPath(input.id) });
   },
 };
 
@@ -1275,7 +1332,9 @@ const announce: AdminOperation<z.infer<typeof Announce>> = {
   parse: (form) => parsed(Announce, { id: f.str(form, 'id') }),
   async run(ctx, input) {
     const row = await loadPromptById(ctx.sql, input.id);
-    if (row === null || row.audience === 'brand') return fail('notFound', NOT_FOUND_DETAIL);
+    if (row === null || row.audience === 'brand' || row.deletedAt || row.purgedAt) {
+      return fail('notFound', NOT_FOUND_DETAIL);
+    }
     if (row.status !== 'published') return fail('badTransition', `${row.status}: only a published template can be announced`);
     if (row.announcedAt !== null) return fail('badTransition', `already announced ${row.announcedAt}`);
     const stamped = await markPromptAnnounced(ctx.sql, input.id);
@@ -1317,7 +1376,9 @@ const marks: AdminOperation<z.infer<typeof Marks>> = {
   },
   async run(ctx, input) {
     const row = await loadPromptById(ctx.sql, input.id);
-    if (row === null || row.audience === 'brand') return fail('notFound', NOT_FOUND_DETAIL);
+    if (row === null || row.audience === 'brand' || row.deletedAt || row.purgedAt) {
+      return fail('notFound', NOT_FOUND_DETAIL);
+    }
     if (row.medium !== 'video') return fail('invalid', 'marks: only a film has ranges');
     // The parts the template page shows (§3.4.9 S2: the styling the compile honours, read like the catalogue card's).
     const source = await loadStylingSource(ctx.sql, row.id);
@@ -1394,12 +1455,14 @@ const declareStyling: AdminOperation<z.infer<typeof DeclareStyling>> = {
     const outcome = await ctx.sql.transaction(async (tx): Promise<AdminOutcome | { slug: string; parts: { styled: string[]; photo: string[] } | null; texts: number; recipeChanged: boolean }> => {
       // The cast is the `cast_kind` column (0078; `cast` is a reserved word), read the way the catalogue reads it
       // (lib/prompts/repo.ts): absent before 0078 = solo.
-      const { rows } = await tx.query<{ slug: string; audience: string; prompt_text: string; cast_kind: string | null; recipe: unknown; medium: string; engine: string | null; runtime_seconds: number | null }>(
-        "select slug, audience::text as audience, prompt_text, coalesce(to_jsonb(p.*)->>'cast_kind', 'solo') as cast_kind, to_jsonb(p.*)->'recipe' as recipe, medium::text as medium, engine, runtime_seconds from prompt_items p where id = $1 for update",
+      const { rows } = await tx.query<{ slug: string; audience: string; deleted_at: string | null; purged_at: string | null; prompt_text: string; cast_kind: string | null; recipe: unknown; medium: string; engine: string | null; runtime_seconds: number | null }>(
+        "select slug, audience::text as audience, to_jsonb(p.*)->>'deleted_at' as deleted_at, to_jsonb(p.*)->>'purged_at' as purged_at, prompt_text, coalesce(to_jsonb(p.*)->>'cast_kind', 'solo') as cast_kind, to_jsonb(p.*)->'recipe' as recipe, medium::text as medium, engine, runtime_seconds from prompt_items p where id = $1 for update",
         [input.id],
       );
       const row = rows[0];
-      if (!row || row.audience === 'brand') return fail('notFound', NOT_FOUND_DETAIL);
+      if (!row || row.audience === 'brand' || row.deleted_at !== null || row.purged_at !== null) {
+        return fail('notFound', NOT_FOUND_DETAIL);
+      }
       const cast = toTemplateCast(row.cast_kind);
       const recipeReady = await recipeSchemaReady(tx);
       const plan = planStylingDeclaration(
@@ -1462,6 +1525,8 @@ export const PROMPT_OPERATIONS = {
   'prompt.feature': feature,
   'prompt.visibility': visibility,
   'prompt.archive': archive,
+  'prompt.delete': deletePrompt,
+  'prompt.restore': restorePromptOp,
   'prompt.marks': marks,
   'prompt.declareStyling': declareStyling,
 };
