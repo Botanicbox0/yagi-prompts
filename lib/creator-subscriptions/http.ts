@@ -14,6 +14,11 @@ export function subscriptionFailure(code: string) {
       'not_upgradable','not_downgradable','cancel_scheduled','renewal_imminent','store_managed','upgrade_refunded'].includes(code) ? 409 : 400;
   return subscriptionJson({ok:false,code},status);
 }
+export function logSubscriptionApiError(route: string, error: unknown): void {
+  const value = (error as { code?: unknown } | null)?.code;
+  const code = typeof value === 'string' ? value : error instanceof Error ? error.name : 'unknown';
+  console.error(JSON.stringify({ event: 'api_error', route, code }));
+}
 /** Bound actual bytes, not just a forgeable Content-Length header. */
 export async function readBoundedBody(request: Request, limit: number): Promise<Uint8Array | null> {
   const length = Number(request.headers.get('content-length'));

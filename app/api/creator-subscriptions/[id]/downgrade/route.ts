@@ -2,7 +2,7 @@ import { getViewer } from '@/lib/auth/viewer';
 import { isSameOrigin } from '@/lib/billing/toss-runtime';
 import { mayEnrollSubscription, subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { cancelScheduledDowngrade, scheduleDowngrade } from '@/lib/creator-subscriptions/downgrade';
-import { readSubscriptionJson, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
+import { logSubscriptionApiError, readSubscriptionJson, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
 import { isSubscriptionPlan, planAllowsVideo } from '@/lib/creator-subscriptions/plans';
 import { getSubscriptionSummary, planChangeSchemaReady, UUID } from '@/lib/creator-subscriptions/repo';
 import { getSubscriptionContext, liveSubscriptionAvailability, subscriptionLiveQaReady } from '@/lib/creator-subscriptions/runtime';
@@ -45,7 +45,7 @@ export async function POST(request: Request, { params }: Context) {
       ok: true,
       subscription: await getSubscriptionSummary(deps.sql, viewer.userId, { environment: deps.environment, subscriptionId: result.subscriptionId }),
     });
-  } catch { return subscriptionFailure('unavailable'); }
+  } catch (error) { logSubscriptionApiError('POST /api/creator-subscriptions/[id]/downgrade', error); return subscriptionFailure('unavailable'); }
 }
 
 export async function DELETE(request: Request, { params }: Context) {
@@ -64,5 +64,5 @@ export async function DELETE(request: Request, { params }: Context) {
       ok: true,
       subscription: await getSubscriptionSummary(deps.sql, viewer.userId, { environment: deps.environment, subscriptionId: result.subscriptionId }),
     });
-  } catch { return subscriptionFailure('unavailable'); }
+  } catch (error) { logSubscriptionApiError('DELETE /api/creator-subscriptions/[id]/downgrade', error); return subscriptionFailure('unavailable'); }
 }

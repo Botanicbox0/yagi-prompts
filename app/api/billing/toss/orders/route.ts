@@ -77,7 +77,14 @@ export async function POST(request: Request) {
     return result.ok
       ? json({ ok: true, href: `/billing/toss/${result.order.id}` }, 201)
       : json(result, 400);
-  } catch {
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: 'api_error',
+        route: 'POST /api/billing/toss/orders',
+        code: error instanceof Error ? error.name : 'unknown',
+      }),
+    );
     return json({ ok: false, code: 'unavailable' }, 503);
   }
 }

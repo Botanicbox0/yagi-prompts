@@ -74,6 +74,10 @@ function DefaultBadge({ copy }: { copy: Copy }) {
 }
 
 function PickTile({ copy, item, name, badge, selected, onPick }: { copy: Copy; item: SelfieView; name: string; badge: boolean; selected: boolean; onPick?: (item: SelfieView) => void }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [item.imageUrl]);
   return (
     <button
       type="button"
@@ -83,8 +87,14 @@ function PickTile({ copy, item, name, badge, selected, onPick }: { copy: Copy; i
       onClick={() => onPick?.(item)}
       className={['relative block aspect-[4/5] min-h-11 w-full overflow-hidden rounded-xl bg-black transition-[opacity,box-shadow]', selected ? 'opacity-100 ring-[3px] ring-accent' : 'opacity-80 hover:opacity-100'].join(' ')}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */}
-      <img src={item.imageUrl} alt="" width={item.width} height={item.height} loading="lazy" className="h-full w-full object-cover" />
+      {failed ? (
+        <span data-selfie-image-fallback className="flex h-full w-full items-center justify-center bg-[#18181B] px-2 text-center text-[0.7rem] font-medium text-white/75">
+          {copy.savedTitle}
+        </span>
+      ) : (
+        /* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */
+        <img src={item.imageUrl} alt="" width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+      )}
       {badge ? <DefaultBadge copy={copy} /> : null}
       {selected ? <span aria-hidden="true" className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-accent text-white"><CheckIcon /></span> : null}
     </button>
@@ -98,6 +108,10 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.label ?? '');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [item.imageUrl]);
   // The note field and "keep it" take the focus as they appear (autoFocus); when they go, the button
   // that opened them gets it back — after the commit, so the button is there to take it.
   const [restore, setRestore] = useState<'edit' | 'delete' | null>(null);
@@ -118,8 +132,14 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
   return (
     <article aria-label={name} aria-busy={pending} className="flex h-full gap-3 rounded-2xl border border-hairline p-2 @lg:flex-col @lg:gap-2">
       <div className="relative aspect-[4/5] w-24 shrink-0 self-start overflow-hidden rounded-xl bg-black @lg:w-full">
-        {/* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */}
-        <img src={item.imageUrl} alt={name} width={item.width} height={item.height} loading="lazy" className="h-full w-full object-cover" />
+        {failed ? (
+          <span data-selfie-image-fallback className="flex h-full w-full items-center justify-center bg-[#18181B] px-2 text-center text-[0.7rem] font-medium text-white/75">
+            {copy.savedTitle}
+          </span>
+        ) : (
+          /* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */
+          <img src={item.imageUrl} alt={name} width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        )}
         {badge ? <DefaultBadge copy={copy} /> : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 py-1 @lg:px-1">

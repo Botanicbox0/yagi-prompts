@@ -3,7 +3,7 @@ import { getViewer } from '@/lib/auth/viewer';
 import { isSameOrigin } from '@/lib/billing/toss-runtime';
 import { getSubscriptionLedger, premiumEditingOperational } from '@/lib/creator-subscriptions/runtime';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
-import { MAX_SUBSCRIPTION_FORM_BYTES, readBoundedBody, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
+import { MAX_SUBSCRIPTION_FORM_BYTES, logSubscriptionApiError, readBoundedBody, subscriptionFailure, subscriptionJson } from '@/lib/creator-subscriptions/http';
 import { createSubscriptionRenderJob } from '@/lib/renders/service';
 import { getRenderStore } from '@/lib/renders/store';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
@@ -95,5 +95,5 @@ export async function POST(request: Request) {
       catch { /* The owned job remains queued for the authenticated polling/worker path. */ }
     });
     return subscriptionJson({ ok: true, id: outcome.id, href: renderHref(outcome.id), held: false }, 201);
-  } catch { return subscriptionFailure('unavailable'); }
+  } catch (error) { logSubscriptionApiError('POST /api/creator-subscriptions/renders', error); return subscriptionFailure('unavailable'); }
 }
