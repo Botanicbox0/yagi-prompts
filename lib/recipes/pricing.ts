@@ -2,7 +2,7 @@ import { estimateImageUsd, isImageEngine, isVideoEngine, normalizeLegacyEngineId
 import { quoteVideo, videoModelForEngine } from '@/lib/video/models';
 import { COST_ASSUMPTIONS } from '@/lib/twings/cost-model';
 import { baseCredits, baseKrw, isRaise, RAISE_MAX_KRW, RAISE_STEP_KRW, type PriceMedium } from '@/lib/twings/template-price';
-import { sliceCarouselRecipe } from '@/lib/twings/selective-frames';
+import { sliceCarouselRecipe } from './slice';
 import { outputFilmNotAt, recipeAtExecutionResolution, recipeResolutions, type FilmResolution } from './resolution';
 import type { Recipe } from './schema';
 
