@@ -1,5 +1,6 @@
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { BRAND_LANDING_PATH } from '@/lib/brands/workspace/home';
+import { DESIGN_SYSTEM_MEDIA_FILES } from '@/lib/design/media-allowlist';
 
 export type Surface = 'consumer' | 'admin' | 'brand' | 'brands' | 'unknown';
 export const SURFACE_HEADER = 'x-twings-surface';
@@ -118,6 +119,7 @@ export function adminRouteAllowed(pathname: string, method: string): boolean {
   if (!read) return false;
   if (pathname.startsWith('/_next/static/')) return true;
   if (/^\/fonts\/[a-zA-Z0-9_./-]+\.(?:css|woff2?)$/.test(pathname)) return true;
+  if (DESIGN_SYSTEM_MEDIA_FILES.has(pathname)) return true;
   return [
     '/favicon.ico',
     '/icon.png',

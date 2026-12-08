@@ -1708,3 +1708,9 @@ html[data-workspace-admin]
     box-shadow: none;
   }
 }
+
+/* Full-bleed flush layout for the isolated /admin/design-system preview board (sticky control bar top: 0). */
+html[data-admin-console] .admin-main:has([data-ds-board]) {
+  max-width: none;
+  padding: 0 20px 64px;
+}

@@ -81,6 +81,10 @@ export async function middleware(request: NextRequest) {
       const target = new URL(requestUrl); target.pathname = '/admin'; target.search = '';
       return NextResponse.redirect(target, { status: 307, headers: privateHeaders });
     }
+    if ((pathname === '/design-system' || pathname === '/design-system/') && ['GET', 'HEAD'].includes(request.method)) {
+      const target = new URL(requestUrl); target.pathname = '/admin/design-system'; target.search = '';
+      return NextResponse.redirect(target, { status: 307, headers: privateHeaders });
+    }
     if (!adminRouteAllowed(pathname, request.method) ||
       (!['GET', 'HEAD'].includes(request.method) && !sameOriginMutation(requestUrl, request.headers))) {
       return new NextResponse(null, { status: 404, headers: privateHeaders });
