@@ -70,7 +70,11 @@ import { checkLockBlock, TEMPLATE_LOCK_EXAMPLE, lockRulesText } from '@/lib/temp
 import { checkStylingBlock, TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
 import { centsForKrw } from '@/lib/recipes/pricing';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
-import { computeAutoTemplatePrices } from '@/lib/twings/auto-price';
+import {
+  checkTemplatePriceFloor,
+  computeAutoTemplatePrices,
+  computeTemplatePriceFloor,
+} from '@/lib/twings/auto-price';
 import { formatKrw, suggestedKrw } from '@/lib/twings/products';
 import { MediaDrop, type MediaDropLabels } from '@/components/admin/media-drop';
 import { TemplatePostProcess } from '@/components/admin/template-post-process';
@@ -504,17 +508,16 @@ export function AdminTemplateStudio({
   const stylingCheck = useMemo(() => checkStylingBlock(promptText), [promptText]);
 
   // Live deterministic auto-pricing & cost-floor calculation for Stage 2 pricing box
-  const autoPrices = useMemo(
-    () =>
-      computeAutoTemplatePrices({
-        medium: effectiveMedium,
-        engine: effectiveEngine,
-        runtimeSeconds: effectiveRuntime,
-        aspectDefault: aspectDefault || '9:16',
-        referenceVideoSeconds: videoSeconds,
-        recipe: workflowMode === 'recipe' && compiledRecipe?.ok ? compiledRecipe.recipe : null,
-        imageFrames: workflowMode === 'recipe' ? Math.max(1, workflowSteps.length) : 1,
-      }),
+  const pricingInput = useMemo(
+    () => ({
+      medium: effectiveMedium,
+      engine: effectiveEngine,
+      runtimeSeconds: effectiveRuntime,
+      aspectDefault: aspectDefault || '9:16',
+      referenceVideoSeconds: videoSeconds,
+      recipe: workflowMode === 'recipe' && compiledRecipe?.ok ? compiledRecipe.recipe : null,
+      imageFrames: workflowMode === 'recipe' ? Math.max(1, workflowSteps.length) : 1,
+    }),
     [
       effectiveMedium,
       effectiveEngine,
@@ -526,6 +529,38 @@ export function AdminTemplateStudio({
       workflowSteps.length,
     ],
   );
+  const autoPrices = useMemo(() => computeAutoTemplatePrices(pricingInput), [pricingInput]);
+  const priceFloor = useMemo(() => computeTemplatePriceFloor(pricingInput), [pricingInput]);
+  const needsRuntime =
+    effectiveMedium === 'video' &&
+    !(workflowMode === 'recipe' && compiledRecipe?.ok) &&
+    (effectiveRuntime === null || effectiveRuntime <= 0);
+  const priceFloorViolation = useMemo(() => {
+    const krw = Math.max(0, Math.round(Number(priceKrw) || 0));
+    const krw1080 = effectiveMedium === 'image' ? 0 : Math.max(0, Math.round(Number(price1080Krw) || 0));
+    const check = checkTemplatePriceFloor({ priceKrw: krw, price1080Krw: krw1080 }, pricingInput);
+    if (check.ok) return null;
+    if (priceFloor === null) {
+      return needsRuntime ? ts.priceNeedsRuntime : interpolate(ts.priceBelowFloor, { floor: '—' });
+    }
+    if (krw > 0 && krw < priceFloor.priceKrw) {
+      return interpolate(ts.priceBelowFloor, { floor: formatKrw(priceFloor.priceKrw) });
+    }
+    if (krw1080 > 0 && priceFloor.price1080Krw > 0 && krw1080 < priceFloor.price1080Krw) {
+      return interpolate(ts.price1080BelowFloor, { floor: formatKrw(priceFloor.price1080Krw) });
+    }
+    return ts.priceNeedsRuntime;
+  }, [
+    priceKrw,
+    price1080Krw,
+    effectiveMedium,
+    pricingInput,
+    priceFloor,
+    needsRuntime,
+    ts.priceNeedsRuntime,
+    ts.priceBelowFloor,
+    ts.price1080BelowFloor,
+  ]);
 
   useEffect(() => {
     if (!priceAutoSync || !autoPrices) return;
@@ -904,6 +939,10 @@ export function AdminTemplateStudio({
     setDraftCheckError(null);
     if (workflowMode === 'recipe' && compiledRecipe && !compiledRecipe.ok) {
       setDraftCheckError(compiledRecipe.errors.join(' · '));
+      return false;
+    }
+    if (priceFloorViolation) {
+      setDraftCheckError(priceFloorViolation);
       return false;
     }
     if (saveModeInputRef.current) saveModeInputRef.current.value = nextMode;
@@ -2311,6 +2350,20 @@ export function AdminTemplateStudio({
             </label>
           </div>
 
+          {priceFloorViolation && (
+            <p
+              data-price-below-floor
+              role="alert"
+              className="rounded-[6px] border border-red-500/40 bg-red-500/10 px-3 py-2 font-mono text-[0.75rem] font-medium text-red-400"
+            >
+              {priceFloorViolation}
+            </p>
+          )}
+          {!liveCostFloor && needsRuntime && !priceFloorViolation && (
+            <p data-price-needs-runtime className="font-mono text-[0.72rem] opacity-70">
+              {ts.priceNeedsRuntime}
+            </p>
+          )}
           {liveCostFloor && (
             <p
               data-cost-floor={
@@ -2489,20 +2542,22 @@ export function AdminTemplateStudio({
                 <button
                   type="submit"
                   data-template-publish
+                  disabled={Boolean(priceFloorViolation)}
                   onClick={(ev) => {
                     if (!prepareSaveMode('publish', false)) ev.preventDefault();
                   }}
-                  className={BTN_PRIMARY_CLS}
+                  className={`${BTN_PRIMARY_CLS} disabled:cursor-not-allowed disabled:opacity-45`}
                 >
                   {a.publishPrompt}
                 </button>
                 <button
                   type="submit"
                   formNoValidate
+                  disabled={Boolean(priceFloorViolation)}
                   onClick={(ev) => {
                     if (!prepareSaveMode('draft', false)) ev.preventDefault();
                   }}
-                  className={BTN_CLS}
+                  className={`${BTN_CLS} disabled:cursor-not-allowed disabled:opacity-45`}
                 >
                   {ts.saveDraftChanges}
                 </button>
@@ -2512,20 +2567,22 @@ export function AdminTemplateStudio({
                 <button
                   type="submit"
                   data-template-publish
+                  disabled={Boolean(priceFloorViolation)}
                   onClick={(ev) => {
                     if (!prepareSaveMode('publish', true)) ev.preventDefault();
                   }}
-                  className={BTN_PRIMARY_CLS}
+                  className={`${BTN_PRIMARY_CLS} disabled:cursor-not-allowed disabled:opacity-45`}
                 >
                   {a.publishPrompt}
                 </button>
                 <button
                   type="submit"
                   formNoValidate
+                  disabled={Boolean(priceFloorViolation)}
                   onClick={(ev) => {
                     if (!prepareSaveMode('draft', false)) ev.preventDefault();
                   }}
-                  className={BTN_CLS}
+                  className={`${BTN_CLS} disabled:cursor-not-allowed disabled:opacity-45`}
                 >
                   {ts.saveDraftChanges}
                 </button>
@@ -2533,10 +2590,11 @@ export function AdminTemplateStudio({
             ) : (
               <button
                 type="submit"
+                disabled={Boolean(priceFloorViolation)}
                 onClick={(ev) => {
                   if (!prepareSaveMode('publish', false)) ev.preventDefault();
                 }}
-                className={BTN_PRIMARY_CLS}
+                className={`${BTN_PRIMARY_CLS} disabled:cursor-not-allowed disabled:opacity-45`}
               >
                 {a.saveEdits}
               </button>

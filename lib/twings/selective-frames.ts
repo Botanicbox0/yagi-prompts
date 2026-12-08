@@ -1,4 +1,4 @@
-import { estimateImageUsd, isImageEngine, resolveEngine } from '@/lib/images/engines';
+import { estimateImageUsd, isImageEngine, normalizeLegacyEngineId, resolveEngine } from '@/lib/images/engines';
 import type { PromptRow } from '@/lib/prompts/repo';
 import { outputSteps, type Recipe } from '@/lib/recipes/schema';
 import { chargeKrwFor, type SubscriptionVideoResolution } from './resolution';
@@ -87,7 +87,9 @@ export function templateImageSetInfo(
     recipe && outputFrames && outputFrames.length > 0
       ? recipe.steps.find((s) => s.id === outputFrames[0])
       : recipe?.steps[0];
-  const engine = firstFrameStep?.engine ?? resolveEngine(template.engine, template.medium);
+  const engine =
+    normalizeLegacyEngineId(firstFrameStep?.engine ?? null) ??
+    resolveEngine(template.engine, template.medium);
   const perFrameProviderUsd = isImageEngine(engine) ? estimateImageUsd(engine, 1) : 0.09;
 
   const fullProviderUsd = Math.round(perFrameProviderUsd * totalFrames * 10000) / 10000;

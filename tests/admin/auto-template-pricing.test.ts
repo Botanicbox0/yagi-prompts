@@ -328,11 +328,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     });
   });
 
-  it('renders non-zero auto-calculated initial prices in AdminTemplateStudio SSR for new & 0 KRW templates', async () => {
+  it('renders runtime hint on empty new film & auto-calculated initial prices for 0 KRW templates in AdminTemplateStudio SSR', async () => {
     const createHtml = await renderStudioHtml(null, 'create');
     expect(createHtml).toContain('data-auto-price-sync="true"');
-    const createKrwMatch = /name="priceKrw"[^>]*value="(\d+)"/.exec(createHtml);
-    expect(Number(createKrwMatch?.[1] ?? '0')).toBeGreaterThan(0);
+    expect(createHtml).toContain('data-price-needs-runtime');
 
     const zeroRow: PromptRow = {
       id: randomUUID(),

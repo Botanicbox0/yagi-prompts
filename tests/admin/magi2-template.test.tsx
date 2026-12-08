@@ -281,8 +281,8 @@ describe('admin MAGI-2 form & validation', () => {
       medium: 'video',
       engine: 'seedance-2.0',
       runtimeSeconds: 10,
-      priceCents: 200,
-      priceKrw: 2000,
+      priceCents: 186,
+      priceKrw: 2600,
     });
     const cannotSwitchBack = await harness.run('prompt.update', {
       id: stored.id,
@@ -298,8 +298,8 @@ describe('admin MAGI-2 form & validation', () => {
       medium: 'video',
       engine: 'magi-2',
       runtimeSeconds: 10,
-      priceCents: 200,
-      priceKrw: 2000,
+      priceCents: 186,
+      priceKrw: 2600,
     });
     expect(cannotSwitchBack).toEqual({ ok: false, code: 'invalid', detail: 'engine: not a video engine' });
   });

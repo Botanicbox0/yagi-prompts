@@ -27,8 +27,13 @@ import { toTemplateAudience } from '@/lib/template-look/look';
 import { enginesForMedium, aspectsForMedium } from '@/lib/images/engines';
 import { personalMagi2Open } from '@/lib/flags';
 import type { RenderStore } from '@/lib/renders/store';
+import { loadTemplateRecipe } from '@/lib/recipes/repo';
 import { centsForKrw } from '@/lib/recipes/pricing';
-import { computeAutoTemplatePrices, resolveSubmittedTemplatePrices } from '@/lib/twings/auto-price';
+import {
+  checkTemplatePriceFloor,
+  computeAutoTemplatePrices,
+  resolveTemplatePricesOrRefuse,
+} from '@/lib/twings/auto-price';
 import {
   STUDIO_REF_ASSET_ID_RE,
   STUDIO_REF_KINDS,
@@ -714,12 +719,12 @@ async function callAdminMcpTool(
       const useCase = draft.useCase && draft.useCase.length > 0 ? draft.useCase : ['brand-ad'];
       const textVisibility = draft.textVisibility ?? 'pro';
 
-      const resolvedPrices = resolveSubmittedTemplatePrices(
+      const resolvedPrices = resolveTemplatePricesOrRefuse(
         {
           priceKrw: draft.suggestedPriceKrw ?? 0,
           priceCents: draft.suggestedPriceCents ?? 0,
-          price1080Krw: 0,
-          price1080Cents: 0,
+          price1080Krw: draft.suggestedPrice1080Krw ?? 0,
+          price1080Cents: draft.suggestedPrice1080Cents ?? 0,
         },
         {
           medium,
@@ -729,6 +734,7 @@ async function callAdminMcpTool(
           referenceVideoSeconds: totalReferenceVideoSeconds(assetsLoaded.items),
         },
       );
+      if (!resolvedPrices.ok) return toolFailure('invalid', resolvedPrices.detail);
 
       await insertPrompt(ctx.sql, {
         id,
@@ -749,10 +755,10 @@ async function callAdminMcpTool(
         featured: false,
         medium,
         cast,
-        priceCents: resolvedPrices.priceCents,
-        priceKrw: resolvedPrices.priceKrw,
-        price1080Cents: resolvedPrices.price1080Cents,
-        price1080Krw: resolvedPrices.price1080Krw,
+        priceCents: resolvedPrices.prices.priceCents,
+        priceKrw: resolvedPrices.prices.priceKrw,
+        price1080Cents: resolvedPrices.prices.price1080Cents,
+        price1080Krw: resolvedPrices.prices.price1080Krw,
         runtimeSeconds,
         engine,
         aspectDefault,
@@ -894,6 +900,15 @@ async function callAdminMcpTool(
       }
       const nextTextVisibility = patch.textVisibility ?? existing.textVisibility;
 
+      const existingRecipe = await loadTemplateRecipe(ctx.sql, existing.id);
+      const refVideoSeconds = existingRecipe
+        ? 0
+        : loadedRefItems !== null
+          ? totalReferenceVideoSeconds(loadedRefItems)
+          : (await studioReferencesSchemaReady(ctx.sql))
+            ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, existing.id))
+            : 0;
+
       let pricePatch: {
         priceKrw?: number;
         priceCents?: number;
@@ -915,17 +930,13 @@ async function callAdminMcpTool(
                 : {}),
           };
         } else if (wantsZeroClear || (existing.priceKrw === 0 && existing.priceCents === 0)) {
-          const refVideoSeconds = loadedRefItems !== null
-            ? totalReferenceVideoSeconds(loadedRefItems)
-            : (await studioReferencesSchemaReady(ctx.sql))
-              ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, existing.id))
-              : 0;
           const auto = computeAutoTemplatePrices({
             medium,
             engine,
             runtimeSeconds,
             aspectDefault,
             referenceVideoSeconds: refVideoSeconds,
+            recipe: existingRecipe,
           });
           if (auto) {
             pricePatch = {
@@ -936,6 +947,24 @@ async function callAdminMcpTool(
             };
           }
         }
+      }
+
+      const resultingFloorCheck = checkTemplatePriceFloor(
+        {
+          priceKrw: pricePatch.priceKrw ?? existing.priceKrw,
+          price1080Krw: pricePatch.price1080Krw ?? existing.price1080Krw,
+        },
+        {
+          medium,
+          engine,
+          runtimeSeconds,
+          aspectDefault,
+          referenceVideoSeconds: refVideoSeconds,
+          recipe: existingRecipe,
+        },
+      );
+      if (!resultingFloorCheck.ok) {
+        return toolFailure('invalid', resultingFloorCheck.detail);
       }
 
       await updatePrompt(ctx.sql, {

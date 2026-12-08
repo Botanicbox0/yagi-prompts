@@ -270,7 +270,7 @@ describe('Blog SOTA media (50MB presign) & unlisted inline selfie make-card', ()
   });
 
   it('routes createUnlistedMakeCard through selfPublishFormat with kill switch, media-kind check, test gate, and 3/day cap', async () => {
-    expect(PROMPT_CATALOG_CACHE_VERSION).toBe('v20-subscription-credits');
+    expect(PROMPT_CATALOG_CACHE_VERSION).toBe('v21-template-price-backfill');
     expect(normalizeBlogMakePrompt('Scene with [내 사진] walking in rain.')).toBe(
       'Scene with {{selfie}} walking in rain.',
     );
