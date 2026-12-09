@@ -130,7 +130,7 @@ const TERMS_KO = `## 제1조 (목적)
 
 1. 결과물은 **템플릿 한 편당 한 번 결제**합니다. 가격은 각 템플릿 페이지에 원화로 표시되며, **정기결제가 아닙니다.**
 2. 서비스에는 충전식 재화, 포인트, 이용권이 없습니다. 결제 금액은 그 결제로 만드는 결과물 한 편에만 쓰입니다.
-3. 결제가 완료되면 결과물 생성이 곧바로 시작됩니다. 결과물은 계정의 "내 작품"에 보관되고, 완성 알림이 이메일로 발송됩니다.
+3. 결제가 완료되면 결과물 생성이 곧바로 시작됩니다. 결과물은 계정의 "내 결과물"에 보관되고, 완성 알림이 이메일로 발송됩니다.
 4. 환불은 별도의 환불정책을 따릅니다.
 
 ## 제4조의2 (브랜드 캠페인 서비스 대금)
@@ -212,7 +212,7 @@ These terms govern the use of TWINGS (the "Service"), operated by ${BUSINESS.nam
 
 1. A result is **paid for once, per template**. The price is shown on each template page in Korean won. **This is not a subscription.**
 2. There is no stored value, points or credits on the Service. A payment buys exactly the one result made with it.
-3. Rendering starts as soon as payment completes. The result is kept in your account under "My work", and an email tells you when it is ready.
+3. Rendering starts as soon as payment completes. The result is kept in your account under "My results", and an email tells you when it is ready.
 4. Refunds follow the Refund Policy.
 
 ## 4A. Brand campaign service payments

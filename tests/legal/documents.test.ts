@@ -237,4 +237,11 @@ describe('legal documents', () => {
       }
     }
   });
+
+  it('uses "내 결과물" / "My results" consistently in terms article 4', () => {
+    expect(legalDocument('terms', 'ko').body).toContain('계정의 "내 결과물"에 보관');
+    expect(legalDocument('terms', 'ko').body).not.toContain('"내 작품"');
+    expect(legalDocument('terms', 'en').body).toContain('under "My results"');
+    expect(legalDocument('terms', 'en').body).not.toContain('"My work"');
+  });
 });

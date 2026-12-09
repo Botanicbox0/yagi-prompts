@@ -25,11 +25,14 @@ describe('the completion email', () => {
     expect(email.subject).toBe('완성됐어요 — 정적 인물, 창문 광');
     expect(email.html).toContain(LINKS.primaryUrl);
     expect(email.html).toContain(`<img src="${LINKS.previewUrl}"`);
+    expect(email.html).toContain('https://twings.app/brand/twings-logo-pink.png');
+    expect(email.html).toContain('background:#FF58AE');
     expect(email.html).toContain('결과 보기');
+    expect(email.html).not.toContain('&nearr;');
+    expect(email.html).toContain('결과물에 문제가 있으면 결과 페이지에서 알려주세요. 확인 후 1영업일 이내에 회신드립니다.');
     expect(email.html).toContain('2026년 9월 9일');
     expect(email.html).toContain(LINKS.rendersUrl);
     expect(email.html).toContain('야기워크숍 주식회사');
-    // Sume-style: one black pill button, a white sheet on grey — and no script, no prompt.
     expect(email.html).toContain('border-radius:999px');
     expect(email.html).not.toContain('<script');
     expect(email.html).not.toContain('prompt');
@@ -57,7 +60,7 @@ describe('the completion email', () => {
     expect(single.html).toContain('T · 이미지 · 4:5');
   });
 
-  it('explains a failure in the reader’s language and points back at the template', () => {
+  it('explains a failure in the reader’s language, hides expiry wording, and points back at the template', () => {
     const email = renderResultEmail({
       kind: 'failed',
       locale: 'en',
@@ -72,8 +75,12 @@ describe('the completion email', () => {
     expect(email.subject).toBe('Not finished — Static portrait, window light');
     expect(email.html).toContain('tripped the content policy');
     expect(email.html).toContain(`href="${LINKS.templateUrl}"`);
-    expect(email.html).not.toContain('<img');
+    expect(email.html).toContain('https://twings.app/brand/twings-logo-pink.png');
+    expect(email.html).not.toContain(LINKS.previewUrl);
+    expect(email.html).not.toContain('After the link expires');
+    expect(email.html).toContain('You can view your render history in My results.');
     expect(email.html).toContain('Try again');
+    expect(email.html).not.toContain('&nearr;');
     // Payment outcome is supplied by the settlement service after provider confirmation.
     expect(email.text).not.toContain('not charged');
   });

@@ -4728,7 +4728,7 @@ export const en = {
 
     aiNote: 'Because it is made with AI, details may differ a little from the sample. If it does not play, or the face you uploaded is not in it, tell us below.',
     feedback: {
-      title: 'Something wrong with the film?',
+      title: 'Issue with your result?',
       lede: 'Tell us what went wrong. We check it and reply by email.',
       reasons: {
         face: 'The face does not look like me',
@@ -4820,7 +4820,9 @@ export const en = {
       failedBody: 'Your {template} render did not finish. {reason}',
       failedCta: 'Try again',
       keepLine: 'After the link expires, it stays in My results.',
-      feedbackLine: 'Something wrong with the film? Tell us on the result page. We check it and reply by email.',
+      failedKeepLine: 'You can view your render history in My results.',
+      creditsRestored: 'Your credits were automatically returned to your account.',
+      feedbackLine: 'Notice an issue with your result? Let us know on the result page and we will reply by email within one business day.',
       feedbackCta: 'Report a problem',
       myRenders: 'My results',
       footer: 'You are receiving this because you requested a render on twings.app.',
@@ -5623,7 +5625,7 @@ export const en = {
     q7: 'I run a brand. Can I open a campaign?',
     a7: "Yes. Share your goals, budget, target channels, and references through the enquiry form on the Brands page. Our directors will scope the format and manage production, creator matching, and publishing. You can track live posts and verified reports in your brand workspace.",
     q8: 'What if the result comes out wrong?',
-    a8: 'Scene structure and duration match the sample film, though AI generation can occasionally vary in fine details like fingers or background text. If a video fails to play or your uploaded face does not appear, click "Something wrong with the film?" on the result page and we will resolve it under our refund policy.',
+    a8: 'Scene structure and duration match the sample film, though AI generation can occasionally vary in fine details like fingers or background text. If a result fails to play or your uploaded face does not appear, click "Issue with your result?" on the result page and we will resolve it under our refund policy.',
     q6: 'Do you take production work?',
     a6: "Yes. You can commission standalone brand films or AI visual production directly from YAGI without running a creator campaign. Select production in the Brands enquiry form and share your brief.",
     q9: "How does a creator campaign work?",

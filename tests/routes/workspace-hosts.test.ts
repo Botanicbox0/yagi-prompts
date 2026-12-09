@@ -88,7 +88,7 @@ describe('workspace middleware boundary', () => {
     expect(response.status).toBe(404); expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(session.calls).toBe(0);
   });
-  it.each(['/auth/choose', '/auth/signin', '/auth/callback', '/auth/open-in-browser', '/_next/static/chunks/app.js', '/fonts/pretendard/pretendard-dynamic-subset.css', '/brand/twings-mark-mask.png', '/icon.png', '/api/admin/media/ref', '/api/admin/renders/00000000-0000-4000-8000-000000000000/media'])('allows only required admin GET routes %s', async path => {
+  it.each(['/auth/choose', '/auth/signin', '/auth/callback', '/auth/open-in-browser', '/_next/static/chunks/app.js', '/fonts/pretendard/pretendard-dynamic-subset.css', '/brand/twings-logo-pink.png', '/brand/twings-mark-pink.png', '/brand/twings-mark-mask.png', '/icon.png', '/api/admin/media/ref', '/api/admin/renders/00000000-0000-4000-8000-000000000000/media'])('allows only required admin GET routes %s', async path => {
     const response = await middleware(request('admin.twings.app', path));
     expect(response.headers.get('x-middleware-next')).toBe('1'); expect(session.calls).toBe(0);
   });

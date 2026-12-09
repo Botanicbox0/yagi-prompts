@@ -30,7 +30,7 @@ import { loadPromptById, loadPromptBySlug, type PromptRow } from '@/lib/prompts/
 import { isForSale } from '@/lib/twings/products';
 import { DEFAULT_CREATOR_RESOLUTION, isSubscriptionVideoResolution, renderResolution, renderableResolution } from '@/lib/twings/resolution';
 import { reserveSubscriptionUsage, settleSubscriptionUsage } from '@/lib/creator-subscriptions/usage';
-import { subscriptionColumnsExist } from '@/lib/creator-subscriptions/repo';
+import { subscriptionColumnsExist, subscriptionTablesExist } from '@/lib/creator-subscriptions/repo';
 import type { BillingEnvironment } from '@/lib/creator-subscriptions/types';
 import { EDIT_REFERENCE_RETENTION_DAYS, MAX_SUBSCRIPTION_BODY_BYTES, type EditReference, type EditValidationCode } from '@/lib/premium-editing/contract';
 import { cleanEditReferences, PREMIUM_EDIT_GUIDE_VERSION, validateEditRequest } from '@/lib/premium-editing/guard';
@@ -1779,6 +1779,10 @@ async function notifyFinished(deps: RenderPassDeps, now: Date, report: RenderPas
       report.notifyPending += 1;
       continue;
     }
+    const creditsRestored =
+      job.status === 'failed' && payment === null
+        ? await didReleaseSubscriptionCredits(deps.sql, job.id)
+        : false;
     const recipient = await loadRecipient(deps.sql, job.userId);
     if (recipient === null) {
       await markRenderNotified(deps.sql, job.id, { status: 'skipped', at: now, spendAttempt: false });
@@ -1786,11 +1790,26 @@ async function notifyFinished(deps: RenderPassDeps, now: Date, report: RenderPas
     }
     const template = await loadPromptById(deps.sql, job.templateId);
     const locale = recipient.locale ?? job.locale;
+    const dict = getDictionary(locale);
     const outcome = await deps.notifier.send({
       job,
       templateTitle: templateTitle(template, locale, job.templateSlug),
       recipient: { email: recipient.email, locale },
-      failureReason: job.status === 'failed' ? [failureReason(job.errorCode, locale), payment === 'refunded' ? getDictionary(locale).billing.toss.refunded : null].filter(Boolean).join(' ') : null,
+      failureReason:
+        job.status === 'failed'
+          ? [
+              failureReason(job.errorCode, locale),
+              payment === 'refunded'
+                ? dict.billing.toss.refunded
+                : payment === 'refund_manual'
+                  ? dict.billing.toss.refundManual
+                  : creditsRestored
+                    ? dict.renders.email.creditsRestored
+                    : null,
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : null,
       // A set's every picture, behind the same 3-day token as the link the message carries.
       frames: job.shareToken ? await loadRenderFrames(deps.sql, job, job.shareToken) : [],
       siteUrl: deps.siteUrl,
@@ -1816,6 +1835,15 @@ async function notifyFinished(deps: RenderPassDeps, now: Date, report: RenderPas
     else report.notifyPending += 1;
     report.errors.push(`${job.id}: notify — ${outcome.error}`);
   }
+}
+
+async function didReleaseSubscriptionCredits(sql: SqlRunner, renderId: string): Promise<boolean> {
+  if (!(await subscriptionTablesExist(sql, 'creator_subscription_usage'))) return false;
+  const { rows } = await sql.query<{ ok: number }>(
+    "select 1 as ok from creator_subscription_usage where render_ref = $1 and state = 'released' limit 1",
+    [renderId],
+  );
+  return rows.length > 0;
 }
 
 async function loadRecipient(sql: SqlRunner, userId: string): Promise<{ email: string | null; locale: Locale | null } | null> {

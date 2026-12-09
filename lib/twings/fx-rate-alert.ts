@@ -1,6 +1,7 @@
 import { BUSINESS } from '@/lib/legal/documents';
 import type { EmailMessage, Mailer, SendOutcome } from '@/lib/notify/mailer';
 import { getMailer } from '@/lib/notify/service';
+import { emailLogoUrl, sheet } from '@/lib/notify/sheet';
 import { adminUrl } from '@/lib/seo/site-url';
 import { COST_ASSUMPTIONS } from './cost-model';
 import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
@@ -130,14 +131,6 @@ export function evaluateFxThresholdAlert(input: {
   };
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export function buildFxThresholdAlertEmail(args: {
   summary: FxMarginImpactSummary;
   toEmail?: string;
@@ -183,23 +176,17 @@ export function buildFxThresholdAlertEmail(args: {
     ]
   ];
 
-  const htmlRows = rows
-    .map(
-      ([k, v]) =>
-        `<tr><td style="padding:8px 14px 8px 0;color:#71717a;font-size:13px;vertical-align:top;white-space:nowrap">${escapeHtml(k)}</td><td style="padding:8px 0;font-size:14px;color:#18181b;font-weight:500">${escapeHtml(v)}</td></tr>`
-    )
-    .join('');
-
-  const html = [
-    '<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,\'Pretendard\',sans-serif;color:#18181b">',
-    '<div style="max-width:580px;margin:0 auto;background:#fff;border-radius:16px;padding:36px 32px">',
-    `<h1 style="margin:0 0 14px;font-size:20px;line-height:1.35">USD/KRW 환율이 1,400원을 넘어 ${escapeHtml(rateStr)}원을 기록했습니다.</h1>`,
-    '<p style="margin:0 0 14px;font-size:15px;line-height:1.6">TWINGS 원화 가격표 설계 기준(1,400원)을 초과하여 현재 환율 기준 영상 생성 원가 및 순마진 현황을 알려드립니다.</p>',
-    `<table style="border-collapse:collapse;margin-top:16px;width:100%">${htmlRows}</table>`,
-    `<p style="margin:28px 0 0"><a href="${escapeHtml(adminDashboardUrl)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;border-radius:999px;padding:12px 22px;font-size:14px;font-weight:600">관리자 대시보드 열기</a></p>`,
-    `<p style="margin:28px 0 0;font-size:12px;color:#a1a1aa;line-height:1.5">TWINGS · 일일 환율 임계치(1,400원) 자동 감시 알림 (${escapeHtml(summary.observedDateUtc)})</p>`,
-    '</div></body></html>'
-  ].join('');
+  const html = sheet({
+    title: `USD/KRW 환율이 1,400원을 넘어 ${rateStr}원을 기록했습니다.`,
+    paragraphs: [
+      'TWINGS 원화 가격표 설계 기준(1,400원)을 초과하여 현재 환율 기준 영상 생성 원가 및 순마진 현황을 알려드립니다.',
+    ],
+    rows,
+    button: { label: '관리자 대시보드 열기', url: adminDashboardUrl },
+    footer: `TWINGS · 일일 환율 임계치(1,400원) 자동 감시 알림 (${summary.observedDateUtc})`,
+    logoUrl: emailLogoUrl(args.originUrl),
+    siteName: 'TWINGS',
+  });
 
   const text = [
     subject,
