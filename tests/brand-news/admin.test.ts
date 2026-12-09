@@ -179,6 +179,7 @@ describe('brandNews.save', () => {
   });
 
   it('refuses every field the rules refuse, each with its own detail, and writes nothing', async () => {
+    const sameInstant = minutes(60);
     const cases: Array<[FormFields, string]> = [
       [{ id: 'not-a-uuid' }, 'brandNews:id'],
       [{ kickerKo: '가'.repeat(13) }, 'brandNews:kickerKo:tooLong'],
@@ -197,7 +198,7 @@ describe('brandNews.save', () => {
       [{ shape: 'card' }, 'brandNews:shape'],
       [{ startsAt: '' }, 'brandNews:startsAt'],
       [{ endsAt: 'next week' }, 'brandNews:endsAt'],
-      [{ startsAt: minutes(60), endsAt: minutes(60) }, 'brandNews:period'],
+      [{ startsAt: sameInstant, endsAt: sameInstant }, 'brandNews:period'],
       [{ startsAt: minutes(60), endsAt: minutes(30) }, 'brandNews:period'],
       [{ startsAt: '2026-12-01T00:00:00Z', endsAt: '2027-01-30T00:00:01Z' }, 'brandNews:period'],
       [{ audience: '{"orgs":[],"x":1}' }, 'brandNews:audience'],
