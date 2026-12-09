@@ -363,6 +363,7 @@ const NON_WRITER_OPS: readonly string[] = [
   'prompt.delete',
   'prompt.feature',
   'prompt.marks',
+  'prompt.qcReview',
   'prompt.reject',
   'prompt.restore',
   'prompt.update',

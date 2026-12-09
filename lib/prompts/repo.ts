@@ -67,6 +67,8 @@ export interface PromptRow {
    * absent = for anyone (and always absent with the switch off).
    */
   look?: TemplateLook;
+  /** Semantic template revision (0234): 1 before first tested change, bumped automatically on edit after staff test/QC. */
+  versionNumber?: number;
   /** Deterministic post-process overlay config (0216): logo, subtitles, audio loudness, HyperFrames HTML. */
   postProcessSpec?: PostProcessSpec | null;
   /** Soft-delete & 30-day trash grace metadata (0232). */
@@ -106,6 +108,7 @@ interface RawRow {
   engine: string | null;
   aspect_default: string | null;
   reject_reason: string | null;
+  version_number?: number | null;
   announced_at?: Date | string | null;
   created_at: Date | string | null;
   published_at: Date | string | null;
@@ -150,6 +153,7 @@ function baseColumns(hasCatalogListed: boolean): string {
                  to_jsonb(prompt_items.*)->>'deleted_by' as deleted_by,
                  to_jsonb(prompt_items.*)->>'purged_at' as purged_at,
                  ${catalogCol},
+                 coalesce((to_jsonb(prompt_items.*)->>'version_number')::int, 1) as version_number,
                  reject_reason, created_at, published_at, announced_at`;
 }
 
@@ -239,6 +243,7 @@ function toRow(raw: RawRow): PromptRow {
     catalogListed: raw.catalog_listed !== false,
     ...(isTemplateLook(raw.look) ? { look: raw.look } : {}),
     postProcessSpec: parseStoredPostProcessSpec(raw.post_process_spec),
+    versionNumber: typeof raw.version_number === 'number' && Number.isInteger(raw.version_number) && raw.version_number >= 1 ? raw.version_number : 1,
     deletedAt: toIso(raw.deleted_at ?? null),
     purgeAfter: toIso(raw.purge_after ?? null),
     deletedFromStatus: raw.deleted_from_status ?? null,

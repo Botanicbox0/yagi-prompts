@@ -405,6 +405,8 @@ export interface TemplateDirectorPanelProps {
   styling?: PublicTemplateStyling | null;
   /** Bumped by the make card's "add an outfit photo": opens the panel and the outfit photo picker. */
   outfitPhotoRequest?: number;
+  /** Optional endpoint override for reusing the panel on admin surfaces (`/api/admin/prompts/qc/director`). */
+  directorEndpoint?: string;
 }
 
 const FOCUS_RING =
@@ -456,7 +458,8 @@ export function TemplateDirectorPanel({
   locks = null,
   lockCopy = null,
   styling = null,
-  outfitPhotoRequest = 0
+  outfitPhotoRequest = 0,
+  directorEndpoint = '/api/template-director'
 }: TemplateDirectorPanelProps) {
   const baseId = useId();
   const drawerId = `${baseId}-drawer`;
@@ -886,7 +889,7 @@ export function TemplateDirectorPanel({
       if (sceneSlot) form.set('slot_scene_ref', sceneSlot.file);
       form.set('sheet', JSON.stringify(prior));
 
-      const res = await fetch('/api/template-director', {
+      const res = await fetch(directorEndpoint, {
         method: 'POST',
         body: form,
         credentials: 'same-origin'
@@ -978,7 +981,7 @@ export function TemplateDirectorPanel({
           if (propSlot) form.set('slot_prop_ref', propSlot.file);
           if (sceneSlot) form.set('slot_scene_ref', sceneSlot.file);
 
-          const res = await fetch('/api/template-director', {
+          const res = await fetch(directorEndpoint, {
             method: 'POST',
             body: form,
             credentials: 'same-origin'

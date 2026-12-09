@@ -32,6 +32,7 @@ export function castHref(locale: Locale | string, cast: Exclude<TemplateCast, 's
 export const TEMPLATE_REST = '/t';
 
 export const ADMIN_PROMPTS_PATH = '/admin/prompts';
+export const ADMIN_PROMPTS_QC_PATH = `${ADMIN_PROMPTS_PATH}/qc`;
 export const ADMIN_PROMPT_NEW_PATH = `${ADMIN_PROMPTS_PATH}/new`;
 export const ADMIN_PROMPT_NEW_SET_PATH = `${ADMIN_PROMPT_NEW_PATH}/set`;
 
@@ -40,6 +41,10 @@ export const PROMPT_SUBMIT_PATH = '/prompts/submit';
 
 export function adminPromptPath(id: string): string {
   return `${ADMIN_PROMPTS_PATH}/${encodeURIComponent(id)}`;
+}
+
+export function adminPromptInspectPath(id: string): string {
+  return `${ADMIN_PROMPTS_PATH}/${encodeURIComponent(id)}/inspect`;
 }
 
 export function templatesHref(locale: Locale | string, medium: TemplateMedium = 'video'): string {

@@ -32,6 +32,12 @@ const PATHS: Record<string, ReactNode> = {
       <rect x="2.5" y="9" width="11" height="4.5" rx="1" />
     </>
   ),
+  promptsQc: (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1.6" />
+      <path d="M5.3 8.2l1.8 1.9 3.7-4" />
+    </>
+  ),
   community: <path d="M7.5 2.5l1.2 3.1 3.1 1.2-3.1 1.2-1.2 3.1-1.2-3.1-3.1-1.2 3.1-1.2zM12.5 10.5v3M11 12h3" />,
   contests: <path d="M5 2.5h6v3a3 3 0 0 1-6 0zM8 8.5v3M5.5 13.5h5M5 3.8H3.2A2.2 2.2 0 0 0 5.4 6.5M11 3.8h1.8a2.2 2.2 0 0 1-2.2 2.7" />,
   brandWorkspace: (

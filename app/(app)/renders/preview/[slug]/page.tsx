@@ -7,13 +7,15 @@ import { coupleTemplatesOpen, personalEditSheetOpen, petTemplatesOpen, templateL
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { identityVerifyHref } from '@/lib/identity/links';
-import { aspectsForMedium, defaultAspect, estimateImageUsd, isImageEngine, resolveEngine } from '@/lib/images/engines';
+import { aspectsForMedium, defaultAspect, estimateImageUsd, isImageEngine, isVideoEngine, resolveEngine } from '@/lib/images/engines';
+import { videoModelForEngine, videoResolutions } from '@/lib/video/models';
 import { defaultTimelineKeyframes, loadPromptKeyframesBySlug, splitKeyframes } from '@/lib/prompts/keyframes';
 import { toPromptCard } from '@/lib/prompts/catalog';
 import { adminPromptPath, templatesHref } from '@/lib/prompts/links';
 import { loadPromptBySlug } from '@/lib/prompts/repo';
 import { USE_CASES } from '@/lib/prompts/schemas';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
+import { recipeSubscriptionResolutions } from '@/lib/recipes/resolution';
 import { makeInputsFrom } from '@/lib/renders/cast-inputs';
 import { requestSurface } from '@/lib/routing/request-surface';
 import { partRows, templatePartsView } from '@/lib/template-director/parts-view';
@@ -74,14 +76,26 @@ export default async function StaffTemplatePreviewPage({
 
   const offered = offeredResolutions(card);
   const availableResolutions = offered.length > 0 ? offered : supportedCreatorResolutions(card);
-  const resolutionOptions = availableResolutions.map((id) => ({
-    id,
-    price: offered.includes(id) ? formatResolutionPrice(card, id, locale) : '',
-  }));
+  const resolvedEngine = resolveEngine(card.engine, card.medium);
+  const supportsDraft480p =
+    card.medium === 'video' &&
+    (recipe
+      ? recipeSubscriptionResolutions(recipe).includes('480p')
+      : videoResolutions(
+          videoModelForEngine(isVideoEngine(resolvedEngine) ? resolvedEngine : null, card.runtimeSeconds ?? 5).model,
+        ).includes('480p'));
+  const resolutionOptions = [
+    ...(supportsDraft480p
+      ? [{ id: '480p', price: locale === 'ko' ? 'Draft 테스트' : 'Draft test' }]
+      : []),
+    ...availableResolutions.map((id) => ({
+      id,
+      price: offered.includes(id) ? formatResolutionPrice(card, id, locale) : '',
+    })),
+  ];
 
   const gallery = card.gallery ?? [];
   const setSize = gallery.length > 1 ? gallery.length : null;
-  const resolvedEngine = resolveEngine(card.engine, card.medium);
   const mediaAspect = card.aspectDefault ?? defaultAspect(card.medium);
   const ratio = card.poster?.w && card.poster.h ? `${card.poster.w} / ${card.poster.h}` : posterRatio(card.slug);
 

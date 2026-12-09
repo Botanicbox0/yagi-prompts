@@ -9,7 +9,7 @@ import { brandRoomsOpen } from "@/lib/flags";
  */
 export const ADMIN_NAV_PRIMARY_GROUPS = [
   { key: "operations", items: ["home", "inquiries", "payments", "renders"] },
-  { key: "service", items: ["prompts", "users", "landingMedia", "designSystem"] },
+  { key: "service", items: ["prompts", "promptsQc", "users", "landingMedia", "designSystem"] },
   { key: "brands", items: ["brandWorkspace", "brandRooms", "brandStudio", "brandBilling"] },
 ] as const;
 
@@ -28,6 +28,7 @@ export const ADMIN_NAV_PATHS = {
   renders: "/admin/renders",
   brandStudio: "/admin/brand-studio",
   prompts: "/admin/prompts",
+  promptsQc: "/admin/prompts/qc",
   community: "/admin/community",
   contests: "/admin/contests",
   brandWorkspace: "/admin/brand-workspace",

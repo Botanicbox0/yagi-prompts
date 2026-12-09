@@ -1355,6 +1355,8 @@ async function sweepTemplateRedirects(prompts: PromptProbe[]): Promise<void> {
   if (unprefixed.location?.includes('/video')) ok('…keeping the path', unprefixed.location);
   else fail('/video redirect target', `unexpected location ${unprefixed.location}`);
   expectOneOf('/admin/prompts refuses anon', (await get('/admin/prompts')).status, [302, 307, 308, 404]);
+  expectOneOf('/admin/prompts/qc refuses anon', (await get('/admin/prompts/qc')).status, [302, 307, 308, 404]);
+  expectOneOf('/admin/prompts/[id]/inspect refuses anon', (await get('/admin/prompts/00000000-0000-4000-8000-000000000000/inspect')).status, [302, 307, 308, 404]);
 
   console.log('\n/api/prompts/copy — closed (410)');
   const community = prompts.find((p) => p.slug === COMMUNITY_PROMPT)!;
@@ -2186,6 +2188,20 @@ async function sweepRenders(): Promise<void> {
       expectEqual(`admin.twings.app render ${kind} media conceals existence from anonymous`, adminHostMedia.status, 404);
       expectPresent(`admin.twings.app render ${kind} media response is private`, adminHostMedia.cacheControl ?? '', 'no-store');
     }
+  }
+
+  for (const [path, method] of [
+    [`/api/admin/prompts/qc/run?id=${ID}`, 'GET'],
+    ['/api/admin/prompts/qc/run', 'POST'],
+    ['/api/admin/prompts/qc/director', 'POST'],
+    [`/api/admin/prompts/qc/selfie?id=${ID}`, 'GET'],
+  ] as const) {
+    const res = await request(path, {
+      method,
+      ...(method === 'POST' ? { headers: { origin: BASE }, body: new FormData() } : {}),
+    });
+    expectEqual(`admin QC ${method} ${path} conceals existence from anonymous`, res.status, 404);
+    expectPresent(`admin QC ${method} ${path} response is private`, res.cacheControl ?? '', 'no-store');
   }
 
   const tick = await request('/api/renders/tick');

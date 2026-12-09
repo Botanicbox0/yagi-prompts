@@ -55,6 +55,7 @@ export interface RenderJob {
   selectedFrames: number[] | null;
   directorSpec: PersonalDirectorSpec | null;
   isInternalTest: boolean;
+  templateVersion?: number | null;
 }
 
 interface RawRow {
@@ -93,6 +94,7 @@ interface RawRow {
   selected_frames?: number[] | null;
   director_spec?: unknown;
   is_internal_test?: boolean | null;
+  template_version?: number | null;
 }
 
 const COLUMN_NAMES = [
@@ -103,9 +105,9 @@ const COLUMN_NAMES = [
   'claimed_at', 'started_at', 'finished_at', 'created_at', 'updated_at',
   'selected_frames', 'director_spec',
 ] as const;
-const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test`;
+const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version`;
 /** The same list qualified for the claim's UPDATE … FROM, where the CTE also carries an `id`. */
-const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test`;
+const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version`;
 
 function iso(value: Date | string | null): string | null {
   if (value === null) return null;
@@ -175,6 +177,7 @@ function toJob(raw: RawRow): RenderJob {
     selectedFrames: parseSelectedFramesRow(raw.selected_frames),
     directorSpec: parseDirectorSpecRow(raw.director_spec),
     isInternalTest: raw.is_internal_test === true,
+    templateVersion: typeof raw.template_version === 'number' && Number.isInteger(raw.template_version) && raw.template_version >= 1 ? raw.template_version : null,
   };
 }
 
@@ -183,6 +186,7 @@ function toJob(raw: RawRow): RenderJob {
 // ---------------------------------------------------------------------------
 
 const internalTestColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+const templateVersionColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 
 /** True once migration 0218 (`render_jobs.is_internal_test`) is present. Fail-safe false for minimal test DBs. */
 export function hasInternalTestColumn(sql: SqlRunner): Promise<boolean> {
@@ -198,6 +202,24 @@ export function hasInternalTestColumn(sql: SqlRunner): Promise<boolean> {
       .then((res) => res.rows[0]?.exists === true)
       .catch(() => false);
     internalTestColCache.set(sql, cached);
+  }
+  return cached;
+}
+
+/** True once migration 0234 (`render_jobs.template_version`) is present. Fail-safe false for minimal test DBs. */
+export function hasTemplateVersionColumn(sql: SqlRunner): Promise<boolean> {
+  let cached = templateVersionColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'template_version'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    templateVersionColCache.set(sql, cached);
   }
   return cached;
 }
@@ -221,11 +243,44 @@ export interface InsertRenderJobArgs {
   directorSpec?: PersonalDirectorSpec | null;
   provider?: RenderProvider | null;
   isInternalTest?: boolean;
+  templateVersion?: number | null;
 }
 
 export async function insertRenderJob(sql: SqlRunner, args: InsertRenderJobArgs): Promise<void> {
-  const withInternalTest = await hasInternalTestColumn(sql);
+  const [withInternalTest, withTemplateVersion] = await Promise.all([
+    hasInternalTestColumn(sql),
+    hasTemplateVersionColumn(sql),
+  ]);
   const directorJson = args.directorSpec ? JSON.stringify(args.directorSpec) : null;
+  if (withInternalTest && withTemplateVersion) {
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, locale,
+         input_key, input_mime, status, resolution, selected_frames, director_spec, provider, is_internal_test, template_version
+       )
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb, $15, $16, $17)`,
+      [
+        args.id,
+        args.userId,
+        args.templateId,
+        args.templateSlug,
+        args.medium,
+        args.engine,
+        args.aspect,
+        args.locale,
+        args.inputKey,
+        args.inputMime,
+        args.status ?? 'queued',
+        args.resolution ?? null,
+        args.selectedFrames ?? null,
+        directorJson,
+        args.provider ?? null,
+        args.isInternalTest === true,
+        args.templateVersion ?? null,
+      ],
+    );
+    return;
+  }
   if (withInternalTest) {
     await sql.query(
       `insert into render_jobs (

@@ -239,6 +239,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       // §13.1 (M6) — the prompts pivot's one new table. Atomic by design: no revisions, no
       // manifest, no constraint triggers; the machinery above still guards playbooks only.
       'prompt_item_references',
+      'prompt_item_versions',
       'prompt_items',
       'prompt_unlocks',
       'publish_assets',
@@ -275,6 +276,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       // 2026-11-23 — durable team notice outbox (0178).
       'support_synced_replies',
       'team_notice_deliveries',
+      'template_qc_reviews',
       // 2026-12-08 — Freestyle Studio user credit pack orders, packs, and unified reservations (0229).
       'user_credit_pack_orders',
       'user_credit_packs',
