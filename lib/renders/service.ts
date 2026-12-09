@@ -17,12 +17,15 @@ import { ASSET_WAIT_HOURS, assetLibraryMode, ensureIdentityAsset, ensureVirtualG
 import { purchaseOpenFor } from '@/lib/auth/purchase-gate';
 import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen, type RenderPipelineMode } from '@/lib/flags';
 import { sunraConfigFromEnv } from '@/lib/sunra/client';
+import { isPublicHttpsUrl } from '@/lib/sunra/seedance';
+import { publicContentUrl } from '@/lib/content/asset-url';
+import { parsePromptMedia } from '@/lib/prompts/schemas';
 import { recordSunraCircuit, sunraStaffGate } from './sunra-lane';
 import { getTossGateway, type TossGateway } from '@/lib/billing/toss-gateway';
 import { addTossReport, billingErrorCode, emptyTossReport, logBilling, reconcileTossPayments, renderPaymentStatus, type TossReconcileReport } from '@/lib/billing/toss-service';
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
-import { aspectsForMedium, defaultAspect, engineProvider, isEngineId, isImageAspect, isImageEngine, isSunraEngine, isVideoAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
+import { aspectsForMedium, defaultAspect, engineProvider, isEngineId, isImageAspect, isImageEngine, isKlingEngine, isSunraEngine, isSunraImageEngine, isVideoAspect, isVideoEngine, resolveEngine, type VideoEngineId } from '@/lib/images/engines';
 import { loadPromptById, loadPromptBySlug, type PromptRow } from '@/lib/prompts/repo';
 import { isForSale } from '@/lib/twings/products';
 import { DEFAULT_CREATOR_RESOLUTION, isSubscriptionVideoResolution, renderResolution, renderableResolution } from '@/lib/twings/resolution';
@@ -715,6 +718,8 @@ export interface RenderPassDeps extends RenderServiceDeps {
   clock?: () => number;
   /** Cloud Run / local FFmpeg+HyperFrames media renderer (`MEDIA_RENDERER_URL`); tests inject a fake, `null` disables. */
   mediaRenderer?: MediaRendererClient | null;
+  /** Public-bucket object key → servable URL (defaults to `publicContentUrl`; pinned by tests). */
+  publicUrl?: (key: string) => string | null;
 }
 
 export interface RenderPassReport {
@@ -903,6 +908,30 @@ async function personAsset(deps: RenderPassDeps, job: RenderJob, bytes: Uint8Arr
   return { kind: 'fail', failure: new RenderFailure(code, `the photo could not become an asset (${ensured.reason})`, ensured.retryable === true) };
 }
 
+/**
+ * Resolves a single-cut video template's `prompt_items.media.audio` into a public HTTPS URL so
+ * templates that ship their reference soundtrack in `media.audio` (with zero `prompt_item_references`
+ * rows) pass `@Audio 1` to Sunra and ModelArk video renders.
+ *
+ * Skips Kling (which refuses audio references) and templates whose post-process replaces audio.
+ */
+function resolveTemplateMediaAudioUrl(
+  template: Pick<PromptRow, 'slug' | 'media' | 'postProcessSpec'>,
+  engine: VideoEngineId,
+  resolvePublicUrl: (key: string) => string | null,
+): string | null {
+  if (isKlingEngine(engine)) return null;
+  if (template.postProcessSpec?.enabled && template.postProcessSpec.audio?.mode === 'replace') return null;
+  const audio = parsePromptMedia(template.media).audio;
+  if (!audio || audio.bucket !== 'public-content' || !audio.published_key) return null;
+  const url = resolvePublicUrl(audio.published_key);
+  if (!url || !isPublicHttpsUrl(url)) return null;
+  if (typeof audio.duration_s === 'number' && audio.duration_s > 30) {
+    console.warn(`[renders] template ${template.slug} media.audio duration ${audio.duration_s}s exceeds 30s`);
+  }
+  return url;
+}
+
 /** The engine call itself, once the reference is settled. Films are handed over; images finish here. */
 async function renderNow(
   deps: RenderPassDeps,
@@ -941,31 +970,42 @@ async function renderNow(
 
   if (job.medium === 'image') {
     if (!isImageEngine(job.engine) || !isImageAspect(job.aspect)) throw new RenderFailure('engine_error', `unknown image engine/aspect ${job.engine} ${job.aspect}`, false);
+    const sunraImage = isSunraImageEngine(job.engine);
     const fixedImageRefs: StepReference[] = [];
     if (fixed.source === 'db') {
       for (const item of fixed.items) {
         if (item.kind !== 'image') continue;
+        const signed = sunraImage ? await deps.store.url(item.storageKey, 30 * 60) : null;
+        if (signed !== null) {
+          fixedImageRefs.push({ kind: 'url', url: signed });
+          continue;
+        }
         const bytes = await deps.store.read(item.storageKey);
         const mime: RenderPhoto['mime'] =
           item.mime === 'image/png' || item.mime === 'image/webp' ? item.mime : 'image/jpeg';
         fixedImageRefs.push({ kind: 'bytes', bytes, mime });
       }
     }
-    const customImageRefs: StepReference[] = customSlots
-      .map((slot) => slotFiles[slot])
-      .filter((f): f is RenderPhoto & { key: string } => Boolean(f))
-      .map((f) => ({ kind: 'bytes', bytes: f.bytes, mime: f.mime }));
+    const customImageRefs: StepReference[] = [];
+    for (const slot of customSlots) {
+      const f = slotFiles[slot];
+      if (!f) continue;
+      const signed = sunraImage ? await deps.store.url(f.key, 30 * 60) : null;
+      customImageRefs.push(signed !== null ? { kind: 'url', url: signed } : { kind: 'bytes', bytes: f.bytes, mime: f.mime });
+    }
+    const primaryImageRef: StepReference[] = [];
+    if (photo !== null) {
+      const signedInput = sunraImage && job.inputKey ? await deps.store.url(job.inputKey, 30 * 60) : null;
+      primaryImageRef.push(signedInput !== null ? { kind: 'url', url: signedInput } : { kind: 'bytes', bytes: photo.bytes, mime: photo.mime });
+    }
     const hasExtra = fixedImageRefs.length > 0 || customImageRefs.length > 0;
-    const imageReferences: StepReference[] | undefined = hasExtra
-      ? [
-          ...(photo !== null ? [{ kind: 'bytes' as const, bytes: photo.bytes, mime: photo.mime }] : []),
-          ...fixedImageRefs,
-          ...customImageRefs,
-        ]
-      : undefined;
+    const imageReferences: StepReference[] | undefined =
+      hasExtra || (sunraImage && primaryImageRef.length > 0)
+        ? [...primaryImageRef, ...fixedImageRefs, ...customImageRefs]
+        : undefined;
     const output = await runImageRender(
       { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, photo, assetId, ...(imageReferences ? { references: imageReferences } : {}) },
-      deps.engines ?? {},
+      engineDepsForJob(deps, job, now),
     );
     await finish(deps, job, output, now);
     if (assetId !== null) await recordIdentityUse(deps.sql, { userId: job.userId, assetId, now });
@@ -1015,6 +1055,19 @@ async function renderNow(
       ...await campaignRenderReferenceUrls(deps.sql, deps.store, job.id),
       ...customVideoUrls,
     ];
+  }
+  const mediaAudioUrl = resolveTemplateMediaAudioUrl(template, job.engine, deps.publicUrl ?? publicContentUrl);
+  if (mediaAudioUrl) {
+    if (fixedVideoRefs) {
+      if (!fixedVideoRefs.some((ref) => ref.type === 'audio')) {
+        fixedVideoRefs.push({ type: 'audio', url: mediaAudioUrl });
+      }
+    } else {
+      fixedVideoRefs = [
+        ...referenceUrls.map((url) => ({ type: 'image' as const, url })),
+        { type: 'audio', url: mediaAudioUrl },
+      ];
+    }
   }
   const dispatch = await claimCampaignDispatch(deps.sql, job.id, job.attempts, now);
   if (dispatch.campaign && !dispatch.claimed) { report.waiting += 1; return; }
@@ -1077,9 +1130,15 @@ async function renderNow(
   report.waiting += 1;
 }
 
-function engineDepsForJob(deps: RenderPassDeps, job: RenderJob, now: Date): RenderEngineDeps {
+function engineDepsForJob(deps: RenderPassDeps, job: RenderJob, now: Date, forceSunra = false): RenderEngineDeps {
   const base = deps.engines ?? {};
-  if (job.provider !== 'sunra' && !isSunraEngine(job.engine) && !job.providerTaskId?.startsWith('sunra')) {
+  if (
+    !forceSunra &&
+    job.provider !== 'sunra' &&
+    !isSunraEngine(job.engine) &&
+    !isSunraImageEngine(job.engine) &&
+    !job.providerTaskId?.startsWith('sunra')
+  ) {
     return base;
   }
   return {
@@ -1291,6 +1350,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
   // The buyer's resolution, not the one the recipe was written at (lib/recipes/resolution.ts): the
   // order was priced for it. A test or review render carries the recipe's own, so nothing moves there.
   const effectiveRecipe = recipeAtExecutionResolution(sliceCarouselRecipe(recipe.recipe!, job.selectedFrames), job.resolution);
+  const hasSunraImageStep = effectiveRecipe.steps.some((step) => step.kind === 'image' && isSunraImageEngine(step.engine));
   const userSlots = await loadSlotPhotos(deps.sql, deps.store, job.id);
   const run = await runRecipe({
     jobId: job.id,
@@ -1298,7 +1358,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
     outputAspect: job.aspect,
     state: recipe.state,
     store: deps.store,
-    engines: engineDepsForJob(deps, job, now),
+    engines: engineDepsForJob(deps, job, now, hasSunraImageStep),
     selfie: photo && job.inputKey ? { ...photo, key: job.inputKey } : null,
     // docs/CAST-CATEGORIES.md §3 — the pet or partner photo (a pet-only job's pet is its input photo).
     userSlots,

@@ -1,4 +1,4 @@
-import { isGoogleEngine, isImageAspect, isImageEngine, isOpenAiEngine, isVideoAspect, isVideoEngine, type ImageAspect, type VideoAspect } from '@/lib/images/engines';
+import { isGoogleEngine, isImageAspect, isImageEngine, isOpenAiEngine, isSunraImageEngine, isVideoAspect, isVideoEngine, type ImageAspect, type VideoAspect } from '@/lib/images/engines';
 import type { RenderProvider } from '@/lib/renders/repo';
 import { RenderFailure, runImageRender, startVideoRender, type EngineOutput, type RenderEngineDeps, type RenderPhoto, type StepReference } from '@/lib/renders/engines';
 import { CUSTOM_REF_SLOTS, type CustomRefSlot } from '@/lib/renders/cast-inputs';
@@ -178,6 +178,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
 
       if (step.kind === 'image') {
         if (!isImageEngine(step.engine)) throw new RenderFailure('engine_error', `unknown image engine ${step.engine}`, false);
+        const sunraImage = isSunraImageEngine(step.engine);
         const references: StepReference[] = [];
         for (const input of inputs) {
           if (input.kind === 'audio') throw new RenderFailure('engine_error', 'audio references apply to video steps only', false);
@@ -186,6 +187,9 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
             if (ref.kind === 'wait') return { kind: 'wait', assetId: ref.assetId };
             assets.push(ref.assetId);
             references.push({ kind: 'url', url: assetReference(ref.assetId) });
+          } else if (sunraImage) {
+            const url = await ctx.store.url(input.key, FILE_URL_TTL_SECONDS);
+            references.push(url !== null ? { kind: 'url', url } : { kind: 'bytes', bytes: input.bytes, mime: photoMime(input.mime) });
           } else references.push({ kind: 'bytes', bytes: input.bytes, mime: photoMime(input.mime) });
         }
         const aspect: ImageAspect = shown.has(step.id) && isImageAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;

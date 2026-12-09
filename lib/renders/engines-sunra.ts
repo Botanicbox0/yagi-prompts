@@ -36,11 +36,13 @@
 import { SUNRA_TOPUP_FEE_MULTIPLIER, SunraError, fromSunraTaskId, sunraConfigFromEnv, createSunraClient, toSunraTaskId, type SunraClient, type SunraQueueResult, type SunraQueueState } from '@/lib/sunra/client';
 import { Magi2RequestError, estimateMagi2Usd, magi2ReferenceRequest } from '@/lib/sunra/magi2';
 import { SeedanceRequestError, estimateSeedanceUsd, seedanceReferenceRequest, toSunraReferenceSyntax, unattachedReferences, type SeedanceResolution } from '@/lib/sunra/seedance';
+import { SunraSeedreamRequestError, seedream55Request } from '@/lib/sunra/seedream';
+import { estimateImageUsd } from '@/lib/images/engines';
 import { downloadResult } from '@/lib/brand-studio/provider/download';
 import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen } from '@/lib/flags';
 import { UnknownVideoEngineError, videoModelForEngine, type VideoModelKey } from '@/lib/video/models';
 import { evaluateSunraPriceGuardrail, type CircuitBreakerState } from './provider-router';
-import { RenderFailure, VIDEO_RESOLUTION, looksLikeFaceRefusal, type RenderEngineDeps, type StartedVideo, type VideoPoll, type VideoRenderInput } from './engines';
+import { RenderFailure, VIDEO_RESOLUTION, looksLikeFaceRefusal, type EngineOutput, type ImageRenderInput, type RenderEngineDeps, type RenderPhoto, type StartedVideo, type VideoPoll, type VideoRenderInput } from './engines';
 
 /** The default Seedance model this lane renders on; MAGI-2 also runs here when `TWINGS_PERSONAL_MAGI2=on`. */
 export const SUNRA_LANE_MODEL = 'seedance-2.5' as const;
@@ -55,7 +57,10 @@ export const SUNRA_DISPATCH_STALE_MS = 30 * 60 * 1000;
 export type SunraChargeSource = 'provider_usage' | 'estimate';
 export type SunraOpenCircuit = Exclude<CircuitBreakerState, 'closed'>;
 
-export type SunraRenderDeps = Pick<RenderEngineDeps, 'sunra' | 'fetch' | 'onProviderCharge' | 'onSunraCircuit'> & { now?: () => Date };
+export type SunraRenderDeps = Pick<
+  RenderEngineDeps,
+  'sunra' | 'fetch' | 'onProviderCharge' | 'onSunraCircuit' | 'sunraImagePollIntervalMs' | 'sunraImageMaxWaitMs'
+> & { now?: () => Date };
 
 export function sunraDispatchMarker(now: Date): string {
   return `${SUNRA_DISPATCH_PREFIX}${now.toISOString()}`;
@@ -435,4 +440,224 @@ export async function pollSunraRender(taskId: string, args: SunraPollArgs, deps:
       completionTokens: null,
     },
   };
+}
+
+/* ------------------------------------------------------------------ image (Seedream 5.5) */
+
+const SUNRA_IMAGE_POLL_MS = 1_000;
+const SUNRA_IMAGE_MAX_WAIT_MS = 90_000;
+const SUNRA_IMAGE_DOWNLOAD_ATTEMPTS = 3;
+
+function imageOf(result: SunraQueueResult): string | null {
+  const image =
+    result.files.find((file) => file.contentType?.startsWith('image/')) ??
+    result.files.find((file) => /\.(jpe?g|png|webp)(\?|$)/i.test(file.url));
+  return (image ?? result.files[0])?.url ?? null;
+}
+
+function photoDataUrl(photo: RenderPhoto): string {
+  return `data:${photo.mime};base64,${Buffer.from(photo.bytes).toString('base64')}`;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientPollError(error: unknown, outcome: SubmitOutcome): boolean {
+  return outcome.failure.code === 'network' || outcome.failure.retryable || (error instanceof SunraError && error.status >= 500);
+}
+
+/**
+ * Synchronous personal image adapter for ByteDance Seedream 5.5 on Sunra's queue API
+ * (`bytedance/seedream-5.5/text-to-image` & `bytedance/seedream-5.5/image-editing`).
+ *
+ * Uses `SUNRA_API_KEY` directly without `ARK_API_KEY` and without the video face-lane flag.
+ * Production calls require fetchable `https://` reference URLs; `data:` URL conversion is enabled
+ * only when a test injects `deps.sunra` with a local store that serves no signed URLs.
+ */
+export async function runSunraImageRender(
+  input: ImageRenderInput,
+  deps: SunraRenderDeps = {},
+  env: Record<string, string | undefined> = process.env,
+): Promise<EngineOutput> {
+  if (input.assetId || input.references?.some((reference) => reference.kind === 'url' && reference.url.startsWith('asset://'))) {
+    throw refuse('Seedream takes the photo itself, not a ModelArk asset');
+  }
+
+  const client = deps.sunra === undefined ? sunraClientFromEnv(env) : deps.sunra;
+  if (client === null) throw new RenderFailure('no_engine_key', 'SUNRA_API_KEY is not set', false);
+  if (!client.queueStatus || !client.queueResult) {
+    throw refuse('Sunra client is missing queueStatus/queueResult');
+  }
+
+  const allowDataUrls = deps.sunra !== undefined;
+  const imageUrls: string[] = [];
+  if (input.references) {
+    for (const reference of input.references) {
+      if (reference.kind === 'url') {
+        imageUrls.push(reference.url);
+      } else {
+        if (!allowDataUrls) {
+          throw refuse('Sunra Seedream 5.5 requires fetchable https reference URLs');
+        }
+        imageUrls.push(photoDataUrl(reference));
+      }
+    }
+  } else if (input.photo) {
+    if (!allowDataUrls) {
+      throw refuse('Sunra Seedream 5.5 requires fetchable https reference URLs');
+    }
+    imageUrls.push(photoDataUrl(input.photo));
+  }
+
+  let request: { endpoint: string; body: Record<string, unknown> };
+  try {
+    request = seedream55Request({
+      prompt: input.prompt,
+      aspect: input.aspect,
+      resolution: '2K',
+      outputFormat: 'jpeg',
+      images: imageUrls,
+      allowDataUrls,
+    });
+  } catch (error) {
+    if (error instanceof SunraSeedreamRequestError) throw refuse(error.message);
+    throw error;
+  }
+
+  const estimateUsd = sunraBookedUsd(estimateImageUsd('seedream-5.5', imageUrls.length));
+
+  let id: string;
+  try {
+    ({ id } = await client.submit(request.endpoint, request.body));
+  } catch (error) {
+    const outcome = classifySubmitError(error);
+    if (outcome.circuit) await openCircuit(deps, outcome.circuit, outcome.failure.message);
+    if (outcome.ambiguous) {
+      await recordCharge(deps, null, estimateUsd, 'estimate');
+    }
+    throw outcome.failure;
+  }
+
+  const taskId = toSunraTaskId(id);
+  const pollIntervalMs = Math.max(0, deps.sunraImagePollIntervalMs ?? SUNRA_IMAGE_POLL_MS);
+  const maxWaitMs = Math.max(1, deps.sunraImageMaxWaitMs ?? SUNRA_IMAGE_MAX_WAIT_MS);
+  const deadline = Date.now() + maxWaitMs;
+
+  const recordFailedCharge = async (billed: number | null, charged: boolean): Promise<void> => {
+    if (billed !== null) {
+      await recordCharge(deps, taskId, sunraBookedUsd(billed), 'provider_usage');
+    } else if (charged) {
+      await recordCharge(deps, taskId, estimateUsd, 'estimate');
+    }
+  };
+
+  for (;;) {
+    let state: SunraQueueState;
+    try {
+      state = await client.queueStatus(id);
+    } catch (error) {
+      const outcome = classifySubmitError(error);
+      if (isTransientPollError(error, outcome) && Date.now() < deadline) {
+        if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())));
+        continue;
+      }
+      await recordCharge(deps, taskId, estimateUsd, 'estimate');
+      throw new RenderFailure(outcome.failure.code, `Sunra status: ${outcome.failure.message}`, false);
+    }
+
+    if (state.status === 'IN_QUEUE' || state.status === 'IN_PROGRESS') {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, remaining));
+      continue;
+    }
+
+    const reported = billedOf(state, null);
+    if (state.status === 'CANCELED') {
+      await recordFailedCharge(reported, false);
+      throw new RenderFailure('engine_error', 'the request was canceled at Sunra', false);
+    }
+
+    if (state.success === false || (state.success !== true && state.error)) {
+      const { failure, circuit } = predictionFailure(state.error);
+      if (circuit) await openCircuit(deps, circuit, failure.message);
+      await recordFailedCharge(reported, false);
+      throw failure;
+    }
+
+    let result: SunraQueueResult;
+    try {
+      result = await client.queueResult(id);
+    } catch (error) {
+      const outcome = classifySubmitError(error);
+      if (isTransientPollError(error, outcome) && Date.now() < deadline) {
+        if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())));
+        continue;
+      }
+      await recordFailedCharge(reported, true);
+      throw new RenderFailure('bad_output', `Sunra result: ${outcome.failure.message}`, false);
+    }
+
+    const billed = billedOf(state, result);
+    const charged = state.success === true || billed !== null;
+    if (result.error) {
+      const { failure, circuit } = predictionFailure(result.error);
+      if (circuit) await openCircuit(deps, circuit, failure.message);
+      await recordFailedCharge(billed, charged);
+      throw failure;
+    }
+
+    const url = imageOf(result);
+    if (url === null) {
+      await recordFailedCharge(billed, charged);
+      throw new RenderFailure('bad_output', 'Sunra completed without an image', false);
+    }
+
+    let downloaded: { bytes: Uint8Array; mime: string | null } | null = null;
+    let lastDownloadError: string | null = null;
+    for (let attempt = 0; attempt < SUNRA_IMAGE_DOWNLOAD_ATTEMPTS; attempt++) {
+      try {
+        const file = await downloadResult(deps.fetch ?? globalThis.fetch, url);
+        if (file.bytes.byteLength === 0) {
+          lastDownloadError = 'the image came back empty';
+        } else {
+          downloaded = file;
+          break;
+        }
+      } catch (error) {
+        lastDownloadError = error instanceof Error ? error.message : String(error);
+        if (/refused address|too large/.test(lastDownloadError)) {
+          await recordFailedCharge(billed, charged);
+          throw new RenderFailure('bad_output', lastDownloadError, false);
+        }
+      }
+      const remaining = deadline - Date.now();
+      if (attempt + 1 >= SUNRA_IMAGE_DOWNLOAD_ATTEMPTS || remaining <= 0) break;
+      if (pollIntervalMs > 0) await sleep(Math.min(pollIntervalMs, remaining));
+    }
+
+    if (downloaded === null) {
+      await recordFailedCharge(billed, charged);
+      throw new RenderFailure(
+        lastDownloadError === 'the image came back empty' ? 'bad_output' : 'network',
+        lastDownloadError ?? 'Sunra image download failed',
+        false,
+      );
+    }
+
+    const mime = downloaded.mime && downloaded.mime !== 'application/octet-stream' ? downloaded.mime : 'image/jpeg';
+    return {
+      bytes: downloaded.bytes,
+      mime,
+      provider: 'sunra',
+      costUsd: billed !== null ? sunraBookedUsd(billed) : estimateUsd,
+      costSource: billed !== null ? 'provider_usage' : 'estimate',
+      completionTokens: null,
+    };
+  }
+
+  await client.cancel?.(id).catch(() => undefined);
+  await recordCharge(deps, taskId, estimateUsd, 'estimate');
+  throw new RenderFailure('network', 'Sunra Seedream 5.5 timed out waiting for completion', false);
 }

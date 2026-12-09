@@ -150,6 +150,11 @@ describe('B1c-2: the unpaid 50% cap on the current cycle', () => {
       reason: 'fixture',
     });
     expect(granted.ok).toBe(true);
+    if (!granted.ok) throw new Error(granted.code);
+    await sql.query('update brand_allowance_grants set created_at = $1::timestamptz where id = $2', [
+      '2026-11-11T01:00:00Z',
+      granted.id,
+    ]);
     // Fix round 1, A: issued and not yet due → full.
     expect(await loadAllowance(sql, orgId, STUDIO, new Date('2026-11-12T01:00:00Z'))).toMatchObject({ source: 'plan', baseCapKrw: PLAN_69, extraKrw: 50_000 });
     const unpaid = await loadAllowance(sql, orgId, STUDIO, new Date('2026-11-25T01:00:00Z'));

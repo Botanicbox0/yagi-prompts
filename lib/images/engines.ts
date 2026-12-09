@@ -70,6 +70,7 @@ export type EngineProvider = 'openai' | 'modelark' | 'google' | 'kling' | 'sunra
 export type OpenAiEngineId = 'gpt-image-2.5-flare' | 'gpt-image-2.5-sunburst' | 'gpt-image-2';
 export type GoogleEngineId = 'nano-banana-2.1' | 'nano-banana-pro';
 export type SunraEngineId = 'magi-2';
+export type SunraImageEngineId = 'seedream-5.5';
 export type SeedreamEngineId = Exclude<ImageEngineId, OpenAiEngineId | GoogleEngineId>;
 
 export interface VideoEngine {
@@ -110,6 +111,9 @@ export function isKlingEngine(value: unknown): value is 'kling-omni' {
 }
 export function isSunraEngine(value: unknown): value is SunraEngineId {
   return isVideoEngine(value) && VIDEO_ENGINES[value].provider === 'sunra';
+}
+export function isSunraImageEngine(value: unknown): value is SunraImageEngineId {
+  return isImageEngine(value) && IMAGE_ENGINES[value].provider === 'sunra';
 }
 
 /** The provider behind an engine — the one rule `needsIdentity` and the job row read. */
@@ -200,7 +204,7 @@ export type SeedreamResolutionTier = '1K' | '1.5K' | '2K';
 export interface ImageEngine {
   id: ImageEngineId;
   label: string;
-  provider: 'modelark' | 'openai' | 'google';
+  provider: 'modelark' | 'openai' | 'google' | 'sunra';
   /** The wire model id. */
   model: string;
   /** Pixel size per aspect at the default resolution — every entry is valid on that engine by construction. */
@@ -322,8 +326,8 @@ export const IMAGE_ENGINES: Record<ImageEngineId, ImageEngine> = {
   'seedream-5.5': {
     id: 'seedream-5.5',
     label: 'SEEDREAM 5.5',
-    provider: 'modelark',
-    model: 'dola-seedream-5-5-261028',
+    provider: 'sunra',
+    model: 'bytedance/seedream-5.5',
     sizes: SEEDREAM_2K,
     sizesByResolution: SEEDREAM_55_SIZES,
     resolutions: ['1K', '1.5K', '2K'],
