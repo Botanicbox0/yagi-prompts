@@ -60,7 +60,7 @@ export default async function FundingAdmin({
             {!enabled && (
               <p
                 role="status"
-                className="mt-6 border border-hairline p-4 text-sm"
+                className="admin-notice mt-4"
               >
                 {t.closed}
               </p>
@@ -70,7 +70,7 @@ export default async function FundingAdmin({
                 {t.reward.hint}
               </p>
               {!view.proposals.length && (
-                <p className="text-sm">{t.reward.empty}</p>
+                <div className="admin-empty">{t.reward.empty}</div>
               )}
               <ul className="divide-y divide-hairline">
                 {view.proposals.map((p) => (
@@ -79,7 +79,7 @@ export default async function FundingAdmin({
                       {formatKrw(p.amount_krw, locale)} · {t.reward[p.state]}
                     </p>
                     <a
-                      className="mt-2 inline-block text-sm text-accent underline"
+                      className="mt-2 inline-block text-sm text-[var(--admin-ink)] underline"
                       href={`/admin/campaigns/${p.campaign_id}`}
                     >
                       {t.campaign}

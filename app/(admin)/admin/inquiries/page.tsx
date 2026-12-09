@@ -204,7 +204,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
               {r.direction === 'outbound' ? (
                 <>
                   <span className="opacity-65">{rCopy.channelLabels[r.channel]}</span>
-                  <StatusPill tone={r.emailStatus === 'failed' ? 'hold' : 'done'}>
+                  <StatusPill tone={r.emailStatus === 'failed' ? 'fail' : 'done'}>
                     {rCopy.emailStatuses[r.emailStatus]}
                   </StatusPill>
                   {r.pushSentCount > 0 && (
@@ -253,7 +253,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         : null;
     return (
     <li id={`notice-${item.sourceId}`} data-team-notice={item.kind} data-delivery-status={item.status} className="flex flex-col gap-3 py-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div data-support-row className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusPill tone="hold">{sCopy.kinds[item.kind]}</StatusPill>
@@ -297,19 +297,19 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-support-row-actions className="flex flex-wrap items-center gap-2">
           {item.organizationId && (
-            <a href={`/admin/brand-workspace/organizations/${item.organizationId}`} className={BUTTON}>
+            <a href={`/admin/brand-workspace/organizations/${item.organizationId}`} className={BUTTON} data-size="sm">
               {sCopy.openOrg}
             </a>
           )}
-          <a href={item.adminPath} className={BUTTON}>
+          <a href={item.adminPath} className={BUTTON} data-size="sm">
             {sCopy.openDetail}
           </a>
           {(item.status === 'failed' || item.status === 'skipped') && (
             <OpForm op="support.delivery.retry" back={teamBack}>
               <input type="hidden" name="id" value={item.id} />
-              <button type="submit" className={BUTTON_PRIMARY}>
+              <button type="submit" className={BUTTON_PRIMARY} data-size="sm">
                 {sCopy.retryOne}
               </button>
             </OpForm>
@@ -355,7 +355,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     const rowBack = `${teamNoticeHref(filters, teamFilters)}#inquiry-${q.id}`;
     return (
       <li id={`inquiry-${q.id}`} data-brand-inquiry={q.status} className="flex flex-col gap-3 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div data-support-row className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] text-[var(--admin-ink)]">
               <strong>{q.company}</strong> · {q.contactName} ·{' '}
@@ -419,7 +419,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     const hasTemplatePreview = Boolean(f.templateVideoUrl || f.templatePosterUrl);
     return (
       <li id={`feedback-${f.id}`} data-render-feedback={f.status} className="flex flex-col gap-3 py-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div data-support-row className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] text-[var(--admin-ink)]">
               <strong>{reasonLabel[f.reason]}</strong> · {f.templateSlug} · {a.templateMedia[f.medium as keyof typeof a.templateMedia] ?? a.unknownValue} · {a.renderStatuses[f.renderStatus as keyof typeof a.renderStatuses] ?? a.unknownValue}
@@ -569,7 +569,6 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
   return (
     <AdminShell dict={a} locale={locale} active="inquiries">
       <AdminPageHeader
-        eyebrow={a.navInquiries}
         title={a.inquiriesHeading}
         count={formatCount(shown, locale)}
         countLabel={interpolate(t.resultCount, { count: shown })}
@@ -644,8 +643,8 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             <span className="sr-only">{t.searchLabel}</span>
             <input type="search" name="q" defaultValue={filters.query} maxLength={200} placeholder={t.searchPlaceholder} />
           </label>
-          <button type="submit" className={BUTTON_PRIMARY}>{t.search}</button>
-          <a href={ADMIN_INQUIRIES_PATH} className={BUTTON}>{t.reset}</a>
+          <button type="submit" className={BUTTON} data-size="sm">{t.search}</button>
+          <a href={ADMIN_INQUIRIES_PATH} className={BUTTON} data-size="sm">{t.reset}</a>
         </form>
         <p className="w-full text-[11.5px] leading-relaxed text-[var(--admin-muted)]">{t.windowNote}</p>
       </section>
@@ -656,9 +655,24 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
           {...(one(params, 'err') ? { err: one(params, 'err')! } : {})}
           {...(one(params, 'detail') ? { detail: one(params, 'detail')! } : {})}
         />
-        <p role="status" className="mt-6 text-sm">{interpolate(t.resultCount, { count: shown })}</p>
-        {shown === 0 && workspaceBriefs.length === 0 && !teamInbox.available && <p className="mt-5 border border-hairline p-6 text-sm">{t.noResults}</p>}
-        {shown === 0 && (workspaceBriefs.length > 0 || teamInbox.available) && filters.kind !== 'team' && <p className="mt-5 border border-hairline p-6 text-sm">{t.noResults}</p>}
+        <p
+          role="status"
+          className={
+            shown === 0 && teamInbox.rows.length > 0 && filters.kind === 'all' && filters.query === ''
+              ? 'sr-only'
+              : 'mt-4 text-[12px] text-[var(--admin-muted)]'
+          }
+        >
+          {interpolate(t.resultCount, { count: shown })}
+        </p>
+        {shown === 0 &&
+          filters.kind !== 'team' &&
+          (filters.kind !== 'all' ||
+            filters.query !== '' ||
+            filters.status !== 'all' ||
+            (workspaceBriefs.length === 0 && (!teamInbox.available || teamInbox.rows.length === 0))) && (
+            <div className="admin-empty mt-4">{t.noResults}</div>
+          )}
         {fresh.length > 0 && <Panel title={`${a.inquiriesBrandsHeading} · ${a.inquiryStatuses.new} (${fresh.length})`}><ul data-brand-inquiries="new" className="flex flex-col divide-y divide-hairline">{fresh.map(q => <Row key={q.id} q={q} />)}</ul></Panel>}
         {feedbackNew.length > 0 && <Panel title={`${a.feedbackHeading} · ${a.feedbackStatuses.new} (${feedbackNew.length})`}><ul data-render-feedback-list="new" className="flex flex-col divide-y divide-hairline">{feedbackNew.map(f => <FeedbackRow key={f.id} f={f} />)}</ul></Panel>}
         {(filters.kind === 'all' || filters.kind === 'team') && teamInbox.available && (
@@ -692,7 +706,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
                 <div
                   data-support-sender-banner={teamInbox.runtimeConfig.code}
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-2 border border-hairline px-3 py-2 text-xs"
+                  className="admin-notice flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <span>
                     {interpolate(sCopy.senderPausedBanner, { reason: teamInbox.runtimeConfig.code })}
@@ -714,23 +728,37 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
                 </span>
               </div>
               <p className="text-xs opacity-70">{sCopy.lede}</p>
-              <nav className="admin-filter-links" aria-label={sCopy.kindFilterLabel}>
-                <a
-                  href={teamNoticeHref(filters, teamFilters, { noticeKind: 'all' })}
-                  aria-current={teamFilters.noticeKind === 'all' ? 'page' : undefined}
-                >
-                  {sCopy.allEvents}
-                </a>
-                {TEAM_NOTICE_KINDS.map((nk) => (
-                  <a
-                    key={nk}
-                    href={teamNoticeHref(filters, teamFilters, { noticeKind: nk })}
-                    aria-current={teamFilters.noticeKind === nk ? 'page' : undefined}
+              <form method="get" action={ADMIN_INQUIRIES_PATH} className="flex flex-wrap items-center gap-2">
+                {filters.kind !== 'all' && <input type="hidden" name="kind" value={filters.kind} />}
+                {filters.status !== 'new' && <input type="hidden" name="status" value={filters.status} />}
+                {filters.query && <input type="hidden" name="q" value={filters.query} />}
+                {teamFilters.deliveryStatus !== 'all' && (
+                  <input type="hidden" name="deliveryStatus" value={teamFilters.deliveryStatus} />
+                )}
+                {teamFilters.awaiting && <input type="hidden" name="awaiting" value="1" />}
+                {teamFilters.organizationId && (
+                  <input type="hidden" name="organizationId" value={teamFilters.organizationId} />
+                )}
+                <label className="flex items-center gap-2 text-[12px] text-[var(--admin-muted)]">
+                  <span>{sCopy.kindFilterLabel}</span>
+                  <select
+                    name="noticeKind"
+                    defaultValue={teamFilters.noticeKind}
+                    className={INPUT}
+                    style={{ width: 'auto', minHeight: 32, padding: '0 10px' }}
                   >
-                    {sCopy.kinds[nk]}
-                  </a>
-                ))}
-              </nav>
+                    <option value="all">{sCopy.allEvents}</option>
+                    {TEAM_NOTICE_KINDS.map((nk) => (
+                      <option key={nk} value={nk}>
+                        {sCopy.kinds[nk]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" className={BUTTON} data-size="sm">
+                  {dict.adminConsole.promptsQc.filterApply}
+                </button>
+              </form>
               <nav className="admin-filter-links" aria-label={sCopy.statusFilterLabel}>
                 {(['all', 'sent', 'pending', 'failed', 'skipped'] as const).map((st) => (
                   <a
@@ -754,7 +782,7 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
                 )}
               </nav>
               {teamInbox.rows.length === 0 ? (
-                <p className="border border-hairline p-4 text-sm opacity-75">{sCopy.empty}</p>
+                <div className="admin-empty">{sCopy.empty}</div>
               ) : (
                 <ul data-team-notice-list className="flex flex-col divide-y divide-hairline">
                   {teamInbox.rows.map((item) => (

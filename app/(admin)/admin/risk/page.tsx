@@ -49,16 +49,16 @@ export default async function RiskPage({
       <div data-risk-inbox>
         <AdminPageHeader title={t.title} lede={t.lede} />
         {connectionResult && (
-          <p role="status" className="my-4 border border-hairline p-3">
+          <p role="status" className="admin-notice mt-4">
             {connectionResult}
           </p>
         )}
         {!inbox.ready ? (
-          <p role="status">{t.unavailable}</p>
+          <p role="status" className="admin-notice mt-4">{t.unavailable}</p>
         ) : (
           <>
             {!inbox.enabled && (
-              <p role="status" className="border border-hairline p-4">
+              <p role="status" className="admin-notice mt-4">
                 {t.disabled}
               </p>
             )}
@@ -70,12 +70,16 @@ export default async function RiskPage({
               </div>
             </Panel>
             <Panel title={t.queue}>
-              {inbox.jobs.map((j) => (
-                <p key={`${j.state}:${j.error_code ?? ''}`}>
-                  {label(j.state)}: {j.n}
-                  {j.error_code ? ` · ${label(j.error_code)}` : ''}
-                </p>
-              ))}
+              {inbox.jobs.length === 0 ? (
+                <p className="text-[13px] text-[var(--admin-muted)]">—</p>
+              ) : (
+                inbox.jobs.map((j) => (
+                  <p key={`${j.state}:${j.error_code ?? ''}`}>
+                    {label(j.state)}: {j.n}
+                    {j.error_code ? ` · ${label(j.error_code)}` : ''}
+                  </p>
+                ))
+              )}
             </Panel>
             <Panel title={t.slack}>
               <p>{inbox.slackConfig === 'disabled' ? t.slackDisabled : label(inbox.slackConfig)}</p>
@@ -91,7 +95,7 @@ export default async function RiskPage({
                 </p>
               ))}
             </Panel>
-            {!inbox.flags.length && <p>{t.empty}</p>}
+            {!inbox.flags.length && <div className="admin-empty mt-4">{t.empty}</div>}
             {inbox.flags.map((flag) => (
               <Panel key={flag.id} title={label(flag.category)}>
                 <article id={`flag-${flag.id}`}>

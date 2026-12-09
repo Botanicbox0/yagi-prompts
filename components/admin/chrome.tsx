@@ -1,13 +1,19 @@
 import {
+  ADMIN_NAV_GROUPS,
   ADMIN_NAV_PATHS,
   ADMIN_NAV_SECONDARY_GROUPS,
   adminNavGroupOf,
+  adminNavShortcutFor,
   isSecondaryAdminNav,
+  visibleAdminNavGroups,
   visiblePrimaryNavGroups,
   type AdminShellKey,
 } from "@/lib/admin/workflow";
+import { brandRoomsOpen } from "@/lib/flags";
 import { WorkspaceLanguage } from "@/components/brand-workspace/language";
 import { PublicLink } from "@/components/admin/public-link";
+import { AdminNavigationScroll } from "@/components/admin/navigation-scroll";
+import { AdminCommandPalette, type CommandRouteItem } from "@/components/admin/command-palette";
 import { NavIcon } from "@/components/admin/icons";
 import type { ReactNode } from "react";
 import { TwingsLogo } from "@/components/brand/twings-mark";
@@ -363,6 +369,73 @@ export function AdminShell({
   const workflow = dictionary.adminWorkflow;
   const c = dictionary.adminConsole;
   const group = adminNavGroupOf(active);
+  const groupEntry = group ? ADMIN_NAV_GROUPS.find((item) => item.key === group) : undefined;
+  const groupFirstHref = groupEntry ? ADMIN_NAV_PATHS[groupEntry.items[0]] : ADMIN_NAV_PATHS.home;
+  const showRooms = brandRoomsOpen(process.env) || active === "brandRooms";
+  const paletteRoutes: CommandRouteItem[] = [
+    ...visibleAdminNavGroups(process.env, active).flatMap((g) =>
+      g.items.map((key) => ({
+        id: `nav-${key}`,
+        label: c.nav[key],
+        group: c.groups[g.key],
+        href: ADMIN_NAV_PATHS[key],
+        shortcut: adminNavShortcutFor(key),
+      })),
+    ),
+    {
+      id: "sub-prompts-new",
+      label: c.commandPalette.extra.promptsNew,
+      group: c.groups.service,
+      href: "/admin/prompts/new",
+      keywords: "register create template 템플릿 등록",
+    },
+    {
+      id: "sub-prompts-set",
+      label: c.commandPalette.extra.promptsSet,
+      group: c.groups.service,
+      href: "/admin/prompts/new/set",
+      keywords: "image set bundle 이미지 세트",
+    },
+    {
+      id: "sub-meetings",
+      label: c.commandPalette.extra.meetings,
+      group: c.groups.brands,
+      href: "/admin/meetings",
+      keywords: "calendar availability booking 미팅 일정",
+    },
+    {
+      id: "sub-brand-billing-codes",
+      label: c.commandPalette.extra.discountCodes,
+      group: c.groups.brands,
+      href: "/admin/brand-billing/codes",
+      keywords: "coupon discount promo 할인 코드 쿠폰",
+    },
+    {
+      id: "sub-brand-usage",
+      label: c.commandPalette.extra.brandUsage,
+      group: c.groups.brands,
+      href: "/admin/brand-workspace/usage",
+      keywords: "secondary usage cases 2차 활용",
+    },
+    ...(showRooms
+      ? [
+          {
+            id: "sub-brand-storyboards",
+            label: c.commandPalette.extra.storyboards,
+            group: c.groups.brands,
+            href: "/admin/brand-rooms/storyboards",
+            keywords: "storyboard cuts 스토리보드",
+          },
+        ]
+      : []),
+  ];
+  const paletteTargets = [
+    { id: "renders" as const, label: c.nav.renders, action: "/admin/renders", placeholder: c.home.quickSearchRenders },
+    { id: "payments" as const, label: c.nav.payments, action: "/admin/payments", placeholder: c.home.quickSearchPayments },
+    { id: "users" as const, label: c.nav.users, action: "/admin/users", placeholder: c.home.quickSearchUsers },
+    { id: "prompts" as const, label: c.nav.prompts, action: "/admin/prompts", placeholder: c.home.quickSearchPrompts },
+    { id: "inquiries" as const, label: c.nav.inquiries, action: "/admin/inquiries", placeholder: c.home.quickSearchInquiries },
+  ];
   // "Refresh caches" returns to where it was pressed.
   const here =
     active === "playbooks" || active === "policy" ? LEGACY_PATHS[active] : ADMIN_NAV_PATHS[active];
@@ -464,18 +537,30 @@ export function AdminShell({
             </div>
           </nav>
         </div>
+        <AdminNavigationScroll active={active} />
       </aside>
       <div className="admin-stage">
         <header className="admin-topbar">
           <p className="admin-crumbs" aria-label={c.location}>
-            <span>{group ? c.groups[group] : c.legacy}</span>
+            {group ? (
+              <a href={groupFirstHref}>{c.groups[group]}</a>
+            ) : (
+              <span>{c.legacy}</span>
+            )}
             <span aria-hidden="true">›</span>
             <span className="admin-crumbs-here">{c.nav[active]}</span>
           </p>
-          <WorkspaceLanguage
-            locale={locale}
-            label={dictionary.nav.localeToggle}
-          />
+          <div className="admin-topbar-actions">
+            <AdminCommandPalette
+              routes={paletteRoutes}
+              targets={paletteTargets}
+              copy={c.commandPalette}
+            />
+            <WorkspaceLanguage
+              locale={locale}
+              label={dictionary.nav.localeToggle}
+            />
+          </div>
         </header>
         <main id="main" className="admin-main">
           {children}

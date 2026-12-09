@@ -46,9 +46,10 @@
 
 .boardTitle {
   margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
   color: #09090b;
 }
 
@@ -116,8 +117,9 @@
 
 .segBtn[aria-pressed='true'],
 .segBtn[aria-selected='true'] {
-  background: #09090b;
-  color: #ffffff;
+  background: #ececef;
+  color: #09090b;
+  box-shadow: inset 0 0 0 1px rgba(9, 9, 11, 0.16);
 }
 
 .controlNav {

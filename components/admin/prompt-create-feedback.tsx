@@ -331,10 +331,10 @@ export function PromptCreateFeedback({ children, labels }: { children: ReactNode
       {restoredTime && (
         <div
           data-prompt-draft-banner
-          className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-accent/60 bg-accent/5 p-3 font-mono text-[0.75rem]"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] p-3 font-mono text-[0.75rem]"
         >
           <div>
-            <p className="font-semibold text-accent">
+            <p className="font-semibold text-[var(--admin-ink)]">
               {labels.draftRestored ?? '작성 중이던 템플릿 임시저장 내용이 복원되었습니다.'}
             </p>
             <p className="mt-0.5 opacity-60">
@@ -351,7 +351,7 @@ export function PromptCreateFeedback({ children, labels }: { children: ReactNode
           </button>
         </div>
       )}
-      {error && <div ref={alertRef} role="alert" tabIndex={-1} className="mb-4 border border-accent p-3 font-mono text-[0.75rem]">
+      {error && <div ref={alertRef} role="alert" tabIndex={-1} className="admin-text-danger mb-4 rounded-[10px] border border-[var(--op-danger-ink)]/35 bg-[var(--op-danger-bg)] p-3 font-mono text-[0.75rem]">
         {lock ? <LockRefusalNotice lines={lock} /> : <p>{error}</p>}
         {example && (
           <pre data-refused-field="promptText" data-styling-required className="mt-2 overflow-auto border border-hairline p-2 font-mono text-[0.72rem] whitespace-pre-wrap select-all">

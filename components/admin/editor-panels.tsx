@@ -36,10 +36,10 @@ export function RevisionBanner({
     state === 'published' ? a.statePublished : state === 'superseded' ? a.stateSuperseded : a.stateDraft;
 
   return (
-    <div className="mt-6 border border-accent px-4 py-3">
+    <div className="mt-6 rounded-[10px] border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="font-mono text-code">
-          <p className="text-accent">
+          <p className="font-semibold text-[var(--admin-ink)]">
             {editor.draft === null
               ? a.noDraft
               : interpolate(a.revisionEditing, { n: editor.draft.revNo })}

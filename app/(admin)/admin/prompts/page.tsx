@@ -159,7 +159,6 @@ export default async function AdminPromptsPage({
   return (
     <AdminShell dict={a} locale={locale} active="prompts">
       <AdminPageHeader
-        eyebrow={a.navPrompts}
         title={a.promptsHeading}
         count={formatCount(shown.length, locale)}
         countLabel={a.promptsCount.replace('{count}', String(shown.length))}
@@ -199,6 +198,7 @@ export default async function AdminPromptsPage({
                   href={buildHref({ tab: value })}
                   data-tab={value}
                   data-filter={value}
+                  data-empty={counts[value] === 0 ? 'true' : undefined}
                   aria-current={value === tab ? 'true' : undefined}
                 >
                   {a.promptTabs[value]}

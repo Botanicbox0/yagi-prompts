@@ -65,6 +65,26 @@ export function isSecondaryAdminNav(key: AdminShellKey): boolean {
   return false;
 }
 
+export const ADMIN_CHORD_SHORTCUTS: Readonly<Record<string, AdminNavKey>> = {
+  h: "home",
+  i: "inquiries",
+  p: "payments",
+  r: "renders",
+  t: "prompts",
+  q: "promptsQc",
+  u: "users",
+  b: "brandWorkspace",
+  d: "designSystem",
+};
+
+const ADMIN_KEY_TO_CHORD = new Map<AdminNavKey, string>(
+  Object.entries(ADMIN_CHORD_SHORTCUTS).map(([letter, key]) => [key, `g ${letter}`]),
+);
+
+export function adminNavShortcutFor(key: AdminNavKey): string | undefined {
+  return ADMIN_KEY_TO_CHORD.get(key);
+}
+
 export function visiblePrimaryNavGroups(
   env: NodeJS.ProcessEnv = process.env,
   active?: AdminShellKey,
@@ -76,6 +96,13 @@ export function visiblePrimaryNavGroups(
       (item) => item !== "brandRooms" || showRooms,
     ),
   }));
+}
+
+export function visibleAdminNavGroups(
+  env: NodeJS.ProcessEnv = process.env,
+  active?: AdminShellKey,
+): Array<{ key: AdminNavGroupKey; items: readonly AdminNavKey[] }> {
+  return [...visiblePrimaryNavGroups(env, active), ...ADMIN_NAV_SECONDARY_GROUPS];
 }
 
 export function adminNavGroupOf(key: AdminShellKey): AdminNavGroupKey | null {

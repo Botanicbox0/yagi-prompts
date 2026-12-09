@@ -8,6 +8,7 @@ import {
   CONTRAST_MATRIX_DARK,
   CONTRAST_MATRIX_LIGHT,
   MEDIA_LAB_PRESETS,
+  OPERATE_STATUS_MATRIX,
   PRIMITIVE_COLOR_SWATCHES,
   TOKENS,
   contrastRatio,
@@ -18,16 +19,30 @@ import { adminRouteAllowed } from '@/lib/routing/surfaces';
 const tokensRaw = JSON.parse(readFileSync(join(process.cwd(), 'docs', 'design', 'tokens.json'), 'utf8')) as typeof TOKENS;
 const designSystemDoc = readFileSync(join(process.cwd(), 'docs', 'design', 'DESIGN_SYSTEM.md'), 'utf8');
 const agentsDoc = readFileSync(join(process.cwd(), 'AGENTS.md'), 'utf8');
+const adminWorkspaceCss = readFileSync(join(process.cwd(), 'app', '(admin)', 'workspace.css'), 'utf8');
 
-describe('TWINGS Design System v2.1 standardized tokens & contract', () => {
-  it('follows W3C Design Tokens 2-tier format with OKLCH metadata on every color primitive', () => {
-    expect(tokensRaw.$extensions.twings.version).toBe('2.1.0');
+describe('TWINGS Design System v2.2 standardized tokens & contract', () => {
+  it('follows W3C Design Tokens 2-tier format with OKLCH metadata and operate tier', () => {
+    expect(tokensRaw.$extensions.twings.version).toBe('2.2.0');
     expect(tokensRaw.primitive.color).toBeDefined();
     expect(tokensRaw.semantic.light).toBeDefined();
     expect(tokensRaw.semantic.light.action.solid).toBeDefined();
     expect(tokensRaw.semantic.dark).toBeDefined();
     expect(tokensRaw.semantic.dark.action.solid).toBeDefined();
     expect(tokensRaw.semantic.density.compact).toBeDefined();
+    expect(tokensRaw.semantic.operate).toBeDefined();
+    expect(tokensRaw.semantic.operate.status.fail.fg).toBe('#A3392F');
+    expect(tokensRaw.semantic.operate.status.warn.fg).toBe('#8A4B06');
+    expect(tokensRaw.semantic.operate.status.hold.fg).toBe('#505058');
+    expect(OPERATE_STATUS_MATRIX.map((item) => item.id)).toEqual([
+      'op-action',
+      'op-progress',
+      'op-done',
+      'op-warn',
+      'op-hold',
+      'op-fail',
+      'op-muted',
+    ]);
 
     expect(PRIMITIVE_COLOR_SWATCHES.length).toBeGreaterThanOrEqual(25);
     for (const swatch of PRIMITIVE_COLOR_SWATCHES) {
@@ -71,6 +86,12 @@ describe('TWINGS Design System v2.1 standardized tokens & contract', () => {
       expect(result.ratio, pair.id).toBeGreaterThanOrEqual(4.5);
     }
 
+    for (const pair of OPERATE_STATUS_MATRIX) {
+      const result = wcagAssess(pair.fg, pair.bg, '#FFFFFF');
+      expect(result.passesAA, pair.id).toBe(true);
+      expect(result.ratio, pair.id).toBeGreaterThanOrEqual(4.5);
+    }
+
     // Explicitly prove normalized v2.1 muted #63636B passes on #F6F6F7 while legacy #71717A failed
     expect(contrastRatio('#63636B', '#F6F6F7')).toBeGreaterThanOrEqual(5.5);
     expect(contrastRatio('#71717A', '#F4F4F5')).toBeLessThan(4.5);
@@ -108,5 +129,35 @@ describe('TWINGS Design System v2.1 standardized tokens & contract', () => {
       expect(adminRouteAllowed(mediaPath, 'HEAD'), `HEAD ${mediaPath}`).toBe(true);
       expect(adminRouteAllowed(mediaPath, 'POST'), `POST ${mediaPath}`).toBe(false);
     }
+  });
+
+  it('keeps app/(admin)/workspace.css Operate CSS variables aligned with tokens.json and blocks pink leakage', () => {
+    const cssLower = adminWorkspaceCss.toLowerCase();
+    const expectedVars: Array<[string, string]> = [
+      ['--admin-canvas', tokensRaw.primitive.color.neutral['100'].$value],
+      ['--admin-surface-2', tokensRaw.primitive.color.neutral['100'].$value],
+      ['--admin-paper', tokensRaw.primitive.color.neutral['0'].$value],
+      ['--admin-ink', tokensRaw.primitive.color.neutral.inkLight.$value],
+      ['--admin-muted', tokensRaw.primitive.color.neutral['500'].$value],
+      ['--op-danger-ink', tokensRaw.semantic.operate.status.fail.fg],
+      ['--op-danger-bg', tokensRaw.semantic.operate.status.fail.bg],
+      ['--op-success-ink', tokensRaw.semantic.operate.status.done.fg],
+      ['--op-success-bg', tokensRaw.semantic.operate.status.done.bg],
+      ['--op-warn-ink', tokensRaw.semantic.operate.status.warn.fg],
+      ['--op-warn-bg', tokensRaw.semantic.operate.status.warn.bg],
+    ];
+    for (const [cssVar, hex] of expectedVars) {
+      expect(cssLower, cssVar).toContain(`${cssVar}: ${hex.toLowerCase()};`);
+    }
+    expect(cssLower).toContain('html[data-admin-console] .admin-console');
+    expect(cssLower).toContain('--accent: #09090b;');
+    expect(cssLower).toContain('--ys-select: #09090b;');
+    expect(cssLower).toContain('--ys-select-soft: #ececef;');
+    expect(cssLower).toContain('--ys-focus: #09090b;');
+    expect(cssLower).toContain('--ys-accent-text: #09090b;');
+    expect(cssLower).toContain('--ys-red: #09090b;');
+    expect(cssLower).toContain('--ys-danger: var(--op-danger-ink);');
+    expect(cssLower).toContain('html[data-admin-console] [data-ds-preview-root]');
+    expect(cssLower).toContain('--accent: #ff58ae;');
   });
 });

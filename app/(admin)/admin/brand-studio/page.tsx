@@ -11,9 +11,10 @@ import {
   studioOpsHref,
   type StudioLaneStatusRow,
 } from '@/lib/admin/brand-studio-ops';
-import { formatAdminTime, formatCount, formatKrw, shortId } from '@/lib/admin/format';
+import { formatAdminTime, formatCount, formatKrw } from '@/lib/admin/format';
 import { interpolate } from '@/lib/i18n/format';
 import { AdminShell, Panel } from '@/components/admin/chrome';
+import { CopyIdButton } from '@/components/admin/copy-text-button';
 import {
   AdminPageHeader,
   AdminTable,
@@ -131,11 +132,8 @@ export default async function BrandStudioOpsPage(props?: { searchParams?: Promis
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <h2>{bs.metricsHeading}</h2>
                 {data.accountLaneStale && (
-                  <span
-                    data-lane-stale="true"
-                    className="inline-flex items-center rounded-full border border-red-300 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700"
-                  >
-                    {bs.laneStaleBadge}
+                  <span data-lane-stale="true">
+                    <StatusPill tone="fail">{bs.laneStaleBadge}</StatusPill>
                   </span>
                 )}
               </div>
@@ -313,14 +311,16 @@ export default async function BrandStudioOpsPage(props?: { searchParams?: Promis
                   data: { 'data-failed-job-row': j.id },
                   cells: {
                     time: (
-                      <span className="admin-nowrap" title={j.id}>
-                        {formatAdminTime(j.finishedAt ?? j.createdAt, locale)}
-                        <span className="admin-cell-sub">{shortId(j.id)}</span>
-                      </span>
+                      <div className="flex flex-col gap-0.5" title={j.id}>
+                        <span className="admin-nowrap">{formatAdminTime(j.finishedAt ?? j.createdAt, locale)}</span>
+                        <span className="admin-cell-sub">
+                          <CopyIdButton value={j.id} copyLabel={c.home.copyId} copiedLabel={c.home.copiedId} />
+                        </span>
+                      </div>
                     ),
                     org: (
                       <a
-                        className="font-semibold text-accent hover:underline"
+                        className="font-semibold text-[var(--admin-ink)] hover:underline"
                         href={`/admin/brand-workspace/organizations/${j.organizationId}#studio-jobs`}
                       >
                         {j.organizationName}

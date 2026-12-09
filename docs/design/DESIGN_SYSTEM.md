@@ -79,3 +79,18 @@ Every TWINGS product surface maps deterministically to one official theme and de
   `linear-gradient(to top, rgba(8, 8, 10, 0.82) 0%, rgba(8, 8, 10, 0.46) 40%, rgba(8, 8, 10, 0.12) 75%, rgba(8, 8, 10, 0) 100%)` anchored to the bottom `54%` of overlay media so photography breathes without gray haze.
 - **Hover Autoplay + 2px Hairline Progress:** Video tiles (`16:9`, `9:16`, or video-mode previews) trigger muted playback on pointer hover/focus and track elapsed time with a crisp `2px` bottom progress bar (`#EFEFF1` on `rgba(255,255,255,0.22)`). Clicking Play pins playback cleanly.
 - **Zero-CLS Loading & Structured Fallbacks:** Loading renders aspect-matched shimmer (`GenerativeLoader` for active creation, monochrome shimmer for network loads); media error renders a structured Light/Dark retry mat or `TypographicPoster`.
+
+---
+
+## 6. Admin Operate System (`v2.2` — Internal Operations Tier)
+
+Admin TWINGS (`admin.twings.app`) shares the monochrome neutral foundation with Consumer White UI while introducing a strict `semantic.operate` token contract calibrated for high-density workflows, keyboard navigation, and zero visual distraction:
+
+1. **Zero Pink / Blue Leaks Outside QA Preview:** `--accent` and `--color-blue` resolve to monochrome `#09090B` everywhere inside `.admin-console`, and brand tokens (`--ys-accent`, `--ys-blue`, `--ys-red`) are neutralized inside `html[data-admin-console][lang]`. Magnific Pink (`#FF58AE`) is restored exclusively inside `[data-ds-preview-root]` on `/admin/design-system`.
+2. **Action vs Selection vs Status Polarity:**
+   - **Primary CTA (`.admin-btn-primary`):** Solid `#09090B` + `#FFFFFF` — maximum ONE dominant primary CTA per header/section.
+   - **Selected State (Filter / Segmented Chip):** Neutral `#ECECEF` fill + `#09090B` `600` ink + `1px` ring (NEVER solid black).
+   - **Semantic Status Pills (`.admin-pill[data-tone]`):** Subtle tinted pills paired with a `5px` status dot and WCAG AA ink (`done` `#177245` / `#ECFDF5`, `warn` `#8A4B06` / `#FFFBEB`, `fail` `#A3392F` / `#FEF2F2`, `progress` `#3C3C44` / `#F6F6F7`, `action` `#09090B` / `#ECECEF`, neutral `hold` `#505058` / `#F6F6F7`) — never overloaded with solid black button fills or alarm yellow for neutral metadata.
+   - **Validation & Error Messaging:** Explicitly styled with `.admin-text-danger` (`#A3392F`), never relying on `#FF58AE`.
+3. **Operate Density & Typography Scale:** Geist UI first with Pretendard Hangul fallback (`word-break: keep-all`, `tabular-nums`), fixed 6-step ramp (`title 20px` identical on desktop & mobile, `section 14.5px`, `body 13px`, `meta 12px`, `micro 11px`, `numeral 22px`), `28px` `.admin-btn[data-size="sm"]`, and `38px` compact table rows.
+4. **Cross-Console Productivity Primitives:** Topbar `⌘K` Command Palette (`AdminCommandPalette`, mounted outside `<main>` to keep SSR news snapshots immutable), `CopyIdButton` (8-char monospace code + one-click full UUID copy), `AdminTabs` (segmented tabs), and zero-collapse `QueueCard`.

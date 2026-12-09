@@ -50,10 +50,10 @@ export function AdminQuickSearch({
               data-quick-target={item.id}
               aria-pressed={current}
               onClick={() => setSelectedId(item.id)}
-              className={`min-h-[30px] rounded-full px-3 text-[12px] font-medium transition ${
+              className={`min-h-[28px] rounded-full px-3 text-[12px] transition ${
                 current
-                  ? 'bg-[#09090B] text-white'
-                  : 'border border-[var(--admin-line-strong)] bg-white text-[var(--admin-body)] hover:text-[var(--admin-ink)]'
+                  ? 'bg-[#ECECEF] font-semibold text-[#09090B] ring-1 ring-inset ring-[rgba(9,9,11,0.22)]'
+                  : 'border border-[var(--admin-line)] bg-white font-medium text-[var(--admin-body)] hover:text-[var(--admin-ink)]'
               }`}
             >
               {item.label}
@@ -69,7 +69,7 @@ export function AdminQuickSearch({
           placeholder={active.placeholder}
           aria-label={active.placeholder}
         />
-        <button type="submit" className="admin-btn admin-btn-primary">
+        <button type="submit" className="admin-btn">
           {findLabel}
         </button>
       </form>

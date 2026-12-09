@@ -63,7 +63,7 @@ export function TemplateStylingPanel({
             {interpolate(a.templateStylingShown, { parts: stylingPartLabels(shown, dict).join(' · ') })}
           </p>
         ) : mentions ? (
-          <p data-template-styling-mismatch className="font-mono text-[0.72rem] text-accent">
+          <p data-template-styling-mismatch className="admin-text-danger font-mono text-[0.72rem]">
             {a.templateStylingMismatch}
           </p>
         ) : (

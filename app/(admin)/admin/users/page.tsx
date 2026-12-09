@@ -30,12 +30,13 @@ import {
   type UserRole,
 } from "@/lib/admin/users";
 import { formatAdminTime, formatCount, formatKrw, shortId } from "@/lib/admin/format";
+import { CopyIdButton } from "@/components/admin/copy-text-button";
 
 /**
  * `/admin/users` — minimal-PII user directory (docs/ADMIN.md §7.3, PLATFORM-2.0 §10).
  * Shows the first eight characters of the account UUID, join date, roles, verified/submitted SNS
  * platform + follower count, active selfie count, paid order count, render count, and last activity.
- * Never renders e-mail, display name, or selfie photos. Read-only.
+ * Includes a zero-PII batch operational notice composer; never displays raw e-mail addresses or selfie photos.
  */
 export const dynamic = "force-dynamic";
 
@@ -231,7 +232,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                           {user.displayName}
                         </div>
                       ) : null}
-                      <code title={user.id}>{shortId(user.id)}</code>
+                      <CopyIdButton value={user.id} copyLabel={c.home.copyId} copiedLabel={c.home.copiedId} />
                       {user.maskedEmail ? (
                         <span className="admin-cell-sub" data-user-masked-email>
                           {user.maskedEmail}
@@ -282,7 +283,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                   activity: (
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] tabular-nums">
                       <span className="text-[var(--admin-muted)]">
-                        {u.columns.selfies} <strong className="text-[var(--admin-ink)]">{formatCount(user.selfieCount, locale)}</strong>
+                        {u.columns.selfies} <strong className="font-medium text-[var(--admin-ink)]">{formatCount(user.selfieCount, locale)}</strong>
                       </span>
                       {user.paidOrderCount > 0 ? (
                         <a href={`/admin/payments?q=${shortId(user.id)}`} className="font-medium text-[var(--admin-ink)] hover:underline">

@@ -25,7 +25,8 @@ export function RiskSlackConnectionForm({
       <input type="hidden" name="_op" value="campaignRisk.slackConnectionTest" />
       <input type="hidden" name="_back" value="/admin/risk" />
       <button
-        className="border border-hairline px-3 py-1.5 font-label text-eyebrow uppercase hover:border-accent hover:text-accent disabled:opacity-40"
+        className="admin-btn"
+        data-size="sm"
         type="submit"
         disabled={disabled || pending}
         aria-busy={pending}

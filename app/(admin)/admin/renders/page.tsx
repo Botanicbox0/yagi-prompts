@@ -22,6 +22,7 @@ import {
   renderTone,
 } from "@/lib/admin/render-board";
 import { formatAdminTime, formatCount, formatDuration, formatKrw, formatUsd, shortId } from "@/lib/admin/format";
+import { CopyIdButton } from "@/components/admin/copy-text-button";
 
 /**
  * `/admin/renders` — the render board (docs/ADMIN.md §7.1, PLATFORM-2.0 §10). Every render, newest
@@ -180,12 +181,16 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                     </span>
                   ),
                   template: (
-                    <a href={`/admin/renders/${job.id}`} className="admin-row-link">
-                      <span>{title}</span>
-                      <span className="admin-cell-sub" title={job.id}>
-                        {job.templateSlug} · {shortId(job.id)}
+                    <div className="flex flex-col gap-0.5">
+                      <a href={`/admin/renders/${job.id}`} className="admin-row-link">
+                        <span>{title}</span>
+                      </a>
+                      <span className="admin-cell-sub flex flex-wrap items-center gap-1.5">
+                        <span>{job.templateSlug}</span>
+                        <span aria-hidden="true">·</span>
+                        <CopyIdButton value={job.id} copyLabel={c.home.copyId} copiedLabel={c.home.copiedId} />
                       </span>
-                    </a>
+                    </div>
                   ),
                   account: (
                     <a href={`/admin/users?q=${shortId(job.userId)}`} className="admin-row-link" title={job.userId}>

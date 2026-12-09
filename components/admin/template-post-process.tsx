@@ -335,7 +335,7 @@ export function TemplatePostProcess({
                 </div>
               </div>
 
-              {uploadError && <p className="font-mono text-[11px] text-accent">{uploadError}</p>}
+              {uploadError && <p className="admin-text-danger font-mono text-[11px]">{uploadError}</p>}
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-[11px]">
@@ -543,7 +543,7 @@ export function TemplatePostProcess({
                 </div>
               </div>
 
-              {audioUploadError && <p className="font-mono text-[11px] text-accent">{audioUploadError}</p>}
+              {audioUploadError && <p className="admin-text-danger font-mono text-[11px]">{audioUploadError}</p>}
 
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-[11px]">

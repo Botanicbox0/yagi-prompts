@@ -146,7 +146,7 @@ export function TemplateStylingHelper({
         );
       })}
       {bad.length > 0 && (
-        <p role="alert" className="mt-2 font-mono text-[0.72rem] text-accent">
+        <p role="alert" className="mt-2 font-mono text-[0.72rem] admin-text-danger font-medium">
           {copy.noteInvalid}
         </p>
       )}

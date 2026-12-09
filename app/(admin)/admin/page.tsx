@@ -137,7 +137,7 @@ export default async function AdminHomePage() {
                 href: "/admin/renders",
                 value:
                   pulse.recent7dRenders !== null
-                    ? interpolate(c.payments.summary.countSuffix, {
+                    ? interpolate(c.home.pulse.renderCountSuffix, {
                         count: formatCount(pulse.recent7dRenders, locale),
                       })
                     : c.home.unknown,
@@ -156,7 +156,7 @@ export default async function AdminHomePage() {
                 href: "/admin/inquiries",
                 value:
                   openInquiriesCount !== null
-                    ? interpolate(c.payments.summary.countSuffix, {
+                    ? interpolate(c.home.pulse.inboxCountSuffix, {
                         count: formatCount(openInquiriesCount, locale),
                       })
                     : c.home.unknown,
@@ -233,11 +233,8 @@ export default async function AdminHomePage() {
           <p className="admin-empty">{c.home.empty}</p>
         ) : (
           <ol className="admin-next-list">
-            {next.map((queue, index) => (
+            {next.map((queue) => (
               <li key={queue.key} data-admin-task={queue.key}>
-                <span className="admin-next-count" aria-hidden="true">
-                  {queue.count.toLocaleString(locale)}
-                </span>
                 <div className="admin-next-text">
                   <h3>{w.tasks[queue.key].title}</h3>
                   <p>
@@ -247,9 +244,13 @@ export default async function AdminHomePage() {
                     </span>
                   </p>
                 </div>
+                <span className="admin-next-count" aria-hidden="true">
+                  {queue.count.toLocaleString(locale)}
+                </span>
                 <a
                   href={queue.href}
-                  className={index === 0 ? "admin-btn admin-btn-primary" : "admin-btn"}
+                  className="admin-btn"
+                  data-size="sm"
                 >
                   {w.tasks[queue.key].action}
                 </a>
@@ -268,7 +269,13 @@ export default async function AdminHomePage() {
                 key={group}
                 title={c.queueGroups[group]}
                 locale={locale}
-                labels={{ clear: c.home.clear, unknown: c.home.unknown, unknownHint: c.home.unknownHint }}
+                collapseZero
+                labels={{
+                  clear: c.home.clear,
+                  unknown: c.home.unknown,
+                  unknownHint: c.home.unknownHint,
+                  showZero: c.home.showZeroQueues,
+                }}
                 rows={states
                   .filter((state) => state.group === group)
                   .map((state) => ({
@@ -294,22 +301,29 @@ export default async function AdminHomePage() {
                   : c.home.clear}
               </span>
             </summary>
-            <div className="admin-board-grid">
+            <div className="divide-y divide-[var(--admin-line)]">
               {DORMANT_QUEUE_GROUPS.map((group) => (
-                <QueueCard
-                  key={group}
-                  title={c.queueGroups[group]}
-                  locale={locale}
-                  labels={{ clear: c.home.clear, unknown: c.home.unknown, unknownHint: c.home.unknownHint }}
-                  rows={states
-                    .filter((state) => state.group === group)
-                    .map((state) => ({
-                      key: state.key,
-                      label: c.queues[state.key],
-                      href: state.href,
-                      count: state.count,
-                    }))}
-                />
+                <div key={group} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12.5px]">
+                  <span className="font-semibold text-[var(--admin-ink)]">{c.queueGroups[group]}</span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {states
+                      .filter((state) => state.group === group)
+                      .map((state) => (
+                        <a
+                          key={state.key}
+                          href={state.href}
+                          data-admin-queue={state.key}
+                          data-count={state.count === null ? "unknown" : state.count}
+                          className="inline-flex items-center gap-1.5 text-[var(--admin-body)] hover:text-[var(--admin-ink)] hover:underline"
+                        >
+                          <span>{c.queues[state.key]}</span>
+                          <span className="font-medium tabular-nums text-[var(--admin-ink)]">
+                            {state.count === null ? c.home.unknown : state.count === 0 ? c.home.clear : state.count.toLocaleString(locale)}
+                          </span>
+                        </a>
+                      ))}
+                  </div>
+                </div>
               ))}
             </div>
           </details>

@@ -364,7 +364,7 @@ export function TemplateCopilotSidebar({
                   {m.validation && (m.validation.errors.length > 0 || m.validation.warnings.length > 0) && (
                     <div className="rounded border border-hairline bg-black/[0.02] p-2 font-mono text-[10.5px]">
                       {m.validation.errors.map((err, idx) => (
-                        <p key={`e-${idx}`} className="text-accent">
+                        <p key={`e-${idx}`} className="admin-text-danger">
                           • {err}
                         </p>
                       ))}
@@ -402,7 +402,7 @@ export function TemplateCopilotSidebar({
               {appliedMsg}
             </p>
           )}
-          {errorMsg && <p className="font-mono text-[11px] text-accent">{errorMsg}</p>}
+          {errorMsg && <p className="admin-text-danger font-mono text-[11px]">{errorMsg}</p>}
 
           <div className="flex flex-col gap-2">
             <textarea

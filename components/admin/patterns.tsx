@@ -54,8 +54,8 @@ export function AdminPageHeader({
   );
 }
 
-/** Five tones only — action, progress, done, failed, hold. No red, green or yellow (docs/ADMIN.md §3). */
-export type AdminTone = "action" | "progress" | "done" | "fail" | "hold";
+/** Six semantic tones — action, progress, done, warn, fail, and neutral hold metadata (Design System v2.2 Operate). */
+export type AdminTone = "action" | "progress" | "done" | "warn" | "fail" | "hold";
 
 export function StatusPill({ tone, children }: { tone: AdminTone; children: ReactNode }) {
   return (
@@ -85,13 +85,48 @@ export function FilterPills({ label, pills }: { label: string; pills: FilterPill
       <ul>
         {pills.map((pill) => (
           <li key={pill.key}>
-            <a href={pill.href} data-filter={pill.key} aria-current={pill.current ? "true" : undefined}>
+            <a
+              href={pill.href}
+              data-filter={pill.key}
+              aria-current={pill.current ? "true" : undefined}
+              data-empty={pill.count === "0" ? "true" : undefined}
+            >
               {pill.label}
               {pill.count !== undefined ? <span className="admin-filter-count">{pill.count}</span> : null}
             </a>
           </li>
         ))}
       </ul>
+    </nav>
+  );
+}
+
+export interface AdminTabItem {
+  key: string;
+  label: string;
+  href: string;
+  count?: string;
+  current: boolean;
+}
+
+/** Unified segmented control tabs replacing inconsistent tab patterns across secondary admin pages. */
+export function AdminTabs({ label, items }: { label: string; items: AdminTabItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <nav className="admin-tabs" aria-label={label} data-admin-tabs>
+      {items.map((item) => (
+        <a
+          key={item.key}
+          href={item.href}
+          data-admin-tab={item.key}
+          aria-current={item.current ? "page" : undefined}
+        >
+          <span>{item.label}</span>
+          {item.count !== undefined ? (
+            <span className="admin-filter-count">{item.count}</span>
+          ) : null}
+        </a>
+      ))}
     </nav>
   );
 }
@@ -253,40 +288,58 @@ export function QueueCard({
   rows,
   locale,
   labels,
+  collapseZero = false,
 }: {
   title: string;
   rows: QueueCardRow[];
   locale: string;
-  labels: { clear: string; unknown: string; unknownHint: string };
+  labels: { clear: string; unknown: string; unknownHint: string; showZero?: string };
+  collapseZero?: boolean;
 }) {
   const total = rows.reduce((sum, row) => sum + (row.count ?? 0), 0);
+  const visibleRows = collapseZero ? rows.filter((row) => row.count !== 0) : rows;
+  const zeroRows = collapseZero ? rows.filter((row) => row.count === 0) : [];
+  const renderRow = (row: QueueCardRow) => (
+    <li key={row.key}>
+      <a
+        href={row.href}
+        data-admin-queue={row.key}
+        data-count={row.count === null ? "unknown" : row.count}
+        title={row.count === null ? labels.unknownHint : undefined}
+      >
+        <span className="admin-queue-label">{row.label}</span>
+        <span className="admin-queue-count">
+          {row.count === null
+            ? labels.unknown
+            : row.count === 0
+              ? labels.clear
+              : row.count.toLocaleString(locale)}
+        </span>
+      </a>
+    </li>
+  );
+
   return (
     <section className="admin-queue-card" data-admin-queue-card data-busy={total > 0 || undefined}>
       <header>
         <h3>{title}</h3>
-        {total > 0 ? <span className="admin-count-chip">{total.toLocaleString(locale)}</span> : null}
+        {total > 0 ? (
+          <span className="admin-count-chip">{total.toLocaleString(locale)}</span>
+        ) : collapseZero && zeroRows.length > 0 ? (
+          <span className="text-[12px] text-[var(--admin-muted)]">{labels.clear}</span>
+        ) : null}
       </header>
-      <ul>
-        {rows.map((row) => (
-          <li key={row.key}>
-            <a
-              href={row.href}
-              data-admin-queue={row.key}
-              data-count={row.count === null ? "unknown" : row.count}
-              title={row.count === null ? labels.unknownHint : undefined}
-            >
-              <span className="admin-queue-label">{row.label}</span>
-              <span className="admin-queue-count">
-                {row.count === null
-                  ? labels.unknown
-                  : row.count === 0
-                    ? labels.clear
-                    : row.count.toLocaleString(locale)}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      {visibleRows.length > 0 ? <ul>{visibleRows.map(renderRow)}</ul> : null}
+      {zeroRows.length > 0 ? (
+        <details className="admin-queue-zero-toggle" data-queue-zero-collapse>
+          <summary>
+            {labels.showZero
+              ? labels.showZero.replace("{count}", String(zeroRows.length))
+              : `${labels.clear} (${zeroRows.length})`}
+          </summary>
+          <ul>{zeroRows.map(renderRow)}</ul>
+        </details>
+      ) : null}
     </section>
   );
 }

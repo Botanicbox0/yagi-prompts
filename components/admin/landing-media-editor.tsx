@@ -158,12 +158,12 @@ function Tile({ slot, copy, disabled, onChange }: { slot: EditorSlot; copy: Copy
           <p className="font-mono text-[0.62rem] opacity-50">{slot.ratio === 'free' ? '' : `${slot.ratio} · `}{slot.width}px</p>
         </div>
         {replaced && (
-          <button type="button" onClick={() => void reset()} disabled={state === 'saving'} className="shrink-0 border border-hairline px-1.5 py-0.5 font-label text-[0.62rem] uppercase hover:border-accent hover:text-accent">
+          <button type="button" onClick={() => void reset()} disabled={state === 'saving'} className="shrink-0 rounded-full border border-[var(--admin-line)] px-2 py-0.5 text-[11px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
             {copy.reset}
           </button>
         )}
       </div>
-      <p aria-live="polite" className={`min-h-[1em] font-mono text-[0.62rem] ${error ? 'text-accent' : 'opacity-60'}`}>{error ?? status ?? ''}</p>
+      <p aria-live="polite" className={`min-h-[1em] font-mono text-[0.62rem] ${error ? 'admin-text-danger font-medium' : 'opacity-60'}`}>{error ?? status ?? ''}</p>
     </li>
   );
 }
@@ -188,12 +188,16 @@ export function LandingMediaEditor({ pages, copy, disabled }: { pages: EditorPag
             role="tab"
             aria-selected={candidate.id === page.id}
             onClick={() => setActive(candidate.id)}
-            className={`border px-3 py-1.5 font-label text-eyebrow uppercase ${candidate.id === page.id ? 'border-accent bg-accent text-white' : 'border-hairline hover:border-accent'}`}
+            className={`rounded-full border px-3.5 py-1.5 text-[12.5px] transition ${
+              candidate.id === page.id
+                ? 'border-[rgba(9,9,11,0.22)] bg-[#ECECEF] font-semibold text-[var(--admin-ink)]'
+                : 'border-[var(--admin-line)] bg-white font-medium text-[var(--admin-body)] hover:border-[var(--admin-line-strong)] hover:text-[var(--admin-ink)]'
+            }`}
           >
             {candidate.title}
           </button>
         ))}
-        <a href={page.href} target="_blank" rel="noreferrer" className="ml-auto font-label text-eyebrow uppercase text-accent underline-offset-4 hover:underline">
+        <a href={page.href} target="_blank" rel="noreferrer" className="admin-btn ml-auto" data-size="sm">
           {copy.open} ↗
         </a>
       </div>

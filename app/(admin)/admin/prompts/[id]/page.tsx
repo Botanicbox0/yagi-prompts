@@ -33,6 +33,7 @@ import {
   OutcomeBanner,
   Panel,
 } from '@/components/admin/chrome';
+import { CopyIdButton } from '@/components/admin/copy-text-button';
 import { AdminPageHeader, StatusPill, type AdminTone } from '@/components/admin/patterns';
 import {
   LockBlockRefusalNote,
@@ -228,16 +229,23 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
       back={{ href: row.deletedAt ? `${ADMIN_PROMPTS_PATH}?tab=trash` : ADMIN_PROMPTS_PATH, label: a.backToPrompts }}
       title={row.titleKo || row.title}
       status={
-        row.deletedAt ? (
-          <StatusPill tone="hold">{a.promptTrash.trashedHeading}</StatusPill>
-        ) : (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <StatusPill tone={STATUS_TONE[row.status]}>{a.statusLabels[row.status]}</StatusPill>
-            <span data-prompt-version={String(versionNum)} className="admin-pill" data-tone="progress">
-              v{versionNum}
-            </span>
-          </div>
-        )
+        <div className="flex flex-wrap items-center gap-1.5">
+          {row.deletedAt ? (
+            <StatusPill tone="warn">{a.promptTrash.trashedHeading}</StatusPill>
+          ) : (
+            <>
+              <StatusPill tone={STATUS_TONE[row.status]}>{a.statusLabels[row.status]}</StatusPill>
+              <span data-prompt-version={String(versionNum)} className="admin-pill" data-tone="progress">
+                v{versionNum}
+              </span>
+            </>
+          )}
+          <CopyIdButton
+            value={row.id}
+            copyLabel={dict.adminConsole.home.copyId}
+            copiedLabel={dict.adminConsole.home.copiedId}
+          />
+        </div>
       }
       lede={`${visibilityLabel(a, row.textVisibility)} · ${
         row.source === 'yagi' ? a.sourceYagi : a.sourceCommunity
@@ -339,7 +347,7 @@ export default async function AdminPromptItemPage({
               {a.promptTrash.trashedBody}
             </p>
             <div className="flex flex-wrap gap-2 font-mono text-[0.75rem]">
-              <span data-trash-days={daysLeft} className="rounded-full border border-accent px-2.5 py-0.5 text-accent">
+              <span data-trash-days={daysLeft} className="admin-pill" data-tone="fail">
                 {interpolate(a.promptTrash.daysRemaining, { days: daysLeft })}
               </span>
               <span className="rounded-full border border-hairline px-2.5 py-0.5 opacity-80">
@@ -353,7 +361,7 @@ export default async function AdminPromptItemPage({
               </span>
             </div>
             {expired ? (
-              <p className="font-mono text-[0.75rem] text-accent">
+              <p className="font-mono text-[0.75rem] admin-text-danger">
                 {a.promptTrash.trashedExpiredNotice}
               </p>
             ) : (
@@ -458,7 +466,7 @@ export default async function AdminPromptItemPage({
               href={row.sourceUrl}
               target="_blank"
               rel="noopener noreferrer nofollow"
-              className="text-accent mt-3 inline-block font-mono text-[0.72rem] break-all"
+              className="mt-3 inline-block font-mono text-[0.72rem] break-all text-[var(--admin-ink)] underline underline-offset-2"
             >
               {row.sourceUrl} ↗
             </a>
@@ -497,7 +505,7 @@ export default async function AdminPromptItemPage({
                   type="checkbox"
                   name="featured"
                   className="h-3.5 w-3.5"
-                  style={{ accentColor: 'var(--accent)' }}
+                  style={{ accentColor: '#09090b' }}
                 />
                 {a.fieldPromptFeatured}
               </label>

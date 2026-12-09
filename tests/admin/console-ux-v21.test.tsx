@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AdminQuickSearch } from '@/components/admin/admin-quick-search';
+import { AdminCommandPalette } from '@/components/admin/command-palette';
+import { CopyIdButton } from '@/components/admin/copy-text-button';
+import { AdminTabs, QueueCard } from '@/components/admin/patterns';
 import { RenderDetailGallery } from '@/components/admin/render-detail-gallery';
+import { adminConsoleEn } from '@/messages/admin-console';
 
 describe('Admin console v2.1 monochrome tokens & shared UX components', () => {
   it('decouples html[data-admin-console] accent to monochrome #09090B while preserving [data-ds-preview-root] pink preview', () => {
@@ -37,7 +41,8 @@ describe('Admin console v2.1 monochrome tokens & shared UX components', () => {
     for (const id of ['renders', 'payments', 'users', 'prompts', 'inquiries']) {
       expect(html).toContain(`data-quick-target="${id}"`);
     }
-    expect(html).toContain('admin-btn admin-btn-primary');
+    expect(html).toContain('class="admin-btn"');
+    expect(html).not.toContain('admin-btn-primary');
   });
 
   it('renders RenderDetailGallery fullscreen slide viewer for both 1-shot and 10-shot image results', () => {
@@ -101,5 +106,67 @@ describe('Admin console v2.1 monochrome tokens & shared UX components', () => {
     expect(multiHtml).toContain('전체화면 슬라이드 (10장)');
     expect(multiHtml).toContain('admin-render-set-grid');
     expect(multiHtml).toContain('/api/admin/renders/r10/media?kind=result&amp;frame=10');
+  });
+
+  it('renders AdminCommandPalette combobox/listbox ARIA semantics without raw HTTP badges and filters gated routes', () => {
+    const html = renderToStaticMarkup(
+      <AdminCommandPalette
+        routes={[
+          { id: 'nav-home', label: 'Queue', group: 'Operations', href: '/admin', shortcut: 'g h' },
+          { id: 'nav-promptsQc', label: 'Template QC', group: 'Catalog', href: '/admin/prompts/qc', shortcut: 'g q' },
+        ]}
+        targets={[
+          { id: 'renders', label: 'Render board', action: '/admin/renders', placeholder: 'Render ID' },
+        ]}
+        copy={adminConsoleEn.commandPalette}
+      />,
+    );
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain('role="group"');
+    expect(html).toContain('role="presentation"');
+    expect(html).toContain('role="option"');
+    expect(html).toContain(`aria-label="${adminConsoleEn.commandPalette.shortcutsHeading}"`);
+    expect(html).toContain('/admin/prompts/qc');
+    expect(html).not.toContain('/admin/brand-rooms');
+    expect(html).not.toContain('>GET<');
+  });
+
+  it('renders CopyIdButton, zero-collapse QueueCard, and AdminTabs v2.2 primitives', () => {
+    const uuid = '891cbe18-c4e6-4412-a0a1-59f95d3c723b';
+    const copyHtml = renderToStaticMarkup(
+      <CopyIdButton value={uuid} copyLabel="Copy full ID" copiedLabel="Copied" href={`/admin/renders/${uuid}`} />,
+    );
+    expect(copyHtml).toContain(`data-copy-id="${uuid}"`);
+    expect(copyHtml).toContain('891cbe18');
+    expect(copyHtml).toContain('Copy full ID');
+
+    const queueHtml = renderToStaticMarkup(
+      <QueueCard
+        title="Queues"
+        locale="en"
+        collapseZero
+        rows={[
+          { key: 'open', label: 'Open item', href: '/admin/inquiries', count: 2 },
+          { key: 'clear', label: 'Clear item', href: '/admin/risk', count: 0 },
+        ]}
+        labels={{ clear: 'None', unknown: 'Unknown', unknownHint: '', showZero: 'Show {count} clear' }}
+      />,
+    );
+    expect(queueHtml).toContain('data-queue-zero-collapse');
+    expect(queueHtml).toContain('admin-queue-zero-toggle');
+    expect(queueHtml).toContain('Show 1 clear');
+
+    const tabsHtml = renderToStaticMarkup(
+      <AdminTabs
+        label="Environment"
+        items={[
+          { key: 'test', label: 'Test', href: '/admin/subscriptions?environment=test', current: true },
+          { key: 'live', label: 'Live', href: '/admin/subscriptions?environment=live', current: false },
+        ]}
+      />,
+    );
+    expect(tabsHtml).toContain('data-admin-tabs');
+    expect(tabsHtml).toContain('aria-current="page"');
   });
 });

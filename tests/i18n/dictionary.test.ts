@@ -125,6 +125,12 @@ describe('dictionary completeness (§3.9)', () => {
       // 2026-11-27 video studio modes VM-1: founder-specified mode names shared across locales.
       'studioVideoModes.modes.reArchitect',
       'studioVideoModes.modes.motionTransfer',
+      // Admin Operate v2.2 command palette keycap tokens (`⌘K`, `/`, `?`, `Esc`) are locale-invariant symbols.
+      'adminConsole.commandPalette.shortcutHint',
+      'adminConsole.commandPalette.shortcutList.0.keys',
+      'adminConsole.commandPalette.shortcutList.1.keys',
+      'adminConsole.commandPalette.shortcutList.3.keys',
+      'adminConsole.commandPalette.shortcutList.4.keys',
     ]);
 
     const untranslated = enLeaves

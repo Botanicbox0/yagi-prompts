@@ -4,7 +4,9 @@ import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { requireAdmin } from '@/lib/auth/viewer';
 import { loadDeletionQueue } from '@/lib/account/deletion';
 import { AdminShell, OutcomeBanner } from '@/components/admin/chrome';
+import { AdminPageHeader, MetricStrip } from '@/components/admin/patterns';
 import { AccountDeletionQueue } from '@/components/admin/account-deletion-queue';
+import { formatCount } from '@/lib/admin/format';
 
 /**
  * `/admin/account-deletions` — self-serve deletion requests: what the daily pass is waiting on or
@@ -21,13 +23,42 @@ export default async function AdminAccountDeletionsPage({ searchParams }: { sear
   const dict = getDictionary(locale);
   const copy = dict.accountDeletion.admin;
   const queue = sql === null ? null : await loadDeletionQueue(sql).catch(() => null);
+  const now = new Date();
+  const overdueCount = queue ? queue.open.filter((i) => new Date(i.dueAt).getTime() < now.getTime()).length : 0;
   return (
     <AdminShell dict={dict.admin} locale={locale} active="accountDeletions">
-      <div className="space-y-6">
-        <h1 className="text-3xl font-semibold leading-tight">{copy.title}</h1>
-        <p className="max-w-detail text-sm opacity-65">{copy.hint}</p>
+      <AdminPageHeader
+        title={copy.title}
+        {...(queue ? { count: formatCount(queue.open.length, locale) } : {})}
+        lede={copy.hint}
+      />
+      <div className="mt-4 space-y-6">
         <OutcomeBanner dict={dict.admin} ok={one(params, 'ok')} err={one(params, 'err')} detail={one(params, 'detail')} />
-        <AccountDeletionQueue copy={copy} locale={locale} queue={queue} now={new Date()} />
+        {queue !== null && (
+          <MetricStrip
+            label={copy.title}
+            items={[
+              {
+                key: 'open',
+                label: copy.statuses.requested,
+                value: formatCount(queue.open.length, locale),
+                tone: queue.open.length > 0 ? 'action' : 'done',
+              },
+              {
+                key: 'overdue',
+                label: copy.overdue,
+                value: formatCount(overdueCount, locale),
+                tone: overdueCount > 0 ? 'fail' : undefined,
+              },
+              {
+                key: 'closed',
+                label: copy.closed,
+                value: formatCount(queue.closed.length, locale),
+              },
+            ]}
+          />
+        )}
+        <AccountDeletionQueue copy={copy} locale={locale} queue={queue} now={now} copyIdLabel={dict.adminConsole.home.copyId} copiedIdLabel={dict.adminConsole.home.copiedId} />
       </div>
     </AdminShell>
   );
