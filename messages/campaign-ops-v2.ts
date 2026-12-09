@@ -12,9 +12,14 @@
 export const campaignOpsV2En = {
   home: {
     eyebrow: 'Campaign Operations',
+    workspaceTitle: '{name} · Operations',
+    activeSubtitle: '{projects} active · {waiting} waiting · {views} views',
     freshLead: 'Pick the workflow that matches the output you need to send a brief right away.',
     primaryCta: 'Start a project brief',
     meetingCta: 'Book a meeting',
+    templatesCta: 'Creator templates',
+    playPreview: 'Play preview',
+    pausePreview: 'Pause preview',
     waitingTitle: 'Waiting for review',
     waitingReviewCta: 'Review now',
     waitingOpenCta: 'Open',
@@ -25,12 +30,41 @@ export const campaignOpsV2En = {
     campaignNoPostsYet: 'Awaiting posts',
     stageProgressAria: 'Step {step} of 4 · {label}',
     revisionTag: 'Revision',
+    kpi: {
+      pendingLabel: 'Needs review',
+      pendingZeroHint: 'All caught up',
+      pendingCountHint: '{count} waiting now',
+      activeLabel: 'Active operations',
+      campaignsAndPostsHint: '{posts} creator posts',
+      viewsLabel: 'Total views',
+      reactionsLabel: 'Reactions (likes + comments)',
+    },
+    actionQueue: {
+      title: 'Ready for your decision',
+      countBadge: '{count} pending',
+      roomReviewBadge: 'Room review',
+      contentReviewBadge: 'Draft approval',
+      shortlistBadge: 'Creator shortlist',
+      unreadBadge: 'New messages',
+      meetingBadge: 'Upcoming meeting',
+      contentReviewLine: '{count} creator cuts waiting for approval',
+      shortlistLine: '{count} matched creators ready to pick',
+      unreadLine: '{count} unread studio replies',
+      meetingLine: 'Scheduled for {when} · {format}',
+      contentReviewCta: 'Approve cuts',
+      shortlistCta: 'Pick creators',
+      unreadCta: 'Reply in room',
+      allClearTitle: 'Nothing waiting on your side',
+      allClearBody: 'New drafts, shortlist picks, and live post metrics appear here as each milestone opens.',
+    },
     badges: {
       requested: 'Brief received',
       active: 'In progress',
+      shortlist: 'Shortlist',
       storyboard: 'Storyboard',
       draft: 'Draft review',
       revision: 'In revision',
+      live: 'Live',
       done: 'Completed',
     },
     linearStages: {
@@ -38,6 +72,23 @@ export const campaignOpsV2En = {
       storyboard: 'Storyboard',
       draft: 'Draft',
       done: 'Completed',
+    },
+    projectCard: {
+      tracks: {
+        creator_campaign: 'Creator Campaign',
+        studio_film: 'Single Film',
+        template_build: 'Exclusive Template',
+        other: 'Production',
+      },
+      budgetLabel: 'Budget',
+      deadlineLabel: 'Deadline',
+      postsMetricLabel: 'Posts',
+      viewsMetricLabel: 'Views',
+      pendingMetricLabel: 'To review',
+      noScheduleLabel: 'Timeline open',
+      shortlistAction: 'Pick candidates ({count})',
+      reviewAction: 'Review cuts ({count})',
+      campaignBriefCta: 'Campaign workspace',
     },
     doors: {
       sectionTitle: 'Start something new',
@@ -100,7 +151,10 @@ export const campaignOpsV2En = {
       unmeasuredLabel: 'Pending',
       lastMeasured: 'Last checked {date}',
       openPost: 'Source',
+      viewsShort: '{views} views',
+      reactionsShort: '{count} reactions',
       viewAllPerformance: 'View all performance',
+      emptyBody: 'Creators’ published reels and daily performance tracking appear here once live.',
       showcaseTitle: 'Sample formats ready to launch',
       sampleLabel: 'Sample',
       useFormat: 'Request this format',
@@ -336,9 +390,14 @@ export const campaignOpsV2En = {
 export type CampaignOpsV2Copy = {
   home: {
     eyebrow: string;
+    workspaceTitle: string;
+    activeSubtitle: string;
     freshLead: string;
     primaryCta: string;
     meetingCta: string;
+    templatesCta: string;
+    playPreview: string;
+    pausePreview: string;
     waitingTitle: string;
     waitingReviewCta: string;
     waitingOpenCta: string;
@@ -349,8 +408,47 @@ export type CampaignOpsV2Copy = {
     campaignNoPostsYet: string;
     stageProgressAria: string;
     revisionTag: string;
-    badges: Record<'requested' | 'active' | 'storyboard' | 'draft' | 'revision' | 'done', string>;
+    kpi: {
+      pendingLabel: string;
+      pendingZeroHint: string;
+      pendingCountHint: string;
+      activeLabel: string;
+      campaignsAndPostsHint: string;
+      viewsLabel: string;
+      reactionsLabel: string;
+    };
+    actionQueue: {
+      title: string;
+      countBadge: string;
+      roomReviewBadge: string;
+      contentReviewBadge: string;
+      shortlistBadge: string;
+      unreadBadge: string;
+      meetingBadge: string;
+      contentReviewLine: string;
+      shortlistLine: string;
+      unreadLine: string;
+      meetingLine: string;
+      contentReviewCta: string;
+      shortlistCta: string;
+      unreadCta: string;
+      allClearTitle: string;
+      allClearBody: string;
+    };
+    badges: Record<'requested' | 'active' | 'shortlist' | 'storyboard' | 'draft' | 'revision' | 'live' | 'done', string>;
     linearStages: Record<'requested' | 'storyboard' | 'draft' | 'done', string>;
+    projectCard: {
+      tracks: Record<'creator_campaign' | 'studio_film' | 'template_build' | 'other', string>;
+      budgetLabel: string;
+      deadlineLabel: string;
+      postsMetricLabel: string;
+      viewsMetricLabel: string;
+      pendingMetricLabel: string;
+      noScheduleLabel: string;
+      shortlistAction: string;
+      reviewAction: string;
+      campaignBriefCta: string;
+    };
     doors: {
       sectionTitle: string;
       prepareLabel: string;
@@ -399,7 +497,10 @@ export type CampaignOpsV2Copy = {
       unmeasuredLabel: string;
       lastMeasured: string;
       openPost: string;
+      viewsShort: string;
+      reactionsShort: string;
       viewAllPerformance: string;
+      emptyBody: string;
       showcaseTitle: string;
       sampleLabel: string;
       useFormat: string;
@@ -553,9 +654,14 @@ export type CampaignOpsV2Copy = {
 export const campaignOpsV2Ko: CampaignOpsV2Copy = {
   home: {
     eyebrow: '캠페인 운영',
+    workspaceTitle: '{name} · 캠페인 운영',
+    activeSubtitle: '진행 {projects}건 · 확인 대기 {waiting}건 · 누적 조회 {views}',
     freshLead: '원하는 결과물에 맞는 방식을 고르면 바로 의뢰할 수 있어요.',
     primaryCta: '새 프로젝트 의뢰',
     meetingCta: '미팅 예약',
+    templatesCta: '크리에이터 템플릿',
+    playPreview: '미리보기 재생',
+    pausePreview: '미리보기 일시정지',
     waitingTitle: '지금 확인할 것',
     waitingReviewCta: '확인하기',
     waitingOpenCta: '열기',
@@ -566,12 +672,41 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     campaignNoPostsYet: '게시 대기',
     stageProgressAria: '4단계 중 {step}단계 · {label}',
     revisionTag: '수정',
+    kpi: {
+      pendingLabel: '처리 대기 작업',
+      pendingZeroHint: '모두 확인 완료',
+      pendingCountHint: '지금 확인 {count}건',
+      activeLabel: '진행 프로젝트',
+      campaignsAndPostsHint: '게시물 {posts}편 집계',
+      viewsLabel: '누적 조회수',
+      reactionsLabel: '반응 (좋아요+댓글)',
+    },
+    actionQueue: {
+      title: '지금 결정할 작업',
+      countBadge: '{count}건 대기',
+      roomReviewBadge: '룸 시안 검수',
+      contentReviewBadge: '시안 승인 필요',
+      shortlistBadge: '크리에이터 후보 선정',
+      unreadBadge: '새 메시지',
+      meetingBadge: '예정 미팅',
+      contentReviewLine: '크리에이터 시안 {count}편이 승인 대기 중입니다',
+      shortlistLine: '선별 추천된 크리에이터 {count}명 중 참여자를 골라주세요',
+      unreadLine: '읽지 않은 스튜디오 메시지 {count}건',
+      meetingLine: '{when} · {format} 진행',
+      contentReviewCta: '시안 확인',
+      shortlistCta: '후보 선정',
+      unreadCta: '룸에서 확인',
+      allClearTitle: '지금 바로 처리할 대기가 없어요',
+      allClearBody: '새 시안, 크리에이터 후보, 게시 성과가 열리면 이곳에 바로 모입니다.',
+    },
     badges: {
       requested: '의뢰 접수',
       active: '진행 중',
+      shortlist: '후보 선정',
       storyboard: '스토리보드',
       draft: '시안 확인',
       revision: '수정 중',
+      live: '게시 중',
       done: '완료',
     },
     linearStages: {
@@ -579,6 +714,23 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
       storyboard: '스토리보드',
       draft: '시안',
       done: '완료',
+    },
+    projectCard: {
+      tracks: {
+        creator_campaign: '크리에이터 캠페인',
+        studio_film: '영상 단건 제작',
+        template_build: '전용 템플릿',
+        other: '제작 프로젝트',
+      },
+      budgetLabel: '예산',
+      deadlineLabel: '마감',
+      postsMetricLabel: '게시',
+      viewsMetricLabel: '조회수',
+      pendingMetricLabel: '확인 필요',
+      noScheduleLabel: '일정 조율 중',
+      shortlistAction: '후보 선정 ({count})',
+      reviewAction: '시안 확인 ({count})',
+      campaignBriefCta: '캠페인 상세',
     },
     doors: {
       sectionTitle: '새로 시작하기',
@@ -641,7 +793,10 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
       unmeasuredLabel: '집계 전',
       lastMeasured: '최근 확인 {date}',
       openPost: '원본',
+      viewsShort: '조회 {views}',
+      reactionsShort: '반응 {count}',
       viewAllPerformance: '전체 성과 보기',
+      emptyBody: '크리에이터가 게시한 릴스와 조회수·반응 추이가 집계를 시작하면 이곳에 카드로 보입니다.',
       showcaseTitle: '바로 시작할 수 있는 예시 포맷',
       sampleLabel: '예시',
       useFormat: '이 포맷으로 의뢰',

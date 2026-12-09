@@ -399,6 +399,10 @@
   opacity: 1;
 }
 
+.reelFrameInteractive {
+  cursor: pointer;
+}
+
 .reelPlayChip {
   position: absolute;
   top: 10px;
@@ -406,13 +410,31 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border-radius: var(--ys-r-pill);
   border: 1px solid var(--ys-line-strong);
   background: var(--ys-glass-dark);
   color: var(--ys-ink);
-  pointer-events: none;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background var(--ys-fast) var(--ys-ease), border-color var(--ys-fast) var(--ys-ease),
+    transform var(--ys-fast) var(--ys-ease);
+}
+
+.reelPlayChip:hover {
+  background: var(--ys-surface);
+  border-color: var(--ys-ink);
+}
+
+.reelPlayChip:active {
+  transform: scale(0.95);
+}
+
+.reelPlayChip:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
 }
 
 .reelPlayChip svg {
@@ -760,6 +782,7 @@
   .formatCard,
   .cardCta,
   .quickChip,
+  .reelPlayChip,
   .reelVideo {
     transition: none;
   }
