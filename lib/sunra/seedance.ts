@@ -58,7 +58,9 @@ export function isPublicHttpsUrl(raw: string): boolean {
 
 export interface SeedanceReferenceInput {
   prompt: string;
-  resolution: '720p' | '1080p';
+  resolution: SeedanceResolution;
+  /** Server-only staff preview opt-in for 480p Draft (`draft: true`); rejected for customer calls. */
+  allowDraft?: boolean;
   ratio: string;
   /** Output seconds, whole, as priced. Never clamped here: a length the price did not cover is refused. */
   seconds: number;
@@ -74,7 +76,10 @@ export interface SeedanceReferenceInput {
 
 export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpoint: string; body: Record<string, unknown> } {
   if (!input.prompt.trim()) throw new SeedanceRequestError('an empty prompt');
-  if (input.resolution !== '720p' && input.resolution !== '1080p') throw new SeedanceRequestError(`resolution ${String(input.resolution)}`);
+  const allowDraft = input.allowDraft === true;
+  if (input.resolution !== '720p' && input.resolution !== '1080p' && !(allowDraft && input.resolution === '480p')) {
+    throw new SeedanceRequestError(`resolution ${String(input.resolution)}`);
+  }
   if (!(SEEDANCE_RATIOS as readonly string[]).includes(input.ratio)) throw new SeedanceRequestError(`ratio ${input.ratio}`);
   if (!Number.isInteger(input.seconds) || input.seconds < SEEDANCE_MIN_SECONDS || input.seconds > SEEDANCE_MAX_SECONDS) {
     throw new SeedanceRequestError(`${input.seconds} seconds (whole seconds from ${SEEDANCE_MIN_SECONDS} to ${SEEDANCE_MAX_SECONDS})`);
@@ -102,7 +107,7 @@ export function seedanceReferenceRequest(input: SeedanceReferenceInput): { endpo
       prompt: input.prompt,
       resolution: input.resolution,
       duration: input.seconds,
-      draft: false,
+      draft: allowDraft && input.resolution === '480p',
       output_format: 'mp4',
       generate_audio: input.generateAudio ?? true,
       ratio: input.ratio,

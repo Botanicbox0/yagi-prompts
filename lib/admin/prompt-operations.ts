@@ -24,6 +24,13 @@ import {
   type PromptRow,
 } from '@/lib/prompts/repo';
 import {
+  QC_VERDICTS,
+  buildGenerationSnapshot,
+  promptVersionSnapshotInput,
+  recordPromptVersionOnEdit,
+  upsertTemplateQcReview,
+} from '@/lib/prompts/qc-versions';
+import {
   ApprovalSchema,
   AuthoringSchema,
   DEFAULT_PROMPT_MODEL,
@@ -1139,13 +1146,18 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
               return checked.ok ? checked.recipe : null;
             })()
           : null;
+    const refsReady = await studioReferencesSchemaReady(ctx.sql);
+    const beforeFixedRefs = refsReady ? await listPromptReferences(ctx.sql, input.id) : [];
     const effectiveRefVideoSeconds = effectiveRecipe
       ? 0
       : fixedRefsCheck.items !== null
         ? fixedRefsCheck.referenceVideoSeconds
-        : (await studioReferencesSchemaReady(ctx.sql))
-          ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, input.id))
-          : 0;
+        : totalReferenceVideoSeconds(beforeFixedRefs);
+    const beforeSnapshot = promptVersionSnapshotInput({
+      row,
+      recipe: before.recipe,
+      fixedReferences: beforeFixedRefs,
+    });
     const resolvedPrices = resolveTemplatePricesOrRefuse(fields, {
       medium: fields.medium,
       engine: fields.engine,
@@ -1210,6 +1222,33 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     if (postProcessCheck.spec !== undefined) {
       await savePromptPostProcessSpec(ctx.sql, input.id, postProcessCheck.spec);
     }
+    const afterFixedRefs =
+      fixedRefsCheck.items !== null && refsReady
+        ? await listPromptReferences(ctx.sql, input.id)
+        : beforeFixedRefs;
+    const afterRecipe = !linkedFormat && recipeCheck.recipe !== undefined ? recipeCheck.recipe : before.recipe;
+    const afterPostProcess =
+      postProcessCheck.spec !== undefined ? postProcessCheck.spec : (row.postProcessSpec ?? null);
+    const afterSnapshot = buildGenerationSnapshot({
+      versionNumber: beforeSnapshot.versionNumber,
+      title: input.title,
+      titleKo: input.titleKo,
+      promptText: effectivePromptText,
+      medium: fields.medium,
+      engine: fields.engine ?? row.engine,
+      runtimeSeconds: fields.runtimeSeconds ?? null,
+      aspectDefault: fields.aspectDefault ?? null,
+      recipe: afterRecipe,
+      fixedReferences: afterFixedRefs,
+      postProcessSpec: afterPostProcess,
+    });
+    await recordPromptVersionOnEdit(ctx.sql, {
+      promptId: input.id,
+      before: beforeSnapshot,
+      after: afterSnapshot,
+      actorId: ctx.viewer.userId,
+      changeNote: f.str(form, 'versionNote') || null,
+    });
     if (willPublish) {
       await ctx.sql.query(
         "update prompt_items set status = 'published', published_at = coalesce(published_at, now()) where id = $1 and status = 'pending' and source = 'yagi'",
@@ -1549,6 +1588,33 @@ const declareStyling: AdminOperation<z.infer<typeof DeclareStyling>> = {
 // registry fragment
 // ---------------------------------------------------------------------------
 
+const QcReviewSchema = z.object({
+  renderId: Uuid,
+  verdict: z.enum(QC_VERDICTS),
+  note: z.string().trim().max(1000),
+});
+
+const qcReview: AdminOperation<z.infer<typeof QcReviewSchema>> = {
+  parse: (form) =>
+    parsed(QcReviewSchema, {
+      renderId: f.str(form, 'renderId'),
+      verdict: f.str(form, 'verdict'),
+      note: f.text(form, 'note'),
+    }),
+  async run(ctx, input) {
+    const outcome = await upsertTemplateQcReview(ctx.sql, {
+      renderId: input.renderId,
+      verdict: input.verdict,
+      note: input.note,
+      reviewerId: ctx.viewer.userId,
+    });
+    if (!outcome.ok) {
+      return fail(outcome.code, outcome.code === 'not_available_yet' ? 'apply 0234 first' : NOT_FOUND_DETAIL);
+    }
+    return ok('saved', { detail: `${outcome.templateSlug} v${outcome.versionNumber} · ${input.verdict}` });
+  },
+};
+
 export const PROMPT_OPERATIONS = {
   'prompt.announce': announce,
   'prompt.create': createPrompt,
@@ -1563,4 +1629,5 @@ export const PROMPT_OPERATIONS = {
   'prompt.restore': restorePromptOp,
   'prompt.marks': marks,
   'prompt.declareStyling': declareStyling,
+  'prompt.qcReview': qcReview,
 };

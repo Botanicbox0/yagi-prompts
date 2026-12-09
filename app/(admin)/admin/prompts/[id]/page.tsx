@@ -4,10 +4,27 @@ import { notFound } from 'next/navigation';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
+import { formatAdminTime, formatUsd, shortId } from '@/lib/admin/format';
+import { adminRenderMediaHref } from '@/lib/admin/render-media';
+import { renderTone } from '@/lib/admin/render-board';
 import { formatDate, interpolate } from '@/lib/i18n/format';
 import { loadPromptById, loadPromptLook, promptPostProcessSchemaReady, type PromptRow } from '@/lib/prompts/repo';
+import {
+  QC_VERDICTS,
+  loadTemplateQcRunsForPrompt,
+  loadTemplateVersions,
+  type PromptVersionRow,
+  type QcVerdict,
+  type TemplateQcRun,
+} from '@/lib/prompts/qc-versions';
 import { daysUntilPurge } from '@/lib/prompts/trash';
-import { ADMIN_PROMPTS_PATH, adminPromptPath, promptHref } from '@/lib/prompts/links';
+import {
+  ADMIN_PROMPTS_PATH,
+  ADMIN_PROMPTS_QC_PATH,
+  adminPromptInspectPath,
+  adminPromptPath,
+  promptHref,
+} from '@/lib/prompts/links';
 import { slugify } from '@/lib/prompts/schemas';
 import {
   AdminShell,
@@ -86,8 +103,177 @@ const STATUS_TONE: Record<PromptRow['status'], AdminTone> = {
   rejected: 'fail',
 };
 
+function verdictTone(verdict: QcVerdict | null): AdminTone {
+  if (verdict === 'pass') return 'done';
+  if (verdict === 'fail') return 'fail';
+  if (verdict === 'hold') return 'hold';
+  return 'progress';
+}
+
+function TemplateQcHistorySection({
+  row,
+  versions,
+  qcRuns,
+  dict,
+  locale,
+  back,
+  fromQc,
+}: {
+  row: PromptRow;
+  versions: PromptVersionRow[];
+  qcRuns: TemplateQcRun[];
+  dict: Dict;
+  locale: string;
+  back: string;
+  fromQc: boolean;
+}) {
+  const a = dict.admin;
+  const qc = dict.adminConsole.promptsQc;
+  const p = dict.adminConsole.prompts;
+  const currentVersion = row.versionNumber ?? 1;
+
+  return (
+    <Panel
+      id="template-qc-history"
+      title={qc.historyPanelTitle}
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="admin-pill" data-tone="progress">
+            {interpolate(qc.currentVersionChip, { version: currentVersion })}
+          </span>
+          <a href={`${ADMIN_PROMPTS_QC_PATH}?q=${encodeURIComponent(row.slug)}`} className="admin-btn">
+            {dict.adminConsole.nav.promptsQc}
+          </a>
+        </div>
+      }
+    >
+      {fromQc && (
+        <p
+          data-from-qc-banner
+          className="mb-4 rounded-[10px] border border-hairline bg-[var(--admin-wash)] px-3.5 py-2.5 text-[13px]"
+        >
+          {interpolate(qc.failGuidanceBanner, { next: currentVersion + 1 })}
+        </p>
+      )}
+
+      {versions.length > 0 && (
+        <div className="mb-5">
+          <h3 className="text-[13px] font-semibold">{qc.historyVersionHeading}</h3>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {versions.map((ver) => (
+              <a
+                key={ver.id}
+                href={`${adminPromptInspectPath(row.id)}?v=${ver.versionNumber}`}
+                className="admin-btn"
+              >
+                v{ver.versionNumber} · {p.cardInspect}
+                {ver.createdAt ? ` (${formatDate(ver.createdAt, locale)})` : ''}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <h3 className="text-[13px] font-semibold">{qc.historyRunsHeading}</h3>
+        {qcRuns.length === 0 ? (
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]">
+            <p className="opacity-70">{qc.historyEmpty}</p>
+            {row.audience !== 'brand' && (row.status === 'pending' || row.status === 'published') && (
+              <PublicLink
+                href={`/renders/preview/${row.slug}`}
+                className={BUTTON}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {qc.runStaffTest}
+              </PublicLink>
+            )}
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-col gap-3">
+            {qcRuns.map((run) => (
+              <div
+                key={run.renderId}
+                data-prompt-qc-run={run.renderId}
+                className="rounded-[10px] border border-hairline bg-[var(--admin-wash)] p-3.5 text-[12.5px]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="admin-pill" data-tone="progress">
+                      v{run.templateVersion}
+                    </span>
+                    <span className="font-mono font-medium">
+                      {run.medium === 'image' ? qc.resolutions.image : (run.resolution ?? '720p')}
+                    </span>
+                    <StatusPill tone={renderTone(run.status)}>{a.renderStatuses[run.status]}</StatusPill>
+                    <StatusPill tone={verdictTone(run.verdict)}>
+                      {run.verdict ? qc.verdicts[run.verdict] : qc.verdicts.unreviewed}
+                    </StatusPill>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] opacity-70">
+                    <span>{run.testerEmail ?? shortId(run.testerId)}</span>
+                    <span>{formatUsd(run.costUsd)}</span>
+                    <span>{formatAdminTime(run.createdAt, locale)}</span>
+                    {run.hasResult && (
+                      <a
+                        href={adminRenderMediaHref(run.renderId, { kind: 'result' })}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline underline-offset-2"
+                      >
+                        {qc.outputTitle} ↗
+                      </a>
+                    )}
+                    <a href={`/admin/renders/${run.renderId}`} className="underline underline-offset-2">
+                      {qc.openRender}
+                    </a>
+                  </div>
+                </div>
+
+                <OpForm
+                  op="prompt.qcReview"
+                  back={back}
+                  className="mt-3 flex flex-wrap items-center gap-2"
+                >
+                  <input type="hidden" name="renderId" value={run.renderId} />
+                  <select
+                    name="verdict"
+                    defaultValue={run.verdict ?? 'pass'}
+                    aria-label={qc.verdictLabel}
+                    className="rounded-[8px] border border-hairline bg-white px-2.5 py-1.5 text-[12.5px]"
+                  >
+                    {QC_VERDICTS.map((v) => (
+                      <option key={v} value={v}>
+                        {qc.verdicts[v]}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    name="note"
+                    defaultValue={run.note}
+                    placeholder={qc.notePlaceholder}
+                    maxLength={1000}
+                    className="min-w-[220px] flex-1 rounded-[8px] border border-hairline bg-white px-2.5 py-1.5 text-[12.5px]"
+                  />
+                  <button type="submit" className={BUTTON_PRIMARY}>
+                    {qc.saveVerdict}
+                  </button>
+                </OpForm>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
 function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: string }) {
   const a = dict.admin;
+  const p = dict.adminConsole.prompts;
+  const versionNum = row.versionNumber ?? 1;
   return (
     <AdminPageHeader
       back={{ href: row.deletedAt ? `${ADMIN_PROMPTS_PATH}?tab=trash` : ADMIN_PROMPTS_PATH, label: a.backToPrompts }}
@@ -96,18 +282,35 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
         row.deletedAt ? (
           <StatusPill tone="hold">{a.promptTrash.trashedHeading}</StatusPill>
         ) : (
-          <StatusPill tone={STATUS_TONE[row.status]}>{a.statusLabels[row.status]}</StatusPill>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusPill tone={STATUS_TONE[row.status]}>{a.statusLabels[row.status]}</StatusPill>
+            <span data-prompt-version={String(versionNum)} className="admin-pill" data-tone="progress">
+              v{versionNum}
+            </span>
+          </div>
         )
       }
       lede={`${visibilityLabel(a, row.textVisibility)} · ${
         row.source === 'yagi' ? a.sourceYagi : a.sourceCommunity
       } · ${formatDate(row.publishedAt ?? row.createdAt, locale) ?? '—'}`}
       actions={
-        !row.deletedAt && row.audience !== 'brand' && (row.status === 'pending' || row.status === 'published') ? (
+        !row.deletedAt && row.audience !== 'brand' ? (
           <div className="flex flex-wrap items-center gap-2">
-            <PublicLink href={`/renders/preview/${row.slug}`} className={BUTTON} target="_blank" rel="noopener noreferrer">
-              {a.testPreview}
-            </PublicLink>
+            <a
+              href={adminPromptInspectPath(row.id)}
+              data-prompt-inspect-link={row.slug}
+              className={BUTTON}
+            >
+              {p.cardInspect}
+            </a>
+            <a href={ADMIN_PROMPTS_QC_PATH} className={BUTTON}>
+              {dict.adminConsole.nav.promptsQc}
+            </a>
+            {row.status === 'pending' || row.status === 'published' ? (
+              <PublicLink href={`/renders/preview/${row.slug}`} className={BUTTON} target="_blank" rel="noopener noreferrer">
+                {a.testPreview}
+              </PublicLink>
+            ) : null}
             {row.status === 'published' ? (
               <PublicLink href={promptHref(locale, row.slug)} className={BUTTON} target="_blank" rel="noopener noreferrer">
                 {a.viewLive}
@@ -218,14 +421,17 @@ export default async function AdminPromptItemPage({
     );
   }
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
-  const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked, initialRecipe] = await Promise.all([
+  const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked, initialRecipe, versions, qcRuns] = await Promise.all([
     sql === null ? null : loadPromptLook(sql, row.id),
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
     sql !== null && row.source === 'yagi' ? listCompanyMakers(sql).catch(() => []) : [],
     sql !== null && row.source === 'yagi' ? hasLinkedPlatformFormat(sql, row.id).catch(() => false) : false,
     sql !== null ? loadTemplateRecipe(sql, row.id).catch(() => null) : null,
+    sql !== null ? loadTemplateVersions(sql, row.id).catch(() => []) : [],
+    sql !== null ? loadTemplateQcRunsForPrompt(sql, row.id).catch(() => []) : [],
   ]);
+  const fromQc = one(query, 'fromQc') === '1';
   const [fixedReferences, reusableReferences] =
     sql !== null && referencesSchemaReady
       ? await Promise.all([
@@ -254,6 +460,15 @@ export default async function AdminPromptItemPage({
           {one(query, 'err') === 'invalid' && <PromptLengthRefusalNote detail={one(query, 'detail')} dict={dict} />}
 
           <div data-prompt-workspace className="mt-4 flex flex-col gap-6">
+            <TemplateQcHistorySection
+              row={row}
+              versions={versions}
+              qcRuns={qcRuns}
+              dict={dict}
+              locale={locale}
+              back={back}
+              fromQc={fromQc}
+            />
             <OpForm op="prompt.update" back={back} className="flex flex-col gap-4">
               <input type="hidden" name="id" value={row.id} />
               <AdminTemplateStudio
@@ -458,6 +673,15 @@ export default async function AdminPromptItemPage({
       {one(query, 'err') === 'invalid' && <PromptLengthRefusalNote detail={one(query, 'detail')} dict={dict} />}
 
       <TemplateSpecSummaryCard row={row} dict={dict} referenceVideoSeconds={refVideoSeconds} />
+      <TemplateQcHistorySection
+        row={row}
+        versions={versions}
+        qcRuns={qcRuns}
+        dict={dict}
+        locale={locale}
+        back={back}
+        fromQc={fromQc}
+      />
       <PromptLengthStatus clips={clips} headroom={headroom} dict={dict} engine={row.engine} />
 
     {/* Quick actions FIRST (2026-09-03): they were the last thing on the page, under a

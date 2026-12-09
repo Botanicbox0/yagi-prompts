@@ -243,7 +243,9 @@ export async function deleteSpentSlotPhotos(sql: SqlRunner, store: RenderStore, 
        left join render_jobs j on j.id = s.render_id
       where s.deleted_at is null
         and (s.expires_at <= $1
-             or j.status in ('succeeded', 'failed')
+             or (j.status in ('succeeded', 'failed')
+                 and not (coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) = true
+                          and s.slot in ('look_ref', 'prop_ref', 'scene_ref')))
              or (j.id is null and s.created_at <= $2))
       order by s.created_at
       limit $3`,

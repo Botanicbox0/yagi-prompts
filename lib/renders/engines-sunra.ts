@@ -35,7 +35,7 @@
  */
 import { SUNRA_TOPUP_FEE_MULTIPLIER, SunraError, fromSunraTaskId, sunraConfigFromEnv, createSunraClient, toSunraTaskId, type SunraClient, type SunraQueueResult, type SunraQueueState } from '@/lib/sunra/client';
 import { Magi2RequestError, estimateMagi2Usd, magi2ReferenceRequest } from '@/lib/sunra/magi2';
-import { SeedanceRequestError, estimateSeedanceUsd, seedanceReferenceRequest, toSunraReferenceSyntax, unattachedReferences } from '@/lib/sunra/seedance';
+import { SeedanceRequestError, estimateSeedanceUsd, seedanceReferenceRequest, toSunraReferenceSyntax, unattachedReferences, type SeedanceResolution } from '@/lib/sunra/seedance';
 import { downloadResult } from '@/lib/brand-studio/provider/download';
 import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen } from '@/lib/flags';
 import { UnknownVideoEngineError, videoModelForEngine, type VideoModelKey } from '@/lib/video/models';
@@ -75,13 +75,15 @@ export function sunraBookedUsd(billedUsd: number): number {
   return round4(billedUsd * SUNRA_TOPUP_FEE_MULTIPLIER);
 }
 
-function laneResolution(resolution: string | undefined): '720p' | '1080p' | null {
+function laneResolution(resolution: string | undefined, allowDraft = false): SeedanceResolution | null {
   const value = resolution ?? VIDEO_RESOLUTION;
-  return value === '720p' || value === '1080p' ? value : null;
+  if (value === '720p' || value === '1080p') return value;
+  if (allowDraft && value === '480p') return '480p';
+  return null;
 }
 
 /** The charge when Sunra reports none: the token formula for this length, video refs, and resolution, with the fee. */
-function estimatedBookedUsd(resolution: '720p' | '1080p', seconds: number, referenceVideoSeconds = 0): number {
+function estimatedBookedUsd(resolution: SeedanceResolution, seconds: number, referenceVideoSeconds = 0): number {
   return sunraBookedUsd(estimateSeedanceUsd({ resolution, seconds, referenceVideoSeconds }));
 }
 
@@ -249,7 +251,8 @@ export async function startSunraRender(
     }
     estimateUsd = sunraBookedUsd(estimateMagi2Usd(seconds));
   } else {
-    const resolution = laneResolution(input.resolution);
+    const allowDraft = input.staffTest === true;
+  const resolution = laneResolution(input.resolution, allowDraft);
     if (resolution === null) throw refuse(`the Sunra lane renders 720p or 1080p, not ${String(input.resolution)}`);
     const images: string[] = [];
     const videos: string[] = [];
@@ -273,6 +276,7 @@ export async function startSunraRender(
         resolution,
         ratio: input.aspect,
         seconds,
+        ...(allowDraft ? { allowDraft: true } : {}),
         ...(input.generateAudio !== undefined ? { generateAudio: input.generateAudio } : {}),
         referenceImages: images,
         ...(videos.length ? { referenceVideos: videos } : {}),
@@ -332,7 +336,7 @@ async function failCharged(deps: SunraRenderDeps, taskId: string, failure: Rende
 
 export async function pollSunraRender(taskId: string, args: SunraPollArgs, deps: SunraRenderDeps): Promise<VideoPoll> {
   const model: SunraLaneModel = args.model === 'magi-2' ? 'magi-2' : SUNRA_LANE_MODEL;
-  const resolution: '720p' | '1080p' = model === 'magi-2' ? '1080p' : (laneResolution(args.resolution) ?? '720p');
+  const resolution: SeedanceResolution = model === 'magi-2' ? '1080p' : (laneResolution(args.resolution, true) ?? '720p');
   const refVideoSec = args.referenceVideoSeconds ?? 0;
   const estimate = model === 'magi-2' ? sunraBookedUsd(estimateMagi2Usd(args.seconds)) : estimatedBookedUsd(resolution, args.seconds, refVideoSec);
 
@@ -410,7 +414,7 @@ export async function pollSunraRender(taskId: string, args: SunraPollArgs, deps:
   }
   if (file.bytes.byteLength === 0) return { status: 'pending' };
 
-  if (billed !== null) {
+  if (billed !== null && resolution !== '480p') {
     const guard = evaluateSunraPriceGuardrail({ model, resolution, seconds: args.seconds, referenceVideoSeconds: refVideoSec, actualBilledUsd: billed });
     if (!guard.withinGuardrail) {
       const reason = guard.alert?.reason === 'no_baseline'

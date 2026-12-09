@@ -644,6 +644,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     directorSpec,
     provider: useSunraStaff ? 'sunra' : null,
     isInternalTest,
+    templateVersion: template.versionNumber ?? 1,
   });
   if (input.selfieId) await deps.sql.query('update render_jobs set identity_selfie_id=$2 where id=$1',[id,input.selfieId]);
   return { ok: true, id, held };

@@ -6,13 +6,16 @@ import { listCompanyMakers } from '@/lib/makers/company';
 import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
 import { loadAllPrompts, loadTrashedPrompts, type PromptRow } from '@/lib/prompts/repo';
 import { loadOverLimitTemplates } from '@/lib/prompts/prompt-length';
+import { loadTemplateQcSummaryMap } from '@/lib/prompts/qc-versions';
 import { parsePromptMedia } from '@/lib/prompts/schemas';
 import { daysUntilPurge, PROMPT_TRASH_GRACE_DAYS } from '@/lib/prompts/trash';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { publicHref, requestSurface } from '@/lib/routing/request-surface';
 import {
   ADMIN_PROMPTS_PATH,
+  ADMIN_PROMPTS_QC_PATH,
   ADMIN_PROMPT_NEW_PATH,
+  adminPromptInspectPath,
   adminPromptPath,
 } from '@/lib/prompts/links';
 import { AdminShell, BUTTON, OpForm, OutcomeBanner } from '@/components/admin/chrome';
@@ -100,10 +103,11 @@ export default async function AdminPromptsPage({
   const dict = getDictionary(locale);
   const a = dict.admin;
   const c = dict.adminConsole;
-  const [rows, trashedRows, companyMakers] = await Promise.all([
+  const [rows, trashedRows, companyMakers, qcSummaryMap] = await Promise.all([
     sql === null ? Promise.resolve<PromptRow[]>([]) : loadAllPrompts(sql),
     sql === null ? Promise.resolve<PromptRow[]>([]) : loadTrashedPrompts(sql).catch(() => []),
     sql === null ? Promise.resolve([]) : listCompanyMakers(sql).catch(() => []),
+    sql === null ? Promise.resolve(new Map()) : loadTemplateQcSummaryMap(sql).catch(() => new Map()),
   ]);
   const makerProfileBase = publicHref(`/${locale}/makers`, surface.admin);
   // Founder 2026-11-25: published templates with a Seedance 2.5 clip over 15,000 characters, found from lengths only.
@@ -161,9 +165,14 @@ export default async function AdminPromptsPage({
         countLabel={a.promptsCount.replace('{count}', String(shown.length))}
         lede={a.promptsLede}
         actions={
-          <a href={ADMIN_PROMPT_NEW_PATH} data-prompt-new className="admin-btn admin-btn-primary">
-            + {a.promptsNew}
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={ADMIN_PROMPTS_QC_PATH} data-prompts-qc-link className="admin-btn">
+              {c.nav.promptsQc}
+            </a>
+            <a href={ADMIN_PROMPT_NEW_PATH} data-prompt-new className="admin-btn admin-btn-primary">
+              + {a.promptsNew}
+            </a>
+          </div>
         }
       />
 
@@ -324,7 +333,16 @@ export default async function AdminPromptsPage({
       ) : (
         <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {shown.map((row) => (
-            <PromptCard key={row.id} row={row} dict={dict} href={adminPromptPath(row.id)} locale={locale} {...(overLimit.has(row.id) ? { overLimit: overLimit.get(row.id)! } : {})} />
+            <PromptCard
+              key={row.id}
+              row={row}
+              dict={dict}
+              href={adminPromptPath(row.id)}
+              inspectHref={adminPromptInspectPath(row.id)}
+              qcSummary={qcSummaryMap.get(row.id)}
+              locale={locale}
+              {...(overLimit.has(row.id) ? { overLimit: overLimit.get(row.id)! } : {})}
+            />
           ))}
         </ul>
       )}

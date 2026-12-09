@@ -1,0 +1,235 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prerender } from 'react-dom/static';
+import { insertPrompt } from '@/lib/prompts/repo';
+import { recordPromptVersionOnEdit, upsertTemplateQcReview } from '@/lib/prompts/qc-versions';
+import { storeStudioReferenceBytes, replacePromptReferences } from '@/lib/renders/studio-references';
+import { createLocalRenderStore } from '@/lib/renders/store';
+import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
+import { ADMIN_VIEWER, adminHarness, type AdminHarness } from '@/tests/helpers/admin';
+import { runner } from '@/tests/helpers/pglite';
+
+const mocks = vi.hoisted(() => ({
+  sql: vi.fn(),
+  viewer: vi.fn(),
+  locale: vi.fn(),
+}));
+
+vi.mock('server-only', () => ({}));
+vi.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('NEXT_NOT_FOUND');
+  },
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/admin/prompts/qc',
+  useRouter: () => ({ refresh: () => {} }),
+}));
+vi.mock('@/lib/auth/viewer', () => ({
+  requireAdmin: async () => mocks.viewer(),
+}));
+vi.mock('@/lib/db/connect', () => ({
+  getSqlRunner: async () => mocks.sql(),
+}));
+vi.mock('@/lib/i18n/server', () => ({
+  getLocaleFromHeaders: async () => mocks.locale(),
+}));
+vi.mock('@/lib/routing/request-surface', () => ({
+  requestSurface: async () => ({ admin: true, origin: 'https://admin.twings.app' }),
+  publicHref: (path: string) => `https://twings.app${path}`,
+}));
+
+import TemplateQcBoardPage from '@/app/(admin)/admin/prompts/qc/page';
+import InspectPromptPage from '@/app/(admin)/admin/prompts/[id]/inspect/page';
+
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+
+describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
+  let harness: AdminHarness;
+  let promptId: string;
+  let render480Id: string;
+  let assetId: string;
+
+  beforeEach(async () => {
+    harness = await adminHarness();
+    const sql = runner(harness.db);
+    mocks.sql.mockResolvedValue(sql);
+    mocks.viewer.mockResolvedValue(ADMIN_VIEWER);
+    mocks.locale.mockResolvedValue('ko');
+
+    await sql.query(`insert into auth.users (id) values ($1) on conflict (id) do nothing`, [ADMIN_VIEWER.userId]);
+    await sql.query(
+      `insert into profiles (id, email, locale, is_admin) values ($1, $2, 'ko', true) on conflict (id) do nothing`,
+      [ADMIN_VIEWER.userId, ADMIN_VIEWER.email],
+    );
+
+    const store = createLocalRenderStore(harness.root);
+    const refRes = await storeStudioReferenceBytes(sql, store, {
+      bytes: new Uint8Array(PNG_1X1),
+      role: 'prop',
+      label: 'Silk ribbon prop',
+      containsPerson: false,
+      reusable: true,
+      createdBy: ADMIN_VIEWER.userId,
+    });
+    if (!refRes.ok) throw new Error('failed to seed studio reference');
+    assetId = refRes.asset.id;
+
+    promptId = randomUUID();
+    await insertPrompt(sql, {
+      id: promptId,
+      slug: 'qc-inspect-demo',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'pending',
+      publishedAt: null,
+      models: ['seedance-2.5'],
+      title: 'QC Inspect Demo',
+      titleKo: '검수 상세 데모',
+      promptText: `V1 initial prompt with @Image2.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: {
+        poster: { staging_key: 'demo/poster.png', sha256: 'a'.repeat(64), mime: 'image/png', w: 1080, h: 1920 },
+        video: { staging_key: 'demo/example.mp4', sha256: 'c'.repeat(64), mime: 'video/mp4', w: 1080, h: 1920 },
+        audio: { staging_key: 'demo/legacy.mp3', sha256: 'b'.repeat(64), mime: 'audio/mpeg' },
+      },
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 10,
+      priceCents: 690,
+      priceKrw: 9900,
+    });
+    await replacePromptReferences(sql, promptId, [
+      { assetId, role: 'prop', mode: 'reference', usageNote: 'Hold silk ribbon' },
+    ]);
+
+    render480Id = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, cost_usd, is_internal_test, template_version, director_spec
+       )
+       values ($1, $2, $3, 'qc-inspect-demo', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'succeeded', 'r1/input.jpg', 'image/jpeg', 'r1/result.mp4', 'video/mp4', 1024, 'share-tok-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), 0.45, true, 1,
+               '{"userMessage":"검은색 드레스로 변경해줘","audioMode":"ambient","own":["makeup"]}'::jsonb)`,
+      [render480Id, ADMIN_VIEWER.userId, promptId],
+    );
+
+    await sql.query(
+      `insert into render_slot_inputs (
+         render_id, slot, user_id, template_id, storage_key, mime, expires_at
+       )
+       values ($1, 'look_ref', $2, $3, 'r1/slot-look_ref.jpg', 'image/jpeg', now() + interval '7 days')`,
+      [render480Id, ADMIN_VIEWER.userId, promptId],
+    );
+
+    await upsertTemplateQcReview(sql, {
+      renderId: render480Id,
+      verdict: 'fail',
+      note: 'Ribbon color shifts mid-clip',
+      reviewerId: ADMIN_VIEWER.userId,
+    });
+    await sql.query(
+      `update prompt_items set prompt_text = $2 where id = $1`,
+      [promptId, `V2 refined prompt with @Image2.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`],
+    );
+    await recordPromptVersionOnEdit(sql, {
+      promptId,
+      before: {
+        versionNumber: 1,
+        title: 'QC Inspect Demo',
+        titleKo: '검수 상세 데모',
+        promptText: `V1 initial prompt with @Image2.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+        medium: 'video',
+        engine: 'seedance-2.5',
+        runtimeSeconds: 10,
+        aspectDefault: '9:16',
+        recipe: null,
+        fixedReferences: [],
+        postProcessSpec: null,
+      },
+      after: {
+        versionNumber: 1,
+        title: 'QC Inspect Demo',
+        titleKo: '검수 상세 데모',
+        promptText: `V2 refined prompt with @Image2.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+        medium: 'video',
+        engine: 'seedance-2.5',
+        runtimeSeconds: 10,
+        aspectDefault: '9:16',
+        recipe: null,
+        fixedReferences: [],
+        postProcessSpec: null,
+      },
+      actorId: ADMIN_VIEWER.userId,
+      changeNote: 'Fixed silk ribbon color prompt',
+    });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await harness.close();
+  });
+
+  it('renders /admin/prompts/qc with 480p test runs, media gateways, inline verdict form, and v(N+1) revise link', async () => {
+    const jsx = await TemplateQcBoardPage({ searchParams: Promise.resolve({}) });
+    const { prelude } = await prerender(jsx);
+    const html = await new Response(prelude).text();
+
+    expect(html).toContain('data-prompt-qc-board');
+    expect(html).toContain('data-qc-test-runner');
+    expect(html).toContain('data-qc-template="qc-inspect-demo"');
+    expect(html).toContain(`data-qc-run="${render480Id}"`);
+    expect(html).toContain('480p 드래프트');
+    expect(html).toContain('admin@yagiworkshop.xyz');
+    expect(html).toContain(`/api/admin/renders/${render480Id}/media?kind=input`);
+    expect(html).toContain(`/api/admin/renders/${render480Id}/media?kind=slot&amp;slot=look_ref`);
+    expect(html).toContain(`/api/admin/renders/${render480Id}/media?kind=result`);
+    expect(html).toContain('data-qc-inputs');
+    expect(html).toContain('data-qc-input-slots');
+    expect(html).toContain('data-qc-director-spec');
+    expect(html).toContain('검은색 드레스로 변경해줘');
+    expect(html).toContain('내 메이크업 유지');
+    expect(html).toContain('data-qc-compare');
+    expect(html).toContain('data-qc-compare-original');
+    expect(html).toContain('data-qc-compare-result');
+    expect(html).toContain('/api/admin/media/');
+    expect(html).toContain('value="prompt.qcReview"');
+    expect(html).toContain('data-qc-inspect="qc-inspect-demo"');
+    expect(html).toContain('admin-btn-primary');
+    expect(html).not.toContain('#FF58AE');
+  });
+
+  it('renders /admin/prompts/[id]/inspect with full prompt, fixed references, legacy audio warning, and version switching', async () => {
+    const currentJsx = await InspectPromptPage({
+      params: Promise.resolve({ id: promptId }),
+      searchParams: Promise.resolve({}),
+    });
+    const currentHtml = await new Response((await prerender(currentJsx)).prelude).text();
+
+    expect(currentHtml).toContain('data-prompt-inspect="qc-inspect-demo"');
+    expect(currentHtml).toContain('data-inspect-version="2"');
+    expect(currentHtml).toContain('V2 refined prompt with @Image2.');
+    expect(currentHtml).toContain(`data-inspect-ref="${assetId}"`);
+    expect(currentHtml).toContain(`/api/admin/reference-assets/${assetId}/media`);
+    expect(currentHtml).toContain('표시 전용 레거시 오디오');
+    expect(currentHtml).toContain('data-inspect-ver-link="1"');
+
+    const v1Jsx = await InspectPromptPage({
+      params: Promise.resolve({ id: promptId }),
+      searchParams: Promise.resolve({ v: '1' }),
+    });
+    const v1Html = await new Response((await prerender(v1Jsx)).prelude).text();
+    expect(v1Html).toContain('data-inspect-version="1"');
+    expect(v1Html).toContain('V1 initial prompt with @Image2.');
+    expect(v1Html).toContain('Ribbon color shifts mid-clip');
+  });
+});

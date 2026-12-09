@@ -20,6 +20,11 @@ import {
   updatePrompt,
 } from '@/lib/prompts/repo';
 import { promptLengthRefusal } from '@/lib/prompts/prompt-length';
+import {
+  buildGenerationSnapshot,
+  promptVersionSnapshotInput,
+  recordPromptVersionOnEdit,
+} from '@/lib/prompts/qc-versions';
 import { checkLockBlock, lockBlockRefusalDetail } from '@/lib/template-director/locks';
 import { checkStylingBlock, stylingBlockRefusalDetail } from '@/lib/template-director/styling';
 import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
@@ -901,13 +906,18 @@ async function callAdminMcpTool(
       const nextTextVisibility = patch.textVisibility ?? existing.textVisibility;
 
       const existingRecipe = await loadTemplateRecipe(ctx.sql, existing.id);
+      const refsReady = await studioReferencesSchemaReady(ctx.sql);
+      const existingFixedRefs = refsReady ? await listPromptReferences(ctx.sql, existing.id) : [];
+      const beforeSnapshot = promptVersionSnapshotInput({
+        row: existing,
+        recipe: existingRecipe,
+        fixedReferences: existingFixedRefs,
+      });
       const refVideoSeconds = existingRecipe
         ? 0
         : loadedRefItems !== null
           ? totalReferenceVideoSeconds(loadedRefItems)
-          : (await studioReferencesSchemaReady(ctx.sql))
-            ? totalReferenceVideoSeconds(await listPromptReferences(ctx.sql, existing.id))
-            : 0;
+          : totalReferenceVideoSeconds(existingFixedRefs);
 
       let pricePatch: {
         priceKrw?: number;
@@ -1000,6 +1010,29 @@ async function callAdminMcpTool(
         await savePromptPostProcessSpec(ctx.sql, existing.id, postSpecToSave);
       }
 
+      const nextTitle = patch.title ?? existing.title;
+      const nextTitleKo = patch.titleKo ?? existing.titleKo;
+      const afterFixedRefs = assetsToBind !== null && refsReady ? await listPromptReferences(ctx.sql, existing.id) : existingFixedRefs;
+      const afterSnapshot = buildGenerationSnapshot({
+        versionNumber: beforeSnapshot.versionNumber,
+        title: nextTitle,
+        titleKo: nextTitleKo,
+        promptText,
+        medium,
+        engine,
+        runtimeSeconds,
+        aspectDefault,
+        recipe: existingRecipe,
+        fixedReferences: afterFixedRefs,
+        postProcessSpec: postSpecToSave !== undefined ? postSpecToSave : (existing.postProcessSpec ?? null),
+      });
+      const versionResult = await recordPromptVersionOnEdit(ctx.sql, {
+        promptId: existing.id,
+        before: beforeSnapshot,
+        after: afterSnapshot,
+        actorId: ctx.adminUserId,
+      });
+
       await writeAdminMcpAudit(ctx.sql, {
         actorId: ctx.adminUserId,
         entityId: existing.id,
@@ -1007,6 +1040,7 @@ async function callAdminMcpTool(
         details: {
           slug: existing.slug,
           status: existing.status,
+          versionNumber: versionResult.versionNumber,
           ...(nextAuthorId !== undefined ? { authorId: nextAuthorId, authorHandle: nextAuthorHandle } : {}),
           textVisibility: nextTextVisibility,
         },
@@ -1017,6 +1051,7 @@ async function callAdminMcpTool(
         id: existing.id,
         slug: existing.slug,
         status: existing.status,
+        versionNumber: versionResult.versionNumber,
         authorId: nextAuthorId !== undefined ? nextAuthorId : existing.authorId,
         authorHandle: nextAuthorHandle,
         textVisibility: nextTextVisibility,

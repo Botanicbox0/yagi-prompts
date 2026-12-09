@@ -1,0 +1,1148 @@
+import { createHash } from 'node:crypto';
+import {
+  resolveAdminTemplatePreview,
+  type AdminRenderSlotSummary,
+} from '@/lib/admin/render-media';
+import type { SqlRunner } from '@/lib/db/sql-runner';
+import type { Dictionary } from '@/lib/i18n/dictionaries';
+import type { Locale } from '@/lib/i18n/config';
+import { aspectsForMedium, defaultAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
+import type { PostProcessSpec } from '@/lib/renders/post-process-contract';
+import {
+  ALL_RENDER_SLOTS,
+  makeInputsFrom,
+  type RenderSlot,
+} from '@/lib/renders/cast-inputs';
+import type { PromptFixedReference } from '@/lib/renders/studio-reference-contract';
+import type { RenderStatus } from '@/lib/renders/repo';
+import { parseRecipe } from '@/lib/recipes/schema';
+import { recipeSchemaReady } from '@/lib/recipes/repo';
+import { recipeSubscriptionResolutions } from '@/lib/recipes/resolution';
+import { parseTemplateLocks, publicLocks, type PublicTemplateLocks } from '@/lib/template-director/locks';
+import { templateCardStyling } from '@/lib/template-director/compile-prompts';
+import {
+  partRows,
+  templatePartsView,
+  visibleTemplateParts,
+  type TemplatePartRow,
+} from '@/lib/template-director/parts-view';
+import {
+  parseDirectorSpecInput,
+  type PersonalDirectorSpec,
+  type PersonalOwnStylePart,
+} from '@/lib/template-director/schema';
+import type { PublicTemplateStyling } from '@/lib/template-director/styling';
+import { videoModelForEngine, videoResolutions } from '@/lib/video/models';
+import { parseVideoKeyframes, splitKeyframes } from './keyframes';
+import { templateEditRoom, templateEditsClosed } from './prompt-length';
+import type { PromptRow } from './repo';
+import type { QcTestableTemplate } from './qc-types';
+import { toTemplateCast, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
+
+export type { QcTestableTemplate };
+
+/**
+ * Automated template versioning (`prompt_item_versions`) and internal staff `@yagiworkshop.xyz` QC
+ * review tracking (`template_qc_reviews`, migrations `0234`/`0235`).
+ */
+
+export const QC_VERDICTS = ['pass', 'fail', 'hold'] as const;
+export type QcVerdict = (typeof QC_VERDICTS)[number];
+
+export const QC_BOARD_VERDICT_FILTERS = ['all', 'unreviewed', 'pass', 'fail', 'hold'] as const;
+export type QcBoardVerdictFilter = (typeof QC_BOARD_VERDICT_FILTERS)[number];
+
+export const QC_BOARD_RESOLUTION_FILTERS = ['all', '480p', '720p', '1080p', 'image'] as const;
+export type QcBoardResolutionFilter = (typeof QC_BOARD_RESOLUTION_FILTERS)[number];
+
+export interface QcBoardFilter {
+  verdict: QcBoardVerdictFilter;
+  resolution: QcBoardResolutionFilter;
+  query: string;
+}
+
+export interface FixedReferenceSnapshot {
+  assetId: string;
+  position: number;
+  slotKey: string;
+  mode: string;
+  usageNote: string;
+  kind: string;
+  role: string;
+  label: string;
+  mime: string;
+  durationSeconds: number | null;
+}
+
+export interface GenerationSpecSnapshot {
+  versionNumber: number;
+  title: string;
+  titleKo: string | null;
+  promptText: string;
+  medium: TemplateMedium;
+  engine: string | null;
+  runtimeSeconds: number | null;
+  aspectDefault: string | null;
+  recipe: unknown | null;
+  fixedReferences: FixedReferenceSnapshot[];
+  postProcessSpec: PostProcessSpec | null;
+}
+
+export interface PromptVersionRow {
+  id: string;
+  promptId: string;
+  versionNumber: number;
+  title: string;
+  titleKo: string | null;
+  promptText: string;
+  medium: TemplateMedium;
+  engine: string | null;
+  runtimeSeconds: number | null;
+  aspectDefault: string | null;
+  recipe: unknown | null;
+  fixedReferences: FixedReferenceSnapshot[];
+  postProcessSpec: PostProcessSpec | null;
+  specHash: string;
+  changeNote: string | null;
+  createdBy: string | null;
+  createdByEmail: string | null;
+  createdAt: string;
+}
+
+export interface TemplateQcRun {
+  renderId: string;
+  promptId: string;
+  templateSlug: string;
+  templateVersion: number;
+  medium: TemplateMedium;
+  engine: string;
+  aspect: string;
+  resolution: string | null;
+  status: RenderStatus;
+  costUsd: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  testerId: string;
+  testerEmail: string | null;
+  hasInput: boolean;
+  hasResult: boolean;
+  hasPoster: boolean;
+  resultMime: string | null;
+  directorSpec: PersonalDirectorSpec | null;
+  slots: AdminRenderSlotSummary[];
+  createdAt: string;
+  finishedAt: string | null;
+  verdict: QcVerdict | null;
+  note: string;
+  reviewerId: string | null;
+  reviewerEmail: string | null;
+  reviewedAt: string | null;
+}
+
+export interface TemplateQcGroup {
+  promptId: string;
+  slug: string;
+  title: string;
+  titleKo: string | null;
+  medium: TemplateMedium;
+  engine: string | null;
+  status: PromptStatus;
+  currentVersion: number;
+  templateVideoUrl: string | null;
+  templatePosterUrl: string | null;
+  latestVerdict: QcVerdict | null;
+  latestRunAt: string;
+  hasFailInCurrentVersion: boolean;
+  runs: TemplateQcRun[];
+}
+
+export interface TemplateQcBoard {
+  groups: TemplateQcGroup[];
+  counts: {
+    all: number;
+    unreviewed: number;
+    pass: number;
+    fail: number;
+    hold: number;
+  };
+  totalRuns: number;
+  totalTemplates: number;
+}
+
+export interface TemplateQcSummary {
+  testCount: number;
+  currentVersionTests: number;
+  latestVerdict: QcVerdict | null;
+  latestResolution: string | null;
+  latestVersion: number | null;
+  latestStatus: RenderStatus | null;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function iso(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  const parsed = new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+}
+
+function num(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = typeof value === 'number' ? value : Number.parseFloat(String(value));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseJsonValue<T>(value: unknown): T | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return null;
+    }
+  }
+  return value as T;
+}
+
+function stableNormalize(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(stableNormalize);
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    const val = (value as Record<string, unknown>)[key];
+    if (val !== undefined) out[key] = stableNormalize(val);
+  }
+  return out;
+}
+
+function stableStringify(value: unknown): string {
+  return JSON.stringify(stableNormalize(value));
+}
+
+export function toFixedReferenceSnapshots(
+  refs: readonly PromptFixedReference[] | readonly FixedReferenceSnapshot[],
+): FixedReferenceSnapshot[] {
+  return [...refs]
+    .sort((a, b) => a.position - b.position)
+    .map((item) => ({
+      assetId: item.assetId,
+      position: Number(item.position),
+      slotKey: item.slotKey ?? '',
+      mode: item.mode ?? 'reference',
+      usageNote: item.usageNote ?? '',
+      kind: item.kind,
+      role: item.role,
+      label: item.label,
+      mime: item.mime,
+      durationSeconds: item.durationSeconds ?? null,
+    }));
+}
+
+export function buildGenerationSnapshot(args: {
+  versionNumber?: number | null;
+  title: string;
+  titleKo: string | null;
+  promptText: string;
+  medium: TemplateMedium;
+  engine: string | null;
+  runtimeSeconds: number | null;
+  aspectDefault: string | null;
+  recipe: unknown | null;
+  fixedReferences: readonly PromptFixedReference[] | readonly FixedReferenceSnapshot[];
+  postProcessSpec: PostProcessSpec | null;
+}): GenerationSpecSnapshot {
+  return {
+    versionNumber: typeof args.versionNumber === 'number' && args.versionNumber >= 1 ? args.versionNumber : 1,
+    title: args.title,
+    titleKo: args.titleKo,
+    promptText: args.promptText,
+    medium: args.medium,
+    engine: args.engine ?? null,
+    runtimeSeconds: args.runtimeSeconds ?? null,
+    aspectDefault: args.aspectDefault ?? null,
+    recipe: args.recipe ?? null,
+    fixedReferences: toFixedReferenceSnapshots(args.fixedReferences),
+    postProcessSpec: args.postProcessSpec ?? null,
+  };
+}
+
+export function computeGenerationSpecHash(spec: GenerationSpecSnapshot): string {
+  const canonical = {
+    promptText: spec.promptText.trim(),
+    medium: spec.medium,
+    engine: spec.engine ?? null,
+    runtimeSeconds: spec.runtimeSeconds ?? null,
+    aspectDefault: spec.aspectDefault ?? null,
+    recipe: spec.recipe ?? null,
+    fixedReferences: spec.fixedReferences.map((r) => ({
+      assetId: r.assetId,
+      position: r.position,
+      slotKey: r.slotKey,
+      mode: r.mode,
+      usageNote: r.usageNote,
+    })),
+    postProcessSpec: spec.postProcessSpec ?? null,
+  };
+  return createHash('sha256').update(stableStringify(canonical)).digest('hex');
+}
+
+export function hasGenerationSpecChanged(before: GenerationSpecSnapshot, after: GenerationSpecSnapshot): boolean {
+  return computeGenerationSpecHash(before) !== computeGenerationSpecHash(after);
+}
+
+/** True once migration `0234` is present (`prompt_item_versions`, `template_qc_reviews`, and version columns). */
+export async function templateQcVersionsSchemaReady(sql: SqlRunner): Promise<boolean> {
+  const { rows } = await sql.query<{ ready: boolean }>(
+    `select (
+       to_regclass('public.prompt_item_versions') is not null
+       and to_regclass('public.template_qc_reviews') is not null
+       and exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public' and table_name = 'prompt_items' and column_name = 'version_number'
+       )
+       and exists (
+         select 1 from information_schema.columns
+          where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'template_version'
+       )
+     ) as ready`,
+  );
+  return rows[0]?.ready === true;
+}
+
+async function hasInternalTestCol(sql: SqlRunner): Promise<boolean> {
+  const { rows } = await sql.query<{ ready: boolean }>(
+    `select exists (
+       select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'is_internal_test'
+     ) as ready`,
+  );
+  return rows[0]?.ready === true;
+}
+
+/**
+ * Automatically snapshots the tested version (`before`) and increments `prompt_items.version_number`
+ * (`vN -> vN+1`) when a template is edited AFTER receiving an internal staff test or QC verdict,
+ * provided generation-relevant fields (prompt, recipe, engine, runtime, aspect, fixed refs, post-process) changed.
+ */
+export async function recordPromptVersionOnEdit(
+  sql: SqlRunner,
+  args: {
+    promptId: string;
+    before: GenerationSpecSnapshot;
+    after: GenerationSpecSnapshot;
+    actorId: string | null;
+    changeNote?: string | null;
+  },
+): Promise<{ bumped: boolean; previousVersion: number; versionNumber: number }> {
+  const baseVer = args.before.versionNumber;
+  if (!UUID_RE.test(args.promptId)) {
+    return { bumped: false, previousVersion: baseVer, versionNumber: baseVer };
+  }
+  if (!(await templateQcVersionsSchemaReady(sql))) {
+    return { bumped: false, previousVersion: baseVer, versionNumber: baseVer };
+  }
+  if (!hasGenerationSpecChanged(args.before, args.after)) {
+    return { bumped: false, previousVersion: baseVer, versionNumber: baseVer };
+  }
+
+  const hasTestCol = await hasInternalTestCol(sql);
+  const { rows: testedRows } = await sql.query<{ tested: boolean }>(
+    hasTestCol
+      ? `select (
+           exists (
+             select 1 from render_jobs
+              where template_id = $1
+                and coalesce(template_version, 1) = $2
+                and is_internal_test = true
+           )
+           or exists (
+             select 1 from template_qc_reviews
+              where prompt_id = $1
+                and version_number = $2
+           )
+         ) as tested`
+      : `select exists (
+           select 1 from template_qc_reviews
+            where prompt_id = $1
+              and version_number = $2
+         ) as tested`,
+    [args.promptId, baseVer],
+  );
+  if (testedRows[0]?.tested !== true) {
+    return { bumped: false, previousVersion: baseVer, versionNumber: baseVer };
+  }
+
+  return sql.transaction(async (tx) => {
+    const { rows: curRows } = await tx.query<{ version_number: number }>(
+      `select version_number from prompt_items where id = $1 for update`,
+      [args.promptId],
+    );
+    const currentVersion =
+      typeof curRows[0]?.version_number === 'number' && curRows[0].version_number >= 1
+        ? curRows[0].version_number
+        : baseVer;
+    const beforeHash = computeGenerationSpecHash(args.before);
+    const afterHash = computeGenerationSpecHash(args.after);
+
+    await tx.query(
+      `insert into prompt_item_versions (
+         prompt_id, version_number, title, title_ko, prompt_text,
+         medium, engine, runtime_seconds, aspect_default,
+         recipe, fixed_references, post_process_spec, spec_hash, change_note, created_by
+       )
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, $13, $14, $15)
+       on conflict (prompt_id, version_number) do nothing`,
+      [
+        args.promptId,
+        currentVersion,
+        args.before.title,
+        args.before.titleKo,
+        args.before.promptText,
+        args.before.medium,
+        args.before.engine,
+        args.before.runtimeSeconds,
+        args.before.aspectDefault,
+        args.before.recipe === null ? null : JSON.stringify(args.before.recipe),
+        JSON.stringify(args.before.fixedReferences),
+        args.before.postProcessSpec === null ? null : JSON.stringify(args.before.postProcessSpec),
+        beforeHash,
+        null,
+        null,
+      ],
+    );
+
+    const nextVersion = currentVersion + 1;
+    await tx.query(
+      `insert into prompt_item_versions (
+         prompt_id, version_number, title, title_ko, prompt_text,
+         medium, engine, runtime_seconds, aspect_default,
+         recipe, fixed_references, post_process_spec, spec_hash, change_note, created_by
+       )
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::jsonb, $13, $14, $15)
+       on conflict (prompt_id, version_number) do update set
+         title = excluded.title,
+         title_ko = excluded.title_ko,
+         prompt_text = excluded.prompt_text,
+         medium = excluded.medium,
+         engine = excluded.engine,
+         runtime_seconds = excluded.runtime_seconds,
+         aspect_default = excluded.aspect_default,
+         recipe = excluded.recipe,
+         fixed_references = excluded.fixed_references,
+         post_process_spec = excluded.post_process_spec,
+         spec_hash = excluded.spec_hash,
+         change_note = excluded.change_note,
+         created_by = excluded.created_by,
+         created_at = now()`,
+      [
+        args.promptId,
+        nextVersion,
+        args.after.title,
+        args.after.titleKo,
+        args.after.promptText,
+        args.after.medium,
+        args.after.engine,
+        args.after.runtimeSeconds,
+        args.after.aspectDefault,
+        args.after.recipe === null ? null : JSON.stringify(args.after.recipe),
+        JSON.stringify(args.after.fixedReferences),
+        args.after.postProcessSpec === null ? null : JSON.stringify(args.after.postProcessSpec),
+        afterHash,
+        args.changeNote?.trim() || null,
+        args.actorId,
+      ],
+    );
+
+    await tx.query(`update prompt_items set version_number = $2 where id = $1`, [args.promptId, nextVersion]);
+    return { bumped: true, previousVersion: currentVersion, versionNumber: nextVersion };
+  });
+}
+
+export async function upsertTemplateQcReview(
+  sql: SqlRunner,
+  args: { renderId: string; verdict: QcVerdict; note: string; reviewerId: string | null },
+): Promise<
+  | { ok: true; promptId: string; versionNumber: number; templateSlug: string }
+  | { ok: false; code: 'not_available_yet' | 'notFound' }
+> {
+  if (!UUID_RE.test(args.renderId)) return { ok: false, code: 'notFound' };
+  if (!(await templateQcVersionsSchemaReady(sql)) || !(await hasInternalTestCol(sql))) {
+    return { ok: false, code: 'not_available_yet' };
+  }
+  const { rows } = await sql.query<{
+    id: string;
+    template_id: string;
+    template_slug: string;
+    template_version: number;
+    is_internal_test: boolean;
+  }>(
+    `select id, template_id, template_slug, coalesce(template_version, 1) as template_version, is_internal_test
+       from render_jobs
+      where id = $1`,
+    [args.renderId],
+  );
+  const job = rows[0];
+  if (!job || !job.is_internal_test) return { ok: false, code: 'notFound' };
+
+  await sql.query(
+    `insert into template_qc_reviews (
+       render_id, prompt_id, version_number, verdict, note, reviewer_id, reviewed_at, updated_at
+     )
+     values ($1, $2, $3, $4, $5, $6, now(), now())
+     on conflict (render_id) do update set
+       verdict = excluded.verdict,
+       note = excluded.note,
+       reviewer_id = excluded.reviewer_id,
+       updated_at = now()`,
+    [args.renderId, job.template_id, job.template_version, args.verdict, args.note.trim().slice(0, 1000), args.reviewerId],
+  );
+
+  return {
+    ok: true,
+    promptId: job.template_id,
+    versionNumber: Number(job.template_version),
+    templateSlug: job.template_slug,
+  };
+}
+
+export async function loadTemplateVersions(sql: SqlRunner, promptId: string): Promise<PromptVersionRow[]> {
+  if (!UUID_RE.test(promptId)) return [];
+  if (!(await templateQcVersionsSchemaReady(sql))) return [];
+  const { rows } = await sql.query<{
+    id: string;
+    prompt_id: string;
+    version_number: number;
+    title: string;
+    title_ko: string | null;
+    prompt_text: string;
+    medium: TemplateMedium;
+    engine: string | null;
+    runtime_seconds: number | null;
+    aspect_default: string | null;
+    recipe: unknown | null;
+    fixed_references: unknown | null;
+    post_process_spec: unknown | null;
+    spec_hash: string;
+    change_note: string | null;
+    created_by: string | null;
+    created_by_email: string | null;
+    created_at: Date | string;
+  }>(
+    `select v.id, v.prompt_id, v.version_number, v.title, v.title_ko, v.prompt_text,
+            v.medium, v.engine, v.runtime_seconds, v.aspect_default,
+            v.recipe, v.fixed_references, v.post_process_spec, v.spec_hash,
+            v.change_note, v.created_by, p.email as created_by_email, v.created_at
+       from prompt_item_versions v
+       left join profiles p on p.id = v.created_by
+      where v.prompt_id = $1
+      order by v.version_number desc`,
+    [promptId],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    promptId: row.prompt_id,
+    versionNumber: Number(row.version_number),
+    title: row.title,
+    titleKo: row.title_ko,
+    promptText: row.prompt_text,
+    medium: row.medium,
+    engine: row.engine,
+    runtimeSeconds: row.runtime_seconds,
+    aspectDefault: row.aspect_default,
+    recipe: parseJsonValue(row.recipe),
+    fixedReferences: toFixedReferenceSnapshots(
+      parseJsonValue<FixedReferenceSnapshot[]>(row.fixed_references) ?? [],
+    ),
+    postProcessSpec: parseJsonValue<PostProcessSpec>(row.post_process_spec),
+    specHash: row.spec_hash,
+    changeNote: row.change_note,
+    createdBy: row.created_by,
+    createdByEmail: row.created_by_email,
+    createdAt: iso(row.created_at) ?? '',
+  }));
+}
+
+function oneParam(params: Record<string, string | string[] | undefined>, key: string): string {
+  const value = params[key];
+  return typeof value === 'string' ? value : Array.isArray(value) ? (value[0] ?? '') : '';
+}
+
+export function qcBoardFilter(params: Record<string, string | string[] | undefined>): QcBoardFilter {
+  const rawVerdict = oneParam(params, 'verdict').trim();
+  const verdict: QcBoardVerdictFilter = (QC_BOARD_VERDICT_FILTERS as readonly string[]).includes(rawVerdict)
+    ? (rawVerdict as QcBoardVerdictFilter)
+    : 'all';
+  const rawResolution = oneParam(params, 'resolution').trim();
+  const resolution: QcBoardResolutionFilter = (QC_BOARD_RESOLUTION_FILTERS as readonly string[]).includes(rawResolution)
+    ? (rawResolution as QcBoardResolutionFilter)
+    : 'all';
+  const query = oneParam(params, 'q').trim().slice(0, 120);
+  return { verdict, resolution, query };
+}
+
+export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>): string {
+  const next: QcBoardFilter = { ...filter, ...patch };
+  const qs = new URLSearchParams();
+  if (next.verdict !== 'all') qs.set('verdict', next.verdict);
+  if (next.resolution !== 'all') qs.set('resolution', next.resolution);
+  if (next.query) qs.set('q', next.query);
+  const str = qs.toString();
+  return str ? `/admin/prompts/qc?${str}` : '/admin/prompts/qc';
+}
+
+interface QcQueryRow {
+  render_id: string;
+  prompt_id: string;
+  template_slug: string;
+  prompt_title: string | null;
+  prompt_title_ko: string | null;
+  prompt_medium: TemplateMedium | null;
+  prompt_engine: string | null;
+  prompt_status: PromptStatus | null;
+  prompt_media: unknown;
+  prompt_current_version: number | null;
+  template_version: number;
+  medium: TemplateMedium;
+  engine: string;
+  aspect: string;
+  resolution: string | null;
+  status: RenderStatus;
+  cost_usd: number | string | null;
+  error_code: string | null;
+  error_message: string | null;
+  user_id: string;
+  tester_email: string | null;
+  has_input: boolean;
+  has_result: boolean;
+  has_poster: boolean;
+  result_mime: string | null;
+  director_spec: unknown;
+  created_at: Date | string;
+  finished_at: Date | string | null;
+  verdict: QcVerdict | null;
+  note: string | null;
+  reviewer_id: string | null;
+  reviewer_email: string | null;
+  reviewed_at: Date | string | null;
+}
+
+function isRenderSlotName(value: string): value is RenderSlot {
+  return (ALL_RENDER_SLOTS as readonly string[]).includes(value);
+}
+
+async function loadQcSlotsMap(
+  sql: SqlRunner,
+  renderIds: readonly string[],
+): Promise<Map<string, AdminRenderSlotSummary[]>> {
+  const map = new Map<string, AdminRenderSlotSummary[]>();
+  const validIds = renderIds.filter((id) => UUID_RE.test(id));
+  if (validIds.length === 0) return map;
+  const { rows: tableRows } = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.render_slot_inputs') is not null as ready`,
+  );
+  if (tableRows[0]?.ready !== true) return map;
+
+  const { rows } = await sql.query<{
+    render_id: string;
+    slot: string;
+    deleted_at: Date | string | null;
+  }>(
+    `select render_id, slot, deleted_at
+       from render_slot_inputs
+      where render_id = any($1::uuid[])
+      order by created_at asc`,
+    [validIds],
+  );
+  for (const row of rows) {
+    if (!isRenderSlotName(row.slot)) continue;
+    const list = map.get(row.render_id) ?? [];
+    list.push({
+      slot: row.slot,
+      available: row.deleted_at === null,
+      deletedAt: iso(row.deleted_at),
+    });
+    map.set(row.render_id, list);
+  }
+  return map;
+}
+
+function mapQcRunRow(
+  row: QcQueryRow,
+  slotsMap: ReadonlyMap<string, AdminRenderSlotSummary[]>,
+): TemplateQcRun {
+  return {
+    renderId: row.render_id,
+    promptId: row.prompt_id,
+    templateSlug: row.template_slug,
+    templateVersion: Number(row.template_version) || 1,
+    medium: row.medium,
+    engine: row.engine,
+    aspect: row.aspect,
+    resolution: row.resolution,
+    status: row.status,
+    costUsd: num(row.cost_usd),
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    testerId: row.user_id,
+    testerEmail: row.tester_email,
+    hasInput: Boolean(row.has_input),
+    hasResult: Boolean(row.has_result),
+    hasPoster: Boolean(row.has_poster),
+    resultMime: row.result_mime,
+    directorSpec: parseDirectorSpecInput(parseJsonValue(row.director_spec)),
+    slots: slotsMap.get(row.render_id) ?? [],
+    createdAt: iso(row.created_at) ?? '',
+    finishedAt: iso(row.finished_at),
+    verdict: row.verdict ?? null,
+    note: row.note ?? '',
+    reviewerId: row.reviewer_id ?? null,
+    reviewerEmail: row.reviewer_email ?? null,
+    reviewedAt: iso(row.reviewed_at),
+  };
+}
+
+export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: string): Promise<TemplateQcRun[]> {
+  if (!UUID_RE.test(promptId)) return [];
+  if (!(await hasInternalTestCol(sql))) return [];
+  const fullSchema = await templateQcVersionsSchemaReady(sql);
+  const { rows } = await sql.query<QcQueryRow>(
+    fullSchema
+      ? `select j.id as render_id, j.template_id as prompt_id, j.template_slug,
+                null::text as prompt_title, null::text as prompt_title_ko,
+                null::text as prompt_medium, null::text as prompt_engine,
+                null::text as prompt_status, null::jsonb as prompt_media,
+                null::int as prompt_current_version,
+                coalesce(j.template_version, 1) as template_version,
+                j.medium, j.engine, j.aspect, j.resolution, j.status,
+                j.cost_usd, j.error_code, j.error_message, j.user_id,
+                tester.email as tester_email,
+                (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
+                (j.result_key is not null) as has_result,
+                ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
+                j.result_mime,
+                to_jsonb(j.*)->'director_spec' as director_spec,
+                j.created_at, j.finished_at,
+                qc.verdict, qc.note, qc.reviewer_id, reviewer.email as reviewer_email, qc.reviewed_at
+           from render_jobs j
+           left join profiles tester on tester.id = j.user_id
+           left join template_qc_reviews qc on qc.render_id = j.id
+           left join profiles reviewer on reviewer.id = qc.reviewer_id
+          where j.template_id = $1
+            and j.is_internal_test = true
+          order by j.created_at desc
+          limit 100`
+      : `select j.id as render_id, j.template_id as prompt_id, j.template_slug,
+                null::text as prompt_title, null::text as prompt_title_ko,
+                null::text as prompt_medium, null::text as prompt_engine,
+                null::text as prompt_status, null::jsonb as prompt_media,
+                null::int as prompt_current_version,
+                1 as template_version,
+                j.medium, j.engine, j.aspect, j.resolution, j.status,
+                j.cost_usd, j.error_code, j.error_message, j.user_id,
+                tester.email as tester_email,
+                (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
+                (j.result_key is not null) as has_result,
+                ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
+                j.result_mime,
+                to_jsonb(j.*)->'director_spec' as director_spec,
+                j.created_at, j.finished_at,
+                null::text as verdict, null::text as note, null::uuid as reviewer_id,
+                null::text as reviewer_email, null::timestamptz as reviewed_at
+           from render_jobs j
+           left join profiles tester on tester.id = j.user_id
+          where j.template_id = $1
+            and j.is_internal_test = true
+          order by j.created_at desc
+          limit 100`,
+    [promptId],
+  );
+  const slotsMap = await loadQcSlotsMap(
+    sql,
+    rows.map((r) => r.render_id),
+  );
+  return rows.map((row) => mapQcRunRow(row, slotsMap));
+}
+
+function matchesResolutionFilter(run: TemplateQcRun, resolution: QcBoardResolutionFilter): boolean {
+  if (resolution === 'all') return true;
+  if (resolution === 'image') return run.medium === 'image';
+  return run.medium === 'video' && (run.resolution ?? '720p') === resolution;
+}
+
+export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter): Promise<TemplateQcBoard> {
+  const empty: TemplateQcBoard = {
+    groups: [],
+    counts: { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 },
+    totalRuns: 0,
+    totalTemplates: 0,
+  };
+  if (!(await hasInternalTestCol(sql))) return empty;
+  const fullSchema = await templateQcVersionsSchemaReady(sql);
+  const { rows } = await sql.query<QcQueryRow>(
+    fullSchema
+      ? `select j.id as render_id, j.template_id as prompt_id,
+                coalesce(pi.slug, j.template_slug) as template_slug,
+                pi.title as prompt_title, pi.title_ko as prompt_title_ko,
+                pi.medium as prompt_medium, pi.engine as prompt_engine,
+                pi.status as prompt_status,
+                pi.media as prompt_media,
+                coalesce(pi.version_number, 1) as prompt_current_version,
+                coalesce(j.template_version, 1) as template_version,
+                j.medium, j.engine, j.aspect, j.resolution, j.status,
+                j.cost_usd, j.error_code, j.error_message, j.user_id,
+                tester.email as tester_email,
+                (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
+                (j.result_key is not null) as has_result,
+                ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
+                j.result_mime,
+                to_jsonb(j.*)->'director_spec' as director_spec,
+                j.created_at, j.finished_at,
+                qc.verdict, qc.note, qc.reviewer_id, reviewer.email as reviewer_email, qc.reviewed_at
+           from render_jobs j
+           left join prompt_items pi on pi.id = j.template_id
+           left join profiles tester on tester.id = j.user_id
+           left join template_qc_reviews qc on qc.render_id = j.id
+           left join profiles reviewer on reviewer.id = qc.reviewer_id
+          where j.is_internal_test = true
+            and (to_jsonb(pi.*)->>'deleted_at') is null
+          order by j.created_at desc
+          limit 400`
+      : `select j.id as render_id, j.template_id as prompt_id,
+                coalesce(pi.slug, j.template_slug) as template_slug,
+                pi.title as prompt_title, pi.title_ko as prompt_title_ko,
+                pi.medium as prompt_medium, pi.engine as prompt_engine,
+                pi.status as prompt_status,
+                pi.media as prompt_media,
+                1 as prompt_current_version,
+                1 as template_version,
+                j.medium, j.engine, j.aspect, j.resolution, j.status,
+                j.cost_usd, j.error_code, j.error_message, j.user_id,
+                tester.email as tester_email,
+                (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
+                (j.result_key is not null) as has_result,
+                ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
+                j.result_mime,
+                to_jsonb(j.*)->'director_spec' as director_spec,
+                j.created_at, j.finished_at,
+                null::text as verdict, null::text as note, null::uuid as reviewer_id,
+                null::text as reviewer_email, null::timestamptz as reviewed_at
+           from render_jobs j
+           left join prompt_items pi on pi.id = j.template_id
+           left join profiles tester on tester.id = j.user_id
+          where j.is_internal_test = true
+            and (to_jsonb(pi.*)->>'deleted_at') is null
+          order by j.created_at desc
+          limit 400`,
+  );
+
+  const emptySlots = new Map<string, AdminRenderSlotSummary[]>();
+  const q = filter.query.trim().toLowerCase();
+  const baseMatched = rows.filter((row) => {
+    const run = mapQcRunRow(row, emptySlots);
+    if (!matchesResolutionFilter(run, filter.resolution)) return false;
+    if (!q) return true;
+    const hay = [
+      row.template_slug,
+      row.prompt_title ?? '',
+      row.prompt_title_ko ?? '',
+      row.tester_email ?? '',
+      row.render_id,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  const counts = { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 };
+  for (const row of baseMatched) {
+    counts.all += 1;
+    if (!row.verdict) counts.unreviewed += 1;
+    else if (row.verdict === 'pass') counts.pass += 1;
+    else if (row.verdict === 'fail') counts.fail += 1;
+    else if (row.verdict === 'hold') counts.hold += 1;
+  }
+
+  const verdictMatched = baseMatched.filter((row) => {
+    if (filter.verdict === 'all') return true;
+    if (filter.verdict === 'unreviewed') return !row.verdict;
+    return row.verdict === filter.verdict;
+  });
+
+  const slotsMap = await loadQcSlotsMap(
+    sql,
+    verdictMatched.map((r) => r.render_id),
+  );
+
+  const byPrompt = new Map<string, TemplateQcGroup>();
+  let totalRuns = 0;
+  for (const row of verdictMatched) {
+    const run = mapQcRunRow(row, slotsMap);
+    totalRuns += 1;
+    let group = byPrompt.get(row.prompt_id);
+    if (!group) {
+      const preview = resolveAdminTemplatePreview(row.prompt_id, row.prompt_media);
+      group = {
+        promptId: row.prompt_id,
+        slug: row.template_slug,
+        title: row.prompt_title ?? row.template_slug,
+        titleKo: row.prompt_title_ko,
+        medium: row.prompt_medium ?? run.medium,
+        engine: row.prompt_engine ?? run.engine,
+        status: row.prompt_status ?? 'pending',
+        currentVersion: Number(row.prompt_current_version) || 1,
+        templateVideoUrl: preview.videoUrl,
+        templatePosterUrl: preview.posterUrl,
+        latestVerdict: run.verdict,
+        latestRunAt: run.createdAt,
+        hasFailInCurrentVersion: false,
+        runs: [],
+      };
+      byPrompt.set(row.prompt_id, group);
+    }
+    if (run.verdict && !group.latestVerdict) {
+      group.latestVerdict = run.verdict;
+    }
+    if (run.verdict === 'fail' && run.templateVersion === group.currentVersion) {
+      group.hasFailInCurrentVersion = true;
+    }
+    group.runs.push(run);
+  }
+
+  const groups = [...byPrompt.values()].sort((a, b) => b.latestRunAt.localeCompare(a.latestRunAt));
+  return {
+    groups,
+    counts,
+    totalRuns,
+    totalTemplates: groups.length,
+  };
+}
+
+interface QcTestableTemplateRow {
+  id: string;
+  slug: string;
+  title: string;
+  title_ko: string | null;
+  status: PromptStatus;
+  medium: TemplateMedium;
+  engine: string | null;
+  runtime_seconds: number | null;
+  aspect_default: string | null;
+  media: unknown;
+  prompt_text: string;
+  cast_kind: string | null;
+  version_number: number | null;
+  recipe: unknown;
+  keyframes: unknown;
+}
+
+/**
+ * Loads personal templates (`pending` + `published`) ready for staff QC testing, projected with
+ * consumer-identical aspect, resolution (480p Draft first when supported), cast, lock, styling, and
+ * edit-headroom controls.
+ */
+export async function loadQcTestableTemplates(
+  sql: SqlRunner,
+  locale: Locale,
+  dict: Dictionary,
+): Promise<QcTestableTemplate[]> {
+  const hasRecipes = await recipeSchemaReady(sql);
+  const { rows } = await sql.query<QcTestableTemplateRow>(
+    `select id, slug, title, title_ko, status, medium, engine, runtime_seconds, aspect_default, media, prompt_text,
+            coalesce(to_jsonb(prompt_items.*)->>'cast_kind', 'solo') as cast_kind,
+            coalesce((to_jsonb(prompt_items.*)->>'version_number')::int, 1) as version_number,
+            to_jsonb(prompt_items.*)->'recipe' as recipe,
+            to_jsonb(prompt_items.*)->'keyframes' as keyframes
+       from prompt_items
+      where audience <> 'brand'
+        and status in ('pending', 'published')
+        and (to_jsonb(prompt_items.*)->>'deleted_at') is null
+      order by (status = 'pending') desc, featured desc, published_at desc nulls last, created_at desc, slug asc
+      limit 200`,
+  );
+
+  const items: QcTestableTemplate[] = [];
+  for (const row of rows) {
+    const cast = toTemplateCast(row.cast_kind);
+    const parsedRecipe =
+      hasRecipes && row.recipe !== null && row.recipe !== undefined
+        ? parseRecipe(row.recipe, { studio: true })
+        : null;
+    const recipe = parsedRecipe?.ok ? parsedRecipe.recipe : null;
+    const makeInputs = makeInputsFrom({ cast }, recipe);
+    if (makeInputs === null) continue;
+
+    const resolvedEngine = resolveEngine(row.engine, row.medium);
+    let resolutions: Array<{ id: string; label: string }> = [];
+    if (row.medium === 'video') {
+      const supported = recipe
+        ? recipeSubscriptionResolutions(recipe)
+        : videoResolutions(
+            videoModelForEngine(
+              isVideoEngine(resolvedEngine) ? resolvedEngine : null,
+              row.runtime_seconds ?? 5,
+            ).model,
+          );
+      const candidates: string[] = [];
+      if (supported.includes('480p')) candidates.push('480p');
+      if (supported.includes('720p')) candidates.push('720p');
+      if (supported.includes('1080p')) candidates.push('1080p');
+      if (candidates.length === 0) candidates.push('720p');
+      resolutions = candidates.map((res) => ({
+        id: res,
+        label:
+          res === '480p' || res === '720p' || res === '1080p'
+            ? dict.adminConsole.promptsQc.resolutions[res]
+            : res,
+      }));
+    }
+
+    const parsedLocks = parseTemplateLocks(row.prompt_text);
+    const locks = parsedLocks.any ? publicLocks(parsedLocks) : null;
+    const styling = templateCardStyling({
+      promptText: row.prompt_text,
+      recipe: hasRecipes ? row.recipe : null,
+      recipeReady: hasRecipes && row.recipe !== null,
+      cast,
+    });
+    const storedKf = parseVideoKeyframes(parseJsonValue(row.keyframes) ?? null);
+    const { marks } = splitKeyframes(storedKf ?? []);
+    const declares = locks !== null || styling !== null;
+    const partsView = declares
+      ? visibleTemplateParts(
+          templatePartsView({
+            locks,
+            styling,
+            marks: row.medium === 'video' ? marks : [],
+            copy: dict.editSheet,
+            locale,
+          }),
+        )
+      : [];
+    const partsAllLocked = locks?.all === true;
+    const rowsForCard = declares && (partsView.length > 0 || partsAllLocked) ? partRows(partsView) : [];
+
+    const lengthInput =
+      row.medium === 'video'
+        ? {
+            promptText: row.prompt_text,
+            recipe: hasRecipes ? row.recipe : null,
+            recipeReady: hasRecipes && row.recipe !== null,
+            medium: row.medium,
+            engine: row.engine,
+            runtimeSeconds: row.runtime_seconds,
+            cast,
+          }
+        : null;
+    const editsClosed = lengthInput ? templateEditsClosed(lengthInput) : false;
+    const editRoom = lengthInput ? templateEditRoom(lengthInput) : null;
+    const preview = resolveAdminTemplatePreview(row.id, row.media);
+
+    items.push({
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      titleKo: row.title_ko,
+      status: row.status,
+      medium: row.medium,
+      engine: row.engine,
+      currentVersion: Number(row.version_number) || 1,
+      runtimeSeconds: row.runtime_seconds,
+      cast,
+      defaultAspect: row.aspect_default ?? defaultAspect(row.medium),
+      aspects: aspectsForMedium(row.medium).map((id) => ({
+        id,
+        label: dict.templates.aspects[id as keyof typeof dict.templates.aspects] ?? id,
+      })),
+      resolutions,
+      castInputs: {
+        selfie: makeInputs.selfie,
+        pet: makeInputs.pet,
+        partner: makeInputs.partner,
+      },
+      locks,
+      styling,
+      partRows: rowsForCard,
+      partsAllLocked,
+      editsClosed,
+      editRoom,
+      templateVideoUrl: preview.videoUrl,
+      templatePosterUrl: preview.posterUrl,
+    });
+  }
+  return items;
+}
+
+export async function loadTemplateQcSummaryMap(sql: SqlRunner): Promise<Map<string, TemplateQcSummary>> {
+  const map = new Map<string, TemplateQcSummary>();
+  if (!(await hasInternalTestCol(sql))) return map;
+  const fullSchema = await templateQcVersionsSchemaReady(sql);
+  const { rows } = await sql.query<{
+    template_id: string;
+    template_version: number;
+    current_version: number | null;
+    resolution: string | null;
+    medium: TemplateMedium;
+    status: RenderStatus;
+    verdict: QcVerdict | null;
+  }>(
+    fullSchema
+      ? `select j.template_id,
+                coalesce(j.template_version, 1) as template_version,
+                coalesce(pi.version_number, 1) as current_version,
+                j.resolution, j.medium, j.status, qc.verdict
+           from render_jobs j
+           left join prompt_items pi on pi.id = j.template_id
+           left join template_qc_reviews qc on qc.render_id = j.id
+          where j.is_internal_test = true
+          order by j.created_at desc`
+      : `select j.template_id,
+                1 as template_version,
+                1 as current_version,
+                j.resolution, j.medium, j.status, null::text as verdict
+           from render_jobs j
+          where j.is_internal_test = true
+          order by j.created_at desc`,
+  );
+
+  for (const row of rows) {
+    const existing = map.get(row.template_id);
+    const currentVer = Number(row.current_version) || 1;
+    const isCur = Number(row.template_version) === currentVer;
+    if (!existing) {
+      map.set(row.template_id, {
+        testCount: 1,
+        currentVersionTests: isCur ? 1 : 0,
+        latestVerdict: row.verdict ?? null,
+        latestResolution: row.medium === 'image' ? 'image' : (row.resolution ?? '720p'),
+        latestVersion: Number(row.template_version) || 1,
+        latestStatus: row.status,
+      });
+    } else {
+      existing.testCount += 1;
+      if (isCur) existing.currentVersionTests += 1;
+      if (!existing.latestVerdict && row.verdict) existing.latestVerdict = row.verdict;
+    }
+  }
+  return map;
+}
+
+export function promptVersionSnapshotInput(args: {
+  row: PromptRow;
+  recipe: unknown | null;
+  fixedReferences: readonly PromptFixedReference[];
+}): GenerationSpecSnapshot {
+  return buildGenerationSnapshot({
+    versionNumber: args.row.versionNumber ?? 1,
+    title: args.row.title,
+    titleKo: args.row.titleKo,
+    promptText: args.row.promptText,
+    medium: args.row.medium,
+    engine: args.row.engine,
+    runtimeSeconds: args.row.runtimeSeconds,
+    aspectDefault: args.row.aspectDefault,
+    recipe: args.recipe,
+    fixedReferences: args.fixedReferences,
+    postProcessSpec: args.row.postProcessSpec ?? null,
+  });
+}

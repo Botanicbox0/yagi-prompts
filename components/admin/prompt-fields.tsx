@@ -37,6 +37,7 @@ import type { Dictionary } from '@/lib/i18n/dictionaries';
 import type { PromptRow } from '@/lib/prompts/repo';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
 import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
+import type { TemplateQcSummary } from '@/lib/prompts/qc-versions';
 import {
   AUDIO_MAX_BYTES,
   DEFAULT_PROMPT_MODEL,
@@ -702,6 +703,8 @@ export function PromptCard({
   href,
   locale,
   overLimit,
+  inspectHref,
+  qcSummary,
 }: {
   row: PromptRow;
   dict: Dict;
@@ -709,13 +712,17 @@ export function PromptCard({
   locale: string;
   /** Founder 2026-11-25: the limit a clip of this published template is over (lib/prompts/prompt-length.ts). */
   overLimit?: number;
+  inspectHref?: string;
+  qcSummary?: TemplateQcSummary;
 }) {
   const a = dict.admin;
+  const p = dict.adminConsole.prompts;
   const media = parsePromptMedia(row.media);
   const poster = media.poster ? adminMediaPath(promptAdminRef(row.id, 'poster')) : null;
   const cardTitle = row.titleKo || row.title;
   const displayKrw =
     row.priceKrw > 0 ? row.priceKrw : suggestedKrw(row.priceCents ?? 0);
+  const versionNum = row.versionNumber ?? 1;
   const marker =
     row.status === 'pending'
       ? { 'data-prompt-queue': row.slug || row.id }
@@ -761,6 +768,34 @@ export function PromptCard({
             {a.templateMedia[row.medium]}
             {row.engine ? ` · ${row.engine}` : ''}
           </span>
+          <span
+            data-card-version={String(versionNum)}
+            className="rounded-full border border-hairline px-2 py-0.5 font-mono text-[10.5px] opacity-75"
+          >
+            v{versionNum}
+          </span>
+          {qcSummary && qcSummary.testCount > 0 && (
+            <StatusPill
+              tone={
+                qcSummary.latestVerdict === 'pass'
+                  ? 'done'
+                  : qcSummary.latestVerdict === 'fail'
+                    ? 'fail'
+                    : qcSummary.latestVerdict === 'hold'
+                      ? 'hold'
+                      : 'progress'
+              }
+            >
+              {qcSummary.latestVerdict === 'pass'
+                ? p.qcBadgePass
+                : qcSummary.latestVerdict === 'fail'
+                  ? p.qcBadgeFail
+                  : qcSummary.latestVerdict === 'hold'
+                    ? p.qcBadgeHold
+                    : p.qcBadgePending}
+              {qcSummary.latestResolution ? ` · ${qcSummary.latestResolution}` : ''}
+            </StatusPill>
+          )}
           {row.featured && <span className="text-accent font-semibold">★</span>}
           {overLimit !== undefined && (
             <span data-prompt-over-limit-chip={overLimit} className="rounded-full border border-current px-2 py-0.5 text-accent">
@@ -789,18 +824,35 @@ export function PromptCard({
           )}
         </p>
 
-        {/* The two things an admin does from the wall without opening the editor (2026-09-03):
-            see it live, and star it. An OpForm, not a link — a form inside an <li> is fine, an
-            anchor inside an anchor is not. */}
-        {row.status === 'published' && (
-          <div className="flex items-center justify-between gap-2 border-t border-hairline pt-2 text-[11.5px] font-medium">
-            <PublicLink
-              href={promptHref(locale, row.slug)}
-              className="opacity-70 hover:opacity-100"
-              data-card-live={row.slug}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[11.5px] font-medium">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {inspectHref && (
+              <a
+                href={inspectHref}
+                data-card-inspect={row.slug}
+                className="opacity-75 hover:opacity-100"
+              >
+                {p.cardInspect}
+              </a>
+            )}
+            <a
+              href={href}
+              data-card-edit={row.slug}
+              className="opacity-75 hover:opacity-100"
             >
-              {a.viewLive} →
-            </PublicLink>
+              {p.cardEdit}
+            </a>
+            {row.status === 'published' && (
+              <PublicLink
+                href={promptHref(locale, row.slug)}
+                className="opacity-70 hover:opacity-100"
+                data-card-live={row.slug}
+              >
+                {a.viewLive} →
+              </PublicLink>
+            )}
+          </div>
+          {row.status === 'published' && (
             <OpForm op="prompt.feature" back="/admin/prompts">
               <input type="hidden" name="id" value={row.id} />
               <input
@@ -820,8 +872,8 @@ export function PromptCard({
                 {row.featured ? a.unfeature : a.feature}
               </button>
             </OpForm>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </li>
   );

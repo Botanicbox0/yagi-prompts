@@ -133,6 +133,16 @@ describe('workspace middleware boundary', () => {
     const patchCross = await middleware(request('admin.twings.app', '/api/admin/company-makers', { method: 'PATCH', headers: { origin: 'https://twings.app', 'sec-fetch-site': 'same-origin' } }));
     expect(patchCross.status).toBe(404);
     expect(adminRouteAllowed('/api/admin/staging-url', 'GET')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'GET')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'DELETE')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/director', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/director', 'GET')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/selfie', 'GET')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/selfie', 'POST')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/prompts/qc/run', 'POST')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/prompts/qc/director', 'POST')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/prompts/qc/selfie', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompt-copilot', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/mcp-tokens', 'GET')).toBe(true);
     expect(adminRouteAllowed('/api/admin/mcp-tokens', 'POST')).toBe(true);
