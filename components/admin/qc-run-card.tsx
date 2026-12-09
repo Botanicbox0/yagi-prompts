@@ -23,6 +23,8 @@ export interface QcRunCardProps {
   currentVersion: number;
   templateVideoUrl: string | null;
   templatePosterUrl: string | null;
+  templateGalleryUrls?: string[];
+  compactHeader?: boolean;
   locale: Locale;
   dict: Dictionary;
   backUrl?: string;
@@ -86,9 +88,8 @@ function directorSummaryLines(
 
 /**
  * Shared QC run card rendered across `/admin/prompts/qc`, `/admin/prompts/[id]`, and
- * `/admin/prompts/[id]/inspect` so staff always see input face photos, extra reference slots,
- * prompt variations, side-by-side comparison against the template original, live/stale/unlisted
- * version badge, and inline verdict controls in one place.
+ * `/admin/prompts/[id]/inspect` so staff review input face photos, extra reference slots,
+ * prompt variations, multi-shot lightbox / side-by-side comparison, and inline verdict controls.
  */
 export function QcRunCard({
   run,
@@ -97,6 +98,8 @@ export function QcRunCard({
   currentVersion,
   templateVideoUrl,
   templatePosterUrl,
+  templateGalleryUrls,
+  compactHeader = false,
   locale,
   dict,
   backUrl,
@@ -108,11 +111,13 @@ export function QcRunCard({
 
   const vState = qcVersionState(templateStatus, run.templateVersion, currentVersion);
   const versionText =
-    vState === 'live'
-      ? interpolate(qc.versionLiveLabel, { version: run.templateVersion })
-      : vState === 'stale'
-        ? interpolate(qc.versionStaleLabel, { version: run.templateVersion })
-        : interpolate(qc.versionUnlistedLabel, { version: run.templateVersion });
+    compactHeader && vState !== 'stale'
+      ? `v${run.templateVersion}`
+      : vState === 'live'
+        ? interpolate(qc.versionLiveLabel, { version: run.templateVersion })
+        : vState === 'stale'
+          ? interpolate(qc.versionStaleLabel, { version: run.templateVersion })
+          : interpolate(qc.versionUnlistedLabel, { version: run.templateVersion });
 
   const verdictLabel = run.verdict ? qc.verdicts[run.verdict] : qc.verdicts.unreviewed;
   const resBadge =
@@ -123,6 +128,28 @@ export function QcRunCard({
         : (run.resolution ?? qc.resolutions['720p']);
   const promptLines = directorSummaryLines(run, dict, qc);
 
+  const inputHref = run.hasInput ? adminRenderMediaHref(run.renderId, { kind: 'input' }) : null;
+  const primaryResultHref = run.hasResult
+    ? adminRenderMediaHref(run.renderId, { kind: 'result' })
+    : null;
+  const resultFrames =
+    run.hasResult && run.outputs.length > 0
+      ? run.outputs.map((out, idx) => ({
+          position: out.position,
+          stepId: out.stepId,
+          url:
+            idx === 0
+              ? adminRenderMediaHref(run.renderId, { kind: 'result' })
+              : adminRenderMediaHref(run.renderId, { kind: 'result', frame: out.position + 1 }),
+          downloadUrl: adminRenderMediaHref(run.renderId, {
+            kind: 'result',
+            frame: out.position + 1,
+            download: true,
+          }),
+          mime: out.mime,
+        }))
+      : undefined;
+
   return (
     <div
       id={`qc-run-${run.renderId}`}
@@ -132,92 +159,108 @@ export function QcRunCard({
       data-qc-version-state={vState}
       data-qc-resolution={run.medium === 'image' ? 'image' : (run.resolution ?? '720p')}
       data-qc-verdict={run.verdict ?? 'unreviewed'}
-      className="p-5"
+      className="bg-white p-4 md:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="admin-pill" data-tone={versionStateTone(vState)}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className="admin-pill"
+            data-tone={versionStateTone(vState)}
+            title={
+              vState === 'live'
+                ? interpolate(qc.versionLiveLabel, { version: run.templateVersion })
+                : vState === 'stale'
+                  ? interpolate(qc.versionStaleLabel, { version: run.templateVersion })
+                  : interpolate(qc.versionUnlistedLabel, { version: run.templateVersion })
+            }
+          >
             {versionText}
           </span>
           <span
             data-qc-resolution-badge
-            className="rounded-full bg-[var(--admin-wash)] px-2.5 py-0.5 font-mono text-[11.5px] font-medium"
+            className="inline-flex h-[22px] items-center rounded-full bg-[var(--admin-wash)] px-2.5 text-[11.5px] font-medium text-[var(--admin-body)]"
           >
             {resBadge}
           </span>
-          <StatusPill tone={renderTone(run.status)}>{a.renderStatuses[run.status]}</StatusPill>
+          {run.status !== 'succeeded' ? (
+            <StatusPill tone={renderTone(run.status)}>{a.renderStatuses[run.status]}</StatusPill>
+          ) : null}
           <StatusPill tone={verdictTone(run.verdict)}>{verdictLabel}</StatusPill>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] opacity-70">
-          <span>
-            {qc.testerLabel}: {run.testerEmail ?? shortId(run.testerId)}
-          </span>
-          <span>
-            {qc.costLabel}: {formatUsd(run.costUsd)}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[var(--admin-muted)] tabular-nums">
+          <span>{run.testerEmail ?? shortId(run.testerId)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{formatUsd(run.costUsd)}</span>
+          <span aria-hidden="true">·</span>
           <span>{formatAdminTime(run.createdAt, locale)}</span>
-          <a href={`/admin/renders/${run.renderId}`} className="underline underline-offset-2">
+          <span aria-hidden="true">·</span>
+          <a
+            href={`/admin/renders/${run.renderId}`}
+            className="font-medium text-[var(--admin-ink)] underline underline-offset-2"
+          >
             {qc.openRender}
           </a>
         </div>
       </div>
 
       {run.errorCode ? (
-        <p className="mt-2 font-mono text-[12px] opacity-75">
+        <p className="mt-2.5 rounded-[8px] border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-3 py-2 font-mono text-[12px] text-[var(--admin-ink)]">
           {run.errorCode}
           {run.errorMessage ? `: ${run.errorMessage}` : ''}
         </p>
       ) : null}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
+      <div className="mt-3.5 grid gap-3.5 xl:grid-cols-[248px_minmax(0,1fr)]">
         <div
           data-qc-inputs
-          className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-[var(--admin-wash)] p-3"
+          className="flex flex-col gap-3 rounded-[12px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-3"
         >
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="text-[11px] font-medium opacity-75">{qc.inputTitle}</p>
-              {run.hasInput ? (
+              <p className="text-[11px] font-medium text-[var(--admin-muted)]">{qc.inputTitle}</p>
+              {inputHref ? (
                 <a
-                  href={adminRenderMediaHref(run.renderId, { kind: 'input' })}
+                  href={inputHref}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[11px] underline underline-offset-2 opacity-70"
+                  className="text-[11px] text-[var(--admin-muted)] underline underline-offset-2 hover:text-[var(--admin-ink)]"
                 >
                   {qc.openOriginal}
                 </a>
               ) : null}
             </div>
-            {run.hasInput ? (
+            {inputHref ? (
               <a
-                href={adminRenderMediaHref(run.renderId, { kind: 'input' })}
+                href={inputHref}
                 target="_blank"
                 rel="noreferrer"
                 className="block overflow-hidden rounded-[8px] bg-black"
               >
                 <img
-                  src={adminRenderMediaHref(run.renderId, { kind: 'input' })}
+                  src={inputHref}
                   alt={qc.inputTitle}
-                  className="max-h-48 w-full object-contain"
+                  className="max-h-44 w-full object-contain"
                 />
               </a>
             ) : (
-              <p className="py-5 text-center text-[12px] opacity-60">{qc.noInput}</p>
+              <p className="py-5 text-center text-[12px] text-[var(--admin-muted)]">{qc.noInput}</p>
             )}
           </div>
 
           {run.slots.length > 0 ? (
-            <div data-qc-input-slots className="border-t border-hairline pt-2.5">
-              <p className="mb-1.5 text-[11px] font-medium opacity-75">{qc.slotsHeading}</p>
+            <div data-qc-input-slots className="border-t border-[var(--admin-line)] pt-2.5">
+              <p className="mb-1.5 text-[11px] font-medium text-[var(--admin-muted)]">
+                {qc.slotsHeading}
+              </p>
               <div className="grid grid-cols-2 gap-2">
                 {run.slots.map((slotItem) => (
                   <div
                     key={slotItem.slot}
                     data-qc-slot={slotItem.slot}
-                    className="rounded-[8px] border border-hairline bg-white p-1.5"
+                    className="rounded-[8px] border border-[var(--admin-line)] bg-white p-1.5"
                   >
-                    <p className="truncate text-[10.5px] font-medium opacity-75">
+                    <p className="truncate text-[10.5px] font-medium text-[var(--admin-body)]">
                       {mp.slotLabels[slotItem.slot]}
                     </p>
                     {slotItem.available ? (
@@ -236,11 +279,13 @@ export function QcRunCard({
                             slot: slotItem.slot,
                           })}
                           alt={mp.slotLabels[slotItem.slot]}
-                          className="h-24 w-full object-cover"
+                          className="h-20 w-full object-cover"
                         />
                       </a>
                     ) : (
-                      <p className="py-3 text-center text-[10.5px] opacity-55">{qc.slotExpired}</p>
+                      <p className="py-3 text-center text-[10.5px] text-[var(--admin-muted)]">
+                        {qc.slotExpired}
+                      </p>
                     )}
                   </div>
                 ))}
@@ -248,21 +293,23 @@ export function QcRunCard({
             </div>
           ) : null}
 
-          <div data-qc-director-spec className="border-t border-hairline pt-2.5">
-            <p className="mb-1 text-[11px] font-medium opacity-75">{qc.promptEditsHeading}</p>
+          <div data-qc-director-spec className="border-t border-[var(--admin-line)] pt-2.5">
+            <p className="mb-1 text-[11px] font-medium text-[var(--admin-muted)]">
+              {qc.promptEditsHeading}
+            </p>
             {promptLines.length > 0 ? (
               <ul className="space-y-1 text-[11.5px] leading-snug">
                 {promptLines.map((line, index) => (
                   <li
                     key={`${index}-${line.slice(0, 24)}`}
-                    className="rounded-[6px] border border-hairline bg-white px-2 py-1 break-words"
+                    className="break-words rounded-[6px] border border-[var(--admin-line)] bg-white px-2 py-1 text-[var(--admin-ink)]"
                   >
                     {line}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-[11.5px] opacity-60">{qc.promptEditsDefault}</p>
+              <p className="text-[11.5px] text-[var(--admin-muted)]">{qc.promptEditsDefault}</p>
             )}
           </div>
         </div>
@@ -271,23 +318,39 @@ export function QcRunCard({
           templateTitle={templateTitle}
           templateVideoUrl={templateVideoUrl}
           templatePosterUrl={templatePosterUrl}
-          resultUrl={run.hasResult ? adminRenderMediaHref(run.renderId, { kind: 'result' }) : null}
+          templateGalleryUrls={templateGalleryUrls}
+          inputUrl={inputHref}
+          resultUrl={primaryResultHref}
           resultPosterUrl={
             run.hasPoster
               ? adminRenderMediaHref(run.renderId, { kind: 'result', poster: true })
               : null
           }
+          resultFrames={resultFrames}
           resultMime={run.resultMime}
           medium={run.medium}
           labels={{
             templateOriginalTitle: qc.templateOriginalTitle,
             outputTitle: qc.outputTitle,
+            inputTitle: qc.inputTitle,
             syncPlay: qc.syncPlay,
             syncPause: qc.syncPause,
             syncRestart: qc.syncRestart,
             noTemplatePreview: qc.noTemplatePreview,
+            noInput: qc.noInput,
             noOutput: qc.noOutput,
             openOriginal: qc.openOriginal,
+            openFullscreenSlides: qc.openFullscreenSlides,
+            openFullscreenCompare: qc.openFullscreenCompare,
+            framesCount: qc.framesCount,
+            previousSlide: qc.previousSlide,
+            nextSlide: qc.nextSlide,
+            closeLightbox: qc.closeLightbox,
+            lightboxModeCompare: qc.lightboxModeCompare,
+            lightboxModeSingle: qc.lightboxModeSingle,
+            lightboxDownload: qc.lightboxDownload,
+            lightboxShotLabel: qc.lightboxShotLabel,
+            lightboxKeyboardHint: qc.lightboxKeyboardHint,
           }}
         />
       </div>
@@ -296,15 +359,17 @@ export function QcRunCard({
         <OpForm
           op={op}
           back={backUrl}
-          className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-[12px] border border-hairline bg-white p-3.5"
+          className="mt-3.5 flex flex-wrap items-end justify-between gap-2.5 rounded-[12px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-3"
         >
           <input type="hidden" name="renderId" value={run.renderId} />
-          <label className="w-40 shrink-0">
-            <span className="block text-[11.5px] font-medium opacity-75">{qc.verdictLabel}</span>
+          <label className="w-36 shrink-0">
+            <span className="block text-[11px] font-medium text-[var(--admin-muted)]">
+              {qc.verdictLabel}
+            </span>
             <select
               name="verdict"
               defaultValue={run.verdict ?? 'pass'}
-              className="mt-1 w-full rounded-[8px] border border-hairline bg-white px-2.5 py-2 text-[13px]"
+              className="mt-1 w-full rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 py-1.5 text-[13px] text-[var(--admin-ink)]"
             >
               {QC_VERDICTS.map((v) => (
                 <option key={v} value={v}>
@@ -315,20 +380,22 @@ export function QcRunCard({
           </label>
 
           <label className="min-w-[220px] flex-1">
-            <span className="block text-[11.5px] font-medium opacity-75">{qc.noteLabel}</span>
+            <span className="block text-[11px] font-medium text-[var(--admin-muted)]">
+              {qc.noteLabel}
+            </span>
             <textarea
               name="note"
-              rows={2}
+              rows={1}
               defaultValue={run.note}
               placeholder={qc.notePlaceholder}
               maxLength={1000}
-              className="mt-1 w-full rounded-[8px] border border-hairline bg-white px-2.5 py-2 text-[13px]"
+              className="mt-1 min-h-[36px] w-full resize-y rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 py-1.5 text-[13px] text-[var(--admin-ink)]"
             />
           </label>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {run.reviewedAt ? (
-              <span className="font-mono text-[11px] opacity-60">
+              <span className="text-[11px] text-[var(--admin-muted)] tabular-nums">
                 {interpolate(qc.lastReviewed, {
                   date: formatAdminTime(run.reviewedAt, locale),
                 })}
@@ -345,17 +412,19 @@ export function QcRunCard({
           </div>
         </OpForm>
       ) : run.note || run.reviewedAt ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-hairline bg-[var(--admin-wash)] px-3.5 py-2.5 text-[12.5px]">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] px-3.5 py-2 text-[12.5px]">
           <div className="min-w-0 flex-1">
             {run.note ? (
-              <p className="break-words">
-                <span className="font-medium opacity-75">{qc.readOnlyNoteLabel}: </span>
+              <p className="break-words text-[var(--admin-ink)]">
+                <span className="font-medium text-[var(--admin-muted)]">
+                  {qc.readOnlyNoteLabel}:{' '}
+                </span>
                 {run.note}
               </p>
             ) : null}
           </div>
           {run.reviewedAt ? (
-            <span className="font-mono text-[11px] opacity-60">
+            <span className="text-[11px] text-[var(--admin-muted)] tabular-nums">
               {interpolate(qc.lastReviewed, {
                 date: formatAdminTime(run.reviewedAt, locale),
               })}

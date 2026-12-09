@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
-import { resolveAdminTemplatePreview } from '@/lib/admin/render-media';
+import { resolveAdminTemplateGallery, resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 import { formatDate, interpolate } from '@/lib/i18n/format';
 import { loadPromptById, loadPromptLook, promptPostProcessSchemaReady, type PromptRow } from '@/lib/prompts/repo';
 import {
@@ -25,8 +25,6 @@ import {
 import { slugify } from '@/lib/prompts/schemas';
 import {
   AdminShell,
-  BUTTON,
-  BUTTON_PRIMARY,
   Field,
   INPUT,
   LABEL,
@@ -121,6 +119,7 @@ function TemplateQcHistorySection({
   const p = dict.adminConsole.prompts;
   const currentVersion = row.versionNumber ?? 1;
   const preview = resolveAdminTemplatePreview(row.id, row.media);
+  const galleryUrls = resolveAdminTemplateGallery(row.id, row.media);
   const titleText = row.titleKo || row.title;
   const testable =
     row.audience !== 'brand' &&
@@ -181,12 +180,12 @@ function TemplateQcHistorySection({
             <p className="opacity-70">{qc.historyEmpty}</p>
             {testable ? (
               <>
-                <a href={qcTestHref} className={BUTTON}>
+                <a href={qcTestHref} className="admin-btn">
                   {qc.testOnQcBoard}
                 </a>
                 <PublicLink
                   href={`/renders/preview/${row.slug}`}
-                  className={BUTTON}
+                  className="admin-btn"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -206,6 +205,7 @@ function TemplateQcHistorySection({
                 currentVersion={currentVersion}
                 templateVideoUrl={preview.videoUrl}
                 templatePosterUrl={preview.posterUrl}
+                templateGalleryUrls={galleryUrls}
                 locale={locale}
                 dict={dict}
                 backUrl={back}
@@ -248,20 +248,20 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
             <a
               href={adminPromptInspectPath(row.id)}
               data-prompt-inspect-link={row.slug}
-              className={BUTTON}
+              className="admin-btn"
             >
               {p.cardInspect}
             </a>
-            <a href={ADMIN_PROMPTS_QC_PATH} className={BUTTON}>
+            <a href={ADMIN_PROMPTS_QC_PATH} className="admin-btn">
               {dict.adminConsole.nav.promptsQc}
             </a>
             {row.status === 'pending' || row.status === 'published' || row.status === 'archived' ? (
-              <PublicLink href={`/renders/preview/${row.slug}`} className={BUTTON} target="_blank" rel="noopener noreferrer">
+              <PublicLink href={`/renders/preview/${row.slug}`} className="admin-btn" target="_blank" rel="noopener noreferrer">
                 {a.testPreview}
               </PublicLink>
             ) : null}
             {row.status === 'published' ? (
-              <PublicLink href={promptHref(locale, row.slug)} className={BUTTON} target="_blank" rel="noopener noreferrer">
+              <PublicLink href={promptHref(locale, row.slug)} className="admin-btn" target="_blank" rel="noopener noreferrer">
                 {a.viewLive}
               </PublicLink>
             ) : null}
@@ -284,7 +284,7 @@ function DeleteTemplatePanel({ row, dict, back }: { row: PromptRow; dict: Dict; 
         <OpForm op="prompt.delete" back={back} className="flex flex-col items-start gap-3">
           <input type="hidden" name="id" value={row.id} />
           <ConfirmCheck label={a.promptTrash.confirmDelete} />
-          <button type="submit" className={BUTTON} data-prompt-delete={row.slug}>
+          <button type="submit" className="admin-btn" data-prompt-delete={row.slug}>
             {a.promptTrash.deleteButton}
           </button>
         </OpForm>
@@ -359,7 +359,7 @@ export default async function AdminPromptItemPage({
             ) : (
               <OpForm op="prompt.restore" back={back} className="mt-2">
                 <input type="hidden" name="id" value={row.id} />
-                <button type="submit" className={BUTTON_PRIMARY} data-prompt-restore={row.slug}>
+                <button type="submit" className="admin-btn admin-btn-primary" data-prompt-restore={row.slug}>
                   {a.promptTrash.restoreButton}
                 </button>
               </OpForm>
@@ -502,7 +502,7 @@ export default async function AdminPromptItemPage({
                 {a.fieldPromptFeatured}
               </label>
               <div>
-                <button type="submit" className={BUTTON_PRIMARY}>
+                <button type="submit" className="admin-btn admin-btn-primary">
                   {a.approve}
                 </button>
               </div>
@@ -514,7 +514,7 @@ export default async function AdminPromptItemPage({
                 <textarea name="reason" rows={4} required minLength={3} className={INPUT} />
               </Field>
               <div>
-                <button type="submit" className={BUTTON}>
+                <button type="submit" className="admin-btn">
                   {a.rejectLabel}
                 </button>
               </div>
@@ -546,7 +546,7 @@ export default async function AdminPromptItemPage({
             {row.useCase.map((value) => (
               <input key={value} type="hidden" name="useCase" value={value} />
             ))}
-            <button type="submit" className={BUTTON}>
+            <button type="submit" className="admin-btn">
               {a.approve}
             </button>
           </OpForm>
@@ -647,7 +647,7 @@ export default async function AdminPromptItemPage({
               name="textVisibility"
               value={row.textVisibility === 'pro' ? 'public' : 'pro'}
             />
-            <button type="submit" className={BUTTON} data-visibility-toggle={row.slug}>
+            <button type="submit" className="admin-btn" data-visibility-toggle={row.slug}>
               {row.textVisibility === 'pro' ? a.makePublic : a.makePro}
             </button>
           </OpForm>
@@ -655,7 +655,7 @@ export default async function AdminPromptItemPage({
         <OpForm op="prompt.feature" back={back}>
           <input type="hidden" name="id" value={row.id} />
           <input type="hidden" name="featured" value={row.featured ? 'false' : 'true'} />
-          <button type="submit" className={BUTTON}>
+          <button type="submit" className="admin-btn">
             {row.featured ? a.unfeature : a.feature}
           </button>
         </OpForm>
@@ -666,7 +666,7 @@ export default async function AdminPromptItemPage({
             name="archived"
             value={row.status === 'archived' ? 'false' : 'true'}
           />
-          <button type="submit" className={BUTTON}>
+          <button type="submit" className="admin-btn">
             {row.status === 'archived' ? a.unarchive : a.archive}
           </button>
         </OpForm>
@@ -684,7 +684,7 @@ export default async function AdminPromptItemPage({
             <OpForm op="prompt.announce" back={back} className="mt-3 flex flex-col items-start gap-2">
               <input type="hidden" name="id" value={row.id} />
               <ConfirmCheck label={a.confirmAnnounce} />
-              <button type="submit" className={BUTTON_PRIMARY} data-announce={row.slug}>
+              <button type="submit" className="admin-btn admin-btn-primary" data-announce={row.slug}>
                 {a.announceTemplate}
               </button>
             </OpForm>
@@ -752,7 +752,7 @@ export default async function AdminPromptItemPage({
               />
 
               <div>
-                <button type="submit" className={BUTTON_PRIMARY}>
+                <button type="submit" className="admin-btn admin-btn-primary">
                   {a.saveEdits}
                 </button>
               </div>

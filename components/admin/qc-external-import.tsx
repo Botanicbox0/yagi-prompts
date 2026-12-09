@@ -13,6 +13,8 @@ export interface QcExternalImportPanelProps {
   locale: Locale;
   statusLabels: Record<string, string>;
   copy: Dictionary['adminConsole']['promptsQc'];
+  embeddedInDialog?: boolean;
+  externalOpen?: boolean;
 }
 
 interface PreparedTarget {
@@ -67,10 +69,13 @@ export function QcExternalImportPanel({
   locale,
   statusLabels,
   copy,
+  embeddedInDialog = false,
+  externalOpen,
 }: QcExternalImportPanelProps) {
   const router = useRouter();
   const headingId = useId();
   const [open, setOpen] = useState(false);
+  const isOpen = embeddedInDialog ? (externalOpen ?? true) : open;
   const [selectedSlug, setSelectedSlug] = useState<string>(() => templates[0]?.slug ?? '');
   const selected = useMemo(
     () => templates.find((t) => t.slug === selectedSlug) ?? templates[0] ?? null,
@@ -241,29 +246,41 @@ export function QcExternalImportPanel({
     <section
       id="qc-external-import"
       data-qc-external-import
-      aria-labelledby={headingId}
-      className="mt-4 rounded-[14px] bg-white p-4 shadow-[var(--admin-ring)]"
+      aria-labelledby={embeddedInDialog ? undefined : headingId}
+      aria-label={embeddedInDialog ? copy.importTitle : undefined}
+      className={
+        embeddedInDialog ? '' : 'mt-4 rounded-[14px] bg-white p-4 shadow-[var(--admin-ring)]'
+      }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id={headingId} className="text-[15px] font-semibold tracking-tight">
-            {copy.importTitle}
-          </h2>
-          <p className="mt-0.5 text-[12.5px] opacity-70">{copy.importLede}</p>
+      {!embeddedInDialog ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id={headingId} className="text-[15px] font-semibold tracking-tight">
+              {copy.importTitle}
+            </h2>
+            <p className="mt-0.5 text-[12.5px] opacity-70">{copy.importLede}</p>
+          </div>
+          <button
+            type="button"
+            data-qc-import-toggle
+            aria-expanded={open}
+            onClick={() => setOpen((cur) => !cur)}
+            className="admin-btn"
+          >
+            {open ? copy.importToggleClose : copy.importToggleOpen}
+          </button>
         </div>
-        <button
-          type="button"
-          data-qc-import-toggle
-          aria-expanded={open}
-          onClick={() => setOpen((cur) => !cur)}
-          className="admin-btn"
-        >
-          {open ? copy.importToggleClose : copy.importToggleOpen}
-        </button>
-      </div>
+      ) : null}
 
-      {open && selected ? (
-        <form onSubmit={handleSubmit} className="mt-4 grid gap-4 border-t border-hairline pt-4 md:grid-cols-2">
+      {isOpen && selected ? (
+        <form
+          onSubmit={handleSubmit}
+          className={
+            embeddedInDialog
+              ? 'grid gap-4 md:grid-cols-2'
+              : 'mt-4 grid gap-4 border-t border-hairline pt-4 md:grid-cols-2'
+          }
+        >
           <div className="flex flex-col gap-3">
             <label className="block">
               <span className="block text-[11.5px] font-medium opacity-75">{copy.runnerTemplateSelect}</span>

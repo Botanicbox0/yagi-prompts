@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  resolveAdminTemplateGallery,
   resolveAdminTemplatePreview,
   type AdminRenderSlotSummary,
 } from '@/lib/admin/render-media';
@@ -37,37 +38,56 @@ import { parseVideoKeyframes, splitKeyframes } from './keyframes';
 import { templateEditRoom, templateEditsClosed } from './prompt-length';
 import type { PromptRow } from './repo';
 import {
+  QC_BOARD_LIVE_FILTERS,
+  QC_BOARD_MEDIUM_FILTERS,
+  QC_BOARD_RESOLUTION_FILTERS,
+  QC_BOARD_SORT_OPTIONS,
+  QC_BOARD_VERDICT_FILTERS,
   QC_VERDICTS,
+  qcBoardFilter,
+  qcBoardHref,
   qcVersionState,
+  type QcBoardFilter,
+  type QcBoardLiveFilter,
+  type QcBoardMediumFilter,
+  type QcBoardResolutionFilter,
+  type QcBoardSortOption,
+  type QcBoardVerdictFilter,
+  type QcRunOutputFrame,
   type QcTestableTemplate,
   type QcVerdict,
   type QcVersionState,
 } from './qc-types';
 import { toTemplateCast, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
 
-export { QC_VERDICTS, qcVersionState };
-export type { QcTestableTemplate, QcVerdict, QcVersionState };
+export {
+  QC_BOARD_LIVE_FILTERS,
+  QC_BOARD_MEDIUM_FILTERS,
+  QC_BOARD_RESOLUTION_FILTERS,
+  QC_BOARD_SORT_OPTIONS,
+  QC_BOARD_VERDICT_FILTERS,
+  QC_VERDICTS,
+  qcBoardFilter,
+  qcBoardHref,
+  qcVersionState,
+};
+export type {
+  QcBoardFilter,
+  QcBoardLiveFilter,
+  QcBoardMediumFilter,
+  QcBoardResolutionFilter,
+  QcBoardSortOption,
+  QcBoardVerdictFilter,
+  QcRunOutputFrame,
+  QcTestableTemplate,
+  QcVerdict,
+  QcVersionState,
+};
 
 /**
  * Automated template versioning (`prompt_item_versions`) and internal staff `@yagiworkshop.xyz` QC
  * review tracking (`template_qc_reviews`, migrations `0234`/`0235`).
  */
-
-export const QC_BOARD_LIVE_FILTERS = ['all', 'live', 'unlisted'] as const;
-export type QcBoardLiveFilter = (typeof QC_BOARD_LIVE_FILTERS)[number];
-
-export const QC_BOARD_VERDICT_FILTERS = ['all', 'unreviewed', 'pass', 'fail', 'hold'] as const;
-export type QcBoardVerdictFilter = (typeof QC_BOARD_VERDICT_FILTERS)[number];
-
-export const QC_BOARD_RESOLUTION_FILTERS = ['all', '480p', '720p', '1080p', 'image'] as const;
-export type QcBoardResolutionFilter = (typeof QC_BOARD_RESOLUTION_FILTERS)[number];
-
-export interface QcBoardFilter {
-  live?: QcBoardLiveFilter;
-  verdict: QcBoardVerdictFilter;
-  resolution: QcBoardResolutionFilter;
-  query: string;
-}
 
 export interface FixedReferenceSnapshot {
   assetId: string;
@@ -136,6 +156,7 @@ export interface TemplateQcRun {
   hasResult: boolean;
   hasPoster: boolean;
   resultMime: string | null;
+  outputs: QcRunOutputFrame[];
   directorSpec: PersonalDirectorSpec | null;
   slots: AdminRenderSlotSummary[];
   createdAt: string;
@@ -158,6 +179,7 @@ export interface TemplateQcGroup {
   currentVersion: number;
   templateVideoUrl: string | null;
   templatePosterUrl: string | null;
+  templateGalleryUrls: string[];
   latestVerdict: QcVerdict | null;
   latestRunAt: string;
   hasFailInCurrentVersion: boolean;
@@ -166,6 +188,16 @@ export interface TemplateQcGroup {
 
 export interface TemplateQcBoard {
   groups: TemplateQcGroup[];
+  mediumCounts: {
+    all: number;
+    video: number;
+    image: number;
+  };
+  mediumTemplateCounts: {
+    all: number;
+    video: number;
+    image: number;
+  };
   liveCounts: {
     all: number;
     live: number;
@@ -578,41 +610,6 @@ export async function loadTemplateVersions(sql: SqlRunner, promptId: string): Pr
   }));
 }
 
-function oneParam(params: Record<string, string | string[] | undefined>, key: string): string {
-  const value = params[key];
-  return typeof value === 'string' ? value : Array.isArray(value) ? (value[0] ?? '') : '';
-}
-
-export function qcBoardFilter(
-  params: Record<string, string | string[] | undefined>,
-): QcBoardFilter & { live: QcBoardLiveFilter } {
-  const rawLive = oneParam(params, 'live').trim();
-  const live: QcBoardLiveFilter = (QC_BOARD_LIVE_FILTERS as readonly string[]).includes(rawLive)
-    ? (rawLive as QcBoardLiveFilter)
-    : 'all';
-  const rawVerdict = oneParam(params, 'verdict').trim();
-  const verdict: QcBoardVerdictFilter = (QC_BOARD_VERDICT_FILTERS as readonly string[]).includes(rawVerdict)
-    ? (rawVerdict as QcBoardVerdictFilter)
-    : 'all';
-  const rawResolution = oneParam(params, 'resolution').trim();
-  const resolution: QcBoardResolutionFilter = (QC_BOARD_RESOLUTION_FILTERS as readonly string[]).includes(rawResolution)
-    ? (rawResolution as QcBoardResolutionFilter)
-    : 'all';
-  const query = oneParam(params, 'q').trim().slice(0, 120);
-  return { live, verdict, resolution, query };
-}
-
-export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>): string {
-  const next: QcBoardFilter = { ...filter, ...patch };
-  const qs = new URLSearchParams();
-  if (next.live && next.live !== 'all') qs.set('live', next.live);
-  if (next.verdict !== 'all') qs.set('verdict', next.verdict);
-  if (next.resolution !== 'all') qs.set('resolution', next.resolution);
-  if (next.query) qs.set('q', next.query);
-  const str = qs.toString();
-  return str ? `/admin/prompts/qc?${str}` : '/admin/prompts/qc';
-}
-
 interface QcQueryRow {
   render_id: string;
   prompt_id: string;
@@ -689,9 +686,46 @@ async function loadQcSlotsMap(
   return map;
 }
 
+async function loadQcOutputsMap(
+  sql: SqlRunner,
+  renderIds: readonly string[],
+): Promise<Map<string, QcRunOutputFrame[]>> {
+  const map = new Map<string, QcRunOutputFrame[]>();
+  const validIds = renderIds.filter((id) => UUID_RE.test(id));
+  if (validIds.length === 0) return map;
+  const { rows: tableRows } = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.render_job_outputs') is not null as ready`,
+  );
+  if (tableRows[0]?.ready !== true) return map;
+
+  const { rows } = await sql.query<{
+    render_id: string;
+    position: number;
+    step_id: string;
+    mime: string;
+  }>(
+    `select render_id, position, step_id, mime
+       from render_job_outputs
+      where render_id = any($1::uuid[])
+      order by render_id, position asc`,
+    [validIds],
+  );
+  for (const row of rows) {
+    const list = map.get(row.render_id) ?? [];
+    list.push({
+      position: Number(row.position),
+      stepId: row.step_id,
+      mime: row.mime,
+    });
+    map.set(row.render_id, list);
+  }
+  return map;
+}
+
 function mapQcRunRow(
   row: QcQueryRow,
   slotsMap: ReadonlyMap<string, AdminRenderSlotSummary[]>,
+  outputsMap: ReadonlyMap<string, QcRunOutputFrame[]>,
 ): TemplateQcRun {
   return {
     renderId: row.render_id,
@@ -712,6 +746,7 @@ function mapQcRunRow(
     hasResult: Boolean(row.has_result),
     hasPoster: Boolean(row.has_poster),
     resultMime: row.result_mime,
+    outputs: outputsMap.get(row.render_id) ?? [],
     directorSpec: parseDirectorSpecInput(parseJsonValue(row.director_spec)),
     slots: slotsMap.get(row.render_id) ?? [],
     createdAt: iso(row.created_at) ?? '',
@@ -779,14 +814,18 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
           limit 100`,
     [promptId],
   );
-  const slotsMap = await loadQcSlotsMap(
-    sql,
-    rows.map((r) => r.render_id),
-  );
-  return rows.map((row) => mapQcRunRow(row, slotsMap));
+  const renderIds = rows.map((r) => r.render_id);
+  const [slotsMap, outputsMap] = await Promise.all([
+    loadQcSlotsMap(sql, renderIds),
+    loadQcOutputsMap(sql, renderIds),
+  ]);
+  return rows.map((row) => mapQcRunRow(row, slotsMap, outputsMap));
 }
 
-function matchesResolutionFilter(run: TemplateQcRun, resolution: QcBoardResolutionFilter): boolean {
+function matchesResolutionFilter(
+  run: TemplateQcRun,
+  resolution: QcBoardFilter['resolution'],
+): boolean {
   if (resolution === 'all') return true;
   if (resolution === 'image') return run.medium === 'image';
   return run.medium === 'video' && (run.resolution ?? '720p') === resolution;
@@ -795,6 +834,8 @@ function matchesResolutionFilter(run: TemplateQcRun, resolution: QcBoardResoluti
 export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter): Promise<TemplateQcBoard> {
   const empty: TemplateQcBoard = {
     groups: [],
+    mediumCounts: { all: 0, video: 0, image: 0 },
+    mediumTemplateCounts: { all: 0, video: 0, image: 0 },
     liveCounts: { all: 0, live: 0, unlisted: 0 },
     counts: { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 },
     totalRuns: 0,
@@ -862,10 +903,10 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
   );
 
   const emptySlots = new Map<string, AdminRenderSlotSummary[]>();
+  const emptyOutputs = new Map<string, QcRunOutputFrame[]>();
   const q = filter.query.trim().toLowerCase();
-  const baseMatched = rows.filter((row) => {
-    const run = mapQcRunRow(row, emptySlots);
-    if (!matchesResolutionFilter(run, filter.resolution)) return false;
+  const mediumFilter = filter.medium ?? 'all';
+  const queryMatched = rows.filter((row) => {
     if (!q) return true;
     const hay = [
       row.template_slug,
@@ -877,6 +918,36 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
       .join(' ')
       .toLowerCase();
     return hay.includes(q);
+  });
+
+  const mediumCounts = { all: 0, video: 0, image: 0 };
+  const templateIdsAll = new Set<string>();
+  const templateIdsVideo = new Set<string>();
+  const templateIdsImage = new Set<string>();
+  for (const row of queryMatched) {
+    const rowMedium = row.prompt_medium ?? row.medium;
+    mediumCounts.all += 1;
+    templateIdsAll.add(row.prompt_id);
+    if (rowMedium === 'image') {
+      mediumCounts.image += 1;
+      templateIdsImage.add(row.prompt_id);
+    } else {
+      mediumCounts.video += 1;
+      templateIdsVideo.add(row.prompt_id);
+    }
+  }
+  const mediumTemplateCounts = {
+    all: templateIdsAll.size,
+    video: templateIdsVideo.size,
+    image: templateIdsImage.size,
+  };
+
+  const baseMatched = queryMatched.filter((row) => {
+    const rowMedium = row.prompt_medium ?? row.medium;
+    if (mediumFilter !== 'all' && rowMedium !== mediumFilter) return false;
+    const run = mapQcRunRow(row, emptySlots, emptyOutputs);
+    if (mediumFilter !== 'image' && !matchesResolutionFilter(run, filter.resolution)) return false;
+    return true;
   });
 
   const liveCounts = { all: 0, live: 0, unlisted: 0 };
@@ -908,15 +979,16 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     return row.verdict === filter.verdict;
   });
 
-  const slotsMap = await loadQcSlotsMap(
-    sql,
-    verdictMatched.map((r) => r.render_id),
-  );
+  const filteredIds = verdictMatched.map((r) => r.render_id);
+  const [slotsMap, outputsMap] = await Promise.all([
+    loadQcSlotsMap(sql, filteredIds),
+    loadQcOutputsMap(sql, filteredIds),
+  ]);
 
   const byPrompt = new Map<string, TemplateQcGroup>();
   let totalRuns = 0;
   for (const row of verdictMatched) {
-    const run = mapQcRunRow(row, slotsMap);
+    const run = mapQcRunRow(row, slotsMap, outputsMap);
     totalRuns += 1;
     let group = byPrompt.get(row.prompt_id);
     if (!group) {
@@ -932,6 +1004,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
         currentVersion: Number(row.prompt_current_version) || 1,
         templateVideoUrl: preview.videoUrl,
         templatePosterUrl: preview.posterUrl,
+        templateGalleryUrls: resolveAdminTemplateGallery(row.prompt_id, row.prompt_media),
         latestVerdict: run.verdict,
         latestRunAt: run.createdAt,
         hasFailInCurrentVersion: false,
@@ -948,11 +1021,35 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     group.runs.push(run);
   }
 
-  const groups = [...byPrompt.values()].sort((a, b) => b.latestRunAt.localeCompare(a.latestRunAt));
+  const sortMode = filter.sort ?? 'latest';
+  const unreviewedScore = (group: TemplateQcGroup) =>
+    group.runs.filter((run) => !run.verdict).length;
+  const failScore = (group: TemplateQcGroup) =>
+    group.runs.filter((run) => run.verdict === 'fail').length;
+
+  const groups = [...byPrompt.values()].sort((a, b) => {
+    if (sortMode === 'unreviewed') {
+      const diff = unreviewedScore(b) - unreviewedScore(a);
+      if (diff !== 0) return diff;
+    } else if (sortMode === 'fail') {
+      const curDiff = Number(b.hasFailInCurrentVersion) - Number(a.hasFailInCurrentVersion);
+      if (curDiff !== 0) return curDiff;
+      const failDiff = failScore(b) - failScore(a);
+      if (failDiff !== 0) return failDiff;
+    } else if (sortMode === 'name') {
+      const nameA = a.titleKo ?? a.title;
+      const nameB = b.titleKo ?? b.title;
+      const cmp = nameA.localeCompare(nameB, 'ko');
+      if (cmp !== 0) return cmp;
+    }
+    return b.latestRunAt.localeCompare(a.latestRunAt);
+  });
   const liveTemplateCount = groups.filter((g) => g.status === 'published').length;
   const unlistedTemplateCount = groups.length - liveTemplateCount;
   return {
     groups,
+    mediumCounts,
+    mediumTemplateCounts,
     liveCounts,
     counts,
     totalRuns,
@@ -1112,6 +1209,7 @@ export async function loadQcTestableTemplates(
       editRoom,
       templateVideoUrl: preview.videoUrl,
       templatePosterUrl: preview.posterUrl,
+      templateGalleryUrls: resolveAdminTemplateGallery(row.id, row.media),
     });
   }
   return items;

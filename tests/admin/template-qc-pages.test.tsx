@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prerender } from 'react-dom/static';
 import { insertPrompt } from '@/lib/prompts/repo';
+import { insertJobOutputs } from '@/lib/recipes/repo';
 import { recordPromptVersionOnEdit, upsertTemplateQcReview } from '@/lib/prompts/qc-versions';
 import { storeStudioReferenceBytes, replacePromptReferences } from '@/lib/renders/studio-references';
 import { createLocalRenderStore } from '@/lib/renders/store';
@@ -295,6 +296,104 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     ).text();
     expect(liveOnlyHtml).toContain('data-qc-section="live"');
     expect(liveOnlyHtml).not.toContain('data-qc-section="unlisted"');
+
+    // Multi-shot image set + medium separation + slide lightbox strip assertions.
+    const imageSetId = randomUUID();
+    await insertPrompt(sql, {
+      id: imageSetId,
+      slug: 'qc-image-lightbox-demo',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'published',
+      publishedAt: 'now',
+      models: ['nano-banana-pro'],
+      title: 'Image Lightbox Demo',
+      titleKo: '이미지 슬라이드 데모',
+      promptText: `Image prompt.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: {
+        poster: {
+          bucket: 'public-content',
+          staging_key: 'set/poster.jpg',
+          published_key: 'set-poster.jpg',
+          sha256: 'a'.repeat(64),
+          mime: 'image/jpeg',
+          w: 900,
+          h: 1200,
+        },
+        gallery: [
+          {
+            bucket: 'public-content',
+            staging_key: 'set/g1.jpg',
+            published_key: 'set-g1.jpg',
+            sha256: 'b'.repeat(64),
+            mime: 'image/jpeg',
+            w: 900,
+            h: 1200,
+          },
+          {
+            bucket: 'public-content',
+            staging_key: 'set/g2.jpg',
+            published_key: 'set-g2.jpg',
+            sha256: 'c'.repeat(64),
+            mime: 'image/jpeg',
+            w: 900,
+            h: 1200,
+          },
+          {
+            bucket: 'public-content',
+            staging_key: 'set/g3.jpg',
+            published_key: 'set-g3.jpg',
+            sha256: 'd'.repeat(64),
+            mime: 'image/jpeg',
+            w: 900,
+            h: 1200,
+          },
+        ],
+      },
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'image',
+      engine: 'nano-banana-pro',
+      aspectDefault: '3:4',
+      runtimeSeconds: null,
+      priceCents: 200,
+      priceKrw: 2500,
+    });
+    const imageRenderId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, cost_usd, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-image-lightbox-demo', 'image', 'nano-banana-pro', '3:4', null, 'ko',
+               'succeeded', 'img/in.jpg', 'image/jpeg', 'img/out1.jpg', 'image/jpeg', 1024, 'img-share-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), 1.375, true, 1)`,
+      [imageRenderId, ADMIN_VIEWER.userId, imageSetId],
+    );
+    await insertJobOutputs(sql, imageRenderId, [
+      { stepId: 'shot1', key: 'img/out1.jpg', mime: 'image/jpeg', bytes: 1024 },
+      { stepId: 'shot2', key: 'img/out2.jpg', mime: 'image/jpeg', bytes: 1024 },
+      { stepId: 'shot3', key: 'img/out3.jpg', mime: 'image/jpeg', bytes: 1024 },
+    ]);
+
+    const imageOnlyHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({ medium: 'image' }) }))).prelude,
+    ).text();
+    expect(imageOnlyHtml).toContain('data-qc-medium-tabs');
+    expect(imageOnlyHtml).toContain('data-qc-filter-bar');
+    expect(imageOnlyHtml).toContain('data-qc-template="qc-image-lightbox-demo"');
+    expect(imageOnlyHtml).not.toContain('data-qc-template="qc-live-demo"');
+    expect(imageOnlyHtml).not.toContain('name="resolution"');
+    expect(imageOnlyHtml).toContain('data-qc-open-lightbox');
+    expect(imageOnlyHtml).toContain('data-qc-output-strip');
+    expect(imageOnlyHtml).toContain('data-qc-output-frame="0"');
+    expect(imageOnlyHtml).toContain('data-qc-output-frame="1"');
+    expect(imageOnlyHtml).toContain('data-qc-output-frame="2"');
+    expect(imageOnlyHtml).toContain(`/api/admin/renders/${imageRenderId}/media?kind=result&amp;frame=2`);
+    expect(imageOnlyHtml).not.toContain('#FF58AE');
   });
 
   it('renders /admin/prompts/[id]/inspect with full prompt, fixed references, inline QC input/output compare, legacy audio warning, and version switching', async () => {
