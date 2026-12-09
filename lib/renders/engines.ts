@@ -1,6 +1,6 @@
 import type { ArkRatio, ArkResolution } from '@/lib/ark/models';
 import { ArkError, arkConfigFromEnv, createArkClient, isTerminal, type ArkClient, type ArkContentItem } from '@/lib/ark/client';
-import { IMAGE_ENGINES, estimateImageUsd, isGoogleEngine, isKlingEngine, isOpenAiEngine, isSunraEngine, type ImageAspect, type ImageEngineId, type VideoAspect, type VideoEngineId } from '@/lib/images/engines';
+import { IMAGE_ENGINES, estimateImageUsd, isGoogleEngine, isKlingEngine, isOpenAiEngine, isSunraEngine, isSunraImageEngine, type ImageAspect, type ImageEngineId, type VideoAspect, type VideoEngineId } from '@/lib/images/engines';
 import { OpenAiImageError, createOpenAiImageClient, openAiConfigFromEnv, type OpenAiImageClient, type ReferenceImage } from '@/lib/images/openai';
 import { SeedreamError, createSeedreamClient, seedreamConfigFromEnv, type SeedreamClient } from '@/lib/images/seedream';
 import { GeminiImageError, createGeminiImageClient, geminiConfigFromEnv, type GeminiImageClient } from '@/lib/images/gemini';
@@ -13,7 +13,7 @@ import { DEFAULT_CREATOR_RESOLUTION, type CreatorResolution } from '@/lib/twings
 import { isKlingModel, isMagi2Model, quoteVideo, videoModelForEngine, type VideoModelKey } from '@/lib/video/models';
 import type { SunraClient } from '@/lib/sunra/client';
 import type { RenderProvider } from './repo';
-import { isSunraLaneTaskId, pollSunraRender, startSunraRender } from './engines-sunra';
+import { isSunraLaneTaskId, pollSunraRender, runSunraImageRender, startSunraRender } from './engines-sunra';
 
 /**
  * The engine adapters the render pass drives — one call per engine family, every provider
@@ -100,6 +100,10 @@ export interface RenderEngineDeps {
   onProviderCharge?: (taskId: string | null, usd: number, source: 'provider_usage' | 'estimate') => Promise<void>;
   /** A Sunra circuit to open (lib/renders/sunra-lane.ts `recordSunraCircuit`). */
   onSunraCircuit?: (state: 'open_price_drift' | 'open_insufficient_hold' | 'open_provider_outage', reason: string) => Promise<void>;
+  /** Optional poll interval override (ms) for synchronous Sunra image renders (tests). */
+  sunraImagePollIntervalMs?: number;
+  /** Optional wait timeout override (ms) for synchronous Sunra image renders (tests). */
+  sunraImageMaxWaitMs?: number;
 }
 
 export interface EngineOutput {
@@ -242,6 +246,10 @@ export async function runImageRender(input: ImageRenderInput, deps: RenderEngine
       if (bytes.byteLength === 0) throw new RenderFailure('bad_output', 'the image came back empty', true);
       // The per-image rate is list price and the input tokens are the API's own count: an estimate still.
       return { bytes, mime: result.mime, provider: 'google', costUsd: result.usd, costSource: 'estimate' };
+    }
+
+    if (isSunraImageEngine(input.engine)) {
+      return await runSunraImageRender(input, deps);
     }
 
     // Seedream's image API answers `asset://` with "invalid url" (2026-09-22): refused here, before a

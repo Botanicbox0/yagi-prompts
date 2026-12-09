@@ -21,6 +21,7 @@ import {
   isGoogleEngine,
   isOpenAiEngine,
   isSunraEngine,
+  isSunraImageEngine,
   isVideoEngine,
   sizeString,
 } from '@/lib/images/engines';
@@ -55,6 +56,11 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(engineLabel('seedance-2.5')).toBe('SEEDANCE 2.5');
     expect(engineLabel('magi-2')).toBe('MAGI-2');
     expect(engineProvider('magi-2')).toBe('sunra');
+    expect(isSunraImageEngine('seedream-5.5')).toBe(true);
+    expect(isSunraImageEngine('seedream-5.0-lite')).toBe(false);
+    expect(isSunraEngine('seedream-5.5')).toBe(false);
+    expect(engineProvider('seedream-5.5')).toBe('sunra');
+    expect(engineProvider('seedream-5.0-lite')).toBe('modelark');
     expect(MAKER_ENGINE_IDS).not.toContain('magi-2');
     expect(STUDIO_RECIPE_ENGINE_IDS).not.toContain('magi-2');
     expect(isOpenAiEngine('gpt-image-2.5-sunburst')).toBe(true);
@@ -182,7 +188,9 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(estimateImageUsd('gpt-image-2.5-flare', 1)).toBe(0.094);
     expect(estimateImageUsd('gpt-image-2.5-sunburst', 1)).toBeGreaterThanOrEqual(estimateImageUsd('gpt-image-2.5-flare', 1));
     expect(IMAGE_ENGINES['gpt-image-2'].maxReferenceImages).toBe(16);
-    expect(IMAGE_ENGINES['seedream-5.5'].model).toBe('dola-seedream-5-5-261028');
+    expect(IMAGE_ENGINES['seedream-5.5'].model).toBe('bytedance/seedream-5.5');
+    expect(IMAGE_ENGINES['seedream-5.5'].provider).toBe('sunra');
     expect(IMAGE_ENGINES['seedream-5.0-lite'].model).toBe('seedream-5-0-260128');
+    expect(IMAGE_ENGINES['seedream-5.0-lite'].provider).toBe('modelark');
   });
 });

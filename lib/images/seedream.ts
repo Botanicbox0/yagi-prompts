@@ -34,13 +34,15 @@ export type { SeedreamEngineId };
 
 export type SeedreamBackgroundMode = 'auto' | 'transparent' | 'opaque';
 
+const MODELARK_SEEDREAM_55_DEFAULT_MODEL = 'dola-seedream-5-5-261028';
+
 export function resolveSeedreamModelId(
   engine: SeedreamEngineId,
   env: Record<string, string | undefined> = process.env,
 ): string {
   if (engine === 'seedream-5.5') {
     const override = env.ARK_SEEDREAM_55_MODEL?.trim();
-    if (override) return override;
+    return override || MODELARK_SEEDREAM_55_DEFAULT_MODEL;
   }
   return IMAGE_ENGINES[engine].model;
 }
@@ -107,7 +109,7 @@ export function toSeedreamBody(input: SeedreamGenerateInput): Record<string, unk
   const background = spec.supportsTransparentBackground && input.background ? input.background : undefined;
   const outputFormat = background === 'transparent' ? 'png' : (input.outputFormat ?? 'jpeg');
   const body: Record<string, unknown> = {
-    model: input.modelOverride?.trim() || spec.model,
+    model: input.modelOverride?.trim() || (input.engine === 'seedream-5.5' ? MODELARK_SEEDREAM_55_DEFAULT_MODEL : spec.model),
     prompt: input.prompt,
     size: sizeString(imageSizeFor(input.engine, input.aspect, input.resolution)),
     output_format: outputFormat,

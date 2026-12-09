@@ -224,23 +224,25 @@ describe('recipe v2 — faceless brand recipes & person slot safety (BRAND-PRODU
       }
     };
     let personCalls = 0;
+    const submitted: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
     const engines: RenderEngineDeps = {
-      seedream: {
-        async generate() {
-          return {
-            model: 'seedream',
-            images: [
-              {
-                url: null,
-                b64: Buffer.from(JPEG).toString('base64'),
-                size: '1728x2160',
-                outputFormat: 'jpeg'
-              }
-            ],
-            usage: null
-          };
-        }
-      }
+      sunra: {
+        async submit(endpoint, body) {
+          submitted.push({ endpoint, body });
+          return { id: 'req-faceless-1', endpoint };
+        },
+        async queueStatus() {
+          return { status: 'COMPLETED', success: true, error: null, billingUsd: 0.043 };
+        },
+        async queueResult() {
+          return { files: [{ url: 'https://cdn.sunra.test/faceless.jpg', contentType: 'image/jpeg' }], billingUsd: 0.043, units: null, draftTaskId: null, durationSeconds: null, error: null };
+        },
+        async getTask() {
+          throw new Error('unused');
+        },
+      },
+      fetch: (async () => new Response(JPEG, { status: 200, headers: { 'content-type': 'image/jpeg' } })) as typeof fetch,
+      sunraImagePollIntervalMs: 0,
     };
 
     const run = await runRecipe({
@@ -265,6 +267,18 @@ describe('recipe v2 — faceless brand recipes & person slot safety (BRAND-PRODU
 
     expect(run.kind).toBe('done');
     expect(personCalls).toBe(0);
+    expect(submitted).toEqual([
+      {
+        endpoint: 'bytedance/seedream-5.5/image-editing',
+        body: {
+          prompt: 'Studio product still of Image 1 on brushed aluminum.',
+          aspect_ratio: '3:4',
+          resolution: '2K',
+          output_format: 'jpeg',
+          images: ['https://store.test/maker/bottle.jpg'],
+        },
+      },
+    ]);
     if (run.kind === 'done') {
       expect(run.results).toEqual([
         { step: 'hero', key: 'job-faceless-1/step-hero.jpg', mime: 'image/jpeg', bytes: JPEG.byteLength }

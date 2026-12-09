@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ArkAsset, ArkAssetsClient } from '@/lib/ark/assets';
 import type { ArkClient, ArkTask, CreateVideoTaskInput } from '@/lib/ark/client';
 import { OpenAiImageError, type GptImageResult, type OpenAiImageClient } from '@/lib/images/openai';
-import { SeedreamError, type SeedreamClient, type SeedreamGenerateInput } from '@/lib/images/seedream';
+import type { SeedreamClient, SeedreamGenerateInput } from '@/lib/images/seedream';
+import type { SunraClient } from '@/lib/sunra/client';
 import { insertPrompt } from '@/lib/prompts/repo';
 import { loadRenderJob } from '@/lib/renders/repo';
 import { createRecipeSandboxRender, createRenderJob, failureReason, listMyRenders, loadSharedRender, RECIPE_PASS_BUDGET_MS, runRenderPass, type RenderPassDeps } from '@/lib/renders/service';
@@ -41,6 +42,39 @@ function fakeOpenAi(log: Array<{ prompt: string; references: number }>, fail?: (
   };
   return { generate: answer, edit: answer } as unknown as OpenAiImageClient;
 }
+function fakeSunraImages(
+  sent: Array<{ endpoint: string; body: Record<string, unknown> }>,
+  opts: { failError?: { code: string | null; reason: string | null; retryable: boolean | null; message: string | null } } = {},
+): { sunra: SunraClient; fetch: typeof fetch } {
+  let call = 0;
+  const sunra: SunraClient = {
+    async submit(endpoint, body) {
+      call += 1;
+      sent.push({ endpoint, body });
+      return { id: `req-${call}`, endpoint };
+    },
+    async queueStatus() {
+      if (opts.failError) {
+        return { status: 'COMPLETED', success: false, error: opts.failError, billingUsd: null };
+      }
+      return { status: 'COMPLETED', success: true, error: null, billingUsd: 0.043 };
+    },
+    async queueResult(id) {
+      const n = Number.parseInt(id.replace('req-', ''), 10) || 1;
+      return { files: [{ url: `https://cdn.sunra.test/frame-${n}.jpg`, contentType: 'image/jpeg' }], billingUsd: 0.043, units: null, draftTaskId: null, durationSeconds: null, error: null };
+    },
+    async getTask() {
+      throw new Error('unused');
+    },
+  };
+  const doFetch = (async (input: string | URL | Request) => {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const n = Number.parseInt(/frame-(\d+)\.jpg/.exec(raw)?.[1] ?? '1', 10);
+    return new Response(imageBytes(n), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  }) as typeof fetch;
+  return { sunra, fetch: doFetch };
+}
+
 function fakeAssets(): ArkAssetsClient & { created: number } {
   const state = { created: 0 };
   const asset = (id: string): ArkAsset => ({ id, groupId: 'grp-r', status: 'Active', createdAt: '', lastInferenceAt: null, assetType: 'Image', name: '', url: '', updatedAt: '', projectName: 'default', moderation: { strategy: 'Default' } });
@@ -192,48 +226,76 @@ describe('recipe v2 in the render pass', () => {
     expect(Array.from(await store.read(outputs[2]!.key))).toEqual(Array.from(imageBytes(3)));
   });
 
-  it('sends the selfie itself to Seedream as base64 — no asset group, no asset:// — and keeps every frame', async () => {
+  it('routes Seedream 5.5 recipes through Sunra with signed HTTPS URLs — no asset group, no asset:// — and keeps every frame', async () => {
     const { slug } = await recipeTemplate({
       ...carousel(3),
       steps: carousel(3).steps.map((step) => ({ ...step, engine: 'seedream-5.5', params: { aspect: '3:4' } })),
     });
     const created = await createRenderJob({ sql: h.sql, store, mode: 'virtual' }, ADMIN_VIEWER, { templateSlug: slug, aspect: '3:4', photo: PHOTO, locale: 'ko' });
     if (!created.ok) throw new Error(created.code);
-    const sent: SeedreamGenerateInput[] = [];
-    const seedream = { async generate(input: SeedreamGenerateInput) { sent.push(input); return { model: 'seedream', images: [{ url: null, b64: Buffer.from(imageBytes(sent.length)).toString('base64'), size: '1776x2368', outputFormat: 'jpeg' }], usage: null }; } } as SeedreamClient;
+    const sent: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
+    const { sunra, fetch: doFetch } = fakeSunraImages(sent);
     const assets = fakeAssets();
 
-    expect(await runRenderPass(deps({ seedream }, { assets }), { jobId: created.id })).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(await runRenderPass(deps({ sunra, fetch: doFetch, sunraImagePollIntervalMs: 0 }, { assets }), { jobId: created.id })).toMatchObject({ succeeded: 1, failed: 0 });
     expect(sent).toHaveLength(3);
-    const selfie = `data:image/jpeg;base64,${Buffer.from(PHOTO.bytes).toString('base64')}`;
-    for (const input of sent) expect(input.references).toEqual([selfie]);
+    for (const call of sent) {
+      expect(call.endpoint).toBe('bytedance/seedream-5.5/image-editing');
+      expect(call.body.images).toEqual(['https://store.test/object']);
+      expect(call.body.aspect_ratio).toBe('3:4');
+    }
     expect(assets.created).toBe(0);
     expect((await h.sql.query('select 1 from identity_groups')).rows).toHaveLength(0);
+    const job = (await loadRenderJob(h.sql, created.id))!;
+    expect(job.provider).toBe('sunra');
     expect((await listJobOutputs(h.sql, created.id)).map((o) => o.key)).toEqual([`${created.id}/result.jpg`, `${created.id}/result-2.jpg`, `${created.id}/result-3.jpg`]);
   });
 
-  it('finishes a Seedream job parked on an asset before the bytes path on the photo itself', async () => {
+  it('keeps Seedream 5.0 Lite on ModelArk as base64 — no asset group, no asset://', async () => {
+    const { slug } = await recipeTemplate({
+      ...carousel(2),
+      steps: carousel(2).steps.map((step) => ({ ...step, engine: 'seedream-5.0-lite', params: { aspect: '3:4' } })),
+    });
+    const created = await createRenderJob({ sql: h.sql, store, mode: 'virtual' }, ADMIN_VIEWER, { templateSlug: slug, aspect: '3:4', photo: PHOTO, locale: 'ko' });
+    if (!created.ok) throw new Error(created.code);
+    const sent: SeedreamGenerateInput[] = [];
+    const seedream = { async generate(input: SeedreamGenerateInput) { sent.push(input); return { model: 'seedream-5-0-260128', images: [{ url: null, b64: Buffer.from(imageBytes(sent.length)).toString('base64'), size: '1776x2368', outputFormat: 'jpeg' }], usage: null }; } } as SeedreamClient;
+    const assets = fakeAssets();
+
+    expect(await runRenderPass(deps({ seedream }, { assets }), { jobId: created.id })).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(sent).toHaveLength(2);
+    const selfie = `data:image/jpeg;base64,${Buffer.from(PHOTO.bytes).toString('base64')}`;
+    for (const input of sent) expect(input.references).toEqual([selfie]);
+    expect(assets.created).toBe(0);
+    expect((await loadRenderJob(h.sql, created.id))!.provider).toBe('modelark');
+  });
+
+  it('finishes a Seedream 5.5 job parked on an asset before the Sunra path using the signed photo URL', async () => {
     const id = randomUUID(), slug = `single-${id.slice(0, 8)}`;
     await insertPrompt(h.sql, { id, slug, source: 'yagi', authorId: null, authorHandle: null, status: 'published', publishedAt: 'now', models: ['seedream-5.5'], title: 'Single Seedream', titleKo: null, promptText: 'A bride by a tall window, matte natural skin.', textVisibility: 'hidden', media: null, useCase: [], featured: false, medium: 'image', engine: 'seedream-5.5', aspectDefault: '3:4', runtimeSeconds: null, priceCents: 349, priceKrw: 4900 });
     const created = await createRenderJob({ sql: h.sql, store, mode: 'virtual' }, ADMIN_VIEWER, { templateSlug: slug, aspect: '3:4', photo: PHOTO, locale: 'ko' });
     if (!created.ok) throw new Error(created.code);
     // What the old path left behind: claimed, waiting on the bank's comparison of the photo.
     await h.sql.query("update render_jobs set status='running', attempts=1, claimed_at=$2, provider='modelark', provider_task_id='asset:asset-old' where id=$1", [created.id, NOW]);
-    const sent: SeedreamGenerateInput[] = [];
-    const seedream = { async generate(input: SeedreamGenerateInput) { sent.push(input); return { model: 'seedream', images: [{ url: null, b64: Buffer.from(imageBytes(1)).toString('base64'), size: '1776x2368', outputFormat: 'jpeg' }], usage: null }; } } as SeedreamClient;
+    const sent: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
+    const { sunra, fetch: doFetch } = fakeSunraImages(sent);
 
-    expect((await runRenderPass(deps({ seedream }, { assets: fakeAssets() }), { limit: 0 })).succeeded).toBe(1);
+    expect((await runRenderPass(deps({ sunra, fetch: doFetch, sunraImagePollIntervalMs: 0 }, { assets: fakeAssets() }), { limit: 0 })).succeeded).toBe(1);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.references).toEqual([`data:image/jpeg;base64,${Buffer.from(PHOTO.bytes).toString('base64')}`]);
-    expect((await loadRenderJob(h.sql, created.id))!.status).toBe('succeeded');
+    expect(sent[0]!.endpoint).toBe('bytedance/seedream-5.5/image-editing');
+    expect(sent[0]!.body.images).toEqual(['https://store.test/object']);
+    const job = (await loadRenderJob(h.sql, created.id))!;
+    expect(job).toMatchObject({ status: 'succeeded', provider: 'sunra' });
   });
 
-  it('fails a face Seedream refuses as the face policy, on the step it refused', async () => {
+  it('fails a face Seedream 5.5 refuses on Sunra as the face policy, on the step it refused', async () => {
     const { slug } = await recipeTemplate({ ...carousel(2), steps: carousel(2).steps.map((step) => ({ ...step, engine: 'seedream-5.5', params: { aspect: '3:4' } })) });
     const created = await createRenderJob({ sql: h.sql, store, mode: 'virtual' }, ADMIN_VIEWER, { templateSlug: slug, aspect: '3:4', photo: PHOTO, locale: 'ko' });
     if (!created.ok) throw new Error(created.code);
-    const seedream = { async generate() { throw new SeedreamError('The request failed because the input image may contain real person.', 400, 'InputImageSensitiveContentDetected.PrivacyInformation', 'req-1'); } } as unknown as SeedreamClient;
-    expect(await runRenderPass(deps({ seedream }), { jobId: created.id })).toMatchObject({ succeeded: 0, failed: 1 });
+    const { sunra, fetch: doFetch } = fakeSunraImages([], {
+      failError: { code: 'PREDICTION_UNSAFE_CONTENT', reason: 'real_person', retryable: false, message: 'The request failed because the input image may contain a real person.' },
+    });
+    expect(await runRenderPass(deps({ sunra, fetch: doFetch, sunraImagePollIntervalMs: 0 }), { jobId: created.id })).toMatchObject({ succeeded: 0, failed: 1 });
     const job = (await loadRenderJob(h.sql, created.id))!;
     expect(job).toMatchObject({ status: 'failed', errorCode: 'face_policy:f1' });
     expect(failureReason(job.errorCode, 'ko')).toBe(failureReason('face_policy', 'ko'));

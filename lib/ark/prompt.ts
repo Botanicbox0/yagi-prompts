@@ -24,11 +24,13 @@ export interface RewrittenPrompt {
   references: PromptReferences;
 }
 
-const HANDLE = /@(image|audio|video)\s*(\d+)/gi;
+const HANDLE = /@(?:\[\s*(image|audio|video)\s*(\d+)\s*\]\([^)]*\)|(image|audio|video)\s*(\d+))/gi;
 
 export function rewriteReferenceHandles(source: string): RewrittenPrompt {
   const seen: PromptReferences = { images: [], audios: [], videos: [] };
-  const text = source.replace(HANDLE, (_match, kind: string, digits: string) => {
+  const text = source.replace(HANDLE, (_match, mdKind: string | undefined, mdDigits: string | undefined, bareKind: string | undefined, bareDigits: string | undefined) => {
+    const kind = (mdKind ?? bareKind)!;
+    const digits = (mdDigits ?? bareDigits)!;
     const n = Number.parseInt(digits, 10);
     const bucket = kind.toLowerCase() === 'image' ? seen.images : kind.toLowerCase() === 'audio' ? seen.audios : seen.videos;
     if (!bucket.includes(n)) bucket.push(n);
