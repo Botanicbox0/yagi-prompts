@@ -282,3 +282,367 @@ export function resolveHomePrimaryAction(input: { reviewCount: number; canReques
   if (input.canRequest) return 'request';
   return 'none';
 }
+
+export interface ProjectShortlistSummary {
+  pendingCount: number;
+  pickedCount: number;
+  reviewingCount: number;
+  confirmedCount: number;
+  totalCount: number;
+}
+
+export type UnifiedOpsStageKey =
+  | 'done'
+  | 'live'
+  | 'shortlist'
+  | 'draft'
+  | 'revision'
+  | 'storyboard'
+  | 'active'
+  | 'requested';
+
+/**
+ * Unified stage resolution across Wave 1 (content approvals, shortlist, live posts)
+ * and Wave 3 room milestones. Prevents a campaign with live published creator posts from
+ * mistakenly displaying "brief received".
+ */
+export function resolveUnifiedOpsStage(input: {
+  status?: string | null;
+  stage: RoomStage;
+  publishedCount?: number;
+  pendingContentCount?: number;
+  shortlist?: ProjectShortlistSummary | null;
+}): UnifiedOpsStageKey {
+  const { status, stage, publishedCount = 0, pendingContentCount = 0, shortlist } = input;
+  if (status === 'completed' || stage === 'done') return 'done';
+  if (publishedCount > 0) return 'live';
+  if (pendingContentCount > 0 || stage === 'draft') return 'draft';
+  if (stage === 'revision') return 'revision';
+  if ((shortlist?.pendingCount ?? 0) > 0 || (shortlist?.reviewingCount ?? 0) > 0) return 'shortlist';
+  if (stage === 'storyboard') return 'storyboard';
+  if (status === 'active') return 'active';
+  return 'requested';
+}
+
+export type OpsActionQueueKind =
+  | 'room_review'
+  | 'content_review'
+  | 'shortlist_pick'
+  | 'room_unread'
+  | 'meeting';
+
+export interface OpsActionQueueItem {
+  id: string;
+  kind: OpsActionQueueKind;
+  priority: number;
+  projectId: string | null;
+  title: string;
+  subtitle: string;
+  href: string;
+  externalHref?: boolean;
+  thumbnailUrl: string;
+  count?: number;
+  updatedAt: string | null;
+  reviewKind?: 'storyboard' | 'draft';
+  meetingFormat?: 'in_person' | 'online';
+}
+
+export interface OpsActionQueueProjectInput {
+  id: string;
+  title: string;
+  track?: 'creator_campaign' | 'studio_film' | 'template_build' | 'other';
+  pendingContentCount?: number;
+  pendingContentTitle?: string | null;
+  shortlist?: ProjectShortlistSummary | null;
+  unread: number;
+  coverUrl?: string | null;
+  previewImageUrl?: string | null;
+  projectHref: string;
+  roomHref: string;
+}
+
+export interface OpsActionQueueReviewInput {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  kind: 'storyboard' | 'draft';
+  title: string;
+  updatedAt: string | null;
+  href: string;
+}
+
+export interface OpsActionQueueMeetingInput {
+  id: string;
+  topic: string | null;
+  startsAt: string;
+  format: 'in_person' | 'online';
+  status: 'requested' | 'confirmed' | 'rescheduled' | 'cancelled' | 'completed';
+  meetUrl: string | null;
+  href: string;
+}
+
+/**
+ * Combines Wave 1 (pending content approvals & creator shortlist candidates),
+ * Wave 2 (confirmed/requested meetings), and Wave 3 (room storyboard/draft reviews & unread chat)
+ * into one prioritized decision feed.
+ */
+export function buildOpsActionQueue(input: {
+  reviews: readonly OpsActionQueueReviewInput[];
+  projects: readonly OpsActionQueueProjectInput[];
+  meetings: readonly OpsActionQueueMeetingInput[];
+}): OpsActionQueueItem[] {
+  const projectById = new Map(input.projects.map((p) => [p.id, p]));
+  const items: OpsActionQueueItem[] = [];
+
+  for (const review of input.reviews) {
+    const project = projectById.get(review.projectId);
+    const media = resolveProjectCoverFallback({
+      projectId: review.projectId,
+      track: project?.track,
+      coverUrl: project?.coverUrl,
+      previewImageUrl: project?.previewImageUrl,
+    });
+    items.push({
+      id: `room-review:${review.id}`,
+      kind: 'room_review',
+      priority: 0,
+      projectId: review.projectId,
+      title: review.projectTitle,
+      subtitle: review.title,
+      href: review.href,
+      thumbnailUrl: media.poster,
+      updatedAt: review.updatedAt,
+      reviewKind: review.kind,
+    });
+  }
+
+  for (const project of input.projects) {
+    const media = resolveProjectCoverFallback({
+      projectId: project.id,
+      track: project.track,
+      coverUrl: project.coverUrl,
+      previewImageUrl: project.previewImageUrl,
+    });
+
+    if ((project.pendingContentCount ?? 0) > 0) {
+      items.push({
+        id: `content-review:${project.id}`,
+        kind: 'content_review',
+        priority: 1,
+        projectId: project.id,
+        title: project.title,
+        subtitle: project.pendingContentTitle ?? '',
+        href: `${project.projectHref}#review`,
+        thumbnailUrl: media.poster,
+        count: project.pendingContentCount,
+        updatedAt: null,
+      });
+    }
+
+    if ((project.shortlist?.pendingCount ?? 0) > 0) {
+      items.push({
+        id: `shortlist:${project.id}`,
+        kind: 'shortlist_pick',
+        priority: 2,
+        projectId: project.id,
+        title: project.title,
+        subtitle: '',
+        href: `${project.projectHref}#shortlist`,
+        thumbnailUrl: media.poster,
+        count: project.shortlist!.pendingCount,
+        updatedAt: null,
+      });
+    }
+
+    if (project.unread > 0) {
+      items.push({
+        id: `room-unread:${project.id}`,
+        kind: 'room_unread',
+        priority: 3,
+        projectId: project.id,
+        title: project.title,
+        subtitle: '',
+        href: project.roomHref,
+        thumbnailUrl: media.poster,
+        count: project.unread,
+        updatedAt: null,
+      });
+    }
+  }
+
+  for (const meeting of input.meetings) {
+    if (meeting.status !== 'requested' && meeting.status !== 'confirmed') continue;
+    items.push({
+      id: `meeting:${meeting.id}`,
+      kind: 'meeting',
+      priority: 4,
+      projectId: null,
+      title: meeting.topic?.trim() || '',
+      subtitle: meeting.startsAt,
+      href: meeting.meetUrl ?? meeting.href,
+      externalHref: Boolean(meeting.meetUrl),
+      thumbnailUrl: APPROVED_CAMPAIGN_OPS_MEDIA.productionPoster,
+      updatedAt: meeting.startsAt,
+      meetingFormat: meeting.format,
+    });
+  }
+
+  return items.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    const aMs = parsedTimestamp(a.updatedAt);
+    const bMs = parsedTimestamp(b.updatedAt);
+    if (aMs !== bMs) {
+      if (aMs === null) return 1;
+      if (bMs === null) return -1;
+      return a.kind === 'meeting' ? aMs - bMs : bMs - aMs;
+    }
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export interface DeadlineKstInfo {
+  dateLabel: string;
+  ddayLabel: string;
+  daysLeft: number;
+  overdue: boolean;
+}
+
+/**
+ * Formats a `YYYY-MM-DD` or ISO deadline in Asia/Seoul calendar days.
+ */
+export function formatDeadlineKst(
+  endsOn: string | null | undefined,
+  now: Date,
+  locale: 'ko' | 'en',
+): DeadlineKstInfo | null {
+  if (!endsOn) return null;
+  const trimmed = endsOn.trim();
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  let targetMs: number | null = null;
+  let month: string;
+  let day: string;
+  let year: number;
+
+  if (dateOnly) {
+    year = Number(dateOnly[1]);
+    const monthNum = Number(dateOnly[2]);
+    const dayNum = Number(dateOnly[3]);
+    targetMs = Date.UTC(year, monthNum - 1, dayNum);
+    month = dateOnly[2] ?? '01';
+    day = dateOnly[3] ?? '01';
+  } else {
+    const parsed = new Date(trimmed);
+    targetMs = kstMidnightUtcMs(parsed);
+    if (targetMs === null) return null;
+    const parts = kstDayFormatter.formatToParts(parsed);
+    year = Number(parts.find((p) => p.type === 'year')?.value);
+    month = parts.find((p) => p.type === 'month')?.value ?? '01';
+    day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  }
+
+  const nowMs = kstMidnightUtcMs(now);
+  if (nowMs === null) return null;
+
+  const nowParts = kstDayFormatter.formatToParts(now);
+  const nowYear = Number(nowParts.find((p) => p.type === 'year')?.value);
+  const daysLeft = Math.round((targetMs - nowMs) / 86_400_000);
+  const dateLabel = year === nowYear ? `${month}.${day}` : `${String(year).slice(-2)}.${month}.${day}`;
+
+  let ddayLabel: string;
+  if (daysLeft === 0) {
+    ddayLabel = locale === 'en' ? 'Due today' : '오늘 마감';
+  } else if (daysLeft > 0) {
+    ddayLabel = `D-${daysLeft}`;
+  } else {
+    const abs = Math.abs(daysLeft);
+    ddayLabel = locale === 'en' ? `${abs}d overdue` : `마감 ${abs}일 지남`;
+  }
+
+  return {
+    dateLabel,
+    ddayLabel,
+    daysLeft,
+    overdue: daysLeft < 0,
+  };
+}
+
+/**
+ * Formats KRW project budgets into scannable Korean (`300만원`, `1억 2,000만원`) or English (`₩3M`).
+ */
+export function formatBudgetKrwCompact(budgetKrw: number | null | undefined, locale: 'ko' | 'en'): string | null {
+  if (typeof budgetKrw !== 'number' || !Number.isFinite(budgetKrw) || budgetKrw <= 0) return null;
+  if (locale === 'en') {
+    if (budgetKrw >= 1_000_000) {
+      const m = budgetKrw / 1_000_000;
+      return `₩${Number.isInteger(m) ? m : Number(m.toFixed(1))}M`;
+    }
+    if (budgetKrw >= 1_000) {
+      return `₩${Math.round(budgetKrw / 1_000)}K`;
+    }
+    return `₩${Math.round(budgetKrw).toLocaleString('en-US')}`;
+  }
+
+  const man = Math.round(budgetKrw / 10_000);
+  if (man < 1) {
+    return `${Math.round(budgetKrw).toLocaleString('ko-KR')}원`;
+  }
+  if (man >= 10_000) {
+    const eok = Math.floor(man / 10_000);
+    const remMan = man % 10_000;
+    return remMan > 0 ? `${eok}억 ${remMan.toLocaleString('ko-KR')}만원` : `${eok}억원`;
+  }
+  return `${man.toLocaleString('ko-KR')}만원`;
+}
+
+export interface ProjectCoverMedia {
+  poster: string;
+  video?: string;
+  isFallback: boolean;
+}
+
+function stableIndex(seed: string, length: number): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return hash % length;
+}
+
+/**
+ * Returns the brand's uploaded cover or latest preview image when available,
+ * otherwise picks a verified TWINGS house media poster+video matching the track.
+ */
+export function resolveProjectCoverFallback(input: {
+  projectId: string;
+  track?: 'creator_campaign' | 'studio_film' | 'template_build' | 'other';
+  coverUrl?: string | null;
+  previewImageUrl?: string | null;
+}): ProjectCoverMedia {
+  const custom = input.coverUrl?.trim() || input.previewImageUrl?.trim();
+  if (custom) {
+    return { poster: custom, isFallback: false };
+  }
+  if (input.track === 'studio_film') {
+    return {
+      poster: APPROVED_CAMPAIGN_OPS_MEDIA.productionPoster,
+      video: APPROVED_CAMPAIGN_OPS_MEDIA.productionVideo,
+      isFallback: true,
+    };
+  }
+  if (input.track === 'template_build') {
+    return {
+      poster: APPROVED_CAMPAIGN_OPS_MEDIA.templateResultPoster,
+      video: APPROVED_CAMPAIGN_OPS_MEDIA.templateResultVideo,
+      isFallback: true,
+    };
+  }
+  const slot =
+    APPROVED_CAMPAIGN_OPS_MEDIA.showcase[
+      stableIndex(input.projectId, APPROVED_CAMPAIGN_OPS_MEDIA.showcase.length)
+    ] ?? APPROVED_CAMPAIGN_OPS_MEDIA.showcase[0];
+  return {
+    poster: slot.poster,
+    video: slot.video,
+    isFallback: true,
+  };
+}
