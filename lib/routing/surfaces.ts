@@ -99,6 +99,7 @@ export function adminRouteAllowed(pathname: string, method: string): boolean {
   if (pathname === '/api/admin/prompts/qc/run') return read || method === 'POST';
   if (pathname === '/api/admin/prompts/qc/director') return method === 'POST';
   if (pathname === '/api/admin/prompts/qc/selfie') return read;
+  if (pathname === '/api/admin/prompts/qc/import') return method === 'POST' || method === 'PUT';
   if (pathname === '/api/admin/mcp-tokens') return read || method === 'POST';
   if (pathname === '/api/admin/company-makers') return read || method === 'POST' || method === 'PATCH';
   if (pathname === '/api/admin/prompt-copilot') return method === 'POST';

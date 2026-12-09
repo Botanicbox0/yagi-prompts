@@ -4,19 +4,16 @@ import { notFound } from 'next/navigation';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
-import { formatAdminTime, formatUsd, shortId } from '@/lib/admin/format';
-import { adminRenderMediaHref } from '@/lib/admin/render-media';
-import { renderTone } from '@/lib/admin/render-board';
+import { resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 import { formatDate, interpolate } from '@/lib/i18n/format';
 import { loadPromptById, loadPromptLook, promptPostProcessSchemaReady, type PromptRow } from '@/lib/prompts/repo';
 import {
-  QC_VERDICTS,
   loadTemplateQcRunsForPrompt,
   loadTemplateVersions,
   type PromptVersionRow,
-  type QcVerdict,
   type TemplateQcRun,
 } from '@/lib/prompts/qc-versions';
+import { QcRunCard } from '@/components/admin/qc-run-card';
 import { daysUntilPurge } from '@/lib/prompts/trash';
 import {
   ADMIN_PROMPTS_PATH,
@@ -103,13 +100,6 @@ const STATUS_TONE: Record<PromptRow['status'], AdminTone> = {
   rejected: 'fail',
 };
 
-function verdictTone(verdict: QcVerdict | null): AdminTone {
-  if (verdict === 'pass') return 'done';
-  if (verdict === 'fail') return 'fail';
-  if (verdict === 'hold') return 'hold';
-  return 'progress';
-}
-
 function TemplateQcHistorySection({
   row,
   versions,
@@ -123,14 +113,19 @@ function TemplateQcHistorySection({
   versions: PromptVersionRow[];
   qcRuns: TemplateQcRun[];
   dict: Dict;
-  locale: string;
+  locale: 'ko' | 'en';
   back: string;
   fromQc: boolean;
 }) {
-  const a = dict.admin;
   const qc = dict.adminConsole.promptsQc;
   const p = dict.adminConsole.prompts;
   const currentVersion = row.versionNumber ?? 1;
+  const preview = resolveAdminTemplatePreview(row.id, row.media);
+  const titleText = row.titleKo || row.title;
+  const testable =
+    row.audience !== 'brand' &&
+    (row.status === 'pending' || row.status === 'published' || row.status === 'archived');
+  const qcTestHref = `${ADMIN_PROMPTS_QC_PATH}?test=${encodeURIComponent(row.slug)}#qc-test-runner`;
 
   return (
     <Panel
@@ -141,6 +136,11 @@ function TemplateQcHistorySection({
           <span className="admin-pill" data-tone="progress">
             {interpolate(qc.currentVersionChip, { version: currentVersion })}
           </span>
+          {testable ? (
+            <a href={qcTestHref} className="admin-btn">
+              {qc.testOnQcBoard}
+            </a>
+          ) : null}
           <a href={`${ADMIN_PROMPTS_QC_PATH}?q=${encodeURIComponent(row.slug)}`} className="admin-btn">
             {dict.adminConsole.nav.promptsQc}
           </a>
@@ -179,89 +179,38 @@ function TemplateQcHistorySection({
         {qcRuns.length === 0 ? (
           <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]">
             <p className="opacity-70">{qc.historyEmpty}</p>
-            {row.audience !== 'brand' && (row.status === 'pending' || row.status === 'published') && (
-              <PublicLink
-                href={`/renders/preview/${row.slug}`}
-                className={BUTTON}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {qc.runStaffTest}
-              </PublicLink>
-            )}
+            {testable ? (
+              <>
+                <a href={qcTestHref} className={BUTTON}>
+                  {qc.testOnQcBoard}
+                </a>
+                <PublicLink
+                  href={`/renders/preview/${row.slug}`}
+                  className={BUTTON}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {qc.runStaffTest}
+                </PublicLink>
+              </>
+            ) : null}
           </div>
         ) : (
-          <div className="mt-3 flex flex-col gap-3">
+          <div className="mt-3 divide-y divide-hairline overflow-hidden rounded-[12px] border border-hairline bg-white">
             {qcRuns.map((run) => (
-              <div
+              <QcRunCard
                 key={run.renderId}
-                data-prompt-qc-run={run.renderId}
-                className="rounded-[10px] border border-hairline bg-[var(--admin-wash)] p-3.5 text-[12.5px]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="admin-pill" data-tone="progress">
-                      v{run.templateVersion}
-                    </span>
-                    <span className="font-mono font-medium">
-                      {run.medium === 'image' ? qc.resolutions.image : (run.resolution ?? '720p')}
-                    </span>
-                    <StatusPill tone={renderTone(run.status)}>{a.renderStatuses[run.status]}</StatusPill>
-                    <StatusPill tone={verdictTone(run.verdict)}>
-                      {run.verdict ? qc.verdicts[run.verdict] : qc.verdicts.unreviewed}
-                    </StatusPill>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] opacity-70">
-                    <span>{run.testerEmail ?? shortId(run.testerId)}</span>
-                    <span>{formatUsd(run.costUsd)}</span>
-                    <span>{formatAdminTime(run.createdAt, locale)}</span>
-                    {run.hasResult && (
-                      <a
-                        href={adminRenderMediaHref(run.renderId, { kind: 'result' })}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="underline underline-offset-2"
-                      >
-                        {qc.outputTitle} ↗
-                      </a>
-                    )}
-                    <a href={`/admin/renders/${run.renderId}`} className="underline underline-offset-2">
-                      {qc.openRender}
-                    </a>
-                  </div>
-                </div>
-
-                <OpForm
-                  op="prompt.qcReview"
-                  back={back}
-                  className="mt-3 flex flex-wrap items-center gap-2"
-                >
-                  <input type="hidden" name="renderId" value={run.renderId} />
-                  <select
-                    name="verdict"
-                    defaultValue={run.verdict ?? 'pass'}
-                    aria-label={qc.verdictLabel}
-                    className="rounded-[8px] border border-hairline bg-white px-2.5 py-1.5 text-[12.5px]"
-                  >
-                    {QC_VERDICTS.map((v) => (
-                      <option key={v} value={v}>
-                        {qc.verdicts[v]}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    name="note"
-                    defaultValue={run.note}
-                    placeholder={qc.notePlaceholder}
-                    maxLength={1000}
-                    className="min-w-[220px] flex-1 rounded-[8px] border border-hairline bg-white px-2.5 py-1.5 text-[12.5px]"
-                  />
-                  <button type="submit" className={BUTTON_PRIMARY}>
-                    {qc.saveVerdict}
-                  </button>
-                </OpForm>
-              </div>
+                run={run}
+                templateTitle={titleText}
+                templateStatus={row.status}
+                currentVersion={currentVersion}
+                templateVideoUrl={preview.videoUrl}
+                templatePosterUrl={preview.posterUrl}
+                locale={locale}
+                dict={dict}
+                backUrl={back}
+                op="prompt.qcReview"
+              />
             ))}
           </div>
         )}
@@ -306,7 +255,7 @@ function Header({ row, dict, locale }: { row: PromptRow; dict: Dict; locale: str
             <a href={ADMIN_PROMPTS_QC_PATH} className={BUTTON}>
               {dict.adminConsole.nav.promptsQc}
             </a>
-            {row.status === 'pending' || row.status === 'published' ? (
+            {row.status === 'pending' || row.status === 'published' || row.status === 'archived' ? (
               <PublicLink href={`/renders/preview/${row.slug}`} className={BUTTON} target="_blank" rel="noopener noreferrer">
                 {a.testPreview}
               </PublicLink>

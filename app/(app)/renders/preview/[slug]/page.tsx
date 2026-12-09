@@ -52,7 +52,13 @@ export default async function StaffTemplatePreviewPage({
   if (!isStaffViewer(viewer) || sql === null) notFound();
 
   const row = await loadPromptBySlug(sql, slug);
-  if (row === null || row.audience === 'brand' || (row.status !== 'pending' && row.status !== 'published')) {
+  if (
+    row === null ||
+    row.audience === 'brand' ||
+    (row.status !== 'pending' &&
+      row.status !== 'published' &&
+      !(viewer.isAdmin && row.status === 'archived'))
+  ) {
     notFound();
   }
 

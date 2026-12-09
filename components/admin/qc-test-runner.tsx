@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CastPhotoFields, castPhotosReady, EMPTY_CAST_PHOTOS, type CastPhotoState } from '@/components/twings/cast-photos';
+import { QcVideoCompare } from '@/components/admin/qc-video-compare';
 import { TemplateDirectorPanel } from '@/components/twings/template-director-panel';
 import { TemplatePartsCard } from '@/components/twings/template-parts-card';
 import type { Locale } from '@/lib/i18n/config';
@@ -40,6 +41,12 @@ interface ActiveQcJob {
   id: string;
   status: string;
   renderDetailHref: string;
+  templateId: string;
+  templateSlug: string;
+  templateTitle: string;
+  templateVideoUrl: string | null;
+  templatePosterUrl: string | null;
+  medium: 'video' | 'image';
   errorCode?: string | null;
 }
 
@@ -109,9 +116,14 @@ export function QcTestRunner({
   const [activeJob, setActiveJob] = useState<ActiveQcJob | null>(null);
 
   useEffect(() => {
-    if (initialSlug && templates.some((t) => t.slug === initialSlug)) {
-      setOpen(true);
-      setSelectedSlug(initialSlug);
+    if (initialSlug) {
+      const next = templates.find((t) => t.slug === initialSlug);
+      if (next) {
+        setOpen(true);
+        setSelectedSlug(next.slug);
+        setResolution(next.resolutions[0]?.id ?? '');
+        setAspect(next.defaultAspect);
+      }
     }
   }, [initialSlug, templates]);
 
@@ -270,6 +282,12 @@ export function QcTestRunner({
         id: payload.id,
         status: 'queued',
         renderDetailHref: payload.renderDetailHref ?? `/admin/renders/${payload.id}`,
+        templateId: selected.id,
+        templateSlug: selected.slug,
+        templateTitle: selected.titleKo || selected.title,
+        templateVideoUrl: selected.templateVideoUrl,
+        templatePosterUrl: selected.templatePosterUrl,
+        medium: selected.medium,
       });
       router.refresh();
     } catch {
@@ -333,9 +351,22 @@ export function QcTestRunner({
               </label>
 
               <label className="mt-3 block">
-                <span className="block text-[11.5px] font-medium opacity-75">
-                  {copy.runnerTemplateSelect}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-[11.5px] font-medium opacity-75">
+                    {copy.runnerTemplateSelect}
+                  </span>
+                  <span
+                    className="admin-pill"
+                    data-tone={selected.status === 'published' ? 'done' : 'action'}
+                  >
+                    {selected.status === 'published'
+                      ? copy.liveStatusPill
+                      : interpolate(copy.unlistedStatusPill, {
+                          status: statusLabels[selected.status] ?? selected.status,
+                        })}
+                    {` · v${selected.currentVersion}`}
+                  </span>
+                </div>
                 <select
                   data-qc-runner-template
                   value={selected.slug}
@@ -343,11 +374,32 @@ export function QcTestRunner({
                   onChange={(event) => selectTemplate(event.target.value)}
                   className="mt-1 w-full rounded-[8px] border border-hairline bg-white px-2.5 py-2 text-[13px]"
                 >
-                  {filteredTemplates.map((item) => (
-                    <option key={item.id} value={item.slug}>
-                      {(item.titleKo || item.title)} ({item.slug} · {statusLabels[item.status] ?? item.status} · v{item.currentVersion})
-                    </option>
-                  ))}
+                  {(() => {
+                    const unlisted = filteredTemplates.filter((item) => item.status !== 'published');
+                    const live = filteredTemplates.filter((item) => item.status === 'published');
+                    return (
+                      <>
+                        {unlisted.length > 0 ? (
+                          <optgroup label={copy.runnerGroupUnlisted}>
+                            {unlisted.map((item) => (
+                              <option key={item.id} value={item.slug}>
+                                {(item.titleKo || item.title)} ({item.slug} · {statusLabels[item.status] ?? item.status} · v{item.currentVersion})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null}
+                        {live.length > 0 ? (
+                          <optgroup label={copy.runnerGroupLive}>
+                            {live.map((item) => (
+                              <option key={item.id} value={item.slug}>
+                                {(item.titleKo || item.title)} ({item.slug} · v{item.currentVersion})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </select>
               </label>
 
@@ -587,23 +639,74 @@ export function QcTestRunner({
               <div
                 role="status"
                 data-qc-runner-job={activeJob.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-hairline bg-[var(--admin-wash)] px-3.5 py-2.5 text-[12.5px]"
+                className="flex flex-col gap-3 rounded-[10px] border border-hairline bg-[var(--admin-wash)] px-3.5 py-3 text-[12.5px]"
               >
-                <span>
-                  {activeJob.status === 'succeeded'
-                    ? interpolate(copy.runnerDoneStatus, { status: activeJob.status })
-                    : activeJob.status === 'failed'
-                      ? interpolate(copy.runnerFailedStatus, {
-                          code: activeJob.errorCode ?? 'error',
-                        })
-                      : interpolate(copy.runnerQueuedStatus, {
-                          status: activeJob.status,
-                          id: activeJob.id.slice(0, 8),
-                        })}
-                </span>
-                <a href={activeJob.renderDetailHref} className="font-mono text-[12px] underline underline-offset-2">
-                  {copy.openRender}
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {activeJob.status === 'succeeded'
+                      ? interpolate(copy.runnerDoneStatus, { status: activeJob.status })
+                      : activeJob.status === 'failed'
+                        ? interpolate(copy.runnerFailedStatus, {
+                            code: activeJob.errorCode ?? 'error',
+                          })
+                        : interpolate(copy.runnerQueuedStatus, {
+                            status: activeJob.status,
+                            id: activeJob.id.slice(0, 8),
+                          })}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-[12px]">
+                    <a
+                      href={`/admin/prompts/qc?q=${encodeURIComponent(activeJob.templateSlug)}#qc-run-${activeJob.id}`}
+                      className="underline underline-offset-2"
+                    >
+                      {copy.runnerViewOnBoard}
+                    </a>
+                    <a
+                      href={`/admin/prompts/${activeJob.templateId}#template-qc-history`}
+                      className="underline underline-offset-2"
+                    >
+                      {copy.runnerViewOnTemplate}
+                    </a>
+                    <a href={activeJob.renderDetailHref} className="underline underline-offset-2">
+                      {copy.openRender}
+                    </a>
+                  </div>
+                </div>
+
+                {activeJob.status === 'succeeded' ? (
+                  <div data-qc-runner-result className="rounded-[10px] border border-hairline bg-white p-3">
+                    <p className="mb-2 text-[12px] font-semibold">{copy.runnerResultTitle}</p>
+                    <div className="grid gap-3 xl:grid-cols-[200px_minmax(0,1fr)]">
+                      <div className="rounded-[10px] border border-hairline bg-[var(--admin-wash)] p-2">
+                        <p className="mb-1 text-[11px] font-medium opacity-75">{copy.inputTitle}</p>
+                        <img
+                          src={`/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=input`}
+                          alt={copy.inputTitle}
+                          className="max-h-48 w-full rounded-[6px] bg-black object-contain"
+                        />
+                      </div>
+                      <QcVideoCompare
+                        templateTitle={activeJob.templateTitle}
+                        templateVideoUrl={activeJob.templateVideoUrl}
+                        templatePosterUrl={activeJob.templatePosterUrl}
+                        resultUrl={`/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=result`}
+                        resultPosterUrl={null}
+                        resultMime={activeJob.medium === 'video' ? 'video/mp4' : 'image/png'}
+                        medium={activeJob.medium}
+                        labels={{
+                          templateOriginalTitle: copy.templateOriginalTitle,
+                          outputTitle: copy.outputTitle,
+                          syncPlay: copy.syncPlay,
+                          syncPause: copy.syncPause,
+                          syncRestart: copy.syncRestart,
+                          noTemplatePreview: copy.noTemplatePreview,
+                          noOutput: copy.noOutput,
+                          openOriginal: copy.openOriginal,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
 

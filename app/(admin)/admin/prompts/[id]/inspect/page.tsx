@@ -3,10 +3,8 @@ import { requireAdmin } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
+import { resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 import { formatDate, interpolate } from '@/lib/i18n/format';
-import { formatAdminTime, formatUsd, shortId } from '@/lib/admin/format';
-import { adminRenderMediaHref } from '@/lib/admin/render-media';
-import { renderTone } from '@/lib/admin/render-board';
 import { formatKrw } from '@/lib/twings/products';
 import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
 import { templatePromptCharLimit } from '@/lib/engines/prompt-limits';
@@ -23,7 +21,6 @@ import {
   loadTemplateQcRunsForPrompt,
   loadTemplateVersions,
   toFixedReferenceSnapshots,
-  type QcVerdict,
 } from '@/lib/prompts/qc-versions';
 import { parsePromptMedia } from '@/lib/prompts/schemas';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
@@ -33,6 +30,7 @@ import { AdminShell, Panel } from '@/components/admin/chrome';
 import { AdminPageHeader, FactList, StatusPill, type AdminTone } from '@/components/admin/patterns';
 import { CopyTextButton } from '@/components/admin/copy-text-button';
 import { PublicLink } from '@/components/admin/public-link';
+import { QcRunCard } from '@/components/admin/qc-run-card';
 import { visibilityLabel } from '@/components/admin/labels';
 
 /**
@@ -57,13 +55,6 @@ function statusTone(status: string): AdminTone {
   if (status === 'pending') return 'action';
   if (status === 'rejected') return 'fail';
   return 'hold';
-}
-
-function verdictTone(verdict: QcVerdict | null): AdminTone {
-  if (verdict === 'pass') return 'done';
-  if (verdict === 'fail') return 'fail';
-  if (verdict === 'hold') return 'hold';
-  return 'progress';
 }
 
 export default async function InspectPromptPage({
@@ -147,6 +138,11 @@ export default async function InspectPromptPage({
 
   const versionRuns = qcRuns.filter((run) => run.templateVersion === viewedVersion);
   const shownRuns = versionRuns.length > 0 ? versionRuns : qcRuns;
+  const preview = resolveAdminTemplatePreview(row.id, row.media);
+  const testable =
+    row.audience !== 'brand' &&
+    (row.status === 'pending' || row.status === 'published' || row.status === 'archived');
+  const qcTestHref = `${ADMIN_PROMPTS_QC_PATH}?test=${encodeURIComponent(row.slug)}#qc-test-runner`;
 
   return (
     <AdminShell dict={a} locale={locale} active="prompts">
@@ -169,12 +165,19 @@ export default async function InspectPromptPage({
               <a href={ADMIN_PROMPTS_QC_PATH} className="admin-btn">
                 {ins.backToQc}
               </a>
-              <PublicLink
-                href={`/renders/preview/${encodeURIComponent(row.slug)}`}
-                className="admin-btn"
-              >
-                {ins.runStaffTest}
-              </PublicLink>
+              {testable ? (
+                <>
+                  <a href={qcTestHref} className="admin-btn">
+                    {qc.testOnQcBoard}
+                  </a>
+                  <PublicLink
+                    href={`/renders/preview/${encodeURIComponent(row.slug)}`}
+                    className="admin-btn"
+                  >
+                    {ins.runStaffTest}
+                  </PublicLink>
+                </>
+              ) : null}
               <a
                 href={adminPromptPath(row.id)}
                 data-inspect-edit={row.slug}
@@ -471,52 +474,34 @@ export default async function InspectPromptPage({
         <Panel
           title={ins.qcRunsHeading}
           action={
-            <a href={`${ADMIN_PROMPTS_QC_PATH}?q=${encodeURIComponent(row.slug)}`} className="admin-btn">
-              {ins.backToQc}
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              {testable ? (
+                <a href={qcTestHref} className="admin-btn">
+                  {qc.testOnQcBoard}
+                </a>
+              ) : null}
+              <a href={`${ADMIN_PROMPTS_QC_PATH}?q=${encodeURIComponent(row.slug)}`} className="admin-btn">
+                {ins.backToQc}
+              </a>
+            </div>
           }
         >
           {shownRuns.length === 0 ? (
             <p className="text-[13px] opacity-65">{ins.qcRunsEmpty}</p>
           ) : (
-            <div className="flex flex-col gap-3">
+            <div className="divide-y divide-hairline overflow-hidden rounded-[12px] border border-hairline bg-white">
               {shownRuns.map((run) => (
-                <div
+                <QcRunCard
                   key={run.renderId}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-hairline bg-[var(--admin-wash)] px-4 py-3 text-[12.5px]"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="admin-pill" data-tone="progress">
-                      v{run.templateVersion}
-                    </span>
-                    <span className="font-mono font-medium">
-                      {run.medium === 'image' ? 'image' : (run.resolution ?? '720p')}
-                    </span>
-                    <StatusPill tone={renderTone(run.status)}>{a.renderStatuses[run.status]}</StatusPill>
-                    <StatusPill tone={verdictTone(run.verdict)}>
-                      {run.verdict ? qc.verdicts[run.verdict] : qc.verdicts.unreviewed}
-                    </StatusPill>
-                    {run.slots.length > 0 ? (
-                      <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] opacity-80">
-                        {qc.slotsHeading}: {run.slots.map((s) => c.renders.mediaPanel.slotLabels[s.slot]).join(', ')}
-                      </span>
-                    ) : null}
-                    {run.directorSpec && (run.directorSpec.userMessage || run.directorSpec.sheet || run.directorSpec.summaryChips?.length) ? (
-                      <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] opacity-80">
-                        {qc.promptEditsHeading}
-                      </span>
-                    ) : null}
-                    {run.note ? <span className="opacity-80">· {run.note}</span> : null}
-                  </div>
-                  <div className="flex items-center gap-3 font-mono text-[11.5px] opacity-70">
-                    <span>{run.testerEmail ?? shortId(run.testerId)}</span>
-                    <span>{formatUsd(run.costUsd)}</span>
-                    <span>{formatAdminTime(run.createdAt, locale)}</span>
-                    <a href={`/admin/renders/${run.renderId}`} className="underline underline-offset-2">
-                      {qc.openRender}
-                    </a>
-                  </div>
-                </div>
+                  run={run}
+                  templateTitle={viewedTitle}
+                  templateStatus={row.status}
+                  currentVersion={currentVersion}
+                  templateVideoUrl={preview.videoUrl}
+                  templatePosterUrl={preview.posterUrl}
+                  locale={locale}
+                  dict={dict}
+                />
               ))}
             </div>
           )}
