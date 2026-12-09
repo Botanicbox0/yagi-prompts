@@ -56,7 +56,7 @@ export function BrandProjectCard({
 }) {
   const d = b.dashboard;
   const needsAction = p.status === 'active' && (p.overview?.pending ?? 0) > 0;
-  const shortDate = (date: string) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(date));
+  const shortDate = (date: string) => new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(date));
   /** Factual per status: never "to be agreed" on an active, completed or cancelled campaign. */
   const line = campaignDateLine(p);
   const dateText = !line ? null : line.kind === 'pending' ? d.noDate : `${b.endsOn} · ${shortDate(line.date)}`;
@@ -126,7 +126,7 @@ export function CampaignList({ projects, b, locale, studio = false, rooms = null
   const order = { requested: 0, active: 1, completed: 2, cancelled: 3 };
   const sorted = filtered.slice().sort((a, z) => Number(needsAction(z)) - Number(needsAction(a)) || order[a.status] - order[z.status] || Date.parse(z.updatedAt) - Date.parse(a.updatedAt));
   const latest = projects.flatMap(p => (p.overview?.contents ?? []).map(content => ({ p, content }))).sort((a,z) => Date.parse(z.content.createdAt) - Date.parse(a.content.createdAt)).slice(0, 4);
-  const shortDate = (date: string) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(date));
+  const shortDate = (date: string) => new Intl.DateTimeFormat(locale === 'ko' ? 'ko-KR' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(date));
   /** Factual per status: never "to be agreed" on an active, completed or cancelled campaign. */
   const dateLine = (p: BrandProjectSummary, labelled = true) => {
     const line = campaignDateLine(p);

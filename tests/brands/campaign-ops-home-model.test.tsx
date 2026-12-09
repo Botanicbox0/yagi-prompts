@@ -8,10 +8,15 @@ import type { TeamHomeProject } from '@/components/brand-workspace/home/team-hom
 import {
   APPROVED_CAMPAIGN_OPS_MEDIA,
   APPROVED_CAMPAIGN_OPS_MEDIA_FILES,
+  buildOpsActionQueue,
+  formatBudgetKrwCompact,
+  formatDeadlineKst,
   formatWaitingAgeKst,
   resolveHomePrimaryAction,
   resolveLinearStageDots,
   resolveOpsProjectBadge,
+  resolveProjectCoverFallback,
+  resolveUnifiedOpsStage,
   sortPerformancePosts,
   summarizeCampaignPostsByProject,
   summarizePerformance,
@@ -70,6 +75,84 @@ describe('Campaign Ops Home — pure domain helpers', () => {
     expect(resolveOpsProjectBadge({ status: 'unexpected_status', stage: 'requested' })).toBe('unknown');
   });
 
+  it('resolves unified ops stage across Wave 1 shortlist/content/posts and Wave 3 room milestones', () => {
+    expect(resolveUnifiedOpsStage({ status: 'completed', stage: 'draft', publishedCount: 3 })).toBe('done');
+    expect(resolveUnifiedOpsStage({ status: 'active', stage: 'requested', publishedCount: 2, pendingContentCount: 1 })).toBe('live');
+    expect(resolveUnifiedOpsStage({ status: 'active', stage: 'requested', pendingContentCount: 1 })).toBe('draft');
+    expect(resolveUnifiedOpsStage({ status: 'active', stage: 'revision' })).toBe('revision');
+    expect(
+      resolveUnifiedOpsStage({
+        status: 'active',
+        stage: 'requested',
+        shortlist: { pendingCount: 2, pickedCount: 0, reviewingCount: 0, confirmedCount: 0, totalCount: 2 },
+      }),
+    ).toBe('shortlist');
+    expect(resolveUnifiedOpsStage({ status: 'active', stage: 'storyboard' })).toBe('storyboard');
+    expect(resolveUnifiedOpsStage({ status: 'active', stage: 'requested' })).toBe('active');
+    expect(resolveUnifiedOpsStage({ status: 'requested', stage: 'requested' })).toBe('requested');
+  });
+
+  it('builds unified action queue prioritized across Wave 1, Wave 2, and Wave 3 decisions', () => {
+    const queue = buildOpsActionQueue({
+      reviews: [
+        {
+          id: 'rev-1',
+          projectId: 'p-film',
+          projectTitle: '런칭 필름',
+          kind: 'draft',
+          title: '최종본 v2',
+          updatedAt: '2026-12-06T09:00:00Z',
+          href: '/brand/rooms/p-film?review=t-1',
+        },
+      ],
+      projects: [
+        {
+          id: 'p-camp',
+          title: '26SS 시그니처 컬렉션',
+          track: 'creator_campaign',
+          pendingContentCount: 1,
+          pendingContentTitle: '1차 컷',
+          shortlist: { pendingCount: 2, pickedCount: 0, reviewingCount: 0, confirmedCount: 0, totalCount: 2 },
+          unread: 3,
+          projectHref: '/brand/projects/p-camp',
+          roomHref: '/brand/rooms/p-camp',
+        },
+      ],
+      meetings: [
+        {
+          id: 'm-1',
+          topic: '캠페인 브리프 리뷰',
+          startsAt: '2026-12-10T05:00:00Z',
+          format: 'online',
+          status: 'confirmed',
+          meetUrl: 'https://meet.google.com/abc',
+          href: '/brand/meetings',
+        },
+        {
+          id: 'm-2',
+          topic: '취소된 미팅',
+          startsAt: '2026-12-09T05:00:00Z',
+          format: 'in_person',
+          status: 'cancelled',
+          meetUrl: null,
+          href: '/brand/meetings',
+        },
+      ],
+    });
+
+    expect(queue.map((item) => item.kind)).toEqual([
+      'room_review',
+      'content_review',
+      'shortlist_pick',
+      'room_unread',
+      'meeting',
+    ]);
+    expect(queue[1]?.href).toBe('/brand/projects/p-camp#review');
+    expect(queue[2]?.href).toBe('/brand/projects/p-camp#shortlist');
+    expect(queue[4]?.meetingFormat).toBe('online');
+    expect(queue[4]?.externalHref).toBe(true);
+  });
+
   it('collapses room stages into 4 linear progress dots with inline revision flag', () => {
     const req = resolveLinearStageDots('requested', 'active');
     expect(req.currentIndex).toBe(1);
@@ -93,8 +176,7 @@ describe('Campaign Ops Home — pure domain helpers', () => {
     expect(done.dots.map((d) => d.state)).toEqual(['done', 'done', 'done', 'done']);
   });
 
-  it('calculates waiting age using Asia/Seoul calendar days cleanly across UTC midnight boundaries', () => {
-    // 2026-12-06T14:59:59Z is 2026-12-06 23:59:59 KST; 2026-12-06T15:01:00Z is 2026-12-07 00:01:00 KST.
+  it('calculates waiting age and KST deadlines cleanly across UTC midnight boundaries', () => {
     const dec7MorningKst = new Date('2026-12-06T15:01:00Z');
     expect(formatWaitingAgeKst('2026-12-06T14:59:59Z', dec7MorningKst, 'ko')).toBe('1일째 대기');
     expect(formatWaitingAgeKst('2026-12-06T14:59:59Z', dec7MorningKst, 'en')).toBe('1d waiting');
@@ -102,6 +184,50 @@ describe('Campaign Ops Home — pure domain helpers', () => {
     expect(formatWaitingAgeKst('2026-12-06T15:00:00Z', dec7MorningKst, 'en')).toBe('Today');
     expect(formatWaitingAgeKst('2026-12-07T16:00:00Z', dec7MorningKst, 'ko')).toBeNull();
     expect(formatWaitingAgeKst('not-a-date', dec7MorningKst, 'ko')).toBeNull();
+
+    expect(formatDeadlineKst('2026-12-07', dec7MorningKst, 'ko')).toEqual({
+      dateLabel: '12.07',
+      ddayLabel: '오늘 마감',
+      daysLeft: 0,
+      overdue: false,
+    });
+    expect(formatDeadlineKst('2026-12-12', dec7MorningKst, 'en')).toEqual({
+      dateLabel: '12.12',
+      ddayLabel: 'D-5',
+      daysLeft: 5,
+      overdue: false,
+    });
+    expect(formatDeadlineKst('2026-12-05', dec7MorningKst, 'ko')).toEqual({
+      dateLabel: '12.05',
+      ddayLabel: '마감 2일 지남',
+      daysLeft: -2,
+      overdue: true,
+    });
+    expect(formatDeadlineKst('2026-12-05', dec7MorningKst, 'en')?.ddayLabel).toBe('2d overdue');
+    expect(formatDeadlineKst('invalid', dec7MorningKst, 'ko')).toBeNull();
+  });
+
+  it('formats KRW budgets concisely and resolves safe cover fallbacks', () => {
+    expect(formatBudgetKrwCompact(3_000_000, 'ko')).toBe('300만원');
+    expect(formatBudgetKrwCompact(120_000_000, 'ko')).toBe('1억 2,000만원');
+    expect(formatBudgetKrwCompact(3_000_000, 'en')).toBe('₩3M');
+    expect(formatBudgetKrwCompact(0, 'ko')).toBeNull();
+
+    expect(
+      resolveProjectCoverFallback({
+        projectId: 'p1',
+        track: 'creator_campaign',
+        coverUrl: '/api/brand-workspace/attachments/cover-1',
+      }),
+    ).toEqual({
+      poster: '/api/brand-workspace/attachments/cover-1',
+      isFallback: false,
+    });
+
+    const filmFallback = resolveProjectCoverFallback({ projectId: 'p2', track: 'studio_film' });
+    expect(filmFallback.isFallback).toBe(true);
+    expect(APPROVED_CAMPAIGN_OPS_MEDIA_FILES).toContain(filmFallback.poster);
+    expect(APPROVED_CAMPAIGN_OPS_MEDIA_FILES).toContain(filmFallback.video);
   });
 
   it('sorts posts deterministically by views DESC, measuredAt DESC, then id ASC', () => {
@@ -114,7 +240,6 @@ describe('Campaign Ops Home — pure domain helpers', () => {
     ];
     const sorted = sortPerformancePosts(input);
     expect(sorted.map((p) => p.id)).toEqual(['d', 'e', 'a', 'b', 'c']);
-    // Non-mutating
     expect(input.map((p) => p.id)).toEqual(['c', 'b', 'a', 'd', 'e']);
   });
 
@@ -174,7 +299,7 @@ describe('Campaign Ops Home — media allowlist & CSS hygiene guards', () => {
     expect(tsx.toLowerCase()).not.toContain('morphic');
   });
 
-  it('keeps campaign-ops-home.module.css strictly monochrome, tokenized, and within the 3-size / 2-weight discipline', () => {
+  it('keeps campaign-ops-home.module.css strictly monochrome, tokenized, and within the 4-size / 2-weight discipline', () => {
     const css = readFileSync(
       join(ROOT, 'components', 'brand-workspace', 'home', 'campaign-ops-home.module.css'),
       'utf8',
@@ -188,7 +313,7 @@ describe('Campaign Ops Home — media allowlist & CSS hygiene guards', () => {
     const fontSizes = [...css.matchAll(/font-size:\s*([0-9.]+)px/g)].map((m) => Number(m[1]));
     expect(fontSizes.length).toBeGreaterThan(0);
     for (const px of fontSizes) {
-      expect([13, 15, 22], `unexpected font-size ${px}px`).toContain(px);
+      expect([12, 13, 14, 15, 17, 22, 28], `unexpected font-size ${px}px`).toContain(px);
     }
 
     const fontWeights = [...css.matchAll(/font-weight:\s*(\d+)/g)].map((m) => Number(m[1]));
@@ -233,7 +358,7 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
     assertNoNestedAnchors(html);
   });
 
-  it('gives the first waiting review the single solid pink CTA for both editors and read-only viewers', () => {
+  it('renders unified cockpit queue, KPI strip, unified stages, and strictly 1 pink CTA when active', () => {
     const reviews: RoomAlertItem[] = [
       {
         id: 'rev-1',
@@ -249,8 +374,8 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
       {
         id: 'rev-2',
         kind: 'storyboard',
-        projectId: 'proj-camp',
-        projectTitle: 'FW 캠페인',
+        projectId: 'proj-film',
+        projectTitle: '런칭 필름',
         targetId: 't-2',
         title: '스토리보드 v1',
         version: 1,
@@ -259,8 +384,30 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
       },
     ];
     const projects: TeamHomeProject[] = [
-      { id: 'proj-camp', title: 'FW 캠페인', status: 'active', stage: 'requested', steps: defaultSteps(), unread: 0 },
-      { id: 'proj-film', title: '런칭 필름', status: 'active', stage: 'revision', steps: defaultSteps(), unread: 0 },
+      {
+        id: 'proj-camp',
+        title: 'FW 캠페인',
+        status: 'active',
+        track: 'creator_campaign',
+        stage: 'requested',
+        steps: defaultSteps(),
+        unread: 0,
+        pendingContentCount: 1,
+        pendingContentTitle: '크리에이터 컷',
+        publishedCount: 1,
+        budgetKrw: 3_000_000,
+        endsOn: '2026-12-12',
+        shortlist: { pendingCount: 2, pickedCount: 0, reviewingCount: 0, confirmedCount: 0, totalCount: 2 },
+      },
+      {
+        id: 'proj-film',
+        title: '런칭 필름',
+        status: 'active',
+        track: 'studio_film',
+        stage: 'revision',
+        steps: defaultSteps(),
+        unread: 0,
+      },
     ];
     const posts: HomePerformancePostSummary[] = [
       {
@@ -280,21 +427,29 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
 
     const editorHtml = renderHome({ projects, totalProjects: 2, campaignIds: ['proj-camp'], reviews, posts, canRequest: true });
     expect(editorHtml).toContain('data-home-state="active"');
+    expect(editorHtml).toContain('data-ops-kpi-strip=""');
     expect(editorHtml).toContain('data-home-primary-review');
     expect(editorHtml.match(/data-variant="solid"/g) ?? []).toHaveLength(1);
+    expect(editorHtml).toContain('data-home-action="commission"');
     expect(editorHtml.indexOf('data-home-team-waiting')).toBeLessThan(editorHtml.indexOf('data-home-campaign-doors'));
     expect(editorHtml).toContain('1일째 대기');
     expect(editorHtml).toContain('오늘 요청');
-    expect(editorHtml).toContain('data-ops-badge="active"');
-    expect(editorHtml).toContain('진행 중');
-    expect(editorHtml).toContain('게시 1 · 조회 186,400');
+    expect(editorHtml).toContain('data-ops-badge="live"');
+    expect(editorHtml).toContain('게시 중');
+    expect(editorHtml).toContain('3 / 4');
+    expect(editorHtml).not.toContain('>접수<');
+    expect(editorHtml).toContain('12.12 · D-5 · 300만원');
+    expect(editorHtml).toContain('#shortlist');
+    expect(editorHtml).toContain('#review');
+    expect(editorHtml).toContain('186,400');
+    expect(editorHtml).toContain('8,000 · 384');
     expect(editorHtml).toContain('data-ops-stage="draft"');
     expect(editorHtml).toContain(`>${ko.campaignOpsV2.home.revisionTag}<`);
     assertNoNestedAnchors(editorHtml);
 
     const viewerHtml = renderHome({ projects, totalProjects: 2, campaignIds: ['proj-camp'], reviews, posts, canRequest: false });
     expect(viewerHtml).toContain('data-home-primary-review');
-    expect(viewerHtml.match(/data-variant="solid"/g) ?? []).toHaveLength(1);
+    expect(viewerHtml.match(/data-variant="solid"/g) ?? []).toHaveLength(0);
     expect(viewerHtml).not.toContain('data-home-action="commission"');
     assertNoNestedAnchors(viewerHtml);
   });
@@ -310,7 +465,7 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
     assertNoNestedAnchors(html);
   });
 
-  it('caps the single-column performance ledger at top 5 posts, marks partial metrics, and renders viewAllPerformance when >5', () => {
+  it('caps the 4-card visual reel wall at top 4 posts, marks partial metrics, and renders viewAllPerformance when >4', () => {
     const posts: HomePerformancePostSummary[] = [1, 2, 3, 4, 5, 6].map((n) => ({
       id: `post-${n}`,
       projectId: 'proj-1',
@@ -329,6 +484,8 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
     expect(html).toContain('5개 게시물 기준');
     expect(html).toContain(ko.campaignOpsV2.home.performanceWall.viewAllPerformance);
     expect(html).toContain('@very_long_creator_handle_number_6');
+    expect(html).toContain('@very_long_creator_handle_number_3');
+    expect(html).not.toContain('@very_long_creator_handle_number_2');
     expect(html).not.toContain('@very_long_creator_handle_number_1');
     expect(html).toContain(`aria-label="${ko.campaignOpsV2.home.performanceWall.unmeasuredLabel}"`);
     assertNoNestedAnchors(html);

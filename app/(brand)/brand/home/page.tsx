@@ -15,7 +15,8 @@ import { campaignOpsV2Ready } from '@/lib/campaigns/ops-v2-schema';
 import { roomsOpenFor } from '@/components/brand-rooms/room/visibility';
 import type { RoomAlertItem } from '@/components/brand-rooms/seams';
 import { loadRoomSummary } from '@/lib/brand-rooms/messages';
-import { loadRoomOverview, roomUnreadCounts } from '@/lib/brand-rooms/overview';
+import { loadRoomOverview, roomTrack, roomUnreadCounts } from '@/lib/brand-rooms/overview';
+import type { ProjectShortlistSummary } from '@/lib/brands/workspace/ops-home-model';
 import { loadHomeAnnouncement } from '@/lib/brand-news/service';
 import { brandProjectSpineOpen, memberSeesBrandProjects } from '@/lib/brand-studio/brand-projects';
 import { studioEnv } from '@/lib/brand-studio/env';
@@ -123,7 +124,48 @@ export default async function BrandWorkspaceHome({
       : ({} as Record<string, number>);
     const waiting: Record<string, number> = { ...unread };
     for (const alert of reviews) waiting[alert.projectId] = (waiting[alert.projectId] ?? 0) + 1;
+    for (const p of visible) if ((p.overview?.pending ?? 0) > 0) waiting[p.id] = (waiting[p.id] ?? 0) + (p.overview?.pending ?? 0);
     const shown = teamHomeProjects(visible, waiting);
+    const opsOpen = campaignOpsOpenForViewer(choice);
+    const shownIds = shown.map((p) => p.id);
+    const shortlistRows =
+      opsOpen && shownIds.length > 0
+        ? await sql
+            .query<{
+              project_id: string;
+              pending_count: number | string;
+              picked_count: number | string;
+              reviewing_count: number | string;
+              confirmed_count: number | string;
+              total_count: number | string;
+            }>(
+              `select project_id,
+                      count(*) filter (where picked_at is null and reviewing_at is null and passed_at is null and confirmed_at is null)::int as pending_count,
+                      count(*) filter (where picked_at is not null)::int as picked_count,
+                      count(*) filter (where reviewing_at is not null)::int as reviewing_count,
+                      count(*) filter (where confirmed_at is not null)::int as confirmed_count,
+                      count(*)::int as total_count
+                 from brand_shortlist_candidates
+                where project_id = any($1::uuid[])
+                  and shared_at is not null
+                  and excluded_at is null
+                group by project_id`,
+              [shownIds],
+            )
+            .catch(() => ({ rows: [] }))
+        : { rows: [] };
+    const shortlistByProject = new Map<string, ProjectShortlistSummary>(
+      shortlistRows.rows.map((r) => [
+        String(r.project_id),
+        {
+          pendingCount: Number(r.pending_count ?? 0),
+          pickedCount: Number(r.picked_count ?? 0),
+          reviewingCount: Number(r.reviewing_count ?? 0),
+          confirmedCount: Number(r.confirmed_count ?? 0),
+          totalCount: Number(r.total_count ?? 0),
+        },
+      ]),
+    );
     const projects: TeamHomeProject[] = await Promise.all(
       shown.map(async (p) => {
         const overview = await loadRoomOverview(sql, {
@@ -131,17 +173,28 @@ export default async function BrandWorkspaceHome({
           project: { id: p.id, status: p.status, createdAt: p.createdAt, updatedAt: p.updatedAt, title: p.title },
           userId: viewer.userId ?? '',
         }).catch(() => null);
+        const contents = p.overview?.contents ?? [];
+        const pendingContent = contents.find((c) => c.decision === 'pending') ?? null;
+        const previewImage = contents.find((c) => c.mediaUrl && (!c.mime || c.mime.startsWith('image/'))) ?? null;
         return {
           id: p.id,
           title: p.title,
           status: p.status,
+          track: roomTrack(p),
           stage: overview?.stage ?? 'requested',
           steps: overview?.steps ?? (['requested', 'storyboard', 'draft', 'revision', 'done'] as const).map((stage, i) => ({ stage, state: i === 0 ? 'current' : 'ahead', at: null }) as const),
           unread: unread[p.id] ?? 0,
+          coverUrl: p.coverUrl ?? null,
+          previewImageUrl: previewImage?.mediaUrl ?? null,
+          pendingContentCount: p.overview?.pending ?? 0,
+          pendingContentTitle: pendingContent?.title ?? null,
+          publishedCount: p.overview?.published ?? 0,
+          budgetKrw: p.budgetKrw ?? null,
+          endsOn: p.endsOn ?? null,
+          shortlist: shortlistByProject.get(p.id) ?? null,
         };
       }),
     );
-    const opsOpen = campaignOpsOpenForViewer(choice);
     const campaignIds = opsOpen
       ? shown.filter((p) => campaignOpsProjectKind(p) === 'campaigns').map((p) => p.id)
       : [];
@@ -150,6 +203,13 @@ export default async function BrandWorkspaceHome({
     if (opsOpen) {
       const visibleIds = visible.map((p) => p.id);
       const titlesById = new Map(visible.map((p) => [p.id, p.title]));
+      const coversById = new Map(
+        visible.map((p) => [
+          p.id,
+          p.coverUrl ?? p.overview?.contents.find((c) => c.mediaUrl && (!c.mime || c.mime.startsWith('image/')))?.mediaUrl ?? null,
+        ]),
+      );
+      const tracksById = new Map(visible.map((p) => [p.id, roomTrack(p)]));
       if (visibleIds.length > 0) {
         const postRows = await sql
           .query<{
@@ -186,6 +246,8 @@ export default async function BrandWorkspaceHome({
           likes: r.likes == null ? null : Number(r.likes),
           comments: r.comments == null ? null : Number(r.comments),
           measuredAt: r.measured_at ? new Date(String(r.measured_at)).toISOString() : null,
+          projectCoverUrl: coversById.get(r.project_id) ?? null,
+          projectTrack: tracksById.get(r.project_id) ?? 'creator_campaign',
         }));
       }
       if (await campaignOpsV2Ready(sql)) {

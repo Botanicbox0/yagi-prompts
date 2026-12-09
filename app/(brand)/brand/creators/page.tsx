@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { brandContext } from "@/components/brand-workspace/context";
 import { brandScope, selectedAccess } from "@/components/brand-workspace/scope";
 import { BrandUnavailable } from "@/components/brand-workspace/brand-unavailable";
@@ -7,6 +8,11 @@ import { campaignOpsOpenForViewer } from "@/lib/brands/workspace/campaign-ops";
 import { loadCreatorPool, parsePoolQuery, type CreatorPool } from "@/lib/brands/creator-pool";
 import { influencersOpen } from "@/lib/influencers/rules";
 import { poolVisible } from "@/lib/brands/workspace/selection";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { b } = await brandContext();
+  return { title: b.creatorPool.title };
+}
 
 /**
  * The creator pool (docs/PLATFORM-2.0.md §16.5, §17.3) for the selected brand. Owners and editors

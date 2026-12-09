@@ -105,9 +105,9 @@
    the active (dark) title, which made the chosen card's title disappear while the pointer rested on it. */
 .trackCardActive,
 .trackCardActive:hover {
-  background: var(--ys-active-bg);
-  border-color: var(--ys-active-bg);
-  box-shadow: none;
+  background: var(--ys-selected-bg, rgba(255, 255, 255, 0.07));
+  border-color: var(--ys-ink);
+  box-shadow: var(--ys-selected-ring, 0 0 0 1px rgba(255, 255, 255, 0.24));
 }
 
 .trackCardTitle {
@@ -119,7 +119,7 @@
 }
 
 .trackCardActive .trackCardTitle {
-  color: var(--ys-active-fg);
+  color: var(--ys-ink);
 }
 
 .trackCardLine {
@@ -128,10 +128,8 @@
   line-height: 1.5;
   color: var(--ys-ink-secondary);
 }
-/* The active card's background is `--ys-active-bg` (light on the dark theme, dark on the light one), so
-   its second line follows `--ys-active-fg`: a fixed white was unreadable on the light card. */
 .trackCardActive .trackCardLine {
-  color: color-mix(in srgb, var(--ys-active-fg) 72%, transparent);
+  color: var(--ys-ink-secondary);
 }
 
 .chipGroup {
@@ -260,9 +258,9 @@
 
 .optionCardActive,
 .optionCardActive:hover {
-  border-color: var(--ys-accent);
-  background: var(--ys-raised);
-  box-shadow: inset 0 0 0 1px var(--ys-accent);
+  border-color: var(--ys-ink);
+  background: var(--ys-selected-bg, rgba(255, 255, 255, 0.07));
+  box-shadow: var(--ys-selected-ring, 0 0 0 1px rgba(255, 255, 255, 0.24));
 }
 
 .optionCardHead {
@@ -297,8 +295,8 @@
 }
 
 .optionCardActive .optionMark {
-  border-color: var(--ys-accent);
-  background: var(--ys-accent);
+  border-color: var(--ys-ink);
+  background: var(--ys-ink);
 }
 
 .formatVisualGrid {
@@ -331,9 +329,9 @@
 
 .formatVisualCardActive,
 .formatVisualCardActive:hover {
-  border-color: var(--ys-accent);
-  background: var(--ys-raised);
-  box-shadow: inset 0 0 0 1px var(--ys-accent);
+  border-color: var(--ys-ink);
+  background: var(--ys-selected-bg, rgba(255, 255, 255, 0.07));
+  box-shadow: var(--ys-selected-ring, 0 0 0 1px rgba(255, 255, 255, 0.24));
 }
 
 .formatVisualThumb {

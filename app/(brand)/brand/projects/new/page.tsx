@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import type { ReactElement, ReactNode } from "react";
 import { brandContext } from "@/components/brand-workspace/context";
 import { ActionForm } from "@/components/brand-workspace/action-form";
@@ -20,6 +21,12 @@ import { featureDenied, isSandboxedClientOrganization } from "@/lib/brands/featu
 import { loadPromptCatalog } from "@/lib/prompts/catalog";
 import { StudioPrep } from "@/components/brand-workspace/studio-prep";
 import { intakeBriefEn, intakeBriefKo } from "@/messages/intake-brief";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { b, dict } = await brandContext();
+  return { title: dict.campaignOpsV2?.home?.primaryCta ?? b.wizard.title };
+}
+
 export default async function NewBrandProject({
   searchParams,
 }: {

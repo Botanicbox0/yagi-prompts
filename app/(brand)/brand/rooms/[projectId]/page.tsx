@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { roomRouteContext } from "@/components/brand-rooms/route-context";
 import { RoomChannel } from "@/components/brand-rooms/chat";
@@ -20,7 +21,7 @@ import { isProjectOnlyArchived, studioShowroomVisible } from "@/lib/brand-studio
 import { PROJECT_ONLY_RETENTION_DAYS } from "@/lib/brands/plans";
 import { loadOrganizationStorageSummary } from "@/lib/brands/storage-quota";
 import { scopedHref } from "@/lib/brands/workspace/selection";
-import { brandRoomInvitesOpen, brandStudioV2Open } from "@/lib/flags";
+import { brandRoomInvitesOpen, brandRoomsOpen, brandStudioV2Open } from "@/lib/flags";
 import { loadBrandShortlist } from "@/lib/brands/shortlist/service";
 import { loadProjectApplicants } from "@/lib/campaigns/collaboration/service";
 import { campaignOpsOpenForViewer } from "@/lib/brands/workspace/campaign-ops";
@@ -50,6 +51,26 @@ const one = (value: string | string[] | undefined): string | undefined => {
   const raw = Array.isArray(value) ? value[0] : value;
   return raw && /^[0-9a-f-]{36}$/i.test(raw) ? raw : undefined;
 };
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Query>;
+}): Promise<Metadata> {
+  if (!brandRoomsOpen()) return {};
+  try {
+    const [{ projectId }, query] = await Promise.all([params, searchParams]);
+    const ctx = await roomRouteContext(query.organizationId);
+    if (ctx.choice.role === "studio") return {};
+    if ((ctx.choice.role === "guest" || ctx.access.projectScopedOnly) && !ctx.invitedProjectIds.includes(projectId)) return {};
+    const project = await loadRoomProject(ctx.deps.sql, ctx.choice.id, projectId).catch(() => null);
+    return project ? { title: project.title } : {};
+  } catch {
+    return {};
+  }
+}
 
 export default async function ProjectRoomPage({
   params,

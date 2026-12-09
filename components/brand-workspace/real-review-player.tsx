@@ -6,20 +6,38 @@ import {
   formatTimecode,
 } from '@/lib/brands/workspace/timecode-pins';
 import type {
+  BrandAttachment,
   BrandContentVersion,
   BrandDecision,
   BrandMessage,
 } from '@/lib/brands/workspace/types';
 
+function isImageContent(
+  content: BrandContentVersion,
+  attachments?: readonly BrandAttachment[],
+): boolean {
+  const matched = attachments?.find((a) => a.id === content.attachmentId);
+  if (matched?.mime?.startsWith('image/')) return true;
+  return /\.(?:jpe?g|png|webp|avif|gif)(?:[?#]|$)/i.test(content.mediaUrl ?? '');
+}
+
+function cleanReviewTitle(title: string, version: number): string {
+  return title
+    .replace(new RegExp(`\\s*(?:v${version}|${version}차)\\s*$`, 'i'), '')
+    .trim();
+}
+
 export function RealReviewPlayer({
   contents,
   messages,
   decisions,
+  attachments,
   locale,
 }: {
   contents: readonly BrandContentVersion[];
   messages: readonly BrandMessage[];
   decisions: readonly BrandDecision[];
+  attachments?: readonly BrandAttachment[];
   locale: string;
 }) {
   const isKo = locale !== 'en';
@@ -36,7 +54,18 @@ export function RealReviewPlayer({
   const activeContent = sorted.find((c) => c.id === selectedId) ?? sorted[0] ?? null;
   if (!activeContent) return null;
 
-  const previousContent = sorted.find((c) => c.id !== activeContent.id) ?? null;
+  const slotItems: BrandContentVersion[] = [];
+  const seenSlots = new Set<string>();
+  for (const item of sorted) {
+    if (!seenSlots.has(item.slotKey)) {
+      seenSlots.add(item.slotKey);
+      slotItems.push(item);
+    }
+  }
+  const sameSlotVersions = sorted.filter((c) => c.slotKey === activeContent.slotKey);
+  const previousContent = sameSlotVersions.find((c) => c.id !== activeContent.id) ?? null;
+  const activeIsImage = isImageContent(activeContent, attachments);
+  const previousIsImage = previousContent ? isImageContent(previousContent, attachments) : false;
   const pins = extractRealTimecodePins(messages, decisions);
   const effectiveDuration = duration > 0 ? duration : Math.max(15, ...pins.map((p) => p.seconds + 1));
 
@@ -98,18 +127,38 @@ export function RealReviewPlayer({
   return (
     <div className="ys-review-stage" data-real-review-player>
       <div className="ys-cinema-topbar">
-        <div className="ys-version-pills" role="group" aria-label={isKo ? '버전 선택' : 'Select version'}>
-          {sorted.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              data-version={c.version}
-              className={c.id === activeContent.id ? 'ys-version-pill ys-version-pill-active' : 'ys-version-pill'}
-              onClick={() => setSelectedId(c.id)}
-            >
-              v{c.version} · {c.title}
-            </button>
-          ))}
+        <div className="ys-version-pills" role="group" aria-label={isKo ? '검토 항목 선택' : 'Select submission'}>
+          {slotItems.map((c) => {
+            const selected = c.slotKey === activeContent.slotKey;
+            const label = cleanReviewTitle(c.title, c.version);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                data-version={c.version}
+                className={selected ? 'ys-version-pill ys-version-pill-active' : 'ys-version-pill'}
+                onClick={() => {
+                  setSelectedId(c.id);
+                  setCompareMode(false);
+                }}
+              >
+                {label} · v{c.version}
+              </button>
+            );
+          })}
+          {sameSlotVersions.length > 1 ? (
+            sameSlotVersions.map((ver) => (
+              <button
+                key={ver.id}
+                type="button"
+                data-version-step={ver.version}
+                className={ver.id === activeContent.id ? 'ys-version-pill ys-version-pill-active' : 'ys-version-pill'}
+                onClick={() => setSelectedId(ver.id)}
+              >
+                v{ver.version}
+              </button>
+            ))
+          ) : null}
           {previousContent ? (
             <button
               type="button"
@@ -121,43 +170,62 @@ export function RealReviewPlayer({
             </button>
           ) : null}
         </div>
-        <div className="ys-timecode-readout" data-timecode aria-live="polite">
-          <span className="ys-tc-label">TC</span>
-          <code>{formatTimecode(currentTime)}</code>
-          <span className="ys-tc-sep">/</span>
-          <code>{formatTimecode(effectiveDuration)}</code>
-        </div>
-      </div>
-
-      <div className={compareMode && previousContent ? 'ys-video-viewport ys-video-split' : 'ys-video-viewport'}>
-        <div className="ys-video-primary">
-          <video
-            ref={videoRef}
-            src={activeContent.mediaUrl}
-            playsInline
-            controls
-            preload="metadata"
-            onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            onLoadedMetadata={(e) => {
-              if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
-                setDuration(e.currentTarget.duration);
-              }
-            }}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-          />
-        </div>
-        {compareMode && previousContent ? (
-          <div className="ys-video-secondary">
-            <span className="ys-compare-tag">
-              v{previousContent.version} · {previousContent.title}
-            </span>
-            <video src={previousContent.mediaUrl} playsInline controls muted preload="none" />
+        {!activeIsImage ? (
+          <div className="ys-timecode-readout" data-timecode aria-live="polite">
+            <span className="ys-tc-label">TC</span>
+            <code>{formatTimecode(currentTime)}</code>
+            <span className="ys-tc-sep">/</span>
+            <code>{formatTimecode(effectiveDuration)}</code>
           </div>
         ) : null}
       </div>
 
-      <div className="ys-timeline-scrub-area">
+      <div className={compareMode && previousContent ? 'ys-video-viewport ys-video-split' : 'ys-video-viewport'}>
+        <div className="ys-video-primary">
+          {activeIsImage ? (
+            <img
+              src={activeContent.mediaUrl}
+              alt={activeContent.title}
+              className="ys-review-image"
+            />
+          ) : (
+            <video
+              ref={videoRef}
+              src={activeContent.mediaUrl}
+              playsInline
+              controls
+              preload="metadata"
+              onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+              onLoadedMetadata={(e) => {
+                if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+                  setDuration(e.currentTarget.duration);
+                }
+              }}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+            />
+          )}
+        </div>
+        {compareMode && previousContent ? (
+          <div className="ys-video-secondary">
+            <span className="ys-compare-tag">
+              {cleanReviewTitle(previousContent.title, previousContent.version)} · v{previousContent.version}
+            </span>
+            {previousIsImage ? (
+              <img
+                src={previousContent.mediaUrl}
+                alt={previousContent.title}
+                className="ys-review-image"
+              />
+            ) : (
+              <video src={previousContent.mediaUrl} playsInline controls muted preload="none" />
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      {!activeIsImage ? (
+        <div className="ys-timeline-scrub-area">
         <div className="ys-timeline-pins-track">
           <input
             type="range"
@@ -216,6 +284,7 @@ export function RealReviewPlayer({
           </div>
         </div>
       </div>
+      ) : null}
 
       {pins.length > 0 ? (
         <ul className="bw-list" data-real-pin-list>

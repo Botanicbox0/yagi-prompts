@@ -25,10 +25,16 @@
 .pageTitle {
   margin: 0;
   color: var(--ys-ink);
-  font-size: 22px;
+  font-size: 28px;
   font-weight: 650;
-  line-height: 1.25;
+  line-height: 1.28;
   letter-spacing: -0.025em;
+}
+
+@media (max-width: 820px) {
+  .pageTitle {
+    font-size: 22px;
+  }
 }
 
 .lead {
@@ -119,7 +125,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 6px;
+  min-height: 32px;
+  padding: 4px 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -399,6 +406,10 @@
   opacity: 1;
 }
 
+.reelFrameInteractive {
+  cursor: pointer;
+}
+
 .reelPlayChip {
   position: absolute;
   top: 10px;
@@ -406,19 +417,55 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border-radius: var(--ys-r-pill);
   border: 1px solid var(--ys-line-strong);
   background: var(--ys-glass-dark);
   color: var(--ys-ink);
-  pointer-events: none;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background var(--ys-fast) var(--ys-ease), border-color var(--ys-fast) var(--ys-ease),
+    transform var(--ys-fast) var(--ys-ease);
+}
+
+.reelPlayChip:hover {
+  background: var(--ys-surface);
+  border-color: var(--ys-ink);
+}
+
+.reelPlayChip:active {
+  transform: scale(0.95);
+}
+
+.reelPlayChip:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
 }
 
 .reelPlayChip svg {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   fill: currentColor;
+}
+
+.reelProgress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  z-index: 3;
+  background: var(--ys-line-strong);
+  pointer-events: none;
+}
+
+.reelProgressFill {
+  display: block;
+  height: 100%;
+  background: var(--ys-ink);
+  transition: width 120ms linear;
 }
 
 .reelBadge {
@@ -665,6 +712,125 @@
   text-align: center;
 }
 
+.listControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.searchInput {
+  min-width: 220px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-input-bg);
+  color: var(--ys-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.searchInput:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
+}
+
+.viewToggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+  gap: 2px;
+}
+
+.viewBtn {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ys-r-pill);
+  background: transparent;
+  color: var(--ys-ink-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.viewBtn[aria-pressed='true'] {
+  background: var(--ys-active-bg);
+  color: var(--ys-active-fg);
+}
+
+.opsTableWrap {
+  overflow-x: auto;
+  border-radius: var(--ys-r-card);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-card);
+}
+
+.opsTable {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.opsTable th {
+  padding: 12px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ys-muted);
+  border-bottom: 1px solid var(--ys-line);
+  white-space: nowrap;
+}
+
+.opsTable td {
+  padding: 12px 14px;
+  color: var(--ys-ink);
+  border-bottom: 1px solid var(--ys-hairline);
+  vertical-align: middle;
+}
+
+.opsTable tr:last-child td {
+  border-bottom: 0;
+}
+
+.opsTable tr:hover td {
+  background: var(--ys-panel);
+}
+
+.opsTableTitleLink {
+  font-weight: 600;
+  color: var(--ys-ink);
+  text-decoration: none;
+}
+
+.opsTableTitleLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.opsStatusChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.opsRowLinks {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ------------------------------------------------------------ dialog */
 
 .dialogBackdrop {
@@ -760,6 +926,7 @@
   .formatCard,
   .cardCta,
   .quickChip,
+  .reelPlayChip,
   .reelVideo {
     transition: none;
   }

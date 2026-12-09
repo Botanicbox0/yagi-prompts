@@ -203,7 +203,7 @@ export const intakeBriefKo: typeof intakeBriefEn = {
   tracks: {
     template_build: {
       title: '전용 템플릿',
-      line: '우리 브랜드 전용 마스터 포맷을 제작해 스튜디오에 탑재합니다',
+      line: '우리 브랜드 전용 마스터 포맷을 제작해 스튜디오에 등록합니다',
     },
     creator_campaign: {
       title: '영상 캠페인',
@@ -233,7 +233,7 @@ export const intakeBriefKo: typeof intakeBriefEn = {
       },
       mixed: {
         title: '인플루언서 + 일반 참여자 혼합',
-        line: '시드 인플루언서와 일반 참여자 확산을 함께 설계합니다',
+        line: '핵심 인플루언서와 일반 참여자 확산을 함께 설계합니다',
       },
     },
     selectionModeLabel: '참여자 선정 방식',
