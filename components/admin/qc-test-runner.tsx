@@ -35,6 +35,8 @@ export interface QcTestRunnerProps {
   };
   statusLabels: Record<string, string>;
   copy: Dictionary['adminConsole']['promptsQc'];
+  embeddedInDialog?: boolean;
+  externalOpen?: boolean;
 }
 
 interface ActiveQcJob {
@@ -46,7 +48,9 @@ interface ActiveQcJob {
   templateTitle: string;
   templateVideoUrl: string | null;
   templatePosterUrl: string | null;
+  templateGalleryUrls?: string[];
   medium: 'video' | 'image';
+  outputs?: Array<{ position: number; stepId: string; mime: string }>;
   errorCode?: string | null;
 }
 
@@ -68,6 +72,8 @@ export function QcTestRunner({
   partsCopyBase,
   statusLabels,
   copy,
+  embeddedInDialog = false,
+  externalOpen,
 }: QcTestRunnerProps) {
   const router = useRouter();
   const sectionId = useId();
@@ -75,6 +81,7 @@ export function QcTestRunner({
 
   const hasInitialMatch = Boolean(initialSlug && templates.some((t) => t.slug === initialSlug));
   const [open, setOpen] = useState(hasInitialMatch);
+  const [mediumFilter, setMediumFilter] = useState<'all' | 'video' | 'image'>('all');
   const [templateFilter, setTemplateFilter] = useState('');
   const [selectedSlug, setSelectedSlug] = useState<string>(
     () => (hasInitialMatch && initialSlug ? initialSlug : templates[0]?.slug ?? ''),
@@ -82,14 +89,18 @@ export function QcTestRunner({
 
   const filteredTemplates = useMemo(() => {
     const q = templateFilter.trim().toLowerCase();
-    if (!q) return templates;
-    return templates.filter(
-      (item) =>
+    return templates.filter((item) => {
+      if (mediumFilter !== 'all' && item.medium !== mediumFilter) return false;
+      if (!q) return true;
+      return (
         item.slug.toLowerCase().includes(q) ||
         item.title.toLowerCase().includes(q) ||
-        (item.titleKo ?? '').toLowerCase().includes(q),
-    );
-  }, [templates, templateFilter]);
+        (item.titleKo ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [templates, mediumFilter, templateFilter]);
+
+  const isOpen = embeddedInDialog ? (externalOpen ?? true) : open;
 
   const selected = useMemo(
     () => templates.find((t) => t.slug === selectedSlug) ?? templates[0] ?? null,
@@ -166,12 +177,18 @@ export function QcTestRunner({
         const data = (await res.json().catch(() => null)) as {
           ok?: boolean;
           status?: string;
+          outputs?: Array<{ position: number; stepId: string; mime: string }>;
           errorCode?: string | null;
         } | null;
         if (cancelled || !data?.ok || typeof data.status !== 'string') return;
         setActiveJob((prev) =>
           prev && prev.id === activeJob.id
-            ? { ...prev, status: data.status!, errorCode: data.errorCode ?? null }
+            ? {
+                ...prev,
+                status: data.status!,
+                outputs: Array.isArray(data.outputs) ? data.outputs : prev.outputs,
+                errorCode: data.errorCode ?? null,
+              }
             : prev,
         );
         if (data.status === 'succeeded' || data.status === 'failed') {
@@ -287,6 +304,7 @@ export function QcTestRunner({
         templateTitle: selected.titleKo || selected.title,
         templateVideoUrl: selected.templateVideoUrl,
         templatePosterUrl: selected.templatePosterUrl,
+        templateGalleryUrls: selected.templateGalleryUrls,
         medium: selected.medium,
       });
       router.refresh();
@@ -311,32 +329,64 @@ export function QcTestRunner({
     <section
       id="qc-test-runner"
       data-qc-test-runner
-      data-runner-open={open ? 'true' : 'false'}
-      aria-labelledby={`${sectionId}-heading`}
-      className="mt-5 rounded-[14px] bg-white p-4 shadow-[var(--admin-ring)]"
+      data-runner-open={isOpen ? 'true' : 'false'}
+      aria-labelledby={embeddedInDialog ? undefined : `${sectionId}-heading`}
+      aria-label={embeddedInDialog ? copy.runnerTitle : undefined}
+      className={
+        embeddedInDialog ? '' : 'mt-5 rounded-[14px] bg-white p-4 shadow-[var(--admin-ring)]'
+      }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id={`${sectionId}-heading`} className="text-[15px] font-semibold tracking-tight">
-            {copy.runnerTitle}
-          </h2>
-          <p className="mt-0.5 text-[12.5px] opacity-70">{copy.runnerLede}</p>
+      {!embeddedInDialog ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id={`${sectionId}-heading`} className="text-[15px] font-semibold tracking-tight">
+              {copy.runnerTitle}
+            </h2>
+            <p className="mt-0.5 text-[12.5px] opacity-70">{copy.runnerLede}</p>
+          </div>
+          <button
+            type="button"
+            data-qc-runner-toggle
+            aria-expanded={open}
+            onClick={() => setOpen((cur) => !cur)}
+            className={open ? 'admin-btn' : 'admin-btn admin-btn-primary'}
+          >
+            {open ? copy.runnerToggleClose : copy.runnerToggleOpen}
+          </button>
         </div>
-        <button
-          type="button"
-          data-qc-runner-toggle
-          aria-expanded={open}
-          onClick={() => setOpen((cur) => !cur)}
-          className={open ? 'admin-btn' : 'admin-btn admin-btn-primary'}
-        >
-          {open ? copy.runnerToggleClose : copy.runnerToggleOpen}
-        </button>
-      </div>
+      ) : null}
 
-      {open && selected ? (
-        <div className="mt-4 grid gap-5 border-t border-hairline pt-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+      {isOpen && selected ? (
+        <div
+          className={
+            embeddedInDialog
+              ? 'grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]'
+              : 'mt-4 grid gap-5 border-t border-hairline pt-4 lg:grid-cols-[320px_minmax(0,1fr)]'
+          }
+        >
           <div className="flex flex-col gap-4">
-            <div className="rounded-[12px] border border-hairline bg-[var(--admin-wash)] p-3">
+            <div className="rounded-[12px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-3">
+              <div className="mb-2.5 flex flex-wrap items-center gap-1">
+                {(['all', 'video', 'image'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMediumFilter(m)}
+                    aria-pressed={mediumFilter === m}
+                    className={`rounded-full px-2.5 py-1 text-[11.5px] font-medium transition ${
+                      mediumFilter === m
+                        ? 'bg-[var(--admin-ink)] text-white'
+                        : 'border border-[var(--admin-line-strong)] bg-white text-[var(--admin-body)] hover:text-[var(--admin-ink)]'
+                    }`}
+                  >
+                    {m === 'all'
+                      ? copy.runnerAllMediaTypes
+                      : m === 'video'
+                        ? copy.runnerVideoOnly
+                        : copy.runnerImageOnly}
+                  </button>
+                ))}
+              </div>
               <label className="block">
                 <span className="block text-[11.5px] font-medium opacity-75">
                   {copy.runnerTemplateFilter}
@@ -689,19 +739,48 @@ export function QcTestRunner({
                         templateTitle={activeJob.templateTitle}
                         templateVideoUrl={activeJob.templateVideoUrl}
                         templatePosterUrl={activeJob.templatePosterUrl}
+                        templateGalleryUrls={activeJob.templateGalleryUrls}
+                        inputUrl={`/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=input`}
                         resultUrl={`/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=result`}
                         resultPosterUrl={null}
+                        resultFrames={
+                          activeJob.outputs && activeJob.outputs.length > 0
+                            ? activeJob.outputs.map((out, idx) => ({
+                                position: out.position,
+                                stepId: out.stepId,
+                                url:
+                                  idx === 0
+                                    ? `/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=result`
+                                    : `/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=result&frame=${out.position + 1}`,
+                                downloadUrl: `/api/admin/renders/${encodeURIComponent(activeJob.id)}/media?kind=result&frame=${out.position + 1}&download=1`,
+                                mime: out.mime,
+                              }))
+                            : undefined
+                        }
                         resultMime={activeJob.medium === 'video' ? 'video/mp4' : 'image/png'}
                         medium={activeJob.medium}
                         labels={{
                           templateOriginalTitle: copy.templateOriginalTitle,
                           outputTitle: copy.outputTitle,
+                          inputTitle: copy.inputTitle,
                           syncPlay: copy.syncPlay,
                           syncPause: copy.syncPause,
                           syncRestart: copy.syncRestart,
                           noTemplatePreview: copy.noTemplatePreview,
+                          noInput: copy.noInput,
                           noOutput: copy.noOutput,
                           openOriginal: copy.openOriginal,
+                          openFullscreenSlides: copy.openFullscreenSlides,
+                          openFullscreenCompare: copy.openFullscreenCompare,
+                          framesCount: copy.framesCount,
+                          previousSlide: copy.previousSlide,
+                          nextSlide: copy.nextSlide,
+                          closeLightbox: copy.closeLightbox,
+                          lightboxModeCompare: copy.lightboxModeCompare,
+                          lightboxModeSingle: copy.lightboxModeSingle,
+                          lightboxDownload: copy.lightboxDownload,
+                          lightboxShotLabel: copy.lightboxShotLabel,
+                          lightboxKeyboardHint: copy.lightboxKeyboardHint,
                         }}
                       />
                     </div>

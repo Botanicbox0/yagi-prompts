@@ -6,6 +6,7 @@ import { isLocale } from '@/lib/i18n/config';
 import { readSavedSelfie } from '@/lib/identity/selfie-service';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
 import { castFormPhotos } from '@/lib/renders/cast-form';
+import { listJobOutputs } from '@/lib/recipes/repo';
 import { loadRenderJob } from '@/lib/renders/repo';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
 import { createRenderJob, type CreateRenderFailure } from '@/lib/renders/service';
@@ -92,12 +93,22 @@ export async function GET(request: Request): Promise<NextResponse> {
     job = (await loadRenderJob(sql, id)) ?? job;
   }
 
+  const outputs =
+    job.status === 'succeeded'
+      ? (await listJobOutputs(sql, job.id)).map((item) => ({
+          position: item.position,
+          stepId: item.stepId,
+          mime: item.mime,
+        }))
+      : [];
+
   return json(
     {
       ok: true,
       id: job.id,
       status: job.status,
       hasResult: job.status === 'succeeded' && Boolean(job.resultKey),
+      outputs,
       errorCode: job.errorCode,
       errorMessage: job.errorMessage,
     },

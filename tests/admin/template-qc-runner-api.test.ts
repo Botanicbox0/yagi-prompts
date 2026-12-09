@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveSelfie } from '@/lib/identity/selfie-service';
 import { loadPromptBySlug } from '@/lib/prompts/repo';
+import { insertJobOutputs } from '@/lib/recipes/repo';
 import { loadRenderJob } from '@/lib/renders/repo';
 import { createLocalRenderStore } from '@/lib/renders/store';
 import { TEMPLATE_STYLING_DEFAULT_BLOCK } from '@/lib/template-director/styling';
@@ -231,6 +232,44 @@ describe('Admin QC Runner APIs (/api/admin/prompts/qc/{run,director,selfie})', (
     );
     expect(otherRes.status).toBe(404);
     expect((await loadPromptBySlug(sql, templateSlug))!.slug).toBe(templateSlug);
+
+    // 4. GET /api/admin/prompts/qc/run returns ordered multi-output frames when job has succeeded.
+    await sql.query(
+      `update render_jobs
+          set status = 'succeeded',
+              result_key = 'multi/1.jpg',
+              result_mime = 'image/jpeg',
+              result_bytes = 512,
+              started_at = coalesce(started_at, now()),
+              finished_at = now(),
+              share_token = coalesce(share_token, 'test-share-tok'),
+              share_expires_at = coalesce(share_expires_at, now() + interval '7 days')
+        where id = $1`,
+      [runJson.id],
+    );
+    await insertJobOutputs(sql, runJson.id, [
+      { stepId: 'shot1', key: 'multi/1.jpg', mime: 'image/jpeg', bytes: 512 },
+      { stepId: 'shot2', key: 'multi/2.jpg', mime: 'image/jpeg', bytes: 512 },
+    ]);
+    const pollRes = await qcRunGet(
+      new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${runJson.id}`),
+    );
+    expect(pollRes.status).toBe(200);
+    const pollBody = (await pollRes.json()) as {
+      ok: boolean;
+      status: string;
+      hasResult: boolean;
+      outputs: Array<{ position: number; stepId: string; mime: string }>;
+    };
+    expect(pollBody).toMatchObject({
+      ok: true,
+      status: 'succeeded',
+      hasResult: true,
+      outputs: [
+        { position: 0, stepId: 'shot1', mime: 'image/jpeg' },
+        { position: 1, stepId: 'shot2', mime: 'image/jpeg' },
+      ],
+    });
   });
 
   it('imports external/chat QC results via prepare -> PUT -> finalize (idempotent on taskId, supports archived & slots)', async () => {

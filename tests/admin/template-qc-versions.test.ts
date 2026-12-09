@@ -6,6 +6,7 @@ import type { SunraClient } from '@/lib/sunra/client';
 import { resolveViewer } from '@/lib/auth/identity';
 import { dispatchAdminMcpJsonRpc } from '@/lib/admin/mcp-server';
 import { insertPrompt, loadPromptById, loadPromptBySlug } from '@/lib/prompts/repo';
+import { insertJobOutputs } from '@/lib/recipes/repo';
 import {
   hasGenerationSpecChanged,
   loadQcTestableTemplates,
@@ -14,6 +15,8 @@ import {
   loadTemplateQcSummaryMap,
   loadTemplateVersions,
   promptVersionSnapshotInput,
+  qcBoardFilter,
+  qcBoardHref,
   qcVersionState,
   templateQcVersionsSchemaReady,
 } from '@/lib/prompts/qc-versions';
@@ -621,5 +624,112 @@ describe('0234/0235 schema, staff 480p Draft, automatic versioning & QC review',
 
     const testableWithArchived = await loadQcTestableTemplates(sql(), 'ko', getDictionary('ko'));
     expect(testableWithArchived.some((t) => t.slug === 'qc-archived-demo' && t.status === 'archived')).toBe(true);
+
+    // 12. Medium filter (video vs image), legacy ?resolution=image fallback, sort modes, and multi-shot outputs.
+    expect(qcBoardFilter({ resolution: 'image' })).toMatchObject({
+      medium: 'image',
+      resolution: 'all',
+      sort: 'latest',
+    });
+    expect(qcBoardHref(qcBoardFilter({ medium: 'video', resolution: '480p' }), { medium: 'image' })).toBe(
+      '/admin/prompts/qc?medium=image',
+    );
+
+    const imgSetId = randomUUID();
+    await insertPrompt(sql(), {
+      id: imgSetId,
+      slug: 'qc-image-set-demo',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'published',
+      publishedAt: 'now',
+      models: ['nano-banana-pro'],
+      title: 'Image Set Demo',
+      titleKo: '이미지 세트 데모',
+      promptText: `Image set base.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: {
+        poster: {
+          bucket: 'public-content',
+          staging_key: 'set/poster.jpg',
+          published_key: 'set-poster.jpg',
+          sha256: 'e'.repeat(64),
+          mime: 'image/jpeg',
+          w: 900,
+          h: 1200,
+        },
+        gallery: [
+          {
+            bucket: 'public-content',
+            staging_key: 'set/g1.jpg',
+            published_key: 'set-g1.jpg',
+            sha256: 'f'.repeat(64),
+            mime: 'image/jpeg',
+            w: 900,
+            h: 1200,
+          },
+          {
+            bucket: 'public-content',
+            staging_key: 'set/g2.jpg',
+            published_key: 'set-g2.jpg',
+            sha256: '1'.repeat(64),
+            mime: 'image/jpeg',
+            w: 900,
+            h: 1200,
+          },
+        ],
+      },
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'image',
+      engine: 'nano-banana-pro',
+      aspectDefault: '3:4',
+      runtimeSeconds: null,
+      priceCents: 200,
+      priceKrw: 2500,
+    });
+
+    const imgRenderId = randomUUID();
+    await sql().query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-image-set-demo', 'image', 'nano-banana-pro', '3:4', null, 'ko',
+               'succeeded', 'img/in.jpg', 'image/jpeg', 'img/out1.jpg', 'image/jpeg', 1024, 'img-tok-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), true, 1)`,
+      [imgRenderId, ADMIN_VIEWER.userId, imgSetId],
+    );
+    await insertJobOutputs(sql(), imgRenderId, [
+      { stepId: 'shot1', key: 'img/out1.jpg', mime: 'image/jpeg', bytes: 1024 },
+      { stepId: 'shot2', key: 'img/out2.jpg', mime: 'image/jpeg', bytes: 1024 },
+    ]);
+
+    const imageBoard = await loadTemplateQcBoard(sql(), {
+      medium: 'image',
+      live: 'all',
+      verdict: 'all',
+      resolution: 'all',
+      sort: 'latest',
+      query: '',
+    });
+    expect(imageBoard.mediumTemplateCounts).toMatchObject({ video: 2, image: 1, all: 3 });
+    expect(imageBoard.groups).toHaveLength(1);
+    expect(imageBoard.groups[0]!.slug).toBe('qc-image-set-demo');
+    expect(imageBoard.groups[0]!.templateGalleryUrls).toHaveLength(2);
+    expect(imageBoard.groups[0]!.runs[0]!.outputs.map((o) => o.stepId)).toEqual(['shot1', 'shot2']);
+
+    const failFirstBoard = await loadTemplateQcBoard(sql(), {
+      medium: 'video',
+      live: 'all',
+      verdict: 'all',
+      resolution: 'all',
+      sort: 'fail',
+      query: '',
+    });
+    expect(failFirstBoard.groups.every((g) => g.medium === 'video')).toBe(true);
+    expect(failFirstBoard.groups[0]!.runs.some((r) => r.verdict === 'fail')).toBe(true);
   });
 });

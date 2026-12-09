@@ -1,7 +1,8 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { publicContentUrl } from '@/lib/content/asset-url';
 import { parsePhotoCheck, type PhotoCheck } from '@/lib/identity/photo-check-view';
-import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
+import { adminMediaPath, promptAdminRef, promptGalleryAdminRef } from '@/lib/media/admin-authorize';
+import { promptGalleryRef } from '@/lib/prompts/links';
 import { parsePromptMedia, type MediaKind } from '@/lib/prompts/schemas';
 import { listJobOutputs } from '@/lib/recipes/repo';
 import { ALL_RENDER_SLOTS, type RenderSlot } from '@/lib/renders/cast-inputs';
@@ -121,6 +122,36 @@ function resolvePromptAssetUrl(
     return adminMediaPath(promptAdminRef(templateId, kind));
   }
   return null;
+}
+
+export function resolveAdminTemplateGallery(
+  templateId: string | null,
+  rawMedia: unknown,
+): string[] {
+  const gallery = parsePromptMedia(rawMedia).gallery ?? [];
+  const urls: string[] = [];
+  for (const [index, frame] of gallery.entries()) {
+    const frameNum = index + 1;
+    if (frame.bucket === 'public-content' && frame.published_key) {
+      const publicUrl = publicContentUrl(frame.published_key);
+      if (publicUrl) {
+        urls.push(publicUrl);
+        continue;
+      }
+      if (templateId && frame.staging_key.length > 0) {
+        urls.push(adminMediaPath(promptGalleryAdminRef(templateId, frameNum)));
+        continue;
+      }
+      if (templateId) {
+        urls.push(`/api/prompts/media/${encodeURIComponent(promptGalleryRef(templateId, frameNum))}`);
+      }
+      continue;
+    }
+    if (templateId && frame.staging_key.length > 0) {
+      urls.push(adminMediaPath(promptGalleryAdminRef(templateId, frameNum)));
+    }
+  }
+  return urls;
 }
 
 /**

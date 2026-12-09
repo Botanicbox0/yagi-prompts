@@ -2,7 +2,7 @@ import type { Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { parseMediaRef } from '@/lib/content/media-ref';
 import { AssetRefSchema, safeParseBlock, type AssetRef, type BlockKind } from '@/lib/content/schemas';
-import { MEDIA_KINDS, parsePromptMedia, type MediaKind } from '@/lib/prompts/schemas';
+import { MEDIA_KINDS, PROMPT_GALLERY_MAX, parsePromptMedia, type MediaKind } from '@/lib/prompts/schemas';
 import { parseContestMedia } from '@/lib/contests/schemas';
 import { CONTEST_MEDIA_KINDS, type ContestMediaKind } from '@/lib/contests/links';
 import { STAGING_BUCKET } from '@/lib/storage';
@@ -45,13 +45,24 @@ export function promptAdminRef(id: string, kind: MediaKind): string {
   return `${PROMPT_REF_PREFIX}${id}:${kind}`;
 }
 
-function parsePromptRef(raw: string): { id: string; kind: MediaKind } | null {
+export function promptGalleryAdminRef(id: string, frame: number): string {
+  return `${PROMPT_REF_PREFIX}${id}:gallery-${frame}`;
+}
+
+function parsePromptRef(
+  raw: string,
+): { id: string; kind: MediaKind } | { id: string; kind: 'gallery'; frame: number } | null {
   if (!raw.startsWith(PROMPT_REF_PREFIX)) return null;
   const rest = raw.slice(PROMPT_REF_PREFIX.length);
   const at = rest.lastIndexOf(':');
   if (at <= 0) return null;
   const id = rest.slice(0, at);
   const kind = rest.slice(at + 1);
+  const gallery = /^gallery-([1-9]\d?)$/.exec(kind);
+  if (gallery) {
+    const frame = Number(gallery[1]);
+    return frame >= 1 && frame <= PROMPT_GALLERY_MAX ? { id, kind: 'gallery', frame } : null;
+  }
   if (!(MEDIA_KINDS as readonly string[]).includes(kind)) return null;
   return { id, kind: kind as MediaKind };
 }
@@ -142,7 +153,8 @@ export async function authorizeAdminMedia(
     );
     const row = rows[0];
     if (!row) return NOT_FOUND;
-    const asset = parsePromptMedia(row.media)[promptRef.kind];
+    const media = parsePromptMedia(row.media);
+    const asset = promptRef.kind === 'gallery' ? media.gallery?.[promptRef.frame - 1] : media[promptRef.kind];
     if (!asset) return NOT_FOUND;
     const key = stagingOf(asset);
     if (key === null) return NOT_FOUND;

@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
-import { resolveAdminTemplatePreview } from '@/lib/admin/render-media';
+import { resolveAdminTemplateGallery, resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 import { formatDate, interpolate } from '@/lib/i18n/format';
 import { formatKrw } from '@/lib/twings/products';
 import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
@@ -139,6 +139,7 @@ export default async function InspectPromptPage({
   const versionRuns = qcRuns.filter((run) => run.templateVersion === viewedVersion);
   const shownRuns = versionRuns.length > 0 ? versionRuns : qcRuns;
   const preview = resolveAdminTemplatePreview(row.id, row.media);
+  const galleryUrls = resolveAdminTemplateGallery(row.id, row.media);
   const testable =
     row.audience !== 'brand' &&
     (row.status === 'pending' || row.status === 'published' || row.status === 'archived');
@@ -499,6 +500,7 @@ export default async function InspectPromptPage({
                   currentVersion={currentVersion}
                   templateVideoUrl={preview.videoUrl}
                   templatePosterUrl={preview.posterUrl}
+                  templateGalleryUrls={galleryUrls}
                   locale={locale}
                   dict={dict}
                 />
