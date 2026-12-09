@@ -12,7 +12,8 @@ import type { ReactNode } from 'react';
 import type { RoomAlertItem, RoomStage } from '@/components/brand-rooms/seams';
 import { roomHref } from '@/components/brand-rooms/room/visibility';
 import { RAIL_ICON } from '@/components/brand-workspace/rail-model';
-import type { RoomStep } from '@/lib/brand-rooms/overview';
+import type { RoomStep, RoomTrack } from '@/lib/brand-rooms/overview';
+import type { ProjectShortlistSummary } from '@/lib/brands/workspace/ops-home-model';
 import { scopedHref } from '@/lib/brands/workspace/selection';
 import { interpolate } from '@/lib/i18n/format';
 import type { HomeAnnouncement } from '@/lib/brand-news/contracts';
@@ -46,10 +47,19 @@ export interface TeamHomeProject {
   id: string;
   title: string;
   status?: string;
+  track?: RoomTrack;
   stage: RoomStage;
   steps: readonly RoomStep[];
   /** Unread team messages in this project's room, for this person. */
   unread: number;
+  coverUrl?: string | null;
+  previewImageUrl?: string | null;
+  pendingContentCount?: number;
+  pendingContentTitle?: string | null;
+  publishedCount?: number;
+  budgetKrw?: number | null;
+  endsOn?: string | null;
+  shortlist?: ProjectShortlistSummary | null;
 }
 
 export interface WorkspaceTeamHomeProps {
