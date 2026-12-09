@@ -821,4 +821,38 @@ describe('the render queue', () => {
     expect(report.recovered).toEqual({ requeued: 1, failed: 0 });
     expect((await loadRenderJob(h.sql, created.id))!).toMatchObject({ status: 'queued', claimedAt: null, attempts: 1 });
   });
+
+  it('tells a subscriber in the failure email when their reserved credits were returned', async () => {
+    await h.db.exec('create role service_role nologin bypassrls; create role anon nologin; create role authenticated nologin; grant select,insert,update,delete on creator_subscription_renders to service_role;');
+    const created = await enqueue();
+    if (!created.ok) throw new Error(created.code);
+    const subId = randomUUID();
+    const periodId = randomUUID();
+    const endsAt = new Date(NOW.getTime() + 30 * 24 * 60 * 60 * 1000);
+    await h.sql.query(
+      `insert into creator_subscriptions (id, user_id, environment, plan_id, plan_version, amount_krw, monthly_units, consent_version, consent_at, locale, customer_key, status, current_period_index, expires_at)
+       values ($1, $2, 'test', 'creator', 'creator-2026-12-07-v2', 24900, 2180, 'v3', $3, 'ko', $4, 'active', 0, $5)`,
+      [subId, ADMIN_VIEWER.userId, NOW, randomUUID(), endsAt],
+    );
+    await h.sql.query(
+      `insert into creator_subscription_periods (id, subscription_id, period_index, environment, starts_at, ends_at, amount_krw, monthly_units, reserved_units, status, paid_at)
+       values ($1, $2, 0, 'test', $3, $4, 24900, 2180, 15, 'paid', $3)`,
+      [periodId, subId, NOW, endsAt],
+    );
+    await h.sql.query(
+      `insert into creator_subscription_usage (render_ref, subscription_id, period_id, user_id, environment, units, state)
+       values ($1, $2, $3, $4, 'test', 15, 'reserved')`,
+      [created.id, subId, periodId, ADMIN_VIEWER.userId],
+    );
+    const openai = fakeOpenAi(async () => {
+      throw new OpenAiImageError('rejected', 400, 'moderation_blocked', 'invalid_request_error');
+    });
+    const report = await runRenderPass(deps({ openai }), { jobId: created.id });
+    expect(report).toMatchObject({ failed: 1, notified: 1 });
+    expect(mailer.sent).toHaveLength(1);
+    const email = mailer.sent[0]!;
+    expect(email.html).toContain('차감된 크레딧은 계정에 자동으로 복구되었습니다.');
+    expect(email.html).not.toContain('&nearr;');
+    expect(email.html).not.toContain('링크가 만료된 뒤에도');
+  });
 });

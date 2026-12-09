@@ -78,6 +78,7 @@ export function createEmailRenderNotifier(mailer: Mailer): RenderNotifier {
           templateUrl: `${origin}${templateHref(input.recipient.locale, job.templateSlug)}`,
           rendersUrl: `${origin}${RENDERS_PATH}`,
           feedbackUrl: `${origin}${renderHref(job.id)}#feedback`,
+          logoUrl: `${origin}/brand/twings-logo-pink.png`,
         },
         siteName: input.siteName,
       });

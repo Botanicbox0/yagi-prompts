@@ -129,6 +129,8 @@ export function adminRouteAllowed(pathname: string, method: string): boolean {
     '/icon.png',
     '/apple-icon.png',
     '/brand/twings.svg',
+    '/brand/twings-logo-pink.png',
+    '/brand/twings-mark-pink.png',
     '/brand/twings-mark-black.png',
     '/brand/twings-mark-white.png',
     '/brand/twings-mark-mask.png',

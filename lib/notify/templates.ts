@@ -44,14 +44,17 @@ export interface RenderedEmail {
   text: string;
 }
 
-const BLACK = '#000000';
-const WHITE = '#FFFFFF';
-/** §5.1: the classic hyperlink blue, the ONE accent. Email bodies are white surfaces. */
-const BLUE = '#0000EE';
-const HAIRLINE = 'rgba(0,0,0,0.12)';
+const PAGE = '#F6F6F7';
+const SHEET = '#FFFFFF';
+const INK = '#09090B';
+const BODY = '#52525B';
+const MUTED = '#63636B';
+const HAIRLINE = '#ECECEF';
+const PINK = '#FF58AE';
+const PINK_TEXT = '#CC1573';
 
 const BODY_FONT =
-  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', Roboto, Helvetica, Arial, sans-serif";
+  "'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', Roboto, Helvetica, Arial, sans-serif";
 const MONO_FONT = "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace";
 
 /** Titles and summaries are author-supplied text going into markup. Escape, always. */
@@ -105,19 +108,34 @@ interface Parts {
   links: NotificationLinks;
 }
 
+function logoUrlFrom(link: string): string | null {
+  try {
+    const parsed = new URL(link);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+      ? `${parsed.origin}/brand/twings-logo-pink.png`
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function html(parts: Parts & { preheader: string }): string {
   const { eyebrow, preheader, title, summary, changeNote, copy, links, siteName } = parts;
+  const logoUrl = logoUrlFrom(links.playbookUrl);
+  const logoHtml = logoUrl
+    ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(siteName)}" width="120" height="25" style="display:block;border:0;outline:none;text-decoration:none;height:25px;width:auto;" />`
+    : `<span style="margin:0;font-family:${MONO_FONT};font-size:13px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:${PINK};">${escapeHtml(siteName)}</span>`;
 
   const changeNoteBlock =
     changeNote === ''
       ? ''
       : `
       <tr><td style="padding:0 0 28px 0;">
-        <div style="border-left:2px solid ${BLACK};padding:2px 0 2px 16px;">
-          <p style="margin:0 0 6px 0;font-family:${MONO_FONT};font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:${BLACK};opacity:0.55;">${escapeHtml(
+        <div style="border-left:2px solid ${PINK};padding:2px 0 2px 16px;">
+          <p style="margin:0 0 6px 0;font-family:${MONO_FONT};font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:${MUTED};">${escapeHtml(
             copy.changeNoteHeading,
           )}</p>
-          <p style="margin:0;font-family:${BODY_FONT};font-size:15px;line-height:1.6;color:${BLACK};">${escapeHtml(
+          <p style="margin:0;font-family:${BODY_FONT};font-size:15px;line-height:1.6;color:${INK};">${escapeHtml(
             changeNote,
           )}</p>
         </div>
@@ -125,55 +143,55 @@ function html(parts: Parts & { preheader: string }): string {
 
   return `<!-- ${escapeHtml(preheader)} -->
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${WHITE};margin:0;padding:0;">
-  <tr><td align="center" style="padding:40px 20px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
-      <tr><td style="padding:0 0 32px 0;border-bottom:1px solid ${HAIRLINE};">
-        <p style="margin:0;font-family:${MONO_FONT};font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:${BLACK};">${escapeHtml(siteName)}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${PAGE};margin:0;padding:0;">
+  <tr><td align="center" style="padding:40px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${SHEET};border:1px solid ${HAIRLINE};border-radius:20px;">
+      <tr><td style="padding:28px 32px 20px 32px;border-bottom:1px solid ${HAIRLINE};">
+        <a href="${escapeHtml(links.playbookUrl)}" style="display:inline-block;text-decoration:none;">${logoHtml}</a>
       </td></tr>
 
-      <tr><td style="padding:32px 0 8px 0;">
-        <p style="margin:0;font-family:${MONO_FONT};font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:${BLUE};">${escapeHtml(
+      <tr><td style="padding:28px 32px 8px 32px;">
+        <p style="margin:0;font-family:${MONO_FONT};font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:${PINK_TEXT};">${escapeHtml(
           eyebrow,
         )}</p>
       </td></tr>
 
-      <tr><td style="padding:0 0 20px 0;">
-        <h1 style="margin:0;font-family:${BODY_FONT};font-size:30px;line-height:1.1;font-weight:800;color:${BLACK};">${escapeHtml(
+      <tr><td style="padding:0 32px 16px 32px;">
+        <h1 style="margin:0;font-family:${BODY_FONT};font-size:28px;line-height:1.15;font-weight:800;letter-spacing:-0.02em;color:${INK};">${escapeHtml(
           title,
         )}</h1>
       </td></tr>
 
-      <tr><td style="padding:0 0 28px 0;">
-        <p style="margin:0;font-family:${BODY_FONT};font-size:16px;line-height:1.6;color:${BLACK};opacity:0.75;">${escapeHtml(
+      <tr><td style="padding:0 32px 28px 32px;">
+        <p style="margin:0;font-family:${BODY_FONT};font-size:15px;line-height:1.65;color:${BODY};">${escapeHtml(
           summary,
         )}</p>
       </td></tr>
 ${changeNoteBlock}
-      <tr><td style="padding:0 0 36px 0;">
+      <tr><td style="padding:0 32px 32px 32px;">
         <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-          <tr><td style="border:1px solid ${BLACK};">
+          <tr><td style="background:${PINK};border-radius:999px;">
             <a href="${escapeHtml(
               links.playbookUrl,
-            )}" style="display:inline-block;padding:14px 26px;font-family:${MONO_FONT};font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:${BLACK};text-decoration:none;">${escapeHtml(
+            )}" style="display:inline-block;padding:13px 26px;font-family:${BODY_FONT};font-size:14px;font-weight:700;color:${INK};text-decoration:none;border-radius:999px;">${escapeHtml(
               copy.cta,
-            )} &rarr;</a>
+            )}</a>
           </td></tr>
         </table>
       </td></tr>
 
-      <tr><td style="padding:24px 0 0 0;border-top:1px solid ${HAIRLINE};">
-        <p style="margin:0 0 10px 0;font-family:${BODY_FONT};font-size:13px;line-height:1.6;color:${BLACK};opacity:0.55;">${escapeHtml(
+      <tr><td style="padding:20px 32px 28px 32px;border-top:1px solid ${HAIRLINE};">
+        <p style="margin:0 0 10px 0;font-family:${BODY_FONT};font-size:13px;line-height:1.6;color:${MUTED};">${escapeHtml(
           copy.signOff,
         )}</p>
-        <p style="margin:0;font-family:${MONO_FONT};font-size:12px;line-height:1.8;">
+        <p style="margin:0;font-family:${BODY_FONT};font-size:12px;line-height:1.8;">
           <a href="${escapeHtml(
             links.unsubscribeUrl,
-          )}" style="color:${BLUE};text-decoration:underline;">${escapeHtml(copy.unsubscribe)}</a>
-          <span style="color:${BLACK};opacity:0.35;"> &middot; </span>
+          )}" style="color:${PINK_TEXT};font-weight:600;text-decoration:underline;">${escapeHtml(copy.unsubscribe)}</a>
+          <span style="color:${MUTED};"> &middot; </span>
           <a href="${escapeHtml(
             links.accountUrl,
-          )}" style="color:${BLACK};opacity:0.55;text-decoration:none;">${escapeHtml(
+          )}" style="color:${MUTED};text-decoration:underline;">${escapeHtml(
             copy.manage,
           )}</a>
         </p>

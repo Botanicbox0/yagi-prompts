@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { Viewer } from '@/lib/auth/identity';
 import type { Mailer, SendOutcome } from '@/lib/notify/mailer';
+import { emailLogoUrl, sheet } from '@/lib/notify/sheet';
 import { BUSINESS } from '@/lib/legal/documents';
 import { adminUrl } from '@/lib/seo/site-url';
 import { resolveAdminTemplatePreview } from '@/lib/admin/render-media';
@@ -266,8 +267,30 @@ export interface NotifyFeedbackDeps {
   studioEmail?: string;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function buildFeedbackSheet(
+  deps: NotifyFeedbackDeps,
+  feedback: RenderFeedback,
+  context: { templateTitle: string; email: string | null },
+  inbox: string,
+) {
+  const rows: Array<[string, string]> = [
+    ['Template', context.templateTitle],
+    ['Render', feedback.renderId],
+    ['From', context.email ?? feedback.userId],
+    ['Reason', feedback.reason],
+    ['Message', feedback.message ?? '—'],
+  ];
+  const text = [`Result feedback — ${context.templateTitle}`, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', `Inbox: ${inbox}`].join('\n');
+  const html = sheet({
+    title: `결과물 피드백 — ${context.templateTitle}`,
+    paragraphs: [],
+    rows,
+    button: { label: '문의함에서 열기', url: inbox },
+    footer: `${deps.siteName} · render feedback ${feedback.id}`,
+    logoUrl: emailLogoUrl(deps.siteUrl),
+    siteName: deps.siteName,
+  });
+  return { html, text };
 }
 
 /** The studio's alert. Plain and complete: who, which result, what reason, their words, where to act. */
@@ -278,25 +301,7 @@ export async function notifyRenderFeedback(
 ): Promise<SendOutcome | null> {
   if (deps.mailer === null) return null;
   const inbox = adminUrl('/admin/inquiries');
-  const lines: Array<[string, string]> = [
-    ['Template', context.templateTitle],
-    ['Render', feedback.renderId],
-    ['From', context.email ?? feedback.userId],
-    ['Reason', feedback.reason],
-    ['Message', feedback.message ?? '—'],
-  ];
-  const text = [`Result feedback — ${context.templateTitle}`, '', ...lines.map(([k, v]) => `${k}: ${v}`), '', `Inbox: ${inbox}`].join('\n');
-  const html = [
-    '<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;color:#18181b">',
-    '<div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;padding:36px 32px">',
-    `<h1 style="margin:0 0 16px;font-size:20px">결과물 피드백 — ${escapeHtml(context.templateTitle)}</h1>`,
-    '<table style="border-collapse:collapse">',
-    ...lines.map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#71717a;font-size:13px;vertical-align:top">${escapeHtml(k)}</td><td style="padding:6px 0;font-size:14px;white-space:pre-wrap">${escapeHtml(v)}</td></tr>`),
-    '</table>',
-    `<p style="margin:28px 0 0"><a href="${escapeHtml(inbox)}" style="display:inline-block;background:#111;color:#fff;text-decoration:none;border-radius:999px;padding:12px 22px;font-size:14px;font-weight:600">문의함에서 열기</a></p>`,
-    `<p style="margin:32px 0 0;font-size:12px;color:#a1a1aa">${escapeHtml(deps.siteName)} · render feedback ${escapeHtml(feedback.id)}</p>`,
-    '</div></body></html>',
-  ].join('');
+  const { html, text } = buildFeedbackSheet(deps, feedback, context, inbox);
   return deps.mailer
     .send({
       to: deps.studioEmail ?? BUSINESS.email,
