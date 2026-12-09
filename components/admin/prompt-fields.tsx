@@ -757,22 +757,20 @@ export function PromptCard({
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
           <span
             data-status-chip={row.status}
-            className="rounded-full border border-hairline px-2 py-0.5"
+            className="admin-pill"
+            data-tone={row.status === 'published' ? 'done' : row.status === 'pending' ? 'action' : 'hold'}
           >
             {a.statusLabels[row.status]}
           </span>
-          <span className="rounded-full border border-hairline px-2 py-0.5 opacity-70">
-            {visibilityLabel(a, row.textVisibility)}
-          </span>
-          <span className="rounded-full bg-[var(--admin-wash)] px-2 py-0.5 text-[11px] opacity-80">
+          <span className="rounded-full bg-[var(--admin-wash)] px-2 py-0.5 text-[11px] text-[var(--admin-body)]">
             {a.templateMedia[row.medium]}
             {row.engine ? ` · ${row.engine}` : ''}
           </span>
           <span
             data-card-version={String(versionNum)}
-            className="rounded-full border border-hairline px-2 py-0.5 font-mono text-[10.5px] opacity-75"
+            className="rounded-full bg-[var(--admin-wash)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--admin-body)]"
           >
-            v{versionNum}
+            v{versionNum} · {visibilityLabel(a, row.textVisibility)}
           </span>
           {qcSummary && qcSummary.testCount > 0 && (
             <StatusPill
@@ -796,9 +794,12 @@ export function PromptCard({
               {qcSummary.latestResolution ? ` · ${qcSummary.latestResolution}` : ''}
             </StatusPill>
           )}
-          {row.featured && <span className="text-accent font-semibold">★</span>}
+          {row.featured && <span className="font-semibold text-[var(--admin-ink)]">★</span>}
           {overLimit !== undefined && (
-            <span data-prompt-over-limit-chip={overLimit} className="rounded-full border border-current px-2 py-0.5 text-accent">
+            <span
+              data-prompt-over-limit-chip={overLimit}
+              className="rounded-full bg-[var(--admin-ink)] px-2 py-0.5 text-[11px] font-medium text-white"
+            >
               {interpolate(a.promptOverLimitMarker, { max: formatPromptChars(overLimit) })}
             </span>
           )}
@@ -806,31 +807,31 @@ export function PromptCard({
 
         <a
           href={href}
-          className="text-[13.5px] font-semibold leading-snug break-words"
+          className="text-[13.5px] font-semibold leading-snug break-words text-[var(--admin-ink)] hover:underline"
         >
           {cardTitle}
         </a>
 
-        <p className="mt-auto flex items-center justify-between gap-2 text-[11.5px] opacity-65">
+        <p className="mt-auto flex items-center justify-between gap-2 text-[11.5px] text-[var(--admin-muted)]">
           <span>
             {row.source === 'yagi' ? a.sourceYagi : a.sourceCommunity}
             {' · '}
             {formatDate(row.publishedAt ?? row.createdAt, locale) ?? '—'}
           </span>
           {displayKrw > 0 && (
-            <span className="admin-nowrap font-semibold">
+            <span className="admin-nowrap font-semibold text-[var(--admin-ink)]">
               {formatKrw(displayKrw)}
             </span>
           )}
         </p>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2 text-[11.5px] font-medium">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--admin-line)] pt-2 text-[11.5px] font-medium">
+          <div className="flex flex-wrap items-center gap-2.5 text-[var(--admin-body)]">
             {inspectHref && (
               <a
                 href={inspectHref}
                 data-card-inspect={row.slug}
-                className="opacity-75 hover:opacity-100"
+                className="hover:text-[var(--admin-ink)] hover:underline"
               >
                 {p.cardInspect}
               </a>
@@ -838,14 +839,14 @@ export function PromptCard({
             <a
               href={href}
               data-card-edit={row.slug}
-              className="opacity-75 hover:opacity-100"
+              className="hover:text-[var(--admin-ink)] hover:underline"
             >
               {p.cardEdit}
             </a>
             {row.status === 'published' && (
               <PublicLink
                 href={promptHref(locale, row.slug)}
-                className="opacity-70 hover:opacity-100"
+                className="hover:text-[var(--admin-ink)] hover:underline"
                 data-card-live={row.slug}
               >
                 {a.viewLive} →

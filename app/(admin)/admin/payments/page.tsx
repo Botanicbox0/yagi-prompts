@@ -99,6 +99,7 @@ export default async function PaymentChecksPage(props?: {
               {
                 key: "revenue7d",
                 label: p.summary.revenue7d,
+                href: paymentLedgerHref(filter, { status: "paid" }),
                 value: formatKrw(ledger.summary.recent7dPaidAmountKrw, locale),
                 sub: interpolate(p.summary.countSuffix, {
                   count: formatCount(ledger.summary.recent7dPaidCount, locale),
@@ -108,6 +109,7 @@ export default async function PaymentChecksPage(props?: {
               {
                 key: "revenueTotal",
                 label: p.summary.revenueTotal,
+                href: paymentLedgerHref(filter, { status: "paid" }),
                 value: formatKrw(ledger.summary.paidAmountKrw, locale),
                 sub: interpolate(p.summary.countSuffix, {
                   count: formatCount(ledger.summary.paidCount, locale),
@@ -116,6 +118,7 @@ export default async function PaymentChecksPage(props?: {
               {
                 key: "refunded",
                 label: p.summary.refunded,
+                href: paymentLedgerHref(filter, { status: "refunded" }),
                 value: formatKrw(ledger.summary.refundedAmountKrw, locale),
                 sub: interpolate(p.summary.countSuffix, {
                   count: formatCount(ledger.summary.refundedCount, locale),
@@ -124,6 +127,7 @@ export default async function PaymentChecksPage(props?: {
               {
                 key: "manual",
                 label: p.summary.manual,
+                href: paymentLedgerHref(filter, { status: "manual" }),
                 value: interpolate(p.summary.countSuffix, {
                   count: formatCount(ledger.summary.manualCount, locale),
                 }),
@@ -172,8 +176,8 @@ export default async function PaymentChecksPage(props?: {
           <button type="submit" className="admin-btn">
             {c.list.find}
           </button>
-          {filter.query ? (
-            <a href={paymentLedgerHref(filter, { query: "" })} className="admin-btn">
+          {filter.query || filter.status !== "all" ? (
+            <a href={paymentLedgerHref(filter, { query: "", status: "all" })} className="admin-btn">
               {c.list.clear}
             </a>
           ) : null}

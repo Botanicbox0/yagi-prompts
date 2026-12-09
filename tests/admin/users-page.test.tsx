@@ -49,6 +49,7 @@ describe("admin users screen", () => {
   it("renders the user directory with role filters, active nav, short IDs, and zero PII", async () => {
     const markup = await html(AdminUsersPage({ searchParams: Promise.resolve({}) }));
     expect(markup).toContain("data-admin-users");
+    expect(markup.match(/<th\b/g)).toHaveLength(7);
     expect(markup).toMatch(
       /data-admin-nav="users"[^>]*aria-current="page"|aria-current="page"[^>]*data-admin-nav="users"/,
     );

@@ -24,12 +24,9 @@ export interface InquiryReplyComposerCopy {
   inboundFallbackHint: string;
 }
 
-const BUTTON_CLS =
-  'admin-btn border border-hairline px-3.5 py-1.5 text-[13px] font-medium hover:border-accent hover:text-accent';
-const BUTTON_PRIMARY_CLS =
-  'admin-btn admin-btn-primary border border-accent bg-accent px-4 py-2 text-[13px] font-medium text-white disabled:opacity-50';
-const INPUT_CLS =
-  'admin-input w-full border border-hairline bg-transparent px-3 py-2 text-[13.5px] outline-none focus:border-accent';
+const BUTTON_CLS = 'admin-btn';
+const BUTTON_PRIMARY_CLS = 'admin-btn admin-btn-primary disabled:opacity-50';
+const INPUT_CLS = 'admin-input w-full px-3 py-2 text-[13px] outline-none';
 const LABEL_CLS = 'admin-field-label block text-[12px] font-semibold';
 
 function newUuid(): string {
@@ -102,10 +99,10 @@ export function InquiryReplyComposer({
           <input type="hidden" name="id" value={targetId} />
           {requestId && <input type="hidden" name="requestId" value={requestId} />}
 
-          <p className="font-mono text-[0.72rem] opacity-70">
+          <p className="text-[12px] text-[var(--admin-muted)]">
             {recipientEmail ? (
               <>
-                → {recipientEmail} ·{' '}
+                → <span className="font-mono text-[var(--admin-ink)]">{recipientEmail}</span> ·{' '}
                 {inboundEnabled ? copy.inboundEnabledHint : copy.inboundFallbackHint}
               </>
             ) : (
@@ -115,13 +112,13 @@ export function InquiryReplyComposer({
 
           {snippets.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[0.7rem] opacity-60">{copy.snippetsLabel}:</span>
+              <span className="text-[11.5px] font-medium text-[var(--admin-muted)]">{copy.snippetsLabel}:</span>
               {snippets.map((snippet) => (
                 <button
                   key={snippet.label}
                   type="button"
                   onClick={() => applySnippet(snippet)}
-                  className="border border-hairline px-2 py-0.5 text-[11.5px] hover:border-accent hover:text-accent"
+                  className="admin-btn min-h-[28px] px-2.5 text-[11.5px]"
                 >
                   {snippet.label}
                 </button>

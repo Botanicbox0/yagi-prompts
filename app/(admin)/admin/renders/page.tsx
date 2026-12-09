@@ -68,17 +68,17 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                 [
                   r.summary.week,
                   [
-                    [r.summary.recent, formatCount(board.summary.recent, locale)],
-                    [r.summary.failed, formatCount(board.summary.failed, locale)],
-                    [r.summary.cost, formatUsd(board.summary.costUsd)],
+                    [r.summary.recent, formatCount(board.summary.recent, locale), renderBoardHref(filter, { status: null })],
+                    [r.summary.failed, formatCount(board.summary.failed, locale), renderBoardHref(filter, { status: "failed" })],
+                    [r.summary.cost, formatUsd(board.summary.costUsd), null],
                   ],
                 ],
                 [
                   r.summary.now,
                   [
-                    [r.summary.held, formatCount(board.summary.held, locale)],
-                    [r.summary.queued, formatCount(board.summary.queued, locale)],
-                    [r.summary.running, formatCount(board.summary.running, locale)],
+                    [r.summary.held, formatCount(board.summary.held, locale), renderBoardHref(filter, { status: "held" })],
+                    [r.summary.queued, formatCount(board.summary.queued, locale), renderBoardHref(filter, { status: "queued" })],
+                    [r.summary.running, formatCount(board.summary.running, locale), renderBoardHref(filter, { status: "running" })],
                   ],
                 ],
               ] as const
@@ -86,10 +86,18 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
               <section key={heading} aria-label={heading}>
                 <h2>{heading}</h2>
                 <dl>
-                  {stats.map(([label, value]) => (
+                  {stats.map(([label, value, href]) => (
                     <div key={label}>
                       <dt>{label}</dt>
-                      <dd>{value}</dd>
+                      <dd>
+                        {href ? (
+                          <a href={href} className="hover:underline">
+                            {value}
+                          </a>
+                        ) : (
+                          value
+                        )}
+                      </dd>
                     </div>
                   ))}
                 </dl>
@@ -136,8 +144,8 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
               <button type="submit" className="admin-btn">
                 {c.list.find}
               </button>
-              {filter.query ? (
-                <a href={renderBoardHref(filter, { query: "" })} className="admin-btn">
+              {filter.query || filter.status || filter.medium ? (
+                <a href="/admin/renders" className="admin-btn">
                   {c.list.clear}
                 </a>
               ) : null}
@@ -153,20 +161,24 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
               { key: "account", label: r.columns.account },
               { key: "engine", label: r.columns.engine },
               { key: "status", label: r.columns.status },
-              { key: "duration", label: r.columns.duration, numeric: true },
-              { key: "cost", label: r.columns.cost, numeric: true },
-              { key: "kind", label: r.columns.kind },
               { key: "payment", label: r.columns.payment },
-              { key: "notify", label: r.columns.notify },
               { key: "error", label: r.columns.error },
             ]}
             rows={board.rows.map((job) => {
               const title = (locale === "ko" ? job.templateTitleKo : null) ?? job.templateTitle ?? job.templateSlug;
+              const durationText = formatDuration(job.startedAt ?? job.createdAt, job.finishedAt, locale);
+              const costText = formatUsd(job.costUsd);
+              const notifyText = r.notify[job.notifyStatus as keyof typeof r.notify] ?? job.notifyStatus;
               return {
                 key: job.id,
                 data: { "data-render-row": job.id, "data-status": job.status },
                 cells: {
-                  created: <span className="admin-nowrap">{formatAdminTime(job.createdAt, locale)}</span>,
+                  created: (
+                    <span>
+                      <span className="admin-nowrap">{formatAdminTime(job.createdAt, locale)}</span>
+                      {durationText ? <span className="admin-cell-sub">{durationText}</span> : null}
+                    </span>
+                  ),
                   template: (
                     <a href={`/admin/renders/${job.id}`} className="admin-row-link">
                       <span>{title}</span>
@@ -185,7 +197,14 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                     <span>
                       {job.engine}
                       <span className="admin-cell-sub">
-                        {[r.media[job.medium as "video" | "image"] ?? job.medium, job.aspect, job.resolution].filter(Boolean).join(" · ")}
+                        {[
+                          r.media[job.medium as "video" | "image"] ?? job.medium,
+                          job.aspect,
+                          job.resolution,
+                          costText !== "—" ? costText : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
                     </span>
                   ),
@@ -205,35 +224,44 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                       ) : null}
                     </span>
                   ),
-                  duration: formatDuration(job.startedAt ?? job.createdAt, job.finishedAt, locale) ?? "—",
-                  cost: formatUsd(job.costUsd),
-                  kind: <span className="admin-nowrap">{r.kinds[job.kind]}</span>,
-                  payment: job.paymentStatus ? (
-                    job.paymentId ? (
-                      <a href={`/admin/payments?q=${shortId(job.paymentId)}`} className="admin-row-link">
-                        <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
-                          {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
-                        </StatusPill>
-                        {job.paymentAmountKrw !== null ? (
-                          <span className="admin-cell-sub">{formatKrw(job.paymentAmountKrw, locale)}</span>
-                        ) : null}
-                      </a>
-                    ) : (
-                      <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
-                        {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
-                      </StatusPill>
-                    )
-                  ) : (
-                    "—"
+                  payment: (
+                    <span>
+                      {job.paymentStatus ? (
+                        job.paymentId ? (
+                          <a href={`/admin/payments?q=${shortId(job.paymentId)}`} className="admin-row-link">
+                            <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
+                              {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
+                            </StatusPill>
+                            <span className="admin-cell-sub">
+                              {[
+                                job.paymentAmountKrw !== null ? formatKrw(job.paymentAmountKrw, locale) : null,
+                                r.kinds[job.kind],
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </a>
+                        ) : (
+                          <>
+                            <StatusPill tone={paymentTone(job.paymentStatus, job.paymentFailure)}>
+                              {c.payments.statuses[job.paymentStatus as keyof typeof c.payments.statuses] ?? job.paymentStatus}
+                            </StatusPill>
+                            <span className="admin-cell-sub">{r.kinds[job.kind]}</span>
+                          </>
+                        )
+                      ) : (
+                        <span className="admin-cell-sub">{r.kinds[job.kind]}</span>
+                      )}
+                    </span>
                   ),
-                  notify: <span className="admin-nowrap">{r.notify[job.notifyStatus as keyof typeof r.notify] ?? job.notifyStatus}</span>,
                   error: job.errorCode ? (
                     <span title={job.errorMessage ?? undefined}>
                       <code>{job.errorCode}</code>
                       {job.errorMessage ? <span className="admin-cell-sub">{job.errorMessage.slice(0, 80)}</span> : null}
+                      <span className="admin-cell-sub">{r.columns.notify}: {notifyText}</span>
                     </span>
                   ) : (
-                    "—"
+                    <span className="admin-cell-sub">{r.columns.notify}: {notifyText}</span>
                   ),
                 },
               };

@@ -6,6 +6,7 @@ import { getLocaleFromHeaders } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/format";
 import { AdminShell, BUTTON, BUTTON_PRIMARY, ConfirmCheck, Field, INPUT, OpForm, OutcomeBanner } from "@/components/admin/chrome";
 import { AdminPageHeader, FactList, StatusPill, Timeline } from "@/components/admin/patterns";
+import { RenderDetailGallery } from "@/components/admin/render-detail-gallery";
 import { getTossGateway } from "@/lib/billing/toss-gateway";
 import {
   canResendRenderNotice,
@@ -288,71 +289,53 @@ export default async function RenderDetailPage({
                     </a>
                   </div>
                 </>
-              ) : media.outputCount > 1 ? (
-                <div className="admin-render-set-grid">
-                  {Array.from({ length: media.outputCount }, (_, index) => index + 1).map((frame) => {
-                    const frameText = interpolate(mp.frameLabel, {
-                      i: String(frame),
-                      n: String(media.outputCount),
-                    });
-                    return (
-                      <div key={frame} className="admin-render-set-item">
-                        <div className="admin-render-preview-frame">
-                          <img
-                            src={adminRenderMediaHref(job.id, { kind: "result", frame })}
-                            alt={frameText}
-                            className="admin-render-preview-img"
-                          />
-                        </div>
-                        <div className="admin-render-media-head">
-                          <span className="admin-cell-sub">{frameText}</span>
-                          <div className="admin-action-row">
-                            <a
-                              href={adminRenderMediaHref(job.id, { kind: "result", frame })}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="admin-btn"
-                            >
-                              {mp.openResult}
-                            </a>
-                            <a
-                              href={adminRenderMediaHref(job.id, { kind: "result", frame, download: true })}
-                              className="admin-btn admin-btn-primary"
-                            >
-                              {mp.downloadResult}
-                            </a>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
               ) : (
-                <>
-                  <div className="admin-render-preview-frame">
-                    <img
-                      src={adminRenderMediaHref(job.id, { kind: "result" })}
-                      alt={mp.outputTitle}
-                      className="admin-render-preview-img"
-                    />
-                  </div>
-                  <div className="admin-action-row">
-                    <a
-                      href={adminRenderMediaHref(job.id, { kind: "result", download: true })}
-                      className="admin-btn admin-btn-primary"
-                    >
-                      {mp.downloadResult}
-                    </a>
-                    <a
-                      href={adminRenderMediaHref(job.id, { kind: "result" })}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="admin-btn"
-                    >
-                      {mp.openResult}
-                    </a>
-                  </div>
-                </>
+                <RenderDetailGallery
+                  templateTitle={title}
+                  inputUrl={media.hasInput ? adminRenderMediaHref(job.id, { kind: "input" }) : null}
+                  templatePosterUrl={media.templatePosterUrl}
+                  frames={Array.from({ length: Math.max(1, media.outputCount) }, (_, index) => {
+                    const frame = index + 1;
+                    return {
+                      frame,
+                      label:
+                        media.outputCount > 1
+                          ? interpolate(mp.frameLabel, {
+                              i: String(frame),
+                              n: String(media.outputCount),
+                            })
+                          : mp.outputTitle,
+                      viewUrl:
+                        media.outputCount > 1
+                          ? adminRenderMediaHref(job.id, { kind: "result", frame })
+                          : adminRenderMediaHref(job.id, { kind: "result" }),
+                      downloadUrl:
+                        media.outputCount > 1
+                          ? adminRenderMediaHref(job.id, { kind: "result", frame, download: true })
+                          : adminRenderMediaHref(job.id, { kind: "result", download: true }),
+                    };
+                  })}
+                  labels={{
+                    inputTitle: mp.inputTitle,
+                    templateOriginalTitle: mp.templateTitle,
+                    outputTitle: mp.outputTitle,
+                    openOriginal: mp.openOriginal,
+                    openResult: mp.openResult,
+                    downloadResult: mp.downloadResult,
+                    noTemplatePreview: c.promptsQc.noTemplatePreview,
+                    noInput: mp.noInput,
+                    openFullscreenSlides: c.promptsQc.openFullscreenSlides,
+                    openFullscreenCompare: c.promptsQc.openFullscreenCompare,
+                    previousSlide: c.promptsQc.previousSlide,
+                    nextSlide: c.promptsQc.nextSlide,
+                    closeLightbox: c.promptsQc.closeLightbox,
+                    lightboxModeCompare: c.promptsQc.lightboxModeCompare,
+                    lightboxModeSingle: c.promptsQc.lightboxModeSingle,
+                    lightboxDownload: c.promptsQc.lightboxDownload,
+                    lightboxShotLabel: c.promptsQc.lightboxShotLabel,
+                    lightboxKeyboardHint: c.promptsQc.lightboxKeyboardHint,
+                  }}
+                />
               )
             ) : (
               <p className="admin-empty">{mp.noResult}</p>

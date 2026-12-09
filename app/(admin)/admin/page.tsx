@@ -5,7 +5,8 @@ import { interpolate } from "@/lib/i18n/format";
 import { requireAdmin } from "@/lib/auth/viewer";
 import { AdminShell } from "@/components/admin/chrome";
 import { AdminPageHeader, MetricStrip, QueueCard } from "@/components/admin/patterns";
-import { ADMIN_PROMPTS_PATH, ADMIN_PROMPT_NEW_PATH } from "@/lib/prompts/links";
+import { AdminQuickSearch } from "@/components/admin/admin-quick-search";
+import { ADMIN_PROMPTS_PATH, ADMIN_PROMPTS_QC_PATH, ADMIN_PROMPT_NEW_PATH } from "@/lib/prompts/links";
 import { formatCount, formatKrw } from "@/lib/admin/format";
 import {
   ADMIN_QUEUE_GROUPS,
@@ -76,7 +77,7 @@ export default async function AdminHomePage() {
           : {})}
         lede={c.home.lede}
         actions={
-          // Discoverability (2026-09-25): keep template registration beside daily inbox/payments shortcuts.
+          // Discoverability (2026-09-25): keep template registration beside daily management & QC shortcuts.
           <div data-admin-template-actions className="admin-action-row">
             <a href={ADMIN_PROMPT_NEW_PATH} data-admin-new-template className="admin-btn admin-btn-primary">
               + {a.promptsNew}
@@ -84,18 +85,28 @@ export default async function AdminHomePage() {
             <a href={ADMIN_PROMPTS_PATH} className="admin-btn">
               {a.dashTemplateManage}
             </a>
-            <a href="/admin/inquiries" className="admin-btn">
-              {c.nav.inquiries}
+            <a href={ADMIN_PROMPTS_QC_PATH} className="admin-btn">
+              {c.nav.promptsQc}
             </a>
-            <a href="/admin/payments" className="admin-btn">
-              {c.nav.payments}
-            </a>
-            <a href="/admin/meetings" className="admin-btn">
-              {dict.campaignOpsV2.admin.meetingsNav}
-            </a>
-            <a href="/admin/brand-workspace/templates" className="admin-btn">
-              {dict.campaignOpsV2.admin.templatesNav}
-            </a>
+            <details className="admin-overflow">
+              <summary className="admin-btn cursor-pointer list-none">
+                {c.home.shortcutsLabel} ▾
+              </summary>
+              <ul className="admin-overflow-menu">
+                <li>
+                  <a href="/admin/inquiries">{c.nav.inquiries}</a>
+                </li>
+                <li>
+                  <a href="/admin/payments">{c.nav.payments}</a>
+                </li>
+                <li>
+                  <a href="/admin/meetings">{dict.campaignOpsV2.admin.meetingsNav}</a>
+                </li>
+                <li>
+                  <a href="/admin/brand-workspace/templates">{dict.campaignOpsV2.admin.templatesNav}</a>
+                </li>
+              </ul>
+            </details>
           </div>
         }
       />
@@ -108,6 +119,7 @@ export default async function AdminHomePage() {
               {
                 key: "revenue7d",
                 label: c.home.pulse.revenue7d,
+                href: "/admin/payments",
                 value: pulse.recent7dPaidKrw !== null ? formatKrw(pulse.recent7dPaidKrw, locale) : c.home.unknown,
                 sub:
                   pulse.totalPaidKrw !== null
@@ -122,6 +134,7 @@ export default async function AdminHomePage() {
               {
                 key: "renders7d",
                 label: c.home.pulse.renders7d,
+                href: "/admin/renders",
                 value:
                   pulse.recent7dRenders !== null
                     ? interpolate(c.payments.summary.countSuffix, {
@@ -140,6 +153,7 @@ export default async function AdminHomePage() {
               {
                 key: "openInquiries",
                 label: c.home.pulse.openInquiries,
+                href: "/admin/inquiries",
                 value:
                   openInquiriesCount !== null
                     ? interpolate(c.payments.summary.countSuffix, {
@@ -156,6 +170,7 @@ export default async function AdminHomePage() {
               {
                 key: "users",
                 label: c.home.pulse.users,
+                href: "/admin/users",
                 value: pulse.totalUsers !== null ? formatCount(pulse.totalUsers, locale) : c.home.unknown,
                 sub:
                   pulse.recent7dUsers !== null
@@ -170,67 +185,43 @@ export default async function AdminHomePage() {
         </div>
       ) : null}
 
-      <section
-        className="admin-quick-search"
-        data-admin-quick-search
-        aria-label={c.home.quickSearchHeading}
-      >
-        <form method="get" action="/admin/renders" role="search">
-          <input
-            type="search"
-            name="q"
-            placeholder={c.home.quickSearchRenders}
-            aria-label={c.home.quickSearchRenders}
-          />
-          <button type="submit" className="admin-btn">
-            {c.nav.renders}
-          </button>
-        </form>
-        <form method="get" action="/admin/payments" role="search">
-          <input
-            type="search"
-            name="q"
-            placeholder={c.home.quickSearchPayments}
-            aria-label={c.home.quickSearchPayments}
-          />
-          <button type="submit" className="admin-btn">
-            {c.nav.payments}
-          </button>
-        </form>
-        <form method="get" action="/admin/users" role="search">
-          <input
-            type="search"
-            name="q"
-            placeholder={c.home.quickSearchUsers}
-            aria-label={c.home.quickSearchUsers}
-          />
-          <button type="submit" className="admin-btn">
-            {c.nav.users}
-          </button>
-        </form>
-        <form method="get" action={ADMIN_PROMPTS_PATH} role="search">
-          <input
-            type="search"
-            name="q"
-            placeholder={c.home.quickSearchPrompts}
-            aria-label={c.home.quickSearchPrompts}
-          />
-          <button type="submit" className="admin-btn">
-            {c.nav.prompts}
-          </button>
-        </form>
-        <form method="get" action="/admin/inquiries" role="search">
-          <input
-            type="search"
-            name="q"
-            placeholder={c.home.quickSearchInquiries}
-            aria-label={c.home.quickSearchInquiries}
-          />
-          <button type="submit" className="admin-btn">
-            {c.nav.inquiries}
-          </button>
-        </form>
-      </section>
+      <AdminQuickSearch
+        heading={c.home.quickSearchHeading}
+        targetLabel={c.home.quickSearchTargetLabel}
+        findLabel={c.list.find}
+        targets={[
+          {
+            id: "renders",
+            label: c.nav.renders,
+            action: "/admin/renders",
+            placeholder: c.home.quickSearchRenders,
+          },
+          {
+            id: "payments",
+            label: c.nav.payments,
+            action: "/admin/payments",
+            placeholder: c.home.quickSearchPayments,
+          },
+          {
+            id: "users",
+            label: c.nav.users,
+            action: "/admin/users",
+            placeholder: c.home.quickSearchUsers,
+          },
+          {
+            id: "prompts",
+            label: c.nav.prompts,
+            action: ADMIN_PROMPTS_PATH,
+            placeholder: c.home.quickSearchPrompts,
+          },
+          {
+            id: "inquiries",
+            label: c.nav.inquiries,
+            action: "/admin/inquiries",
+            placeholder: c.home.quickSearchInquiries,
+          },
+        ]}
+      />
 
       <section className="admin-section" data-admin-next-actions aria-labelledby="admin-next-heading">
         <h2 id="admin-next-heading">{c.home.nextHeading}</h2>

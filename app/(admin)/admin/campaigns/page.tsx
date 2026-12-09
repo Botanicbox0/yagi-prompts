@@ -99,11 +99,11 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
               const missing = rule !== null && needsMetrics(rule) && app.viewsSnapshot === null;
               const amount = rule === null || missing ? null : computePayout(rule, { views: app.viewsSnapshot ?? 0 }).cents;
               return (
-                <li key={app.id} className="flex flex-wrap items-center justify-between gap-3 border border-hairline px-4 py-3 font-mono text-[0.78rem]">
+                <li key={app.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--admin-line)] px-4 py-3 text-[13px]">
                   <span>
-                    {campaign ? <a href={adminCampaignPath(campaign.id)} className="text-accent">{campaign.slug}</a> : app.campaignId}
+                    {campaign ? <a href={adminCampaignPath(campaign.id)} className="font-semibold text-[var(--admin-ink)] underline underline-offset-2">{campaign.slug}</a> : app.campaignId}
                     {' · '}
-                    <a href={app.snsUrl} target="_blank" rel="noopener noreferrer" className="opacity-70">
+                    <a href={app.snsUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--admin-muted)] hover:underline">
                       {app.snsUrl.replace(/^https?:\/\/(www\.)?/, '')}
                     </a>
                     {' · '}
@@ -129,17 +129,18 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
 
       {/* Where everything stands, in one line — each count jumps to its group below. */}
       {rows.length > 0 && (
-        <p data-campaign-status-strip className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 font-mono text-[0.75rem]">
-          <span className="opacity-50">{a.campaignsStatusStrip}</span>
+        <div data-campaign-status-strip className="admin-kpi-bar">
+          <span className="text-[var(--admin-muted)]">{a.campaignsStatusStrip}</span>
           {ORDER.map((status) => {
             const n = rows.filter((row) => row.status === status).length;
             return (
-              <a key={status} href={`#status-${status}`} className={n > 0 ? 'text-accent' : 'opacity-40'}>
-                {a.campaignStatuses[status]} {n}
+              <a key={status} href={`#status-${status}`} className={n > 0 ? '' : 'opacity-40'}>
+                <span>{a.campaignStatuses[status]}</span>
+                <strong>{n}</strong>
               </a>
             );
           })}
-        </p>
+        </div>
       )}
 
       {rows.length === 0 ? (
@@ -160,18 +161,18 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                         <span data-campaign-status-chip={row.status} className="mr-3 inline-block align-middle">
                           <StatusPill tone={campaignTone(row.status)}>{a.campaignStatuses[row.status]}</StatusPill>
                         </span>
-                        <a href={adminCampaignPath(row.id)} className="font-mono text-code text-accent">
+                        <a href={adminCampaignPath(row.id)} className="font-mono text-[13px] font-semibold text-[var(--admin-ink)] hover:underline">
                           {row.slug}
                         </a>
-                        <span className="ml-3 text-[0.85rem] opacity-70">{localize(row.title, locale).replace(/\s+/g, ' ')}</span>
-                        <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+                        <span className="ml-3 text-[13px] text-[var(--admin-body)]">{localize(row.title, locale).replace(/\s+/g, ' ')}</span>
+                        <p className="mt-1 text-[12px] text-[var(--admin-muted)]">
                           {row.hostName}
                           {row.applicationsCloseAt ? ` · ${interpolate(dict.campaigns.applyBy, { date: formatCampaignDateTime(row.applicationsCloseAt, locale) ?? '' })}` : ''}
                           {row.postDeadlineAt ? ` · ${interpolate(dict.campaigns.postBy, { date: formatCampaignDateTime(row.postDeadlineAt, locale) ?? '' })}` : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span data-campaign-counts className="font-mono text-[0.72rem] opacity-70">
+                        <span data-campaign-counts className="text-[12px] text-[var(--admin-muted)] tabular-nums">
                           {interpolate(a.campaignCounts, {
                             applied: String(c.applied),
                             selected: String(c.slotsTaken),
@@ -181,7 +182,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                             paid: String(c.paid),
                           })}
                         </span>
-                        {c.applied > 0 && <span className="text-accent font-label text-[0.62rem] tracking-[0.1em] uppercase">{interpolate(a.campaignPending, { count: String(c.applied) })}</span>}
+                        {c.applied > 0 && <StatusPill tone="action">{interpolate(a.campaignPending, { count: String(c.applied) })}</StatusPill>}
                         {(row.status === 'recruiting' || row.status === 'selecting' || row.status === 'running') && (
                           <PublicLink href={campaignHref(locale, row.slug)} className={BUTTON}>
                             {a.open}

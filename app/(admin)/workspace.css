@@ -55,19 +55,27 @@ html[data-admin-console] {
   --admin-ink: #09090b;
   --admin-body: #52525b;
   --admin-muted: #63636b;
-  --admin-line: rgba(0, 0, 0, 0.06);
-  --admin-line-strong: rgba(0, 0, 0, 0.12);
+  --admin-line: rgba(9, 9, 11, 0.08);
+  --admin-line-strong: rgba(9, 9, 11, 0.16);
   --admin-wash: rgba(9, 9, 11, 0.045);
-  --admin-accent: var(--color-blue);
-  --admin-accent-text: color-mix(in srgb, var(--admin-accent) 85%, #000000);
-  --admin-accent-hover: color-mix(in srgb, var(--admin-accent) 82%, #000000);
-  --admin-accent-tint: #f6f6f7;
+  /* Admin stays strictly monochrome v2.1 compact White UI; consumer #FF58AE is restored inside [data-ds-preview-root]. */
+  --admin-accent: #09090b;
+  --admin-accent-text: #09090b;
+  --admin-accent-hover: #27272a;
+  --admin-accent-tint: #ececef;
+  --accent: #09090b;
   --admin-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --admin-ring: 0 0 0 1px rgba(9, 9, 11, 0.04);
+  --admin-ring: 0 0 0 1px rgba(9, 9, 11, 0.08), 0 1px 2px rgba(9, 9, 11, 0.025);
   --admin-daylight:
     0 1px 2px rgba(9, 9, 11, 0.03), 0 4px 12px rgba(9, 9, 11, 0.03);
   background: var(--admin-canvas);
   letter-spacing: -0.02em;
+}
+
+/* Preserve consumer Magnific Pink tokens inside the /admin/design-system live preview stage. */
+html[data-admin-console] [data-ds-preview-root] {
+  --accent: #ff58ae;
+  --color-blue: #ff58ae;
 }
 
 /* Brand-workspace screens opened here load app/(brand)/workspace.css, whose admin block turns
@@ -83,7 +91,7 @@ html[data-admin-console][lang] {
 html[data-admin-console] .admin-console {
   min-height: 100svh;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 228px minmax(0, 1fr);
   background: var(--admin-canvas);
   color: var(--admin-ink);
 }
@@ -265,9 +273,9 @@ html[data-admin-console] .admin-topbar .bw-language button[aria-current] {
   text-underline-offset: 5px;
 }
 html[data-admin-console] .admin-main {
-  max-width: 1320px;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 28px 28px 72px;
+  padding: 20px 28px 64px;
 }
 html[data-admin-console] .admin-main [id] {
   scroll-margin-top: 24px;
@@ -293,8 +301,8 @@ html[data-admin-console] .admin-page-head {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px 24px;
-  padding-bottom: 20px;
+  gap: 12px 20px;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--admin-line);
 }
 html[data-admin-console] .admin-page-head-text {
@@ -302,9 +310,10 @@ html[data-admin-console] .admin-page-head-text {
   flex: 1 1 420px;
 }
 html[data-admin-console] .admin-eyebrow {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   color: var(--admin-muted);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-weight: 500;
 }
 html[data-admin-console] .admin-page-title {
   display: flex;
@@ -312,17 +321,17 @@ html[data-admin-console] .admin-page-title {
   gap: 10px;
 }
 html[data-admin-console] .admin-page-title h1 {
-  font-size: 28px;
+  font-size: 22px;
   font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 html[data-admin-console] .admin-lede {
-  max-width: 68ch;
-  margin-top: 8px;
+  max-width: 72ch;
+  margin-top: 4px;
   color: var(--admin-muted);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 1.5;
 }
 html[data-admin-console] .admin-page-actions,
 html[data-admin-console] .admin-action-row {
@@ -416,12 +425,76 @@ html[data-admin-console] .admin-pill[data-tone="hold"] {
 
 /* Sections of a console page. */
 html[data-admin-console] .admin-section {
-  margin-top: 32px;
+  margin-top: 22px;
 }
 html[data-admin-console] .admin-section > h2 {
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+/* Compact clickable 1-line KPI strip + header overflow menus. */
+html[data-admin-console] .admin-kpi-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--admin-paper);
+  box-shadow: var(--admin-ring);
+  font-size: 12.5px;
+}
+html[data-admin-console] .admin-kpi-bar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--admin-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: color 140ms var(--admin-ease);
+}
+html[data-admin-console] .admin-kpi-bar a:hover,
+html[data-admin-console] .admin-kpi-bar a[aria-current="true"] {
+  color: var(--admin-ink);
+}
+html[data-admin-console] .admin-kpi-bar a strong {
+  color: var(--admin-ink);
+  font-weight: 600;
+}
+html[data-admin-console] .admin-overflow {
+  position: relative;
+  display: inline-block;
+}
+html[data-admin-console] .admin-overflow summary::-webkit-details-marker {
+  display: none;
+}
+html[data-admin-console] .admin-overflow-menu {
+  position: absolute;
+  right: 0;
+  z-index: 30;
+  min-width: 196px;
+  margin-top: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--admin-paper);
+  box-shadow: var(--admin-ring), 0 10px 28px rgba(9, 9, 11, 0.1);
+}
+html[data-admin-console] .admin-overflow-menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  color: var(--admin-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+html[data-admin-console] .admin-overflow-menu a:hover {
+  background: var(--admin-wash);
 }
 html[data-admin-console] .admin-notice {
   margin-top: 12px;
@@ -631,8 +704,12 @@ html[data-admin-console] .admin-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  margin-top: 16px;
+  gap: 10px 14px;
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--admin-paper);
+  box-shadow: var(--admin-ring);
 }
 html[data-admin-console] .admin-filters ul {
   display: flex;
@@ -641,7 +718,7 @@ html[data-admin-console] .admin-filters ul {
 }
 /* Two filter groups read as two questions, not one row of pills. */
 html[data-admin-console] .admin-filters + .admin-filters {
-  padding-left: 16px;
+  padding-left: 14px;
   border-left: 1px solid var(--admin-line);
 }
 html[data-admin-console] .admin-filters a {
@@ -677,11 +754,12 @@ html[data-admin-console] .admin-search {
   margin-left: auto;
 }
 html[data-admin-console] .admin-search input[type="search"] {
-  width: 220px;
+  min-width: 220px;
+  flex: 1 1 220px;
   min-height: 36px;
-  padding: 0 14px;
+  padding: 0 12px;
   border: 1px solid var(--admin-line-strong);
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--admin-paper);
   font-size: 13px;
 }
@@ -689,6 +767,7 @@ html[data-admin-console] .admin-table-wrap {
   margin-top: 14px;
   overflow-x: auto;
   border-radius: 14px;
+  background: var(--admin-paper);
   box-shadow: var(--admin-ring);
 }
 html[data-admin-console] .admin-table {
@@ -697,7 +776,10 @@ html[data-admin-console] .admin-table {
   font-size: 13px;
 }
 html[data-admin-console] .admin-table th {
-  padding: 10px 12px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--admin-line);
   background: #fafbfc;
   color: var(--admin-muted);
@@ -707,7 +789,7 @@ html[data-admin-console] .admin-table th {
   white-space: nowrap;
 }
 html[data-admin-console] .admin-table td {
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--admin-line);
   color: var(--admin-body);
   vertical-align: top;
@@ -716,7 +798,7 @@ html[data-admin-console] .admin-table tbody tr:last-child td {
   border-bottom: 0;
 }
 html[data-admin-console] .admin-table tbody tr:hover td {
-  background: #fafbfc;
+  background: #f6f6f7;
 }
 html[data-admin-console] .admin-table :is(th, td)[data-numeric] {
   font-variant-numeric: tabular-nums;
@@ -1056,14 +1138,25 @@ html[data-admin-console] .admin-timeline-at {
    ========================================================================== */
 html[data-admin-console] .admin-panel {
   overflow: hidden;
+  margin-top: 20px;
   border: 0;
   border-radius: 14px;
   background: var(--admin-paper);
   box-shadow: var(--admin-ring);
 }
 html[data-admin-console] .admin-panel-head {
+  padding: 10px 16px;
   border-bottom: 1px solid var(--admin-line);
   background: #fafbfc;
+}
+html[data-admin-console] .admin-panel-body {
+  padding: 16px;
+}
+html[data-admin-console] [data-confirm-check] {
+  align-items: center;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--admin-body);
 }
 html[data-admin-console] .admin-panel-title {
   color: var(--admin-ink);
@@ -1100,12 +1193,12 @@ html[data-admin-console] .admin-locale-tag {
   opacity: 1;
 }
 html[data-admin-console] .admin-input {
-  min-height: 38px;
+  min-height: 36px;
   border: 1px solid var(--admin-line-strong);
   border-radius: 10px;
   background: var(--admin-paper);
   color: var(--admin-ink);
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.45;
   transition:
     border-color 140ms var(--admin-ease),
@@ -1199,7 +1292,7 @@ html[data-admin-console] .admin-jump-count[data-tone="action"] {
 
 /* Tabular Metric Strip. */
 html[data-admin-console] .admin-metric-strip {
-  margin-top: 16px;
+  margin-top: 14px;
 }
 html[data-admin-console] .admin-metric-strip dl {
   display: grid;
@@ -1207,14 +1300,25 @@ html[data-admin-console] .admin-metric-strip dl {
   gap: 10px;
 }
 html[data-admin-console] .admin-metric-strip dl > div {
-  padding: 12px 14px;
   border-radius: 14px;
   background: var(--admin-paper);
   box-shadow: var(--admin-ring);
+  transition: box-shadow 140ms var(--admin-ease);
+}
+html[data-admin-console] .admin-metric-strip dl > div:not(:has(> .admin-metric-card)) {
+  padding: 10px 14px;
+}
+html[data-admin-console] .admin-metric-strip dl > div:has(> .admin-metric-card):hover {
+  box-shadow: inset 0 0 0 1px var(--admin-line-strong);
+}
+html[data-admin-console] .admin-metric-card {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 14px;
 }
 html[data-admin-console] .admin-metric-strip dl > div[data-tone="action"] {
   background: var(--admin-accent-tint);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--admin-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--admin-line-strong);
 }
 html[data-admin-console] .admin-metric-strip dt {
   color: var(--admin-muted);
@@ -1230,7 +1334,7 @@ html[data-admin-console] .admin-metric-strip dd {
   line-height: 1.25;
 }
 html[data-admin-console] .admin-metric-strip dl > div[data-tone="action"] dd {
-  color: var(--admin-accent-text);
+  color: var(--admin-ink);
 }
 html[data-admin-console] .admin-metric-sub {
   margin-top: 4px;
@@ -1242,29 +1346,32 @@ html[data-admin-console] .admin-metric-sub {
 
 /* Quick Lookup Bar on /admin home. */
 html[data-admin-console] .admin-quick-search {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-  margin-top: 16px;
-  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+  padding: 10px 14px;
   border-radius: 14px;
-  background: #fafbfc;
+  background: var(--admin-paper);
   box-shadow: var(--admin-ring);
 }
 html[data-admin-console] .admin-quick-search form {
   display: flex;
+  flex: 1 1 360px;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 html[data-admin-console] .admin-quick-search input[type="search"] {
-  min-width: 0;
+  min-width: 180px;
   flex: 1;
-  min-height: 34px;
+  min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--admin-line-strong);
-  border-radius: 999px;
+  border-radius: 10px;
   background: var(--admin-paper);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Structured Inspector Cards (Brand DNA, Project Cascade, Template Spec). */

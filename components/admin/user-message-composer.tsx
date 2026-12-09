@@ -180,7 +180,7 @@ export function UserSelectCheckbox({ userId, label }: { userId: string; label: s
       checked={checked}
       onChange={() => ctx?.toggleUser(userId)}
       aria-label={label}
-      className="h-4 w-4 cursor-pointer accent-accent"
+      className="h-4 w-4 cursor-pointer accent-[#09090B]"
     />
   );
 }
@@ -192,15 +192,14 @@ export function UserRowMessageButton({ userId, label }: { userId: string; label:
       type="button"
       data-user-message-row={userId.slice(0, 8)}
       onClick={() => ctx?.openForSingle(userId)}
-      className="admin-btn text-[12px]"
+      className="admin-btn min-h-[30px] px-2.5 text-[12px]"
     >
       {label}
     </button>
   );
 }
 
-const INPUT_CLS =
-  'admin-input w-full rounded-[8px] border border-hairline bg-transparent px-3 py-2 text-[13.5px] outline-none focus:border-accent';
+const INPUT_CLS = 'admin-input w-full px-3 py-2 text-[13px] outline-none';
 const LABEL_CLS = 'admin-field-label block text-[12px] font-semibold';
 
 export function UserMessageToolbar({
@@ -262,7 +261,7 @@ export function UserMessageToolbar({
                 data-user-select-all
                 checked={allPageSelected}
                 onChange={togglePageAll}
-                className="h-4 w-4 cursor-pointer accent-accent"
+                className="h-4 w-4 cursor-pointer accent-[#09090B]"
               />
               <span>{copy.selectAll}</span>
             </label>
@@ -286,10 +285,10 @@ export function UserMessageToolbar({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[0.72rem] opacity-65">
+          <span className="text-[12px] text-[var(--admin-muted)]">
             {interpolateCount(copy.maxLimitNote, { max: maxBatch })}
           </span>
-          <a href="/admin/inquiries?kind=team&noticeKind=inquiry_reply" className="admin-btn">
+          <a href="/admin/inquiries?kind=team&noticeKind=inquiry_reply" className="admin-btn min-h-[32px] px-3 text-[12px]">
             {copy.inboxLinkLabel}
           </a>
         </div>
@@ -365,7 +364,7 @@ export function UserMessageToolbar({
                   key={snippet.label}
                   type="button"
                   onClick={() => applySnippet(snippet)}
-                  className="rounded-full border border-hairline px-2.5 py-0.5 text-[11.5px] hover:border-accent hover:text-accent"
+                  className="admin-btn min-h-[28px] px-2.5 text-[11.5px]"
                 >
                   {snippet.label}
                 </button>

@@ -80,10 +80,10 @@ import { MediaDrop, type MediaDropLabels } from '@/components/admin/media-drop';
 import { TemplatePostProcess } from '@/components/admin/template-post-process';
 import { TemplateStylingHelper } from '@/components/admin/template-styling-helper';
 
-const CONTROL_CLS = 'admin-input w-full border border-hairline bg-transparent px-3 py-2 text-[13.5px] outline-none focus:border-accent';
+const CONTROL_CLS = 'admin-input w-full px-3 py-2 text-[13px] outline-none';
 const LABEL_CLS = 'admin-field-label block text-[12px] font-semibold';
-const BTN_CLS = 'admin-btn border border-hairline px-3.5 py-1.5 text-[13px] font-medium hover:border-accent hover:text-accent';
-const BTN_PRIMARY_CLS = 'admin-btn admin-btn-primary border border-accent bg-accent px-4 py-2 text-[13px] font-medium text-white';
+const BTN_CLS = 'admin-btn';
+const BTN_PRIMARY_CLS = 'admin-btn admin-btn-primary';
 
 interface AttachedAssetItem {
   assetId: string;
@@ -1233,7 +1233,7 @@ export function AdminTemplateStudio({
                   '첨부된 에셋을 바탕으로 9:16 세로 릴스 단일 컷 워크플로우와 엔딩 로고·BGM 후첨 스펙을 설계해줘.',
                 )
               }
-              className="rounded border border-hairline px-2 py-1 hover:border-accent"
+              className="rounded border border-[var(--admin-line-strong)] px-2 py-1 hover:border-[var(--admin-ink)]"
             >
               {ts.quickPrompts.portraitReel}
             </button>
@@ -1244,7 +1244,7 @@ export function AdminTemplateStudio({
                   '2개의 영상 컷(workflowSteps)을 연결하고 외장 BGM을 붙이는 멀티클립 레시피로 설계해줘.',
                 )
               }
-              className="rounded border border-hairline px-2 py-1 hover:border-accent"
+              className="rounded border border-[var(--admin-line-strong)] px-2 py-1 hover:border-[var(--admin-ink)]"
             >
               {ts.quickPrompts.multiClip}
             </button>
@@ -1255,7 +1255,7 @@ export function AdminTemplateStudio({
                   '4:5 인스타그램 화보용 고화질 인물 스틸컷 템플릿 워크플로우를 설계해줘.',
                 )
               }
-              className="rounded border border-hairline px-2 py-1 hover:border-accent"
+              className="rounded border border-[var(--admin-line-strong)] px-2 py-1 hover:border-[var(--admin-ink)]"
             >
               {ts.quickPrompts.imageSet}
             </button>
@@ -1308,7 +1308,7 @@ export function AdminTemplateStudio({
             <p className="text-[11.5px] opacity-65">
               {dropActive ? ts.chatDropActive : a.fixedReferences.dropZone}
             </p>
-            {assetError && <p className="font-mono text-[11.5px] text-accent">{assetError}</p>}
+            {assetError && <p className="font-mono text-[11.5px] font-medium text-[var(--admin-ink)]">{assetError}</p>}
 
             {libraryOpen && (
               <div className="flex flex-col gap-2 rounded border border-hairline p-2.5">
@@ -1386,7 +1386,7 @@ export function AdminTemplateStudio({
                 {chatSending ? ts.chatSending : ts.chatSend}
               </button>
             </div>
-            {chatError && <p className="font-mono text-[11.5px] text-accent">{chatError}</p>}
+            {chatError && <p className="font-mono text-[11.5px] font-medium text-[var(--admin-ink)]">{chatError}</p>}
           </div>
         </section>
 
@@ -1648,7 +1648,7 @@ export function AdminTemplateStudio({
                           onClick={() =>
                             setAttachedRefs((prev) => prev.filter((r) => r.assetId !== item.assetId))
                           }
-                          className="font-mono text-[10.5px] opacity-70 hover:text-accent hover:opacity-100"
+                          className="font-mono text-[10.5px] text-[var(--admin-muted)] hover:text-[var(--admin-ink)]"
                         >
                           {a.fixedReferences.remove}
                         </button>
@@ -1679,7 +1679,7 @@ export function AdminTemplateStudio({
                     key={tok}
                     type="button"
                     onClick={() => insertIntoSinglePrompt(tok)}
-                    className="rounded border border-hairline px-2 py-0.5 font-mono hover:border-accent"
+                    className="rounded border border-[var(--admin-line-strong)] px-2 py-0.5 font-mono hover:border-[var(--admin-ink)]"
                   >
                     {tok} ({i === 0 ? a.fixedReferences.customerSelfie : a.fixedReferences.customerPartner})
                   </button>
@@ -1689,14 +1689,14 @@ export function AdminTemplateStudio({
                     key={chip.assetId}
                     type="button"
                     onClick={() => insertIntoSinglePrompt(chip.token)}
-                    className="rounded border border-hairline px-2 py-0.5 font-mono text-accent hover:border-accent"
+                    className="rounded border border-[var(--admin-line-strong)] px-2 py-0.5 font-mono text-[var(--admin-ink)] hover:border-[var(--admin-ink)]"
                   >
                     {chip.token} · {chip.label}
                   </button>
                 ))}
               </div>
               {!refValidation.ok && (
-                <p className="font-mono text-[11.5px] text-accent">
+                <p className="font-mono text-[11.5px] font-medium text-[var(--admin-ink)]">
                   {refValidation.errors.join(' · ')}
                 </p>
               )}

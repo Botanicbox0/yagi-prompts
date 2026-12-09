@@ -78,12 +78,9 @@ export function ConfirmCheck({ label }: { label: string }) {
   );
 }
 
-export const BUTTON =
-  "admin-btn border border-hairline px-3.5 py-1.5 text-[13px] font-medium hover:border-accent hover:text-accent";
-export const BUTTON_PRIMARY =
-  "admin-btn admin-btn-primary border border-accent bg-accent px-4 py-2 text-[13px] font-medium text-white";
-export const INPUT =
-  "admin-input w-full border border-hairline bg-transparent px-3 py-2 text-[13.5px] outline-none focus:border-accent";
+export const BUTTON = "admin-btn";
+export const BUTTON_PRIMARY = "admin-btn admin-btn-primary";
+export const INPUT = "admin-input w-full px-3 py-2 text-[13px] outline-none";
 export const LABEL = "admin-field-label block text-[12px] font-semibold";
 
 export function Field({

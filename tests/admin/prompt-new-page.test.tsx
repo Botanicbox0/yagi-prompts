@@ -101,6 +101,12 @@ describe("template registration is discoverable", () => {
     expect(row).toContain('href="/admin/prompts/new"');
     expect(row).toContain(a.promptsNew);
     expect(row).toContain('href="/admin/prompts"');
+    expect(row).toContain('href="/admin/prompts/qc"');
+    expect(row).toContain('class="admin-overflow"');
+    expect(html).toContain('data-admin-quick-search');
+    for (const target of ["renders", "payments", "users", "prompts", "inquiries"]) {
+      expect(html).toContain(`data-quick-target="${target}"`);
+    }
     // An unavailable database must not look like confirmed zero waiting work.
     expect(html).toContain(getDictionary("ko").adminWorkflow.unavailable);
     expect(html).not.toContain('data-admin-stat="0"');

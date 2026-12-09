@@ -47,6 +47,7 @@ async function render(params: Record<string, string> = {}) {
 describe('admin inquiry queue SSR', () => {
   it('keeps existing Slack row anchors reachable across all loaded brand statuses', async () => {
     const html = await render();
+    expect(html).toContain('data-inbox-kpi-bar');
     for (const id of ['brand-new', 'brand-contacted', 'brand-closed']) expect(html).toContain(`id="inquiry-${id}"`);
     expect(html).toContain('data-inbox-results="5"');
   });
