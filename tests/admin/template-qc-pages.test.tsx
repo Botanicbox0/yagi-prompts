@@ -179,14 +179,97 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     await harness.close();
   });
 
-  it('renders /admin/prompts/qc with 480p test runs, media gateways, inline verdict form, and v(N+1) revise link', async () => {
+  it('renders /admin/prompts/qc with live vs unlisted separation, 480p test runs, media gateways, inline verdict form, and v(N+1) revise link', async () => {
+    const sql = runner(harness.db);
+    const livePromptId = randomUUID();
+    await insertPrompt(sql, {
+      id: livePromptId,
+      slug: 'qc-live-demo',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'published',
+      publishedAt: 'now',
+      models: ['seedance-2.5'],
+      title: 'QC Live Demo',
+      titleKo: '라이브 데모',
+      promptText: `V2 live prompt.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: {
+        poster: {
+          bucket: 'public-content',
+          staging_key: 'live/poster.jpg',
+          published_key: 'live-poster.jpg',
+          sha256: 'd'.repeat(64),
+          mime: 'image/jpeg',
+          w: 1080,
+          h: 1920,
+        },
+      },
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 10,
+      priceCents: 690,
+      priceKrw: 9900,
+    });
+    await sql.query(`update prompt_items set version_number = 2 where id = $1`, [livePromptId]);
+    const liveRenderId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, cost_usd, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-live-demo', 'video', 'seedance-2.5', '9:16', '720p', 'ko',
+               'succeeded', 'r2/input.jpg', 'image/jpeg', 'r2/result.mp4', 'video/mp4', 1024, 'share-tok-2',
+               now() + interval '7 days', now() - interval '1 minute', now(), 0.72, true, 2)`,
+      [liveRenderId, ADMIN_VIEWER.userId, livePromptId],
+    );
+
+    const untestedArchivedId = randomUUID();
+    await insertPrompt(sql, {
+      id: untestedArchivedId,
+      slug: 'qc-untested-archived',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'archived',
+      publishedAt: null,
+      models: ['seedance-2.5'],
+      title: 'Untested Archived',
+      titleKo: '미테스트 보관 템플릿',
+      promptText: `Archived untested prompt.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 0,
+      priceKrw: 0,
+    });
+
     const jsx = await TemplateQcBoardPage({ searchParams: Promise.resolve({}) });
     const { prelude } = await prerender(jsx);
     const html = await new Response(prelude).text();
 
     expect(html).toContain('data-prompt-qc-board');
     expect(html).toContain('data-qc-test-runner');
+    expect(html).toContain('data-qc-external-import');
+    expect(html).toContain('data-qc-section="live"');
+    expect(html).toContain('data-qc-section="unlisted"');
+    expect(html).toContain('data-qc-template="qc-live-demo"');
+    expect(html).toContain('data-qc-template-live="true"');
     expect(html).toContain('data-qc-template="qc-inspect-demo"');
+    expect(html).toContain('data-qc-template-live="false"');
+    expect(html).toContain('data-qc-version-state="live"');
+    expect(html).toContain('data-qc-version-state="unlisted"');
+    expect(html).toContain('data-qc-untested-template="qc-untested-archived"');
     expect(html).toContain(`data-qc-run="${render480Id}"`);
     expect(html).toContain('480p 드래프트');
     expect(html).toContain('admin@yagiworkshop.xyz');
@@ -206,9 +289,15 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(html).toContain('data-qc-inspect="qc-inspect-demo"');
     expect(html).toContain('admin-btn-primary');
     expect(html).not.toContain('#FF58AE');
+
+    const liveOnlyHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({ live: 'live' }) }))).prelude,
+    ).text();
+    expect(liveOnlyHtml).toContain('data-qc-section="live"');
+    expect(liveOnlyHtml).not.toContain('data-qc-section="unlisted"');
   });
 
-  it('renders /admin/prompts/[id]/inspect with full prompt, fixed references, legacy audio warning, and version switching', async () => {
+  it('renders /admin/prompts/[id]/inspect with full prompt, fixed references, inline QC input/output compare, legacy audio warning, and version switching', async () => {
     const currentJsx = await InspectPromptPage({
       params: Promise.resolve({ id: promptId }),
       searchParams: Promise.resolve({}),
@@ -222,6 +311,10 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(currentHtml).toContain(`/api/admin/reference-assets/${assetId}/media`);
     expect(currentHtml).toContain('표시 전용 레거시 오디오');
     expect(currentHtml).toContain('data-inspect-ver-link="1"');
+    expect(currentHtml).toContain('data-qc-inputs');
+    expect(currentHtml).toContain('data-qc-compare');
+    expect(currentHtml).toContain(`/api/admin/renders/${render480Id}/media?kind=input`);
+    expect(currentHtml).toContain(`/api/admin/renders/${render480Id}/media?kind=result`);
 
     const v1Jsx = await InspectPromptPage({
       params: Promise.resolve({ id: promptId }),
@@ -231,5 +324,7 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(v1Html).toContain('data-inspect-version="1"');
     expect(v1Html).toContain('V1 initial prompt with @Image2.');
     expect(v1Html).toContain('Ribbon color shifts mid-clip');
+    expect(v1Html).toContain('data-qc-inputs');
+    expect(v1Html).toContain('data-qc-compare');
   });
 });

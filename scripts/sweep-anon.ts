@@ -2195,10 +2195,16 @@ async function sweepRenders(): Promise<void> {
     ['/api/admin/prompts/qc/run', 'POST'],
     ['/api/admin/prompts/qc/director', 'POST'],
     [`/api/admin/prompts/qc/selfie?id=${ID}`, 'GET'],
+    ['/api/admin/prompts/qc/import', 'POST'],
+    [`/api/admin/prompts/qc/import?key=${ID}/input.png&mime=image/png`, 'PUT'],
   ] as const) {
     const res = await request(path, {
       method,
-      ...(method === 'POST' ? { headers: { origin: BASE }, body: new FormData() } : {}),
+      ...(method === 'POST'
+        ? { headers: { origin: BASE }, body: new FormData() }
+        : method === 'PUT'
+          ? { headers: { origin: BASE, 'content-type': 'image/png' }, body: new Uint8Array([1]) }
+          : {}),
     });
     expectEqual(`admin QC ${method} ${path} conceals existence from anonymous`, res.status, 404);
     expectPresent(`admin QC ${method} ${path} response is private`, res.cacheControl ?? '', 'no-store');

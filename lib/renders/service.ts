@@ -511,14 +511,17 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
   const isInternalTest = staff && !input.paymentOrderId && !brandTemplate;
 
   const template = brandTemplate ?? await loadPromptBySlug(deps.sql, input.templateSlug);
+  const staffTestStatusAllowed =
+    isInternalTest &&
+    (template?.status === 'pending' || (viewer.isAdmin && template?.status === 'archived'));
   if (
     template === null ||
-    (template.status !== 'published' && !(isInternalTest && template.status === 'pending'))
+    (template.status !== 'published' && !staffTestStatusAllowed)
   ) {
     return { ok: false, code: 'not_found' };
   }
   if (!brandTemplate && template.audience === 'brand') return { ok: false, code: 'not_found' };
-  if (!brandTemplate && !(isInternalTest && template.status === 'pending') && !isForSale(template)) {
+  if (!brandTemplate && !staffTestStatusAllowed && !isForSale(template)) {
     return { ok: false, code: 'not_for_sale' };
   }
 

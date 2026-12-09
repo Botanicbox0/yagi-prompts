@@ -105,7 +105,9 @@ export async function handleTemplateDirectorPost(
     options.allowPendingForStaff === true && (viewer.isAdmin || isStaffViewer(viewer));
   const statusAllowed =
     template !== null &&
-    (template.status === 'published' || (staffPendingAllowed && template.status === 'pending'));
+    (template.status === 'published' ||
+      (staffPendingAllowed && template.status === 'pending') ||
+      (options.allowPendingForStaff === true && viewer.isAdmin && template.status === 'archived'));
   if (!template || !statusAllowed || template.audience === 'brand') {
     return json({ ok: false, code: 'not_found' }, 404);
   }

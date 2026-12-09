@@ -1,6 +1,7 @@
+import { QcExternalImportPanel } from '@/components/admin/qc-external-import';
+import { QcRunCard } from '@/components/admin/qc-run-card';
 import { QcTestRunner } from '@/components/admin/qc-test-runner';
-import { QcVideoCompare } from '@/components/admin/qc-video-compare';
-import { AdminShell, OpForm, OutcomeBanner } from '@/components/admin/chrome';
+import { AdminShell, OutcomeBanner } from '@/components/admin/chrome';
 import {
   AdminPageHeader,
   FilterPills,
@@ -9,13 +10,11 @@ import {
   type AdminTone,
 } from '@/components/admin/patterns';
 import { PublicLink } from '@/components/admin/public-link';
-import { formatAdminTime, formatCount, formatUsd, shortId } from '@/lib/admin/format';
-import { renderTone } from '@/lib/admin/render-board';
-import { adminRenderMediaHref } from '@/lib/admin/render-media';
+import { formatCount } from '@/lib/admin/format';
 import { requireAdmin } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
 import { personalEditSheetOpen } from '@/lib/flags';
-import { getDictionary, type Dictionary } from '@/lib/i18n/dictionaries';
+import { getDictionary } from '@/lib/i18n/dictionaries';
 import { interpolate } from '@/lib/i18n/format';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { selfieLibrary, selfieLimit } from '@/lib/identity/selfie-service';
@@ -26,25 +25,28 @@ import {
   adminPromptPath,
 } from '@/lib/prompts/links';
 import {
+  QC_BOARD_LIVE_FILTERS,
   QC_BOARD_RESOLUTION_FILTERS,
   QC_BOARD_VERDICT_FILTERS,
-  QC_VERDICTS,
   loadQcTestableTemplates,
   loadTemplateQcBoard,
+  loadTemplateQcSummaryMap,
   qcBoardFilter,
   qcBoardHref,
   type QcBoardFilter,
+  type QcTestableTemplate,
   type QcVerdict,
-  type TemplateQcRun,
+  type TemplateQcGroup,
 } from '@/lib/prompts/qc-versions';
+import type { PromptStatus } from '@/lib/prompts/schemas';
 
 /**
  * `/admin/prompts/qc` — Staff `@yagiworkshop.xyz` template test QC board.
  *
- * Groups every internal test run (480p Draft, 720p, 1080p, image) by template, shows full inputs
+ * Splits templates and runs between Live (`published`) and Not-live (`pending` / `archived` /
+ * `rejected`), distinguishes active-version tests from prior-version tests, displays full inputs
  * (face photo, outfit/prop/scene reference slots, custom prompt edits) alongside a 2-way comparison
- * against the TWINGS template original, records `pass` / `fail` / `hold` verdicts + notes, and lets
- * staff launch consumer-identical QC runs straight from the board.
+ * against the TWINGS template original, and supports both inline runs and chat/external imports.
  */
 export const dynamic = 'force-dynamic';
 
@@ -62,52 +64,16 @@ function verdictTone(verdict: QcVerdict | null): AdminTone {
   return 'progress';
 }
 
+function unlistedTone(status: PromptStatus): AdminTone {
+  if (status === 'pending') return 'action';
+  if (status === 'rejected') return 'fail';
+  return 'hold';
+}
+
 function testHrefWithFilter(filter: QcBoardFilter, slug: string): string {
   const base = qcBoardHref(filter, {});
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}test=${encodeURIComponent(slug)}#qc-test-runner`;
-}
-
-function directorSummaryLines(
-  run: TemplateQcRun,
-  dict: Dictionary,
-  qc: Dictionary['adminConsole']['promptsQc'],
-): string[] {
-  const spec = run.directorSpec;
-  if (!spec) return [];
-  const lines: string[] = [];
-  if (spec.userMessage && spec.userMessage.trim()) {
-    lines.push(spec.userMessage.trim());
-  }
-  if (spec.sheet) {
-    for (const item of spec.sheet.change) {
-      const slotLabel = dict.editSheet.slots[item.slot] ?? item.slot;
-      const range = item.shots
-        ? ` (${
-            item.shots.from === item.shots.to
-              ? interpolate(dict.editSheet.shotOne, { n: item.shots.from })
-              : interpolate(dict.editSheet.shotRange, { from: item.shots.from, to: item.shots.to })
-          })`
-        : '';
-      lines.push(`[${dict.editSheet.changeHeading} · ${slotLabel}] ${item.text}${range}`);
-    }
-    for (const kept of spec.sheet.keep) {
-      lines.push(`[${dict.editSheet.keepHeading}] ${kept}`);
-    }
-    for (const excl of spec.sheet.exclude) {
-      lines.push(`[${dict.editSheet.excludeHeading}] ${excl}`);
-    }
-  } else if (spec.summaryChips && spec.summaryChips.length > 0) {
-    for (const chip of spec.summaryChips) {
-      lines.push(`[${chip.labelKo}] ${chip.summaryKo}`);
-    }
-  }
-  if (spec.own?.includes('hair')) lines.push(qc.ownHairLabel);
-  if (spec.own?.includes('makeup')) lines.push(qc.ownMakeupLabel);
-  if (spec.audioMode === 'bgm') {
-    lines.push(interpolate(qc.bgmLabel, { mood: spec.bgmMood ?? 'cinematic' }));
-  }
-  return lines;
 }
 
 export default async function TemplateQcBoardPage({
@@ -126,16 +92,21 @@ export default async function TemplateQcBoardPage({
   const a = dict.admin;
   const c = dict.adminConsole;
   const qc = c.promptsQc;
-  const mp = c.renders.mediaPanel;
   const filter = qcBoardFilter(params);
   const initialSlug = one(params, 'test') ?? null;
 
-  const [board, testableTemplates, selfieLib] =
+  const [board, testableTemplates, qcSummaryMap, selfieLib] =
     sql === null
-      ? [null, [], { items: [] as Array<{ id: string; label: string | null }> }]
+      ? [
+          null,
+          [] as QcTestableTemplate[],
+          new Map(),
+          { items: [] as Array<{ id: string; label: string | null }> },
+        ]
       : await Promise.all([
           loadTemplateQcBoard(sql, filter),
           loadQcTestableTemplates(sql, locale, dict),
+          loadTemplateQcSummaryMap(sql),
           viewer.userId
             ? selfieLibrary(sql, viewer.userId, selfieLimit()).catch(() => ({
                 items: [] as Array<{ id: string; label: string | null }>,
@@ -145,14 +116,6 @@ export default async function TemplateQcBoardPage({
 
   const verdictLabel = (verdict: QcVerdict | null): string =>
     verdict ? qc.verdicts[verdict] : qc.verdicts.unreviewed;
-
-  const resolutionLabel = (medium: 'video' | 'image', resolution: string | null): string => {
-    if (medium === 'image') return qc.resolutions.image;
-    if (resolution === '480p' || resolution === '720p' || resolution === '1080p') {
-      return qc.resolutions[resolution];
-    }
-    return resolution ?? qc.resolutions['720p'];
-  };
 
   const e = dict.editSheet;
   const partsCopyBase = {
@@ -174,6 +137,213 @@ export default async function TemplateQcBoardPage({
     outfitPhotoCta: e.styleOutfitPhotoCta,
     outfitAttached: e.styleOutfitAttached,
     tooLong: e.tooLong,
+  };
+
+  const liveTemplatesTotal = testableTemplates.filter((t) => t.status === 'published').length;
+  const unlistedTemplatesTotal = testableTemplates.length - liveTemplatesTotal;
+
+  const liveGroups = board ? board.groups.filter((g) => g.status === 'published') : [];
+  const unlistedGroups = board ? board.groups.filter((g) => g.status !== 'published') : [];
+
+  const qLower = filter.query.trim().toLowerCase();
+  const showUntested = filter.verdict === 'all' && filter.resolution === 'all';
+  const untestedPool = showUntested
+    ? testableTemplates.filter(
+        (t) =>
+          !qcSummaryMap.has(t.id) &&
+          (!qLower ||
+            t.slug.toLowerCase().includes(qLower) ||
+            t.title.toLowerCase().includes(qLower) ||
+            (t.titleKo ?? '').toLowerCase().includes(qLower)),
+      )
+    : [];
+  const untestedLive = untestedPool.filter((t) => t.status === 'published');
+  const untestedUnlisted = untestedPool.filter((t) => t.status !== 'published');
+
+  const renderSection = (opts: {
+    kind: 'live' | 'unlisted';
+    heading: string;
+    lede: string;
+    groups: TemplateQcGroup[];
+    untested: QcTestableTemplate[];
+  }) => {
+    const testedRunCount = opts.groups.reduce((sum, g) => sum + g.runs.length, 0);
+    return (
+      <section key={opts.kind} data-qc-section={opts.kind} className="mt-7">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-2.5">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[16px] font-semibold tracking-tight">{opts.heading}</h2>
+              <span
+                className="admin-pill"
+                data-tone={opts.kind === 'live' ? 'done' : 'action'}
+              >
+                {interpolate(qc.count, { count: formatCount(testedRunCount, locale) })}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[12.5px] opacity-70">{opts.lede}</p>
+          </div>
+        </div>
+
+        {opts.groups.length === 0 ? (
+          <p className="rounded-[12px] border border-hairline bg-white px-4 py-4 text-[13px] opacity-70">
+            {qc.noSectionRuns}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-6">
+            {opts.groups.map((group) => {
+              const titleText = group.titleKo || group.title;
+              const inspectHref = adminPromptInspectPath(group.promptId);
+              const editHref = `${adminPromptPath(group.promptId)}${group.hasFailInCurrentVersion ? '?fromQc=1' : ''}`;
+              const isLive = group.status === 'published';
+              return (
+                <article
+                  key={group.promptId}
+                  data-qc-template={group.slug}
+                  data-qc-template-live={isLive ? 'true' : 'false'}
+                  className="overflow-hidden rounded-[14px] bg-white shadow-[var(--admin-ring)]"
+                >
+                  <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-[16px] font-semibold tracking-tight">{titleText}</h3>
+                        <span className="admin-pill" data-tone="progress">
+                          {interpolate(qc.currentVersionChip, { version: group.currentVersion })}
+                        </span>
+                        <StatusPill tone={isLive ? 'done' : unlistedTone(group.status)}>
+                          {isLive
+                            ? qc.liveStatusPill
+                            : interpolate(qc.unlistedStatusPill, {
+                                status: a.statusLabels[group.status],
+                              })}
+                        </StatusPill>
+                        <StatusPill tone={verdictTone(group.latestVerdict)}>
+                          {verdictLabel(group.latestVerdict)}
+                        </StatusPill>
+                      </div>
+                      <p className="mt-1 font-mono text-[12px] opacity-65">
+                        {group.slug} · {a.templateMedia[group.medium]}
+                        {group.engine ? ` · ${group.engine}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a href={testHrefWithFilter(filter, group.slug)} className="admin-btn">
+                        {qc.testHere}
+                      </a>
+                      <a href={inspectHref} data-qc-inspect={group.slug} className="admin-btn">
+                        {qc.openInspector}
+                      </a>
+                      <PublicLink
+                        href={`/renders/preview/${encodeURIComponent(group.slug)}`}
+                        className="admin-btn"
+                      >
+                        {qc.runStaffTest}
+                      </PublicLink>
+                      {group.hasFailInCurrentVersion ? (
+                        <a
+                          href={editHref}
+                          data-qc-revise={group.slug}
+                          className="admin-btn admin-btn-primary"
+                        >
+                          {interpolate(qc.reviseToNext, { next: group.currentVersion + 1 })}
+                        </a>
+                      ) : (
+                        <a href={editHref} data-qc-edit={group.slug} className="admin-btn">
+                          {qc.openEditor}
+                        </a>
+                      )}
+                    </div>
+                  </header>
+
+                  <div className="divide-y divide-hairline">
+                    {group.runs.map((run) => (
+                      <QcRunCard
+                        key={run.renderId}
+                        run={run}
+                        templateTitle={titleText}
+                        templateStatus={group.status}
+                        currentVersion={group.currentVersion}
+                        templateVideoUrl={group.templateVideoUrl}
+                        templatePosterUrl={group.templatePosterUrl}
+                        locale={locale}
+                        dict={dict}
+                        backUrl={qcBoardHref(filter, {})}
+                        op="prompt.qcReview"
+                      />
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {opts.untested.length > 0 ? (
+          <div
+            data-qc-untested-section={opts.kind}
+            className="mt-4 rounded-[14px] border border-hairline bg-white p-4"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-[13.5px] font-semibold">
+                {qc.untestedHeading} ({formatCount(opts.untested.length, locale)})
+              </h3>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {opts.untested.map((item) => {
+                const titleText = item.titleKo || item.title;
+                const isLive = item.status === 'published';
+                return (
+                  <div
+                    key={item.id}
+                    data-qc-untested-template={item.slug}
+                    className="flex items-center justify-between gap-3 rounded-[10px] border border-hairline bg-[var(--admin-wash)] p-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      {item.templatePosterUrl ? (
+                        <img
+                          src={item.templatePosterUrl}
+                          alt={titleText}
+                          className="h-12 w-12 shrink-0 rounded-[6px] bg-black object-cover"
+                        />
+                      ) : null}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-[13px] font-semibold">{titleText}</span>
+                          <span
+                            className="admin-pill"
+                            data-tone={isLive ? 'done' : unlistedTone(item.status)}
+                          >
+                            {isLive
+                              ? qc.liveStatusPill
+                              : interpolate(qc.unlistedStatusPill, {
+                                  status: a.statusLabels[item.status],
+                                })}
+                            {` · v${item.currentVersion}`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate font-mono text-[11px] opacity-65">
+                          {item.slug} · {a.templateMedia[item.medium]}
+                          {item.engine ? ` · ${item.engine}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <a href={testHrefWithFilter(filter, item.slug)} className="admin-btn text-[12px]">
+                        {qc.testHere}
+                      </a>
+                      <a href={adminPromptInspectPath(item.id)} className="admin-btn text-[12px]">
+                        {qc.openInspector}
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </section>
+    );
   };
 
   return (
@@ -213,9 +383,16 @@ export default async function TemplateQcBoardPage({
             label={qc.title}
             items={[
               {
-                key: 'templates',
-                label: qc.summaryTemplates,
-                value: formatCount(board.totalTemplates, locale),
+                key: 'live',
+                label: qc.summaryLiveTemplates,
+                value: formatCount(liveTemplatesTotal, locale),
+                tone: 'done',
+              },
+              {
+                key: 'unlisted',
+                label: qc.summaryUnlistedTemplates,
+                value: formatCount(unlistedTemplatesTotal, locale),
+                tone: unlistedTemplatesTotal > 0 ? 'action' : undefined,
               },
               {
                 key: 'runs',
@@ -256,7 +433,25 @@ export default async function TemplateQcBoardPage({
             copy={qc}
           />
 
+          <QcExternalImportPanel
+            templates={testableTemplates}
+            locale={locale}
+            statusLabels={a.statusLabels}
+            copy={qc}
+          />
+
           <div className="admin-toolbar mt-6">
+            <FilterPills
+              label={qc.liveFilter}
+              pills={QC_BOARD_LIVE_FILTERS.map((key) => ({
+                key: `live-${key}`,
+                label: qc.liveFilters[key],
+                href: qcBoardHref(filter, { live: key }),
+                count: formatCount(board.liveCounts[key], locale),
+                current: filter.live === key,
+              }))}
+            />
+
             <FilterPills
               label={qc.verdictFilter}
               pills={QC_BOARD_VERDICT_FILTERS.map((key) => ({
@@ -279,6 +474,7 @@ export default async function TemplateQcBoardPage({
             />
 
             <form method="get" action={ADMIN_PROMPTS_QC_PATH} className="admin-search" role="search">
+              {filter.live !== 'all' && <input type="hidden" name="live" value={filter.live} />}
               {filter.verdict !== 'all' && <input type="hidden" name="verdict" value={filter.verdict} />}
               {filter.resolution !== 'all' && <input type="hidden" name="resolution" value={filter.resolution} />}
               <input
@@ -299,310 +495,39 @@ export default async function TemplateQcBoardPage({
             </form>
           </div>
 
-          {board.groups.length === 0 ? (
-            <p className="admin-empty mt-6">{qc.fromInspectorNotice}</p>
+          {filter.live === 'live' ? (
+            renderSection({
+              kind: 'live',
+              heading: qc.liveSectionHeading,
+              lede: qc.liveSectionLede,
+              groups: liveGroups,
+              untested: untestedLive,
+            })
+          ) : filter.live === 'unlisted' ? (
+            renderSection({
+              kind: 'unlisted',
+              heading: qc.unlistedSectionHeading,
+              lede: qc.unlistedSectionLede,
+              groups: unlistedGroups,
+              untested: untestedUnlisted,
+            })
           ) : (
-            <div className="mt-6 flex flex-col gap-6">
-              {board.groups.map((group) => {
-                const titleText = group.titleKo || group.title;
-                const inspectHref = adminPromptInspectPath(group.promptId);
-                const editHref = `${adminPromptPath(group.promptId)}${group.hasFailInCurrentVersion ? '?fromQc=1' : ''}`;
-                return (
-                  <article
-                    key={group.promptId}
-                    data-qc-template={group.slug}
-                    className="overflow-hidden rounded-[14px] bg-white shadow-[var(--admin-ring)]"
-                  >
-                    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-[16px] font-semibold tracking-tight">{titleText}</h2>
-                          <span className="admin-pill" data-tone="progress">
-                            {interpolate(qc.currentVersionChip, { version: group.currentVersion })}
-                          </span>
-                          <span className="admin-pill" data-tone="done">
-                            {a.statusLabels[group.status]}
-                          </span>
-                          <StatusPill tone={verdictTone(group.latestVerdict)}>
-                            {verdictLabel(group.latestVerdict)}
-                          </StatusPill>
-                        </div>
-                        <p className="mt-1 font-mono text-[12px] opacity-65">
-                          {group.slug} · {a.templateMedia[group.medium]}
-                          {group.engine ? ` · ${group.engine}` : ''}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <a href={testHrefWithFilter(filter, group.slug)} className="admin-btn">
-                          {qc.testHere}
-                        </a>
-                        <a href={inspectHref} data-qc-inspect={group.slug} className="admin-btn">
-                          {qc.openInspector}
-                        </a>
-                        <PublicLink
-                          href={`/renders/preview/${encodeURIComponent(group.slug)}`}
-                          className="admin-btn"
-                        >
-                          {qc.runStaffTest}
-                        </PublicLink>
-                        {group.hasFailInCurrentVersion ? (
-                          <a
-                            href={editHref}
-                            data-qc-revise={group.slug}
-                            className="admin-btn admin-btn-primary"
-                          >
-                            {interpolate(qc.reviseToNext, { next: group.currentVersion + 1 })}
-                          </a>
-                        ) : (
-                          <a href={editHref} data-qc-edit={group.slug} className="admin-btn">
-                            {qc.openEditor}
-                          </a>
-                        )}
-                      </div>
-                    </header>
-
-                    <div className="divide-y divide-hairline">
-                      {group.runs.map((run) => {
-                        const resBadge = resolutionLabel(run.medium, run.resolution);
-                        const backUrl = qcBoardHref(filter, {});
-                        const promptLines = directorSummaryLines(run, dict, qc);
-                        return (
-                          <div
-                            key={run.renderId}
-                            data-qc-run={run.renderId}
-                            data-qc-version={String(run.templateVersion)}
-                            data-qc-resolution={run.medium === 'image' ? 'image' : (run.resolution ?? '720p')}
-                            data-qc-verdict={run.verdict ?? 'unreviewed'}
-                            className="p-5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="admin-pill" data-tone="progress">
-                                  {interpolate(qc.versionLabel, { version: run.templateVersion })}
-                                </span>
-                                <span
-                                  data-qc-resolution-badge
-                                  className="rounded-full bg-[var(--admin-wash)] px-2.5 py-0.5 font-mono text-[11.5px] font-medium"
-                                >
-                                  {resBadge}
-                                </span>
-                                <StatusPill tone={renderTone(run.status)}>
-                                  {a.renderStatuses[run.status]}
-                                </StatusPill>
-                                <StatusPill tone={verdictTone(run.verdict)}>
-                                  {verdictLabel(run.verdict)}
-                                </StatusPill>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-3 font-mono text-[11.5px] opacity-70">
-                                <span>
-                                  {qc.testerLabel}: {run.testerEmail ?? shortId(run.testerId)}
-                                </span>
-                                <span>
-                                  {qc.costLabel}: {formatUsd(run.costUsd)}
-                                </span>
-                                <span>{formatAdminTime(run.createdAt, locale)}</span>
-                                <a href={`/admin/renders/${run.renderId}`} className="underline underline-offset-2">
-                                  {qc.openRender}
-                                </a>
-                              </div>
-                            </div>
-
-                            {run.errorCode ? (
-                              <p className="mt-2 font-mono text-[12px] opacity-75">
-                                {run.errorCode}
-                                {run.errorMessage ? `: ${run.errorMessage}` : ''}
-                              </p>
-                            ) : null}
-
-                            <div className="mt-4 grid gap-4 xl:grid-cols-[270px_minmax(0,1fr)]">
-                              <div
-                                data-qc-inputs
-                                className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-[var(--admin-wash)] p-3"
-                              >
-                                <div>
-                                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                                    <p className="text-[11px] font-medium opacity-75">{qc.inputTitle}</p>
-                                    {run.hasInput ? (
-                                      <a
-                                        href={adminRenderMediaHref(run.renderId, { kind: 'input' })}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="text-[11px] underline underline-offset-2 opacity-70"
-                                      >
-                                        {qc.openOriginal}
-                                      </a>
-                                    ) : null}
-                                  </div>
-                                  {run.hasInput ? (
-                                    <a
-                                      href={adminRenderMediaHref(run.renderId, { kind: 'input' })}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="block overflow-hidden rounded-[8px] bg-black"
-                                    >
-                                      <img
-                                        src={adminRenderMediaHref(run.renderId, { kind: 'input' })}
-                                        alt={qc.inputTitle}
-                                        className="max-h-48 w-full object-contain"
-                                      />
-                                    </a>
-                                  ) : (
-                                    <p className="py-5 text-center text-[12px] opacity-60">{qc.noInput}</p>
-                                  )}
-                                </div>
-
-                                {run.slots.length > 0 ? (
-                                  <div data-qc-input-slots className="border-t border-hairline pt-2.5">
-                                    <p className="mb-1.5 text-[11px] font-medium opacity-75">{qc.slotsHeading}</p>
-                                    <div className="grid grid-cols-2 gap-2">
-                                      {run.slots.map((slotItem) => (
-                                        <div
-                                          key={slotItem.slot}
-                                          data-qc-slot={slotItem.slot}
-                                          className="rounded-[8px] border border-hairline bg-white p-1.5"
-                                        >
-                                          <p className="truncate text-[10.5px] font-medium opacity-75">
-                                            {mp.slotLabels[slotItem.slot]}
-                                          </p>
-                                          {slotItem.available ? (
-                                            <a
-                                              href={adminRenderMediaHref(run.renderId, {
-                                                kind: 'slot',
-                                                slot: slotItem.slot,
-                                              })}
-                                              target="_blank"
-                                              rel="noreferrer"
-                                              className="mt-1 block overflow-hidden rounded-[6px] bg-black"
-                                            >
-                                              <img
-                                                src={adminRenderMediaHref(run.renderId, {
-                                                  kind: 'slot',
-                                                  slot: slotItem.slot,
-                                                })}
-                                                alt={mp.slotLabels[slotItem.slot]}
-                                                className="h-24 w-full object-cover"
-                                              />
-                                            </a>
-                                          ) : (
-                                            <p className="py-3 text-center text-[10.5px] opacity-55">
-                                              {qc.slotExpired}
-                                            </p>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                ) : null}
-
-                                <div data-qc-director-spec className="border-t border-hairline pt-2.5">
-                                  <p className="mb-1 text-[11px] font-medium opacity-75">{qc.promptEditsHeading}</p>
-                                  {promptLines.length > 0 ? (
-                                    <ul className="space-y-1 text-[11.5px] leading-snug">
-                                      {promptLines.map((line, index) => (
-                                        <li
-                                          key={`${index}-${line.slice(0, 24)}`}
-                                          className="rounded-[6px] border border-hairline bg-white px-2 py-1 break-words"
-                                        >
-                                          {line}
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  ) : (
-                                    <p className="text-[11.5px] opacity-60">{qc.promptEditsDefault}</p>
-                                  )}
-                                </div>
-                              </div>
-
-                              <QcVideoCompare
-                                templateTitle={titleText}
-                                templateVideoUrl={group.templateVideoUrl}
-                                templatePosterUrl={group.templatePosterUrl}
-                                resultUrl={run.hasResult ? adminRenderMediaHref(run.renderId, { kind: 'result' }) : null}
-                                resultPosterUrl={
-                                  run.hasPoster
-                                    ? adminRenderMediaHref(run.renderId, { kind: 'result', poster: true })
-                                    : null
-                                }
-                                resultMime={run.resultMime}
-                                medium={run.medium}
-                                labels={{
-                                  templateOriginalTitle: qc.templateOriginalTitle,
-                                  outputTitle: qc.outputTitle,
-                                  syncPlay: qc.syncPlay,
-                                  syncPause: qc.syncPause,
-                                  syncRestart: qc.syncRestart,
-                                  noTemplatePreview: qc.noTemplatePreview,
-                                  noOutput: qc.noOutput,
-                                  openOriginal: qc.openOriginal,
-                                }}
-                              />
-                            </div>
-
-                            <OpForm
-                              op="prompt.qcReview"
-                              back={backUrl}
-                              className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-[12px] border border-hairline bg-white p-3.5"
-                            >
-                              <input type="hidden" name="renderId" value={run.renderId} />
-                              <label className="w-40 shrink-0">
-                                <span className="block text-[11.5px] font-medium opacity-75">
-                                  {qc.verdictLabel}
-                                </span>
-                                <select
-                                  name="verdict"
-                                  defaultValue={run.verdict ?? 'pass'}
-                                  className="mt-1 w-full rounded-[8px] border border-hairline bg-white px-2.5 py-2 text-[13px]"
-                                >
-                                  {QC_VERDICTS.map((v) => (
-                                    <option key={v} value={v}>
-                                      {qc.verdicts[v]}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-
-                              <label className="min-w-[220px] flex-1">
-                                <span className="block text-[11.5px] font-medium opacity-75">
-                                  {qc.noteLabel}
-                                </span>
-                                <textarea
-                                  name="note"
-                                  rows={2}
-                                  defaultValue={run.note}
-                                  placeholder={qc.notePlaceholder}
-                                  maxLength={1000}
-                                  className="mt-1 w-full rounded-[8px] border border-hairline bg-white px-2.5 py-2 text-[13px]"
-                                />
-                              </label>
-
-                              <div className="flex flex-wrap items-center gap-3">
-                                {run.reviewedAt ? (
-                                  <span className="font-mono text-[11px] opacity-60">
-                                    {interpolate(qc.lastReviewed, {
-                                      date: formatAdminTime(run.reviewedAt, locale),
-                                    })}
-                                    {run.reviewerEmail ? ` · ${run.reviewerEmail}` : ''}
-                                  </span>
-                                ) : null}
-                                <button
-                                  type="submit"
-                                  data-qc-save={run.renderId}
-                                  className="admin-btn admin-btn-primary"
-                                >
-                                  {qc.saveVerdict}
-                                </button>
-                              </div>
-                            </OpForm>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </article>
-                );
+            <>
+              {renderSection({
+                kind: 'live',
+                heading: qc.liveSectionHeading,
+                lede: qc.liveSectionLede,
+                groups: liveGroups,
+                untested: untestedLive,
               })}
-            </div>
+              {renderSection({
+                kind: 'unlisted',
+                heading: qc.unlistedSectionHeading,
+                lede: qc.unlistedSectionLede,
+                groups: unlistedGroups,
+                untested: untestedUnlisted,
+              })}
+            </>
           )}
         </section>
       )}

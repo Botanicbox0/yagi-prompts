@@ -36,18 +36,25 @@ import { videoModelForEngine, videoResolutions } from '@/lib/video/models';
 import { parseVideoKeyframes, splitKeyframes } from './keyframes';
 import { templateEditRoom, templateEditsClosed } from './prompt-length';
 import type { PromptRow } from './repo';
-import type { QcTestableTemplate } from './qc-types';
+import {
+  QC_VERDICTS,
+  qcVersionState,
+  type QcTestableTemplate,
+  type QcVerdict,
+  type QcVersionState,
+} from './qc-types';
 import { toTemplateCast, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
 
-export type { QcTestableTemplate };
+export { QC_VERDICTS, qcVersionState };
+export type { QcTestableTemplate, QcVerdict, QcVersionState };
 
 /**
  * Automated template versioning (`prompt_item_versions`) and internal staff `@yagiworkshop.xyz` QC
  * review tracking (`template_qc_reviews`, migrations `0234`/`0235`).
  */
 
-export const QC_VERDICTS = ['pass', 'fail', 'hold'] as const;
-export type QcVerdict = (typeof QC_VERDICTS)[number];
+export const QC_BOARD_LIVE_FILTERS = ['all', 'live', 'unlisted'] as const;
+export type QcBoardLiveFilter = (typeof QC_BOARD_LIVE_FILTERS)[number];
 
 export const QC_BOARD_VERDICT_FILTERS = ['all', 'unreviewed', 'pass', 'fail', 'hold'] as const;
 export type QcBoardVerdictFilter = (typeof QC_BOARD_VERDICT_FILTERS)[number];
@@ -56,6 +63,7 @@ export const QC_BOARD_RESOLUTION_FILTERS = ['all', '480p', '720p', '1080p', 'ima
 export type QcBoardResolutionFilter = (typeof QC_BOARD_RESOLUTION_FILTERS)[number];
 
 export interface QcBoardFilter {
+  live?: QcBoardLiveFilter;
   verdict: QcBoardVerdictFilter;
   resolution: QcBoardResolutionFilter;
   query: string;
@@ -158,6 +166,11 @@ export interface TemplateQcGroup {
 
 export interface TemplateQcBoard {
   groups: TemplateQcGroup[];
+  liveCounts: {
+    all: number;
+    live: number;
+    unlisted: number;
+  };
   counts: {
     all: number;
     unreviewed: number;
@@ -167,6 +180,8 @@ export interface TemplateQcBoard {
   };
   totalRuns: number;
   totalTemplates: number;
+  liveTemplateCount: number;
+  unlistedTemplateCount: number;
 }
 
 export interface TemplateQcSummary {
@@ -568,7 +583,13 @@ function oneParam(params: Record<string, string | string[] | undefined>, key: st
   return typeof value === 'string' ? value : Array.isArray(value) ? (value[0] ?? '') : '';
 }
 
-export function qcBoardFilter(params: Record<string, string | string[] | undefined>): QcBoardFilter {
+export function qcBoardFilter(
+  params: Record<string, string | string[] | undefined>,
+): QcBoardFilter & { live: QcBoardLiveFilter } {
+  const rawLive = oneParam(params, 'live').trim();
+  const live: QcBoardLiveFilter = (QC_BOARD_LIVE_FILTERS as readonly string[]).includes(rawLive)
+    ? (rawLive as QcBoardLiveFilter)
+    : 'all';
   const rawVerdict = oneParam(params, 'verdict').trim();
   const verdict: QcBoardVerdictFilter = (QC_BOARD_VERDICT_FILTERS as readonly string[]).includes(rawVerdict)
     ? (rawVerdict as QcBoardVerdictFilter)
@@ -578,12 +599,13 @@ export function qcBoardFilter(params: Record<string, string | string[] | undefin
     ? (rawResolution as QcBoardResolutionFilter)
     : 'all';
   const query = oneParam(params, 'q').trim().slice(0, 120);
-  return { verdict, resolution, query };
+  return { live, verdict, resolution, query };
 }
 
 export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>): string {
   const next: QcBoardFilter = { ...filter, ...patch };
   const qs = new URLSearchParams();
+  if (next.live && next.live !== 'all') qs.set('live', next.live);
   if (next.verdict !== 'all') qs.set('verdict', next.verdict);
   if (next.resolution !== 'all') qs.set('resolution', next.resolution);
   if (next.query) qs.set('q', next.query);
@@ -773,9 +795,12 @@ function matchesResolutionFilter(run: TemplateQcRun, resolution: QcBoardResoluti
 export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter): Promise<TemplateQcBoard> {
   const empty: TemplateQcBoard = {
     groups: [],
+    liveCounts: { all: 0, live: 0, unlisted: 0 },
     counts: { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 },
     totalRuns: 0,
     totalTemplates: 0,
+    liveTemplateCount: 0,
+    unlistedTemplateCount: 0,
   };
   if (!(await hasInternalTestCol(sql))) return empty;
   const fullSchema = await templateQcVersionsSchemaReady(sql);
@@ -854,8 +879,22 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     return hay.includes(q);
   });
 
-  const counts = { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 };
+  const liveCounts = { all: 0, live: 0, unlisted: 0 };
   for (const row of baseMatched) {
+    liveCounts.all += 1;
+    if (row.prompt_status === 'published') liveCounts.live += 1;
+    else liveCounts.unlisted += 1;
+  }
+
+  const liveFilter = filter.live ?? 'all';
+  const liveMatched = baseMatched.filter((row) => {
+    if (liveFilter === 'all') return true;
+    const isLive = row.prompt_status === 'published';
+    return liveFilter === 'live' ? isLive : !isLive;
+  });
+
+  const counts = { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 };
+  for (const row of liveMatched) {
     counts.all += 1;
     if (!row.verdict) counts.unreviewed += 1;
     else if (row.verdict === 'pass') counts.pass += 1;
@@ -863,7 +902,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     else if (row.verdict === 'hold') counts.hold += 1;
   }
 
-  const verdictMatched = baseMatched.filter((row) => {
+  const verdictMatched = liveMatched.filter((row) => {
     if (filter.verdict === 'all') return true;
     if (filter.verdict === 'unreviewed') return !row.verdict;
     return row.verdict === filter.verdict;
@@ -910,11 +949,16 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
   }
 
   const groups = [...byPrompt.values()].sort((a, b) => b.latestRunAt.localeCompare(a.latestRunAt));
+  const liveTemplateCount = groups.filter((g) => g.status === 'published').length;
+  const unlistedTemplateCount = groups.length - liveTemplateCount;
   return {
     groups,
+    liveCounts,
     counts,
     totalRuns,
     totalTemplates: groups.length,
+    liveTemplateCount,
+    unlistedTemplateCount,
   };
 }
 
@@ -937,7 +981,7 @@ interface QcTestableTemplateRow {
 }
 
 /**
- * Loads personal templates (`pending` + `published`) ready for staff QC testing, projected with
+ * Loads personal templates (`pending` + `archived` + `published`) ready for staff QC testing, projected with
  * consumer-identical aspect, resolution (480p Draft first when supported), cast, lock, styling, and
  * edit-headroom controls.
  */
@@ -955,9 +999,9 @@ export async function loadQcTestableTemplates(
             to_jsonb(prompt_items.*)->'keyframes' as keyframes
        from prompt_items
       where audience <> 'brand'
-        and status in ('pending', 'published')
+        and status in ('pending', 'published', 'archived')
         and (to_jsonb(prompt_items.*)->>'deleted_at') is null
-      order by (status = 'pending') desc, featured desc, published_at desc nulls last, created_at desc, slug asc
+      order by (status = 'published') asc, (status = 'pending') desc, featured desc, published_at desc nulls last, created_at desc, slug asc
       limit 200`,
   );
 

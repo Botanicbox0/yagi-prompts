@@ -44,6 +44,8 @@ vi.mock('@/lib/renders/store', async (orig) => {
 import { GET as qcRunGet, POST as qcRunPost } from '@/app/api/admin/prompts/qc/run/route';
 import { POST as qcDirectorPost } from '@/app/api/admin/prompts/qc/director/route';
 import { GET as qcSelfieGet } from '@/app/api/admin/prompts/qc/selfie/route';
+import { POST as qcImportPost, PUT as qcImportPut } from '@/app/api/admin/prompts/qc/import/route';
+import { upsertTemplateQcReview } from '@/lib/prompts/qc-versions';
 
 async function makeJpeg(width = 320, height = 320): Promise<Uint8Array> {
   const buf = await sharp({
@@ -123,6 +125,14 @@ describe('Admin QC Runner APIs (/api/admin/prompts/qc/{run,director,selfie})', (
         new Request(`https://admin.twings.app/api/admin/prompts/qc/selfie?id=${randomUUID()}`),
       );
       expect(resSelfie.status).toBe(404);
+      const resImportPost = await qcImportPost(
+        new Request('https://admin.twings.app/api/admin/prompts/qc/import', { method: 'POST', body: '{}' }),
+      );
+      expect(resImportPost.status).toBe(404);
+      const resImportPut = await qcImportPut(
+        new Request(`https://admin.twings.app/api/admin/prompts/qc/import?key=${randomUUID()}/input.png&mime=image/png`, { method: 'PUT' }),
+      );
+      expect(resImportPut.status).toBe(404);
     }
   });
 
@@ -221,5 +231,122 @@ describe('Admin QC Runner APIs (/api/admin/prompts/qc/{run,director,selfie})', (
     );
     expect(otherRes.status).toBe(404);
     expect((await loadPromptBySlug(sql, templateSlug))!.slug).toBe(templateSlug);
+  });
+
+  it('imports external/chat QC results via prepare -> PUT -> finalize (idempotent on taskId, supports archived & slots)', async () => {
+    const sql = runner(harness.db);
+    // Use local-only store here so uploadUrl resolves to PUT /api/admin/prompts/qc/import and exercises local PUT route.
+    const localStore = createLocalRenderStore(harness.root);
+    mocks.store.mockResolvedValue(localStore);
+
+    const promptRow = (await loadPromptBySlug(sql, templateSlug))!;
+    await harness.run('prompt.archive', { id: promptRow.id, archived: 'true' });
+
+    const mp4Bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+    const prepRes = await qcImportPost(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'prepare',
+          template: templateSlug,
+          input: { mime: 'image/jpeg', bytes: jpegBytes.byteLength },
+          output: { mime: 'video/mp4', bytes: mp4Bytes.byteLength },
+          poster: { mime: 'image/jpeg', bytes: jpegBytes.byteLength },
+          slots: [{ slot: 'look_ref', mime: 'image/jpeg', bytes: jpegBytes.byteLength }],
+        }),
+      }),
+    );
+    expect(prepRes.status).toBe(200);
+    const prep = (await prepRes.json()) as {
+      ok: true;
+      jobId: string;
+      input: { key: string; mime: string; uploadUrl: string };
+      output: { key: string; mime: string; uploadUrl: string };
+      poster: { key: string; mime: string; uploadUrl: string };
+      slots: Array<{ slot: string; key: string; mime: string; uploadUrl: string }>;
+    };
+
+    const uploadPart = async (target: { uploadUrl: string; mime: string }, bytes: Uint8Array) => {
+      const putRes = await qcImportPut(
+        new Request(`https://admin.twings.app${target.uploadUrl}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': target.mime, 'Content-Length': String(bytes.byteLength) },
+          body: Buffer.from(bytes),
+        }),
+      );
+      expect(putRes.status).toBe(200);
+    };
+
+    await uploadPart(prep.input, jpegBytes);
+    await uploadPart(prep.output, mp4Bytes);
+    await uploadPart(prep.poster, jpegBytes);
+    await uploadPart(prep.slots[0]!, jpegBytes);
+
+    const finalizeBody = {
+      action: 'finalize',
+      jobId: prep.jobId,
+      template: templateSlug,
+      inputKey: prep.input.key,
+      inputMime: prep.input.mime,
+      outputKey: prep.output.key,
+      outputMime: prep.output.mime,
+      posterKey: prep.poster.key,
+      slots: [{ slot: 'look_ref', key: prep.slots[0]!.key, mime: prep.slots[0]!.mime }],
+      resolution: '480p',
+      aspect: '9:16',
+      locale: 'ko',
+      provider: 'sunra',
+      providerTaskId: 'sunra:chat-test-001',
+      costUsd: 0.2174,
+      promptNote: 'Chat 480p test with velvet outfit look ref',
+      verdict: 'hold',
+      note: 'Good likeness; verify audio trim',
+    };
+
+    const finRes = await qcImportPost(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(finalizeBody),
+      }),
+    );
+    expect(finRes.status).toBe(201);
+    const fin = (await finRes.json()) as { ok: true; id: string; alreadyExists: boolean; templateVersion: number };
+    expect(fin.id).toBe(prep.jobId);
+    expect(fin.alreadyExists).toBe(false);
+
+    const job = (await loadRenderJob(sql, fin.id))!;
+    expect(job.isInternalTest).toBe(true);
+    expect(job.status).toBe('succeeded');
+    expect(job.resolution).toBe('480p');
+    expect(job.providerTaskId).toBe('sunra:chat-test-001');
+    expect(job.directorSpec?.userMessage).toBe('Chat 480p test with velvet outfit look ref');
+
+    const { rows: slotRows } = await sql.query<{ slot: string }>(
+      `select slot from render_slot_inputs where render_id = $1 and deleted_at is null`,
+      [fin.id],
+    );
+    expect(slotRows.map((r) => r.slot)).toEqual(['look_ref']);
+
+    const { rows: revRows } = await sql.query<{ verdict: string; note: string }>(
+      `select verdict, note from template_qc_reviews where render_id = $1`,
+      [fin.id],
+    );
+    expect(revRows[0]).toEqual({ verdict: 'hold', note: 'Good likeness; verify audio trim' });
+    expect(typeof upsertTemplateQcReview).toBe('function');
+
+    // Re-finalizing with same providerTaskId returns idempotently without inserting a duplicate row.
+    const dupRes = await qcImportPost(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...finalizeBody, jobId: randomUUID() }),
+      }),
+    );
+    expect(dupRes.status).toBe(201);
+    const dup = (await dupRes.json()) as { id: string; alreadyExists: boolean };
+    expect(dup.alreadyExists).toBe(true);
+    expect(dup.id).toBe(fin.id);
   });
 });

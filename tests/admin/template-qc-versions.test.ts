@@ -14,6 +14,7 @@ import {
   loadTemplateQcSummaryMap,
   loadTemplateVersions,
   promptVersionSnapshotInput,
+  qcVersionState,
   templateQcVersionsSchemaReady,
 } from '@/lib/prompts/qc-versions';
 import { getDictionary } from '@/lib/i18n/dictionaries';
@@ -549,10 +550,76 @@ describe('0234/0235 schema, staff 480p Draft, automatic versioning & QC review',
       'scene_ref',
     ]);
 
-    // 10. loadQcTestableTemplates projects pending + published personal templates with 480p Draft first.
+    // 10. loadQcTestableTemplates projects pending + archived + published personal templates with 480p Draft first.
     const testable = await loadQcTestableTemplates(sql(), 'ko', getDictionary('ko'));
     const entry = testable.find((t) => t.id === created.id)!;
     expect(entry).toBeDefined();
     expect(entry.resolutions.map((r) => r.id)).toEqual(['480p', '720p', '1080p']);
+
+    // 11. Live vs unlisted filter & version states (archived templates are also staff-testable).
+    const archivedId = randomUUID();
+    await insertPrompt(sql(), {
+      id: archivedId,
+      slug: 'qc-archived-demo',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'archived',
+      publishedAt: null,
+      models: ['seedance-2.5'],
+      title: 'Archived QC Demo',
+      titleKo: '보관 템플릿 QC 데모',
+      promptText: `@Image1 walks indoors.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 0,
+      priceKrw: 0,
+    });
+    const nonAdminArchived = await createRenderJob(
+      { sql: sql(), store, mode: 'liveness' },
+      STAFF_NON_ADMIN,
+      { templateSlug: 'qc-archived-demo', aspect: '9:16', photo: PHOTO, locale: 'ko', resolution: '480p' },
+    );
+    expect(nonAdminArchived).toEqual({ ok: false, code: 'not_found' });
+
+    const archivedJob = await createRenderJob(
+      { sql: sql(), store, mode: 'liveness' },
+      ADMIN_VIEWER,
+      { templateSlug: 'qc-archived-demo', aspect: '9:16', photo: PHOTO, locale: 'ko', resolution: '480p' },
+    );
+    expect(archivedJob).toMatchObject({ ok: true, held: false });
+
+    await harness.run('prompt.approve', {
+      id: created.id,
+      slug: created.slug,
+      handle: '',
+      useCase: ['brand-ad'],
+      featured: 'false',
+    });
+
+    const allBoard = await loadTemplateQcBoard(sql(), { live: 'all', verdict: 'all', resolution: 'all', query: '' });
+    expect(allBoard.liveTemplateCount).toBe(1);
+    expect(allBoard.unlistedTemplateCount).toBe(1);
+    expect(allBoard.liveCounts.live).toBeGreaterThanOrEqual(2);
+    expect(allBoard.liveCounts.unlisted).toBeGreaterThanOrEqual(1);
+
+    const liveOnly = await loadTemplateQcBoard(sql(), { live: 'live', verdict: 'all', resolution: 'all', query: '' });
+    expect(liveOnly.groups.every((g) => g.status === 'published')).toBe(true);
+    const unlistedOnly = await loadTemplateQcBoard(sql(), { live: 'unlisted', verdict: 'all', resolution: 'all', query: '' });
+    expect(unlistedOnly.groups.every((g) => g.status !== 'published')).toBe(true);
+
+    expect(qcVersionState('published', 3, 3)).toBe('live');
+    expect(qcVersionState('published', 2, 3)).toBe('stale');
+    expect(qcVersionState('pending', 1, 1)).toBe('unlisted');
+    expect(qcVersionState('archived', 1, 1)).toBe('unlisted');
+
+    const testableWithArchived = await loadQcTestableTemplates(sql(), 'ko', getDictionary('ko'));
+    expect(testableWithArchived.some((t) => t.slug === 'qc-archived-demo' && t.status === 'archived')).toBe(true);
   });
 });

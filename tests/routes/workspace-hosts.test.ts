@@ -140,9 +140,13 @@ describe('workspace middleware boundary', () => {
     expect(adminRouteAllowed('/api/admin/prompts/qc/director', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompts/qc/selfie', 'GET')).toBe(true);
     expect(adminRouteAllowed('/api/admin/prompts/qc/selfie', 'POST')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/import', 'POST')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/import', 'PUT')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/import', 'GET')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/run', 'POST')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/director', 'POST')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/selfie', 'GET')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/prompts/qc/import', 'POST')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompt-copilot', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/mcp-tokens', 'GET')).toBe(true);
     expect(adminRouteAllowed('/api/admin/mcp-tokens', 'POST')).toBe(true);
