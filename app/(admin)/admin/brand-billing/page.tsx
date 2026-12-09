@@ -229,7 +229,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                   cells: {
                     org: (
                       <a
-                        className="font-semibold text-accent hover:underline"
+                        className="font-semibold text-[var(--admin-ink)] hover:underline"
                         href={`/admin/brand-workspace/organizations/${inv.organizationId}#billing-invoices`}
                       >
                         {inv.organizationName}
@@ -287,7 +287,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                   cells: {
                     org: (
                       <a
-                        className="font-semibold text-accent hover:underline"
+                        className="font-semibold text-[var(--admin-ink)] hover:underline"
                         href={`/admin/brand-workspace/organizations/${inv.organizationId}#billing-invoices`}
                       >
                         {inv.organizationName}
@@ -303,7 +303,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                     ),
                     action: (
                       <details className="text-xs">
-                        <summary className="cursor-pointer font-medium text-accent">{od.billing.markPaidToggle}</summary>
+                        <summary className="cursor-pointer font-medium text-[var(--admin-ink)] underline underline-offset-2">{od.billing.markPaidToggle}</summary>
                         <OpForm
                           op="brandBilling.invoice.markPaid"
                           back={`${backUrl}#overdue`}
@@ -361,7 +361,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                         cells: {
                           org: (
                             <a
-                              className="font-semibold text-accent hover:underline"
+                              className="font-semibold text-[var(--admin-ink)] hover:underline"
                               href={`/admin/brand-workspace/organizations/${row.organizationId}#billing-invoices`}
                             >
                               {row.organizationName}
@@ -410,7 +410,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                   cells: {
                     org: (
                       <a
-                        className="font-semibold text-accent hover:underline"
+                        className="font-semibold text-[var(--admin-ink)] hover:underline"
                         href={`/admin/brand-workspace/organizations/${org.organizationId}#billing`}
                       >
                         {org.organizationName}
@@ -610,7 +610,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                         cells: {
                           org: (
                             <a
-                              className="font-semibold text-accent hover:underline"
+                              className="font-semibold text-[var(--admin-ink)] hover:underline"
                               href={`/admin/brand-workspace/organizations/${row.organizationId}#billing-invoices`}
                             >
                               {row.organizationName}

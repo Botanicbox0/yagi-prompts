@@ -13,12 +13,10 @@ import type { Dictionary } from '@/lib/i18n/dictionaries';
 export type CompanyMakerPickerLabels = Dictionary['admin']['companyMakerManager'];
 
 const INPUT_CLS =
-  'admin-input w-full border border-hairline bg-transparent px-3 py-2 text-[13.5px] outline-none focus:border-accent';
+  'admin-input w-full px-3 py-2 text-[13px] outline-none';
 const LABEL_CLS = 'admin-field-label block text-[12px] font-semibold';
-const BTN_CLS =
-  'admin-btn border border-hairline px-3 py-1.5 text-[12px] font-medium hover:border-accent hover:text-accent';
-const BTN_PRIMARY_CLS =
-  'admin-btn admin-btn-primary border border-accent bg-accent px-3.5 py-1.5 text-[12px] font-medium text-white disabled:opacity-50';
+const BTN_CLS = 'admin-btn min-h-[32px] px-3 text-[12px]';
+const BTN_PRIMARY_CLS = 'admin-btn admin-btn-primary min-h-[32px] px-3.5 text-[12px] disabled:opacity-50';
 
 function translateApiError(
   code: string | undefined,
@@ -332,7 +330,7 @@ export function CompanyMakerPicker({
             type="checkbox"
             checked={publicProfile}
             onChange={(ev) => setPublicProfile(ev.target.checked)}
-            style={{ accentColor: 'var(--accent)' }}
+            className="h-4 w-4 accent-[#09090B]"
           />
           <span>{labels.publicProfileLabel}</span>
         </label>
@@ -341,7 +339,7 @@ export function CompanyMakerPicker({
           <p
             role="alert"
             data-company-maker-error
-            className="rounded-[8px] border border-accent px-3 py-2 text-[12px] text-accent"
+            className="rounded-[8px] border border-[var(--admin-ink)] bg-[var(--admin-canvas)] px-3 py-2 text-[12px] font-medium text-[var(--admin-ink)]"
           >
             {errorMsg}
           </p>
@@ -486,7 +484,7 @@ export function CompanyMakerPicker({
                     ? closePanel()
                     : openRenamePanel(selectedMaker)
                 }
-                className="text-[12px] underline opacity-80 hover:text-accent hover:opacity-100"
+                className="text-[12px] text-[var(--admin-muted)] underline underline-offset-2 hover:text-[var(--admin-ink)]"
               >
                 {labels.openRenameButton}
               </button>

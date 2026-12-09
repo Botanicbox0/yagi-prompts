@@ -60,8 +60,12 @@ describe('render board and payment check screens', () => {
     const markup = await html(RenderBoardPage({ searchParams: Promise.resolve({}) }));
     expect(markup).toContain('data-admin-render-board');
     expect(markup.match(/data-render-row=/g)).toHaveLength(2);
+    expect(markup.match(/<th\b/g)).toHaveLength(7);
     expect(markup).toMatch(/data-admin-nav="renders"[^>]*aria-current="page"|aria-current="page"[^>]*data-admin-nav="renders"/);
     expect(markup).toContain('href="/admin/renders?status=failed"');
+    expect(markup).toContain('href="/admin/renders?status=held"');
+    expect(markup).toContain('href="/admin/renders?status=queued"');
+    expect(markup).toContain('href="/admin/renders?status=running"');
     expect(markup).toContain(`href="/admin/renders/${paid}"`);
     expect(markup).toContain(ko.renders.kinds.payment);
     expect(markup).toContain(`href="/admin/payments?q=${paymentId.slice(0, 8)}"`);

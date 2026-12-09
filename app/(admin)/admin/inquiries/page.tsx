@@ -254,8 +254,8 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     return (
     <li id={`notice-${item.sourceId}`} data-team-notice={item.kind} data-delivery-status={item.status} className="flex flex-col gap-3 py-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 max-w-detail">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
             <StatusPill tone="hold">{sCopy.kinds[item.kind]}</StatusPill>
             <StatusPill tone={statusTone(item.status)}>
               {sCopy.deliveryStatuses[item.status]}
@@ -268,10 +268,10 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             </span>
             {item.awaitingReply && <StatusPill tone="action">{sCopy.awaitingBadge}</StatusPill>}
           </div>
-          <p className="mt-2 font-mono text-code">
+          <p className="mt-2 text-[13px] text-[var(--admin-ink)]">
             {item.organizationId ? (
-              <a href={`/admin/brand-workspace/organizations/${item.organizationId}`} className="text-accent underline">
-                <strong>{item.organizationName ?? shortId(item.organizationId)}</strong>
+              <a href={`/admin/brand-workspace/organizations/${item.organizationId}`} className="font-semibold underline underline-offset-2">
+                {item.organizationName ?? shortId(item.organizationId)}
               </a>
             ) : (
               <strong>
@@ -282,17 +282,17 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
             <span>{item.actorName ?? (item.kind === 'share_guest_note' ? sCopy.guestLabel : sCopy.unknownMember)}</span>
             {item.surface ? ` · ${item.surface}` : ''}
             {' · '}
-            {formatDate(item.createdAt, locale)}
+            <span className="text-[var(--admin-muted)]">{formatDate(item.createdAt, locale)}</span>
           </p>
-          {item.preview && <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{item.preview}</p>}
+          {item.preview && <p className="mt-1.5 text-[13px] leading-relaxed whitespace-pre-line text-[var(--admin-body)]">{item.preview}</p>}
           {item.lastErrorCode && (
-            <p className="mt-1 font-mono text-[0.72rem] opacity-65">
+            <p className="mt-1 font-mono text-[12px] text-[var(--admin-muted)]">
               code: {item.lastErrorCode}
             </p>
           )}
           {item.latestStaffReply && (
-            <p className="mt-2 border-l-2 border-hairline pl-3 text-[0.8rem] opacity-80">
-              <strong>{sCopy.latestReplyLabel}</strong>
+            <p className="mt-2 border-l-2 border-[var(--admin-line-strong)] pl-3 text-[12.5px] text-[var(--admin-body)]">
+              <strong className="text-[var(--admin-ink)]">{sCopy.latestReplyLabel}</strong>
               {item.latestStaffReplyAt ? ` (${formatDate(item.latestStaffReplyAt, locale)})` : ''}: {item.latestStaffReply}
             </p>
           )}
@@ -356,24 +356,24 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     return (
       <li id={`inquiry-${q.id}`} data-brand-inquiry={q.status} className="flex flex-col gap-3 py-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 max-w-detail">
-            <p className="font-mono text-code">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] text-[var(--admin-ink)]">
               <strong>{q.company}</strong> · {q.contactName} ·{' '}
-              <a href={`mailto:${q.email}`} className="text-accent">
+              <a href={`mailto:${q.email}`} className="font-medium underline underline-offset-2">
                 {q.email}
               </a>
               {q.phone ? ` · ${q.phone}` : ''}
             </p>
-            <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+            <p className="mt-1 text-[12px] text-[var(--admin-muted)]">
               {b.inquiryTypeLabel} {b.inquiryTypeOptions[q.inquiryType]} · {b.useCaseLabel} {b.useCaseOptions[q.useCase]}
             </p>
-            <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+            <p className="mt-0.5 text-[12px] text-[var(--admin-muted)]">
               {a.inquiryBudget} {budgetLabel[q.budgetBand]} · {a.inquiryTemplate} {formatLabel(q.templateSlug)} · {a.inquiryTiming} {q.timing ?? '—'} ·{' '}
               {formatDate(q.createdAt, locale)}
               {q.locale === 'en' ? ' · EN' : ''}
             </p>
-            <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{q.message}</p>
-            <p data-inquiry-slack={deliveryStates.get(q.id) ?? 'untracked'} className="mt-2 font-mono text-[0.72rem] opacity-55">
+            <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-line text-[var(--admin-body)]">{q.message}</p>
+            <p data-inquiry-slack={deliveryStates.get(q.id) ?? 'untracked'} className="mt-1.5 text-[11.5px] text-[var(--admin-muted)]">
               {b.slackDeliveryLabel} · {b.slackDeliveryStatuses[deliveryStates.get(q.id) ?? 'untracked']}
             </p>
           </div>
@@ -420,13 +420,13 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
     return (
       <li id={`feedback-${f.id}`} data-render-feedback={f.status} className="flex flex-col gap-3 py-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1 max-w-detail">
-            <p className="font-mono text-code">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] text-[var(--admin-ink)]">
               <strong>{reasonLabel[f.reason]}</strong> · {f.templateSlug} · {a.templateMedia[f.medium as keyof typeof a.templateMedia] ?? a.unknownValue} · {a.renderStatuses[f.renderStatus as keyof typeof a.renderStatuses] ?? a.unknownValue}
               {hasPayment && (
                 <a
                   href={`/admin/payments?q=${shortId(f.renderId)}`}
-                  className="ml-2 inline-flex flex-wrap items-center gap-1.5 font-mono text-[0.72rem] text-accent underline"
+                  className="ml-2 inline-flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-[var(--admin-ink)] underline underline-offset-2"
                   data-feedback-payment
                 >
                   {' · '}
@@ -436,32 +436,32 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
                 </a>
               )}
             </p>
-            <p className="mt-1 font-mono text-[0.72rem] opacity-55">
+            <p className="mt-1 text-[12px] text-[var(--admin-muted)]">
               {f.userName && (!f.email || f.userName.toLowerCase() !== f.email.toLowerCase()) && (
                 <>
-                  <a href={`/admin/users?q=${shortId(f.userId)}`} className="text-accent underline" title={f.userId}>
-                    <strong className="opacity-100" data-feedback-user-name>{f.userName}</strong>
+                  <a href={`/admin/users?q=${shortId(f.userId)}`} className="font-semibold text-[var(--admin-ink)] underline underline-offset-2" title={f.userId}>
+                    <strong data-feedback-user-name>{f.userName}</strong>
                   </a>
                   {' · '}
                 </>
               )}
               {f.email ? (
-                <a href={`mailto:${f.email}`} className="text-accent">
+                <a href={`mailto:${f.email}`} className="font-medium text-[var(--admin-ink)] underline underline-offset-2">
                   {f.email}
                 </a>
               ) : (
-                <a href={`/admin/users?q=${shortId(f.userId)}`} className="text-accent underline" title={f.userId}>
+                <a href={`/admin/users?q=${shortId(f.userId)}`} className="font-medium text-[var(--admin-ink)] underline underline-offset-2" title={f.userId}>
                   {interpolate(a.feedbackUser, { id: shortId(f.userId) })}
                 </a>
               )}
               {' · '}
-              <a href={`/admin/renders/${f.renderId}`} className="text-accent underline" title={f.renderId}>
+              <a href={`/admin/renders/${f.renderId}`} className="font-medium text-[var(--admin-ink)] underline underline-offset-2" title={f.renderId}>
                 {a.feedbackRender} {shortId(f.renderId)}
               </a>
               {' · '}
               {formatDate(f.updatedAt, locale)}
             </p>
-            {f.message && <p className="mt-2 text-[0.85rem] leading-relaxed whitespace-pre-line opacity-80">{f.message}</p>}
+            {f.message && <p className="mt-2 text-[13px] leading-relaxed whitespace-pre-line text-[var(--admin-body)]">{f.message}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href={`/admin/renders/${f.renderId}`} className={BUTTON}>
@@ -576,34 +576,78 @@ export default async function AdminInquiriesPage({ searchParams }: { searchParam
         lede={a.inquiriesLede}
       />
 
-      <section className="admin-inbox-filters" aria-label={a.navInquiries} data-inbox-filters>
-        <nav className="admin-filter-links" aria-label={t.kindLabel}>
-          {(['all', 'team', 'brand', 'feedback'] as const).map(kind => (
-            <a key={kind} href={inboxHref(forKind(kind))} aria-current={filters.kind === kind ? 'page' : undefined}>
-              {kindLabels[kind]}
-              <span>{kind === 'team' ? teamInbox.rows.length : count(forKind(kind))}</span>
+      <div className="admin-kpi-bar" data-inbox-kpi-bar>
+        <a href={inboxHref(forKind('brand'), { status: 'new' })} aria-current={filters.kind === 'brand' && filters.status === 'new' ? 'true' : undefined}>
+          <span>{t.brand} ({t.new})</span>
+          <strong>{formatCount(open.filter((q) => q.status === 'new').length, locale)}</strong>
+        </a>
+        <span aria-hidden="true" className="text-[var(--admin-line-strong)]">·</span>
+        <a href={inboxHref(forKind('feedback'), { status: 'new' })} aria-current={filters.kind === 'feedback' && filters.status === 'new' ? 'true' : undefined}>
+          <span>{t.feedback} ({t.new})</span>
+          <strong>{formatCount(feedback.filter((f) => f.status === 'new').length, locale)}</strong>
+        </a>
+        <span aria-hidden="true" className="text-[var(--admin-line-strong)]">·</span>
+        <a href={inboxHref(forKind('team'))} aria-current={filters.kind === 'team' ? 'true' : undefined}>
+          <span>{sCopy.heading} ({sCopy.awaitingOnlyLabel})</span>
+          <strong>{formatCount(teamInbox.awaitingCount, locale)}</strong>
+        </a>
+        {workspaceBriefs.length > 0 && (
+          <>
+            <span aria-hidden="true" className="text-[var(--admin-line-strong)]">·</span>
+            <a href="#inbox-results">
+              <span>{locale === 'en' ? 'Workspace briefs' : '워크스페이스 의뢰'}</span>
+              <strong>{formatCount(workspaceBriefs.length, locale)}</strong>
             </a>
-          ))}
+          </>
+        )}
+      </div>
+
+      <section
+        className="admin-inbox-filters admin-toolbar"
+        aria-label={a.navInquiries}
+        data-inbox-filters
+      >
+        <nav className="admin-filter-links admin-filters" aria-label={t.kindLabel}>
+          <ul>
+            {(['all', 'team', 'brand', 'feedback'] as const).map(kind => (
+              <li key={kind}>
+                <a key={kind} href={inboxHref(forKind(kind))} aria-current={filters.kind === kind ? 'page' : undefined}>
+                  {kindLabels[kind]}
+                  <span className="admin-filter-count">{kind === 'team' ? teamInbox.rows.length : count(forKind(kind))}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         </nav>
         {filters.kind !== 'team' && (
-          <nav className="admin-filter-links" aria-label={t.statusLabel}>
-            {statusOptions.map(value => {
-              return <a key={value} href={inboxHref(filters, { status: value })} aria-current={filters.status === value ? 'page' : undefined}>{statusLabels[value]}<span>{count({ ...filters, status: value })}</span></a>;
-            })}
+          <nav className="admin-filter-links admin-filters" aria-label={t.statusLabel}>
+            <ul>
+              {statusOptions.map(value => (
+                <li key={value}>
+                  <a href={inboxHref(filters, { status: value })} aria-current={filters.status === value ? 'page' : undefined}>
+                    {statusLabels[value]}
+                    <span className="admin-filter-count">{count({ ...filters, status: value })}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
           </nav>
         )}
-        <form method="get" action={ADMIN_INQUIRIES_PATH} className="admin-inbox-search">
+        <form method="get" action={ADMIN_INQUIRIES_PATH} className="admin-inbox-search admin-search">
           <input type="hidden" name="kind" value={filters.kind} />
           <input type="hidden" name="status" value={filters.status} />
           {teamFilters.noticeKind !== 'all' && <input type="hidden" name="noticeKind" value={teamFilters.noticeKind} />}
           {teamFilters.deliveryStatus !== 'all' && <input type="hidden" name="deliveryStatus" value={teamFilters.deliveryStatus} />}
           {teamFilters.awaiting && <input type="hidden" name="awaiting" value="1" />}
           {teamFilters.organizationId && <input type="hidden" name="organizationId" value={teamFilters.organizationId} />}
-          <label>{t.searchLabel}<input type="search" name="q" defaultValue={filters.query} maxLength={200} placeholder={t.searchPlaceholder} /></label>
+          <label className="flex items-center gap-1.5 text-[12px] text-[var(--admin-muted)]">
+            <span className="sr-only">{t.searchLabel}</span>
+            <input type="search" name="q" defaultValue={filters.query} maxLength={200} placeholder={t.searchPlaceholder} />
+          </label>
           <button type="submit" className={BUTTON_PRIMARY}>{t.search}</button>
-          <a href={ADMIN_INQUIRIES_PATH} className="text-sm underline underline-offset-4">{t.reset}</a>
+          <a href={ADMIN_INQUIRIES_PATH} className={BUTTON}>{t.reset}</a>
         </form>
-        <p className="text-xs leading-relaxed opacity-60">{t.windowNote}</p>
+        <p className="w-full text-[11.5px] leading-relaxed text-[var(--admin-muted)]">{t.windowNote}</p>
       </section>
       <div id="inbox-results" data-inbox-results={shown}>
         <OutcomeBanner

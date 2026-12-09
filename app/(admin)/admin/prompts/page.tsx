@@ -257,12 +257,13 @@ export default async function AdminPromptsPage({
           <button type="submit" className="admin-btn">
             {c.list.find}
           </button>
+          {(query !== '' || tab !== 'all' || medium !== 'all' || source !== 'all') && (
+            <a href={ADMIN_PROMPTS_PATH} className="admin-btn">
+              {c.list.clear}
+            </a>
+          )}
         </form>
       </div>
-
-      <p className="mt-4 font-mono text-[0.72rem] opacity-50">
-        {a.promptsCount.replace('{count}', String(shown.length))}
-      </p>
 
       {tab === 'trash' && (
         <p data-prompt-trash-banner className="mt-3 rounded-[10px] border border-hairline px-3.5 py-2.5 text-[13px] opacity-80">
@@ -302,22 +303,22 @@ export default async function AdminPromptsPage({
                 </a>
                 <div className="flex flex-1 flex-col gap-2 p-3.5">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
-                    <span data-trash-days={daysLeft} className="rounded-full border border-accent px-2 py-0.5 text-accent">
+                    <span data-trash-days={daysLeft} className="admin-pill" data-tone="fail">
                       {interpolate(a.promptTrash.daysRemaining, { days: daysLeft })}
                     </span>
-                    <span className="rounded-full border border-hairline px-2 py-0.5 opacity-75">
+                    <span className="admin-pill" data-tone="hold">
                       {priorLabel}
                     </span>
                   </div>
-                  <a href={adminPromptPath(row.id)} className="text-[13.5px] font-semibold leading-snug break-words">
+                  <a href={adminPromptPath(row.id)} className="text-[13.5px] font-semibold leading-snug break-words text-[var(--admin-ink)]">
                     {titleText}
                   </a>
-                  <p className="font-mono text-[11px] opacity-60">
+                  <p className="text-[11.5px] text-[var(--admin-muted)] tabular-nums">
                     {interpolate(a.promptTrash.deletedAt, { date: formatDate(row.deletedAt, locale) ?? '—' })}
                     {' · '}
                     {interpolate(a.promptTrash.purgeAfter, { date: formatDate(row.purgeAfter, locale) ?? '—' })}
                   </p>
-                  <div className="mt-auto border-t border-hairline pt-2.5">
+                  <div className="mt-auto border-t border-[var(--admin-line)] pt-2.5">
                     <OpForm op="prompt.restore" back={`${ADMIN_PROMPTS_PATH}?tab=trash`}>
                       <input type="hidden" name="id" value={row.id} />
                       <button type="submit" data-prompt-restore={row.slug} className={BUTTON}>

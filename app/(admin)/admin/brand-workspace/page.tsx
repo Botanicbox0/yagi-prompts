@@ -77,34 +77,53 @@ export default async function StudioBrands(props?: { searchParams?: Promise<Sear
           {...(orgList ? { count: formatCount(orgList.total, locale) } : {})}
           lede={b.dashboard.studioSubtitle}
           actions={
-            <>
-              <a className="admin-btn" href="/admin/brand-billing" data-brand-billing-link>
+            <div className="admin-action-row">
+              <a className="admin-btn admin-btn-primary" href="/admin/brand-billing" data-brand-billing-link>
                 {ol.billingLink} →
-              </a>
-              <a className="admin-btn" href="/admin/brand-billing/codes" data-brand-billing-codes-link>
-                {ol.discountCodesLink} →
               </a>
               <a className="admin-btn" href="/admin/brand-studio" data-brand-studio-ops-link>
                 {ol.studioOpsLink} →
               </a>
-              <a className="admin-btn" href="/admin/brand-workspace/usage" data-usage-queue-link>
-                {b.secondaryUsage.admin.openQueue} →
-              </a>
-              <a className="admin-btn" href="/admin/brand-studio/reviews" data-studio-reviews-link>
-                {dict.studioReview.admin.navLink} →
-              </a>
-              {brandRoomsOpen() && (
-                <a className="admin-btn" href="/admin/brand-rooms" data-brand-rooms-link>
-                  {dict.roomsChat.admin.navLink} →
-                </a>
-              )}
-              <a className="admin-btn" href="/admin/meetings" data-admin-meetings-link>
-                {dict.campaignOpsV2.admin.meetingsNav} →
-              </a>
-              <a className="admin-btn" href="/admin/brand-workspace/templates" data-admin-templates-link>
-                {dict.campaignOpsV2.admin.templatesNav} →
-              </a>
-            </>
+              <details className="admin-overflow">
+                <summary className="admin-btn cursor-pointer list-none">
+                  {c.promptsQc.actionsMenu} ▾
+                </summary>
+                <ul className="admin-overflow-menu">
+                  <li>
+                    <a href="/admin/brand-billing/codes" data-brand-billing-codes-link>
+                      {ol.discountCodesLink} →
+                    </a>
+                  </li>
+                  <li>
+                    <a href="/admin/brand-workspace/usage" data-usage-queue-link>
+                      {b.secondaryUsage.admin.openQueue} →
+                    </a>
+                  </li>
+                  <li>
+                    <a href="/admin/brand-studio/reviews" data-studio-reviews-link>
+                      {dict.studioReview.admin.navLink} →
+                    </a>
+                  </li>
+                  {brandRoomsOpen() && (
+                    <li>
+                      <a href="/admin/brand-rooms" data-brand-rooms-link>
+                        {dict.roomsChat.admin.navLink} →
+                      </a>
+                    </li>
+                  )}
+                  <li>
+                    <a href="/admin/meetings" data-admin-meetings-link>
+                      {dict.campaignOpsV2.admin.meetingsNav} →
+                    </a>
+                  </li>
+                  <li>
+                    <a href="/admin/brand-workspace/templates" data-admin-templates-link>
+                      {dict.campaignOpsV2.admin.templatesNav} →
+                    </a>
+                  </li>
+                </ul>
+              </details>
+            </div>
           }
         />
         {/* The language switcher lives once, in the shell's top bar (AdminShell). */}

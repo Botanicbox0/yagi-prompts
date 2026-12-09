@@ -337,6 +337,7 @@ export interface MetricStripItem {
   value: ReactNode;
   sub?: ReactNode;
   tone?: AdminTone;
+  href?: string;
 }
 
 /** Compact scannable KPI / specification strip with tabular numerals. */
@@ -351,13 +352,26 @@ export function MetricStrip({
   return (
     <section className="admin-metric-strip" aria-label={label} data-admin-metric-strip>
       <dl>
-        {items.map((item) => (
-          <div key={item.key} data-metric={item.key} data-tone={item.tone}>
-            <dt>{item.label}</dt>
-            <dd>{item.value}</dd>
-            {item.sub ? <p className="admin-metric-sub">{item.sub}</p> : null}
-          </div>
-        ))}
+        {items.map((item) => {
+          const content = (
+            <>
+              <dt>{item.label}</dt>
+              <dd>{item.value}</dd>
+              {item.sub ? <p className="admin-metric-sub">{item.sub}</p> : null}
+            </>
+          );
+          return (
+            <div key={item.key} data-metric={item.key} data-tone={item.tone}>
+              {item.href ? (
+                <a href={item.href} className="admin-metric-card">
+                  {content}
+                </a>
+              ) : (
+                content
+              )}
+            </div>
+          );
+        })}
       </dl>
     </section>
   );

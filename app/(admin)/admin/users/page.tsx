@@ -203,13 +203,10 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
               columns={[
                 { key: "select", label: u.columns.select },
                 { key: "account", label: u.columns.account },
-                { key: "joined", label: u.columns.joined },
+                { key: "timeline", label: u.columns.timeline },
                 { key: "roles", label: u.columns.roles },
                 { key: "socials", label: u.columns.socials },
-                { key: "selfies", label: u.columns.selfies, numeric: true },
-                { key: "orders", label: u.columns.orders, numeric: true },
-                { key: "renders", label: u.columns.renders, numeric: true },
-                { key: "lastActive", label: u.columns.lastActive },
+                { key: "activity", label: u.columns.activity },
                 { key: "actions", label: u.columns.actions },
               ]}
               rows={directory.rows.map((user) => ({
@@ -230,7 +227,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                   account: (
                     <div>
                       {user.displayName ? (
-                        <div className="font-medium" data-user-display-name>
+                        <div className="font-medium text-[var(--admin-ink)]" data-user-display-name>
                           {user.displayName}
                         </div>
                       ) : null}
@@ -245,7 +242,12 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                       ) : null}
                     </div>
                   ),
-                  joined: <span className="admin-nowrap">{formatAdminTime(user.createdAt, locale)}</span>,
+                  timeline: (
+                    <span className="admin-nowrap">
+                      <span>{formatAdminTime(user.createdAt, locale)}</span>
+                      <span className="admin-cell-sub">{formatAdminTime(user.lastActiveAt, locale)}</span>
+                    </span>
+                  ),
                   roles:
                     user.roles.length > 0 ? (
                       <div className="flex flex-wrap gap-1.5">
@@ -277,25 +279,31 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                     ) : (
                       "—"
                     ),
-                  selfies: formatCount(user.selfieCount, locale),
-                  orders:
-                    user.paidOrderCount > 0 ? (
-                      <a href={`/admin/payments?q=${shortId(user.id)}`} className="admin-row-link">
-                        <span>{formatCount(user.paidOrderCount, locale)}</span>
-                        <span className="admin-cell-sub">{formatKrw(user.paidTotalKrw, locale)}</span>
-                      </a>
-                    ) : (
-                      formatCount(user.paidOrderCount, locale)
-                    ),
-                  renders:
-                    user.renderCount > 0 ? (
-                      <a href={`/admin/renders?q=${shortId(user.id)}`} className="admin-row-link">
-                        <span>{formatCount(user.renderCount, locale)}</span>
-                      </a>
-                    ) : (
-                      formatCount(user.renderCount, locale)
-                    ),
-                  lastActive: <span className="admin-nowrap">{formatAdminTime(user.lastActiveAt, locale)}</span>,
+                  activity: (
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] tabular-nums">
+                      <span className="text-[var(--admin-muted)]">
+                        {u.columns.selfies} <strong className="text-[var(--admin-ink)]">{formatCount(user.selfieCount, locale)}</strong>
+                      </span>
+                      {user.paidOrderCount > 0 ? (
+                        <a href={`/admin/payments?q=${shortId(user.id)}`} className="font-medium text-[var(--admin-ink)] hover:underline">
+                          {u.columns.orders} {formatCount(user.paidOrderCount, locale)} ({formatKrw(user.paidTotalKrw, locale)})
+                        </a>
+                      ) : (
+                        <span className="text-[var(--admin-muted)]">
+                          {u.columns.orders} {formatCount(user.paidOrderCount, locale)}
+                        </span>
+                      )}
+                      {user.renderCount > 0 ? (
+                        <a href={`/admin/renders?q=${shortId(user.id)}`} className="font-medium text-[var(--admin-ink)] hover:underline">
+                          {u.columns.renders} {formatCount(user.renderCount, locale)}
+                        </a>
+                      ) : (
+                        <span className="text-[var(--admin-muted)]">
+                          {u.columns.renders} {formatCount(user.renderCount, locale)}
+                        </span>
+                      )}
+                    </div>
+                  ),
                   actions: <UserRowMessageButton userId={user.id} label={u.messaging.rowButton} />,
                 },
               }))}
