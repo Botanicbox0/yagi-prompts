@@ -470,7 +470,7 @@ export function TemplateReferenceAssets({
         </div>
       )}
 
-      {errorMsg && <p className="font-mono text-[0.72rem] text-accent">{errorMsg}</p>}
+      {errorMsg && <p className="admin-text-danger font-mono text-[0.72rem]">{errorMsg}</p>}
 
       {/* Attached fixed references list */}
       {items.length > 0 && (
@@ -602,7 +602,7 @@ export function TemplateReferenceAssets({
         </p>
       )}
       {!validation.ok && (
-        <p data-fixed-refs-error className="font-mono text-[0.72rem] text-accent">
+        <p data-fixed-refs-error className="admin-text-danger font-mono text-[0.72rem]">
           {validation.errors.join(' · ')}
         </p>
       )}

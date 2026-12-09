@@ -1040,11 +1040,15 @@ export function AdminTemplateStudio({
           onClick={() => setStage('workflow')}
           className={`flex flex-col items-start gap-1 rounded-[10px] border p-3.5 text-left transition-colors ${
             stage === 'workflow'
-              ? 'border-accent bg-accent/5'
+              ? 'border-[var(--admin-ink)] bg-[var(--admin-surface-2)]'
               : 'border-hairline opacity-75 hover:opacity-100'
           }`}
         >
-          <span className="font-mono text-[11px] font-semibold uppercase text-accent">
+          <span
+            className={`font-mono text-[11px] font-semibold uppercase ${
+              stage === 'workflow' ? 'text-[var(--admin-ink)]' : 'text-[var(--admin-muted)]'
+            }`}
+          >
             {ts.stage1Number}
           </span>
           <span className="text-[14px] font-semibold">{ts.stage1Title}</span>
@@ -1057,11 +1061,15 @@ export function AdminTemplateStudio({
           onClick={() => setStage('media')}
           className={`flex flex-col items-start gap-1 rounded-[10px] border p-3.5 text-left transition-colors ${
             stage === 'media'
-              ? 'border-accent bg-accent/5'
+              ? 'border-[var(--admin-ink)] bg-[var(--admin-surface-2)]'
               : 'border-hairline opacity-75 hover:opacity-100'
           }`}
         >
-          <span className="font-mono text-[11px] font-semibold uppercase text-accent">
+          <span
+            className={`font-mono text-[11px] font-semibold uppercase ${
+              stage === 'media' ? 'text-[var(--admin-ink)]' : 'text-[var(--admin-muted)]'
+            }`}
+          >
             {ts.stage2Number}
           </span>
           <span className="text-[14px] font-semibold">{ts.stage2Title}</span>
@@ -1075,7 +1083,7 @@ export function AdminTemplateStudio({
         className={stage === 'workflow' ? 'grid items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]' : 'hidden'}
       >
         {/* LEFT COLUMN: Workflow Chat + Unified Drag-and-Drop Asset Uploader */}
-        <section className="flex flex-col gap-4 rounded-[12px] border border-hairline bg-[var(--surface)]/30 p-4">
+        <section className="flex flex-col gap-4 rounded-[12px] border border-hairline bg-[var(--surface)]/30 p-4 xl:sticky xl:top-[68px]">
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
             <div>
               <h3 className="text-[15px] font-semibold">{ts.chatHeading}</h3>
@@ -1104,7 +1112,9 @@ export function AdminTemplateStudio({
                     type="button"
                     onClick={() => setMcpClient(cid)}
                     className={`rounded border px-2 py-1 font-mono text-[11px] uppercase ${
-                      mcpClient === cid ? 'border-accent bg-accent text-white' : 'border-hairline'
+                      mcpClient === cid
+                        ? 'border-[var(--admin-ink)] bg-[#ECECEF] font-semibold text-[var(--admin-ink)]'
+                        : 'border-hairline'
                     }`}
                   >
                     {cid}
@@ -1129,8 +1139,8 @@ export function AdminTemplateStudio({
                 </button>
               </div>
               {mcpCreatedToken && (
-                <div className="rounded border border-accent bg-accent/5 p-2.5">
-                  <p className="font-mono text-[11px] font-semibold text-accent">
+                <div className="rounded border border-[var(--admin-line-strong)] bg-[var(--admin-surface-2)] p-2.5">
+                  <p className="font-mono text-[11px] font-semibold text-[var(--admin-ink)]">
                     {a.templateCopilot.mcpTokenCreatedTitle}
                   </p>
                   <div className="mt-1 flex items-center gap-2">
@@ -1166,7 +1176,7 @@ export function AdminTemplateStudio({
                         <button
                           type="button"
                           onClick={() => void handleRevokeMcpToken(tok.id)}
-                          className="text-accent underline"
+                          className="admin-text-danger underline"
                         >
                           {a.templateCopilot.mcpRevoke}
                         </button>
@@ -1191,7 +1201,7 @@ export function AdminTemplateStudio({
               >
                 <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
                 {turn.validation && turn.validation.errors.length > 0 && (
-                  <p className="font-mono text-[11px] text-accent">
+                  <p className="font-mono text-[11px] admin-text-danger">
                     {turn.validation.errors.join(' · ')}
                   </p>
                 )}
@@ -1212,8 +1222,9 @@ export function AdminTemplateStudio({
                     </span>
                     <button
                       type="button"
+                      data-size="sm"
                       onClick={() => applyDraftToBlueprint(turn.draft!, turn.id)}
-                      className="admin-btn border border-accent px-2.5 py-1 font-mono text-[11px] text-accent"
+                      className="admin-btn border-[var(--admin-ink)] font-mono text-[11px] font-semibold text-[var(--admin-ink)]"
                     >
                       {turn.applied ? ts.chatAppliedDraft : ts.chatApplyDraft}
                     </button>
@@ -1274,7 +1285,7 @@ export function AdminTemplateStudio({
               void handleChatOrBlueprintFiles(ev.dataTransfer.files);
             }}
             className={`flex flex-col gap-2.5 rounded-[10px] border-2 border-dashed p-3 transition-colors ${
-              dropActive ? 'border-accent bg-accent/5' : 'border-hairline bg-white'
+              dropActive ? 'border-[var(--admin-ink)] bg-[#F2F2F5]' : 'border-hairline bg-white'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1319,7 +1330,9 @@ export function AdminTemplateStudio({
                       type="button"
                       onClick={() => setLibraryFilter(f)}
                       className={`rounded border px-2 py-0.5 font-mono text-[10.5px] ${
-                        libraryFilter === f ? 'border-accent bg-accent text-white' : 'border-hairline'
+                        libraryFilter === f
+                          ? 'border-[var(--admin-ink)] bg-[#ECECEF] font-semibold text-[var(--admin-ink)]'
+                          : 'border-hairline'
                       }`}
                     >
                       {f === 'all'
@@ -1350,7 +1363,7 @@ export function AdminTemplateStudio({
                             type="button"
                             disabled={already || attachedRefs.length >= STUDIO_REF_MAX_ATTACHED}
                             onClick={() => addAssetToLibraryAndAttach(asset, true)}
-                            className="shrink-0 font-mono text-[10.5px] text-accent disabled:opacity-40"
+                            className="shrink-0 font-mono text-[10.5px] font-semibold text-[var(--admin-ink)] underline disabled:opacity-40"
                           >
                             {already ? a.fixedReferences.libraryAttached : a.fixedReferences.libraryAttach}
                           </button>
@@ -1399,7 +1412,7 @@ export function AdminTemplateStudio({
                 type="button"
                 onClick={() => setWorkflowMode('single')}
                 className={`rounded px-2.5 py-1 ${
-                  workflowMode === 'single' ? 'bg-accent text-white' : 'opacity-75'
+                  workflowMode === 'single' ? 'bg-[#ECECEF] font-semibold text-[var(--admin-ink)]' : 'opacity-75'
                 }`}
               >
                 {ts.modeSingle}
@@ -1413,7 +1426,7 @@ export function AdminTemplateStudio({
                   }
                 }}
                 className={`rounded px-2.5 py-1 ${
-                  workflowMode === 'recipe' ? 'bg-accent text-white' : 'opacity-75'
+                  workflowMode === 'recipe' ? 'bg-[#ECECEF] font-semibold text-[var(--admin-ink)]' : 'opacity-75'
                 }`}
               >
                 {interpolate(ts.modeRecipe, { count: workflowSteps.length })}
@@ -1614,7 +1627,7 @@ export function AdminTemplateStudio({
                           <button
                             type="button"
                             onClick={() => insertIntoSinglePrompt(chip.token)}
-                            className="rounded border border-accent px-1.5 py-0.5 font-mono text-[10.5px] text-accent"
+                            className="rounded border border-[var(--admin-line-strong)] bg-[var(--admin-surface-2)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--admin-ink)]"
                           >
                             {chip.token}
                           </button>
@@ -1795,7 +1808,7 @@ export function AdminTemplateStudio({
                             onClick={() =>
                               setWorkflowSteps((prev) => prev.filter((_, idx) => idx !== stepIdx))
                             }
-                            className="font-mono text-[11px] text-accent underline"
+                            className="font-mono text-[11px] admin-text-danger underline"
                           >
                             {ts.removeStep}
                           </button>
@@ -1913,7 +1926,9 @@ export function AdminTemplateStudio({
                                 type="button"
                                 onClick={() => toggleAssetInStep(stepIdx, r.assetId)}
                                 className={`rounded border px-2 py-0.5 font-mono ${
-                                  selected ? 'border-accent bg-accent/10 text-accent' : 'border-hairline opacity-70'
+                                  selected
+                                    ? 'border-[var(--admin-ink)] bg-[#ECECEF] font-semibold text-[var(--admin-ink)]'
+                                    : 'border-hairline opacity-70'
                                 }`}
                               >
                                 {selected ? '✓ ' : '+ '}
@@ -1971,7 +1986,7 @@ export function AdminTemplateStudio({
                             key={item.assetId}
                             type="button"
                             onClick={() => insertTokenIntoStep(stepIdx, tok)}
-                            className="rounded border border-accent px-1.5 py-0.5 font-mono text-accent"
+                            className="rounded border border-[var(--admin-line-strong)] bg-[var(--admin-surface-2)] px-1.5 py-0.5 font-mono text-[var(--admin-ink)]"
                           >
                             {tok}
                           </button>
@@ -1981,7 +1996,7 @@ export function AdminTemplateStudio({
                         <button
                           type="button"
                           onClick={() => insertTokenIntoStep(stepIdx, `\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`)}
-                          className="rounded border border-accent px-1.5 py-0.5 font-mono text-accent"
+                          className="rounded border border-[var(--admin-line-strong)] bg-[var(--admin-surface-2)] px-1.5 py-0.5 font-mono text-[var(--admin-ink)]"
                         >
                           + Template styling
                         </button>
@@ -2043,7 +2058,7 @@ export function AdminTemplateStudio({
                   className={`rounded border px-2.5 py-1.5 font-mono text-[11px] ${
                     compiledRecipe.ok
                       ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800'
-                      : 'border-accent bg-accent/5 text-accent'
+                      : 'border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] admin-text-danger'
                   }`}
                 >
                   {compiledRecipe.ok
@@ -2070,17 +2085,17 @@ export function AdminTemplateStudio({
                 </p>
               )}
               {stylingCheck.state === 'malformed' && (
-                <p data-template-styling="malformed" className="font-mono text-[0.72rem] text-accent">
+                <p data-template-styling="malformed" className="font-mono text-[0.72rem] admin-text-danger">
                   {a.templateStylingMalformed}
                 </p>
               )}
               {stylingCheck.state === 'none' && cast !== 'pet' && !isRecipeTemplate && workflowMode === 'single' && (
-                <p data-template-styling="missing" className="font-mono text-[0.72rem] text-accent">
+                <p data-template-styling="missing" className="font-mono text-[0.72rem] admin-text-danger">
                   {a.templateStylingMissing}
                 </p>
               )}
               {(lockCheck.state === 'malformed' || lockCheck.state === 'header_typo') && (
-                <p data-template-locks={lockCheck.state} className="font-mono text-[0.72rem] text-accent">
+                <p data-template-locks={lockCheck.state} className="font-mono text-[0.72rem] admin-text-danger">
                   {lockCheck.state === 'malformed' ? a.templateLocksAll : a.templateLocksTypo}
                 </p>
               )}
@@ -2100,7 +2115,7 @@ export function AdminTemplateStudio({
           />
 
           {draftCheckError && (
-            <p className="rounded border border-accent bg-accent/5 px-3 py-2 font-mono text-[12px] text-accent">
+            <p className="rounded border border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] px-3 py-2 font-mono text-[12px] admin-text-danger">
               {draftCheckError}
             </p>
           )}
@@ -2140,13 +2155,13 @@ export function AdminTemplateStudio({
         {row?.status === 'pending' && (
           <div
             data-confirmed-draft-banner
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-accent/50 bg-accent/5 p-3.5"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--admin-line-strong)] bg-[var(--admin-surface-2)] p-3.5"
           >
             <div>
-              <p className="text-[13.5px] font-semibold text-accent">{ts.confirmedBannerTitle}</p>
+              <p className="text-[13.5px] font-semibold text-[var(--admin-ink)]">{ts.confirmedBannerTitle}</p>
               <p className="mt-0.5 text-[12px] opacity-80">{ts.confirmedBannerBody}</p>
             </div>
-            <span className="rounded border border-accent px-2 py-0.5 font-mono text-[11px] text-accent">
+            <span className="rounded border border-[var(--admin-line-strong)] bg-white px-2 py-0.5 font-mono text-[11px] text-[var(--admin-ink)]">
               {ts.draftStatusPending}
             </span>
           </div>
@@ -2209,7 +2224,7 @@ export function AdminTemplateStudio({
                 <span className="font-medium">{ts.marksCalloutTitle}</span>
                 <a
                   href="#template-marks-panel"
-                  className="font-mono text-[11.5px] font-semibold text-accent underline underline-offset-4"
+                  className="font-mono text-[11.5px] font-semibold text-[var(--admin-ink)] underline underline-offset-4"
                 >
                   {ts.marksCalloutCta}
                 </a>
@@ -2252,7 +2267,7 @@ export function AdminTemplateStudio({
                         );
                       }}
                       className="h-3 w-3"
-                      style={{ accentColor: 'var(--accent)' }}
+                      style={{ accentColor: '#09090b' }}
                     />
                     {copy.useCaseLabels[val] ?? val}
                   </label>
@@ -2279,7 +2294,7 @@ export function AdminTemplateStudio({
                   setPrice1080Krw(String(autoPrices.price1080Krw));
                   setPrice1080Cents(String(autoPrices.price1080Cents));
                 }}
-                className="font-mono text-[11.5px] font-semibold text-accent underline underline-offset-4"
+                className="font-mono text-[11.5px] font-semibold text-[var(--admin-ink)] underline underline-offset-4"
               >
                 {ts.autoPriceResetBtn}
               </button>
@@ -2354,7 +2369,7 @@ export function AdminTemplateStudio({
             <p
               data-price-below-floor
               role="alert"
-              className="rounded-[6px] border border-red-500/40 bg-red-500/10 px-3 py-2 font-mono text-[0.75rem] font-medium text-red-400"
+              className="rounded-[6px] border border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] px-3 py-2 font-mono text-[0.75rem] font-medium admin-text-danger"
             >
               {priceFloorViolation}
             </p>
@@ -2390,7 +2405,7 @@ export function AdminTemplateStudio({
             </p>
           )}
           {aiPriceSuggestion && (
-            <p className="font-mono text-[0.72rem] text-accent">
+            <p className="font-mono text-[0.72rem] text-[var(--admin-muted)]">
               {interpolate(ts.aiSuggestPriceNotice, {
                 p720: formatKrw(aiPriceSuggestion.p720),
                 p1080: formatKrw(aiPriceSuggestion.p1080),
@@ -2422,7 +2437,7 @@ export function AdminTemplateStudio({
                   checked={featured}
                   onChange={(ev) => setFeatured(ev.target.checked)}
                   className="h-3.5 w-3.5"
-                  style={{ accentColor: 'var(--accent)' }}
+                  style={{ accentColor: '#09090b' }}
                 />
                 {a.fieldPromptFeatured}
               </label>
@@ -2453,7 +2468,7 @@ export function AdminTemplateStudio({
                         )
                       }
                       className="h-3 w-3"
-                      style={{ accentColor: 'var(--accent)' }}
+                      style={{ accentColor: '#09090b' }}
                     />
                     {model.label}
                   </label>
@@ -2536,7 +2551,7 @@ export function AdminTemplateStudio({
           </details>
 
           {/* Stage 2 Final Actions */}
-          <div className="flex flex-wrap items-center gap-3 border-t border-hairline pt-3">
+          <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-[12px] border border-[var(--admin-line-strong)] bg-white/95 p-3 shadow-[var(--admin-daylight)] backdrop-blur">
             {creating ? (
               <>
                 <button

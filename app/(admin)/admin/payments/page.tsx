@@ -16,6 +16,7 @@ import {
   type PaymentEnvironment,
 } from "@/lib/admin/render-board";
 import { formatAdminTime, formatCount, formatKrw, shortId } from "@/lib/admin/format";
+import { CopyIdButton } from "@/components/admin/copy-text-button";
 
 /**
  * `/admin/payments` — full single-payment ledger & Toss check (docs/ADMIN.md §7.2, docs/PLATFORM-2.0.md §2.3).
@@ -222,7 +223,6 @@ export default async function PaymentChecksPage(props?: {
               const metaParts = [
                 row.templateSlug,
                 p.environments[row.environment],
-                shortId(row.id),
               ].filter(Boolean);
               const attemptsText =
                 (row.refundAttempts ?? 0) > 0 || (row.fulfilAttempts ?? 0) > 0
@@ -243,10 +243,14 @@ export default async function PaymentChecksPage(props?: {
                 cells: {
                   created: <span className="admin-nowrap">{formatAdminTime(row.approvedAt ?? row.createdAt, locale)}</span>,
                   order: (
-                    <span title={row.id}>
-                      {row.orderName}
-                      <span className="admin-cell-sub">{metaParts.join(" · ")}</span>
-                    </span>
+                    <div className="flex flex-col gap-0.5" title={row.id}>
+                      <span>{row.orderName}</span>
+                      <span className="admin-cell-sub flex flex-wrap items-center gap-1.5">
+                        <span>{metaParts.join(" · ")}</span>
+                        <span aria-hidden="true">·</span>
+                        <CopyIdButton value={row.id} copyLabel={c.home.copyId} copiedLabel={c.home.copiedId} />
+                      </span>
+                    </div>
                   ),
                   account: row.userId ? (
                     <a
@@ -291,7 +295,7 @@ export default async function PaymentChecksPage(props?: {
                   action: canRecheckRow ? (
                     <OpForm op="billing.payment.recheck" back={currentHref}>
                       <input type="hidden" name="paymentId" value={row.id} />
-                      <button type="submit" className={BUTTON} data-payment-recheck={row.id}>
+                      <button type="submit" className={BUTTON} data-size="sm" data-payment-recheck={row.id}>
                         {p.recheckButton}
                       </button>
                     </OpForm>

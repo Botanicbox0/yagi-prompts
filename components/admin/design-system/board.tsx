@@ -15,10 +15,11 @@ import { FoundationsSection } from './foundations-section';
 import { ComponentsSection } from './components-section';
 import { MediaLabSection } from './media-lab-section';
 import { GovernanceSection } from './governance-section';
+import { OperateSection } from './operate-section';
 import s from './board.module.css';
 
 export type BoardThemeMode = 'light' | 'dark' | 'split';
-export type BoardSectionId = 'foundations' | 'components' | 'media' | 'governance';
+export type BoardSectionId = 'foundations' | 'components' | 'media' | 'governance' | 'operate';
 
 export interface DesignSystemBoardProps {
   locale: 'ko' | 'en';
@@ -138,6 +139,7 @@ export function DesignSystemBoard({
     { id: 'components', label: ko ? 'Components' : 'Components' },
     { id: 'media', label: ko ? 'Media Lab' : 'Media Lab' },
     { id: 'governance', label: ko ? '3-Surface · 원칙' : '3-Surface · Rules' },
+    { id: 'operate', label: ko ? 'Admin Operate' : 'Admin Operate' },
   ];
 
   return (
@@ -147,7 +149,7 @@ export function DesignSystemBoard({
         <div className={s.controlTop}>
           <div className={s.titleGroup}>
             <h1 className={s.boardTitle}>{title}</h1>
-            <span className={s.boardVersion}>v2.1 Editorial · tokens.json · WCAG AA</span>
+            <span className={s.boardVersion}>v2.2 Operate + Editorial · tokens.json · WCAG AA</span>
           </div>
 
           <div className={s.controlsRow}>
@@ -235,8 +237,16 @@ export function DesignSystemBoard({
 
       <p className={s.statusHint} style={{ margin: '2px 0 0' }}>{lede}</p>
 
+      {/* Admin Operate Specimen rendered in real Admin CSS context (outside preview isolation) */}
+      {activeSection === 'operate' && (
+        <OperateSection locale={locale} onCopyToken={handleCopyToken} />
+      )}
+
       {/* Isolated Preview Container Stage */}
-      <div className={s.canvasScroller}>
+      <div
+        className={s.canvasScroller}
+        hidden={activeSection === 'operate' || undefined}
+      >
         <div
           className={s.stageGrid}
           data-layout={themeMode === 'split' ? 'split' : 'single'}

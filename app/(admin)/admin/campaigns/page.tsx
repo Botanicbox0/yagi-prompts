@@ -70,7 +70,6 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
   return (
     <AdminShell dict={a} locale={locale} active="campaigns">
       <AdminPageHeader
-        eyebrow={a.navCampaigns}
         title={a.campaignsHeading}
         count={formatCount(rows.length, locale)}
         lede={a.campaignsLede}
@@ -184,7 +183,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                         </span>
                         {c.applied > 0 && <StatusPill tone="action">{interpolate(a.campaignPending, { count: String(c.applied) })}</StatusPill>}
                         {(row.status === 'recruiting' || row.status === 'selecting' || row.status === 'running') && (
-                          <PublicLink href={campaignHref(locale, row.slug)} className={BUTTON}>
+                          <PublicLink href={campaignHref(locale, row.slug)} className={BUTTON} data-size="sm">
                             {a.open}
                           </PublicLink>
                         )}

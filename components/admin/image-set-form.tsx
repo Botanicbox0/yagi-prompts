@@ -344,7 +344,7 @@ export function ImageSetFields({
   return (
     <div ref={rootRef}>
       {errors.length > 0 && (
-        <div ref={alertRef} role="alert" tabIndex={-1} data-image-set-error className="mb-4 border border-accent p-3 font-mono text-[0.75rem]">
+        <div ref={alertRef} role="alert" tabIndex={-1} data-image-set-error className="mb-4 rounded-[10px] border border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] p-3 font-mono text-[0.75rem] admin-text-danger">
           {errors.length === 1 ? (
             <p>{errors[0]}</p>
           ) : (
@@ -414,7 +414,7 @@ export function ImageSetFields({
             <div>
               {/* eslint-disable-next-line @next/next/no-img-element -- a local blob preview */}
               <img src={frame.preview} alt="" className="w-full border border-hairline object-contain" />
-              <p data-frame-phase={frame.phase} className={`mt-1 font-mono text-[0.65rem] ${frame.phase === 'failed' ? 'text-accent' : 'opacity-55'}`}>
+              <p data-frame-phase={frame.phase} className={`mt-1 font-mono text-[0.65rem] ${frame.phase === 'failed' ? 'admin-text-danger font-medium' : 'opacity-55'}`}>
                 {frame.phase === 'uploading' ? labels.uploading : frame.phase === 'done' ? labels.done : labels.failed}
               </p>
               <p className="font-mono text-[0.65rem] break-all opacity-45">{frame.width}×{frame.height}</p>
@@ -423,7 +423,7 @@ export function ImageSetFields({
               <div className="flex flex-wrap items-center gap-3 font-mono text-[0.72rem]">
                 <span className="font-label text-eyebrow uppercase">{interpolate(labels.frameLabel, { n: index + 1 })}</span>
                 <label className="flex items-center gap-1.5">
-                  <input type="radio" name="thumbnail" value={index} checked={thumbnail === index} onChange={() => setThumbnail(index)} style={{ accentColor: 'var(--accent)' }} />
+                  <input type="radio" name="thumbnail" value={index} checked={thumbnail === index} onChange={() => setThumbnail(index)} style={{ accentColor: '#09090b' }} />
                   {labels.thumbnail}
                 </label>
                 <span className="ml-auto flex gap-3">
@@ -451,7 +451,7 @@ export function ImageSetFields({
       </ol>
 
       <div className="mt-4">
-        <button type="submit" disabled={pending} data-template-publish className="border border-accent bg-accent px-4 py-2 font-label text-eyebrow uppercase text-white disabled:opacity-50">
+        <button type="submit" disabled={pending} data-template-publish className="admin-btn admin-btn-primary">
           {labels.publish}
         </button>
       </div>

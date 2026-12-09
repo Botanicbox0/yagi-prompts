@@ -203,7 +203,7 @@ export default async function TemplateQcBoardPage({
                   key={group.promptId}
                   data-qc-template={group.slug}
                   data-qc-template-live={isLive ? 'true' : 'false'}
-                  className="overflow-hidden rounded-[14px] bg-white shadow-[var(--admin-ring)]"
+                  className="overflow-visible rounded-[14px] bg-white shadow-[var(--admin-ring)]"
                 >
                   <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--admin-line)] px-4 py-3.5 md:px-5">
                     <div className="min-w-0">
@@ -229,14 +229,16 @@ export default async function TemplateQcBoardPage({
                         <a
                           href={editHref}
                           data-qc-revise={group.slug}
-                          className="admin-btn admin-btn-primary min-h-[32px] px-3 text-[12.5px]"
+                          data-size="sm"
+                          className="admin-btn"
                         >
                           {interpolate(qc.reviseToNext, { next: group.currentVersion + 1 })}
                         </a>
                       ) : (
                         <a
                           href={testHref}
-                          className="admin-btn min-h-[32px] px-3 text-[12.5px]"
+                          data-size="sm"
+                          className="admin-btn"
                         >
                           {qc.testHere}
                         </a>
@@ -244,12 +246,14 @@ export default async function TemplateQcBoardPage({
                       <a
                         href={inspectHref}
                         data-qc-inspect={group.slug}
-                        className="admin-btn min-h-[32px] px-3 text-[12.5px]"
+                        data-size="sm"
+                        data-variant="ghost"
+                        className="admin-btn"
                       >
                         {qc.openInspector}
                       </a>
                       <details className="relative">
-                        <summary className="admin-btn min-h-[32px] cursor-pointer list-none px-3 text-[12.5px]">
+                        <summary data-size="sm" data-variant="ghost" className="admin-btn list-none">
                           {qc.actionsMenu}
                         </summary>
                         <div className="absolute right-0 z-20 mt-1.5 flex min-w-[180px] flex-col rounded-[12px] border border-[var(--admin-line-strong)] bg-white p-1.5 shadow-lg">
@@ -319,7 +323,7 @@ export default async function TemplateQcBoardPage({
                 {qc.actionsMenu}
               </span>
             </summary>
-            <div className="mt-3 grid gap-2.5 border-t border-[var(--admin-line)] pt-3 md:grid-cols-2">
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2.5 border-t border-[var(--admin-line)] pt-3 md:grid-cols-2">
               {opts.untested.map((item) => {
                 const titleText = item.titleKo || item.title;
                 const isLive = item.status === 'published';
@@ -327,35 +331,35 @@ export default async function TemplateQcBoardPage({
                   <div
                     key={item.id}
                     data-qc-untested-template={item.slug}
-                    className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-2.5"
+                    className="flex min-w-0 flex-col items-stretch gap-2.5 rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-3 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       {item.templatePosterUrl ? (
                         <img
                           src={item.templatePosterUrl}
                           alt={titleText}
-                          className="h-11 w-11 shrink-0 rounded-[6px] bg-black object-cover"
+                          className="h-10 w-10 shrink-0 rounded-[6px] bg-[#09090b] object-cover"
                         />
                       ) : null}
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="truncate text-[13px] font-semibold text-[var(--admin-ink)]">
                             {titleText}
                           </span>
-                          <span
-                            className="admin-pill"
-                            data-tone={isLive ? 'done' : unlistedTone(item.status)}
-                          >
-                            {isLive
-                              ? qc.liveStatusPill
-                              : interpolate(qc.unlistedStatusPill, {
-                                  status: a.statusLabels[item.status],
-                                })}
-                            {` · v${item.currentVersion}`}
-                          </span>
+                          {!isLive ? (
+                            <span
+                              className="admin-pill"
+                              data-tone={unlistedTone(item.status)}
+                            >
+                              {interpolate(qc.unlistedStatusPill, {
+                                status: a.statusLabels[item.status],
+                              })}
+                              {` · v${item.currentVersion}`}
+                            </span>
+                          ) : null}
                         </div>
                         <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--admin-muted)]">
-                          {item.slug} · {a.templateMedia[item.medium]}
+                          {item.slug} · v{item.currentVersion} · {a.templateMedia[item.medium]}
                           {item.engine ? ` · ${item.engine}` : ''}
                         </p>
                       </div>
@@ -363,13 +367,16 @@ export default async function TemplateQcBoardPage({
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                       <a
                         href={testHrefWithFilter(filter, item.slug)}
-                        className="admin-btn min-h-[30px] px-2.5 text-[12px]"
+                        data-size="sm"
+                        className="admin-btn"
                       >
                         {qc.testHere}
                       </a>
                       <a
                         href={adminPromptInspectPath(item.id)}
-                        className="admin-btn min-h-[30px] px-2.5 text-[12px]"
+                        data-size="sm"
+                        data-variant="ghost"
+                        className="admin-btn"
                       >
                         {qc.openInspector}
                       </a>
@@ -387,8 +394,7 @@ export default async function TemplateQcBoardPage({
   return (
     <AdminShell dict={a} locale={locale} active="promptsQc">
       <AdminPageHeader
-        eyebrow={qc.eyebrow}
-        title={qc.title}
+        title={c.nav.promptsQc}
         {...(board
           ? {
               count: formatCount(board.totalRuns, locale),

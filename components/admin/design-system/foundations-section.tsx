@@ -27,6 +27,8 @@ export function FoundationsSection({ theme, locale, onCopyToken }: FoundationsSe
   const [simulateReducedMotion, setSimulateReducedMotion] = useState(false);
 
   const semanticList = theme === 'light' ? SEMANTIC_TOKENS_LIGHT : SEMANTIC_TOKENS_DARK;
+  const neutralSemanticList = semanticList.filter((tok) => !tok.role.startsWith('accent.'));
+  const accentSemanticList = semanticList.filter((tok) => tok.role.startsWith('accent.'));
   const contrastMatrix = theme === 'light' ? CONTRAST_MATRIX_LIGHT : CONTRAST_MATRIX_DARK;
   const backdropBase = theme === 'light' ? '#FFFFFF' : '#08080A';
 
@@ -53,13 +55,13 @@ export function FoundationsSection({ theme, locale, onCopyToken }: FoundationsSe
           <Badge variant="neutral">{theme === 'light' ? 'semantic.light' : 'semantic.dark'}</Badge>
         </header>
 
-        {/* Semantic Surface Swatches */}
+        {/* Semantic Surface Swatches (Monochrome Foundations first so fold preserves <=5% pink budget) */}
         <div>
           <p className={s.stateTag} style={{ marginBottom: 8 }}>
-            {ko ? `Semantic Tokens (${theme === 'light' ? '화이트 표면' : '다크 표면'})` : `Semantic Tokens (${theme})`}
+            {ko ? `Monochrome Surfaces & Ink (${theme === 'light' ? '화이트 표면' : '다크 표면'})` : `Monochrome Surfaces & Ink (${theme})`}
           </p>
           <div className={s.gridAuto}>
-            {semanticList.map((tok) => (
+            {neutralSemanticList.map((tok) => (
               <button
                 key={tok.role}
                 type="button"
@@ -76,6 +78,46 @@ export function FoundationsSection({ theme, locale, onCopyToken }: FoundationsSe
                   <span className={s.swatchMeta}>{tok.value}</span>
                   {tok.oklch && <span className={s.swatchOklch}>{tok.oklch}</span>}
                 </div>
+              </button>
+            ))}
+          </div>
+
+          <p className="mb-2 mt-4 text-[11px] font-semibold tracking-[0.02em] text-[var(--ds-text-muted)]">
+            {ko ? '5% 매직 포인트 토큰 (생성 CTA · 활성 얼굴 링 전용)' : '5% Magic Accent Strip (Magic CTA & Face-Anchor Only)'}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {accentSemanticList.map((tok) => (
+              <button
+                key={tok.role}
+                type="button"
+                onClick={() =>
+                  onCopyToken(`${tok.tokenPath} | ${tok.value}${tok.oklch ? ` | ${tok.oklch}` : ''}`)
+                }
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  border: '1px solid var(--ds-border-subtle)',
+                  background: 'var(--ds-bg-surface)',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                }}
+              >
+                <span
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: 999,
+                    background: tok.value,
+                    flexShrink: 0,
+                  }}
+                />
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ds-text-primary)' }}>{tok.role}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--ds-text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                  {tok.value}
+                </span>
               </button>
             ))}
           </div>

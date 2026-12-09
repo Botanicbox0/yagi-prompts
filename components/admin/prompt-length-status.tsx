@@ -33,7 +33,7 @@ export function PromptLengthStatus({ clips, headroom = [], dict, engine }: {
             data-chars={clip.chars}
             data-over={isOver ? 'true' : undefined}
             {...(room ? { 'data-headroom': room.headroom } : {})}
-            className={`font-mono text-[0.72rem] ${isOver || tight ? 'text-accent' : 'opacity-70'}`}
+            className={`font-mono text-[0.72rem] ${isOver || tight ? 'admin-text-danger font-medium' : 'opacity-70'}`}
           >
             {clips.length > 1 ? `${interpolate(a.promptLengthClip, { n: String(clip.clip) })} · ` : ''}
             {interpolate(a.promptLengthLine, { chars: formatPromptChars(clip.chars), max: formatPromptChars(clip.limit) })}
@@ -42,14 +42,14 @@ export function PromptLengthStatus({ clips, headroom = [], dict, engine }: {
         );
       })}
       {over[0] && (
-        <p data-prompt-over-limit className="font-mono text-[0.72rem] text-accent">
+        <p data-prompt-over-limit className="font-mono text-[0.72rem] admin-text-danger font-medium">
           {engine === 'magi-2' && engineLabel
             ? interpolate(a.promptOverEngineLimitForEngine, { max: formatPromptChars(over[0].limit), engine: engineLabel })
             : interpolate(a.promptOverEngineLimit, { max: formatPromptChars(over[0].limit) })}
         </p>
       )}
       {closed && (
-        <p data-prompt-edits-closed className="font-mono text-[0.72rem] text-accent">
+        <p data-prompt-edits-closed className="font-mono text-[0.72rem] admin-text-danger font-medium">
           {interpolate(a.promptEditsClosed, { min: formatPromptChars(EDIT_HEADROOM_MIN_CHARS) })}
         </p>
       )}
@@ -73,7 +73,7 @@ export function promptLengthRefusalText(detail: unknown, refusal: string, refusa
 export function PromptLengthRefusalNote({ detail, dict }: { detail: string | undefined; dict: Dictionary }) {
   const text = promptLengthRefusalText(detail, dict.admin.promptLengthRefusal, dict.admin.promptLengthRefusalForEngine);
   return text === null ? null : (
-    <p role="alert" data-prompt-length-refusal className="mt-3 text-[13px] text-accent">
+    <p role="alert" data-prompt-length-refusal className="mt-3 text-[13px] admin-text-danger font-medium">
       {text}
     </p>
   );

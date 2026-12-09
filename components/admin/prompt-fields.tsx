@@ -285,17 +285,17 @@ function TemplateLocksNote({ promptText, cast, recipeTemplate, dict }: { promptT
         </p>
       )}
       {styling?.state === 'malformed' && (
-        <p data-template-styling="malformed" className="font-mono text-[0.72rem] text-accent">
+        <p data-template-styling="malformed" className="admin-text-danger font-mono text-[0.72rem]">
           {a.templateStylingMalformed}
         </p>
       )}
       {styling?.state === 'none' && cast !== 'pet' && !recipeTemplate && (
-        <p data-template-styling="missing" className="font-mono text-[0.72rem] text-accent">
+        <p data-template-styling="missing" className="admin-text-danger font-mono text-[0.72rem]">
           {a.templateStylingMissing}
         </p>
       )}
       {(check?.state === 'malformed' || check?.state === 'header_typo') && (
-        <p data-template-locks={check.state} className="font-mono text-[0.72rem] text-accent">
+        <p data-template-locks={check.state} className="admin-text-danger font-mono text-[0.72rem]">
           {check.state === 'malformed' ? a.templateLocksAll : a.templateLocksTypo}
         </p>
       )}
@@ -317,7 +317,7 @@ function TemplateLocksNote({ promptText, cast, recipeTemplate, dict }: { promptT
 export function LockBlockRefusalNote({ detail, dict }: { detail: string | undefined; dict: Dict }) {
   const lines = detail ? lockRefusalLines(detail, dict.admin) : null;
   if (lines === null) return null;
-  return <LockRefusalNotice lines={lines} className="mt-3 rounded-[10px] border border-accent px-3.5 py-2.5 text-[13px] text-accent" />;
+  return <LockRefusalNotice lines={lines} className="admin-text-danger mt-3 rounded-[10px] border border-[var(--op-danger-ink)]/35 bg-[var(--op-danger-bg)] px-3.5 py-2.5 text-[13px]" />;
 }
 
 export function PromptFields({
@@ -864,11 +864,9 @@ export function PromptCard({
               <button
                 type="submit"
                 data-card-feature={row.slug}
-                className={
-                  row.featured
-                    ? 'text-accent font-semibold'
-                    : 'opacity-70 hover:opacity-100'
-                }
+                className="admin-btn"
+                data-size="sm"
+                data-variant={row.featured ? undefined : 'ghost'}
               >
                 {row.featured ? a.unfeature : a.feature}
               </button>

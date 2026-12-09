@@ -54,6 +54,7 @@ describe('/admin/design-system visual governance board', () => {
     expect(markup).toContain('data-ds-section-tab="components"');
     expect(markup).toContain('data-ds-section-tab="media"');
     expect(markup).toContain('data-ds-section-tab="governance"');
+    expect(markup).toContain('data-ds-section-tab="operate"');
   });
 
   it('imports canonical v2 primitives and live TWINGS production components (no mock HTML)', () => {

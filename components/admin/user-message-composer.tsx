@@ -192,7 +192,9 @@ export function UserRowMessageButton({ userId, label }: { userId: string; label:
       type="button"
       data-user-message-row={userId.slice(0, 8)}
       onClick={() => ctx?.openForSingle(userId)}
-      className="admin-btn min-h-[30px] px-2.5 text-[12px]"
+      className="admin-btn"
+      data-size="sm"
+      data-variant="ghost"
     >
       {label}
     </button>
@@ -251,7 +253,11 @@ export function UserMessageToolbar({
   };
 
   return (
-    <div className="mb-4 flex flex-col gap-3" data-user-message-toolbar>
+    <div
+      className="admin-user-batch-bar mb-4 flex flex-col gap-3"
+      data-user-message-toolbar
+      data-sticky={selectedCount > 0 ? 'true' : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-hairline bg-paper px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           {recipients.length > 0 && (
@@ -274,7 +280,7 @@ export function UserMessageToolbar({
             data-user-message-open
             onClick={openForSelected}
             disabled={selectedCount === 0}
-            className="admin-btn admin-btn-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="admin-btn admin-btn-primary disabled:cursor-not-allowed disabled:border-[var(--admin-line)] disabled:bg-[#ECECEF] disabled:text-[var(--admin-muted)] disabled:opacity-100"
           >
             {interpolateCount(copy.messageSelected, { count: selectedCount })}
           </button>

@@ -499,7 +499,7 @@ export function MediaDrop({
     return (
       <p
         data-upload-state={`${kind}:${state.phase}`}
-        className={`font-mono text-[0.65rem] ${state.phase === 'failed' ? 'text-accent' : 'opacity-55'}`}
+        className={`font-mono text-[0.65rem] ${state.phase === 'failed' ? 'admin-text-danger font-medium' : 'opacity-55'}`}
       >
         {text}
       </p>
@@ -538,7 +538,7 @@ export function MediaDrop({
       {blocked && (
         <p
           data-upload-blocked
-          className="border border-accent px-3 py-2 font-mono text-[0.72rem] text-accent"
+          className="rounded-[10px] border border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] px-3 py-2 font-mono text-[0.72rem] admin-text-danger"
         >
           {blocked}
         </p>

@@ -202,7 +202,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                           vat: formatKrw(totals.vatKrw, locale),
                         },
                       )}`,
-                      tone: invoiceTone(status, false),
+                      tone: status === 'issued' && totals.count === 0 ? undefined : invoiceTone(status, false),
                     };
                   }),
                 ]}
@@ -419,7 +419,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                     plan: (
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         <span>{b.planNames[org.planId]}</span>
-                        {org.inGrace && <StatusPill tone="action">{ol.planStates.grace}</StatusPill>}
+                        {org.inGrace && <StatusPill tone="warn">{ol.planStates.grace}</StatusPill>}
                       </span>
                     ),
                     mode: b.billingModes[org.billingMode as BrandBillingMode] ?? org.billingMode,
@@ -530,7 +530,11 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                           <span>{bb.confirmBoxLabel}</span>
                         </label>
                         <div className="sm:col-span-2">
-                          <button type="submit" className={BUTTON_PRIMARY}>
+                          <button
+                            type="submit"
+                            className={preparedPlanId === row.planId ? BUTTON_PRIMARY : BUTTON}
+                            data-size="sm"
+                          >
                             {bb.previewOrSaveButton}
                           </button>
                         </div>
@@ -550,7 +554,7 @@ export default async function BrandBillingOverviewPage(props?: { searchParams?: 
                           <input type="checkbox" name="confirm" value="true" />
                           <span>{bb.clearConfirmLabel}</span>
                         </label>
-                        <button type="submit" className={BUTTON}>
+                        <button type="submit" className={BUTTON} data-size="sm">
                           {bb.clearDefaultButton}
                         </button>
                       </OpForm>

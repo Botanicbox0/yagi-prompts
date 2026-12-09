@@ -51,13 +51,12 @@ export default async function AdminLandingMediaPage() {
   return (
     <AdminShell dict={dict.admin} locale={locale} active="landingMedia">
       <AdminPageHeader
-        eyebrow={copy.nav}
         title={copy.heading}
         lede={copy.lede}
       />
       <p className="mt-2 max-w-detail font-mono text-code opacity-60">{copy.sizeNote}</p>
       {!ready && (
-        <p data-landing-media-unavailable className="admin-outcome mt-6 border border-accent px-4 py-3 font-mono text-code text-accent">
+        <p data-landing-media-unavailable className="admin-notice mt-6 border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] font-mono text-code admin-text-danger">
           {sql === null ? copy.noDatabase : copy.migration}
         </p>
       )}

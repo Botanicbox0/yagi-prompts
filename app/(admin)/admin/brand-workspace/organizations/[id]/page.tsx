@@ -64,6 +64,7 @@ import {
   SectionJumpBar,
   StatusPill,
 } from '@/components/admin/patterns';
+import { CopyIdButton } from '@/components/admin/copy-text-button';
 import '@/app/(brand)/workspace.css';
 
 export const dynamic = 'force-dynamic';
@@ -277,7 +278,7 @@ export default async function StudioOrganization({
   const sub = subPanel?.subscription ?? null;
   const isSandboxedOrg = isSandboxedClientOrganization(org);
   const subStatusTone = (st: string) =>
-    st === 'active' ? 'done' : st === 'past_due' ? 'action' : st === 'suspended' ? 'fail' : 'hold';
+    st === 'active' ? 'done' : st === 'past_due' ? 'warn' : st === 'suspended' ? 'fail' : 'hold';
   const credits = (krw: number) => formatCredits(creditsOf(krw), locale === 'en' ? 'en' : 'ko');
   const carryById = new Map(upgradeCarries.map((carry) => [carry.id, carry]));
 
@@ -424,17 +425,24 @@ export default async function StudioOrganization({
         back={{ href: '/admin/brand-workspace', label: b.back }}
         title={org.name}
         status={
-          <StatusPill
-            tone={
-              brandIdentity?.status === 'confirmed'
-                ? 'action'
-                : brandIdentity
-                  ? 'progress'
-                  : 'hold'
-            }
-          >
-            {brandIdentity ? `${be.dnaStatus[brandIdentity.status]} · r${brandIdentity.revision}` : be.dnaStatus.none}
-          </StatusPill>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill
+              tone={
+                brandIdentity?.status === 'confirmed'
+                  ? 'done'
+                  : brandIdentity
+                    ? 'progress'
+                    : 'hold'
+              }
+            >
+              {brandIdentity ? `${be.dnaStatus[brandIdentity.status]} · r${brandIdentity.revision}` : be.dnaStatus.none}
+            </StatusPill>
+            <CopyIdButton
+              value={org.id}
+              copyLabel={dict.adminConsole.home.copyId}
+              copiedLabel={dict.adminConsole.home.copiedId}
+            />
+          </div>
         }
         lede={c.access}
       />
@@ -459,39 +467,41 @@ export default async function StudioOrganization({
         showDetailForOk
       />
 
-      <SectionJumpBar
-        label={dict.adminConsole.location}
-        items={[
-          { id: 'overview', label: od.sections.overview },
-          {
-            id: 'billing',
-            label: od.sections.billing,
-            count: detailOps?.invoices.length ?? 0,
-            tone: detailOps?.invoices.some((inv) => inv.overdue) ? 'fail' : undefined,
-          },
-          {
-            id: 'brand-members',
-            label: od.sections.members,
-            count: org.members.length + org.invitations.length,
-          },
-          {
-            id: 'studio-jobs',
-            label: od.sections.jobs,
-            count: detailOps?.studioJobs.length ?? 0,
-            tone: detailOps?.studioJobs.some((j) => j.status === 'failed') ? 'fail' : undefined,
-          },
-          {
-            id: 'support',
-            label: od.sections.messages,
-            count: messages.length,
-          },
-          {
-            id: 'history',
-            label: od.sections.history,
-            count: detailOps?.history.length ?? 0,
-          },
-        ]}
-      />
+      <div className="sticky top-[52px] z-10 -mx-1 bg-[var(--admin-paper)]/95 px-1 py-1.5 backdrop-blur">
+        <SectionJumpBar
+          label={dict.adminConsole.location}
+          items={[
+            { id: 'overview', label: od.sections.overview },
+            {
+              id: 'billing',
+              label: od.sections.billing,
+              count: detailOps?.invoices.length ?? 0,
+              tone: detailOps?.invoices.some((inv) => inv.overdue) ? 'fail' : undefined,
+            },
+            {
+              id: 'brand-members',
+              label: od.sections.members,
+              count: org.members.length + org.invitations.length,
+            },
+            {
+              id: 'studio-jobs',
+              label: od.sections.jobs,
+              count: detailOps?.studioJobs.length ?? 0,
+              tone: detailOps?.studioJobs.some((j) => j.status === 'failed') ? 'fail' : undefined,
+            },
+            {
+              id: 'support',
+              label: od.sections.messages,
+              count: messages.length,
+            },
+            {
+              id: 'history',
+              label: od.sections.history,
+              count: detailOps?.history.length ?? 0,
+            },
+          ]}
+        />
+      </div>
 
       <section id="overview" className="admin-section" data-org-overview>
         <MetricStrip
@@ -513,7 +523,7 @@ export default async function StudioOrganization({
                     .filter(Boolean)
                     .join(' · ')
                 : c.planNone,
-              tone: !plan ? 'hold' : planStatus.inGrace ? 'action' : planStatus.active ? 'done' : 'fail',
+              tone: !plan ? 'hold' : planStatus.inGrace ? 'warn' : planStatus.active ? 'done' : 'fail',
             },
             {
               key: 'allowance',
@@ -529,7 +539,7 @@ export default async function StudioOrganization({
                 : od.billing.unavailable,
               tone:
                 detailOps?.allowance && detailOps.allowance.capKrw > 0 && detailOps.allowance.usedKrw * 100 >= detailOps.allowance.capKrw * 80
-                  ? 'action'
+                  ? 'warn'
                   : undefined,
             },
             {
@@ -552,7 +562,7 @@ export default async function StudioOrganization({
               sub: storageSummary
                 ? `${storageSummary.usagePercent}% · ${policy.denied.length === 0 ? be.allOpen : interpolate(be.blockedCount, { count: String(policy.denied.length) })}`
                 : undefined,
-              tone: storageSummary?.state === 'exceeded' ? 'fail' : storageSummary?.state === 'near_limit' ? 'action' : undefined,
+              tone: storageSummary?.state === 'exceeded' ? 'fail' : storageSummary?.state === 'near_limit' ? 'warn' : undefined,
             },
           ]}
         />
@@ -593,7 +603,7 @@ export default async function StudioOrganization({
               <h2>{be.inspectorHeading}</h2>
               <p className="admin-field-hint mt-1">{be.inspectorLede}</p>
             </div>
-            <StatusPill tone={brandIdentity?.status === 'confirmed' ? 'action' : 'progress'}>
+            <StatusPill tone={brandIdentity?.status === 'confirmed' ? 'done' : 'progress'}>
               {brandIdentity ? `${be.dnaStatus[brandIdentity.status]} (r${brandIdentity.revision})` : `${be.dnaStatus.none} (TWINGS Default)`}
             </StatusPill>
           </div>
@@ -1000,7 +1010,7 @@ export default async function StudioOrganization({
                 </label>
               )}
               <div>
-                <button type="submit" className={BUTTON_PRIMARY}>
+                <button type="submit" className={BUTTON} data-size="sm">
                   {od.billing.grantDiscount}
                 </button>
               </div>
@@ -1050,7 +1060,7 @@ export default async function StudioOrganization({
                 <input name="reason" maxLength={500} className={INPUT} />
               </label>
               <div>
-                <button type="submit" className={BUTTON_PRIMARY}>
+                <button type="submit" className={BUTTON} data-size="sm">
                   {od.billing.grantExtra}
                 </button>
               </div>
@@ -1189,7 +1199,7 @@ export default async function StudioOrganization({
                   <span className="font-semibold block mb-1">{od.billing.draftMemo}</span>
                   <input name="memo" maxLength={500} className={INPUT} style={{ width: 220 }} />
                 </label>
-                <button type="submit" className={BUTTON_PRIMARY}>
+                <button type="submit" className={BUTTON} data-size="sm">
                   {od.billing.createDraft}
                 </button>
                 {cycleDraft && <p className="admin-field-hint w-full">{od.billing.draftCycleFullPrice}</p>}
@@ -1298,7 +1308,7 @@ export default async function StudioOrganization({
                         <div className="flex flex-col gap-1.5 text-xs" style={{ minWidth: 220 }}>
                           {inv.status === 'draft' && (
                             <details>
-                              <summary className="cursor-pointer font-medium text-accent">{od.billing.editDraftToggle}</summary>
+                              <summary className="cursor-pointer font-medium text-[var(--admin-ink)] hover:underline">{od.billing.editDraftToggle}</summary>
                               <OpForm op="brandBilling.invoice.updateDraft" back={`${backUrl}#billing-invoices`} className="mt-2 grid gap-1.5">
                                 <input type="hidden" name="invoiceId" value={inv.id} />
                                 <select name="planId" defaultValue={inv.planId} className={INPUT}>
@@ -1336,7 +1346,7 @@ export default async function StudioOrganization({
                           )}
                           {inv.status === 'draft' && (
                             <details>
-                              <summary className="cursor-pointer font-medium text-accent">{od.billing.issueToggle}</summary>
+                              <summary className="cursor-pointer font-medium text-[var(--admin-ink)] hover:underline">{od.billing.issueToggle}</summary>
                               <OpForm op="brandBilling.invoice.issue" back={`${backUrl}#billing-invoices`} className="mt-2 grid gap-1.5">
                                 <input type="hidden" name="invoiceId" value={inv.id} />
                                 <input name="memo" defaultValue={inv.memo} placeholder={od.billing.draftMemo} className={INPUT} />
@@ -1349,7 +1359,7 @@ export default async function StudioOrganization({
                           )}
                           {inv.status === 'issued' && (
                             <details>
-                              <summary className="cursor-pointer font-medium text-accent">{od.billing.markPaidToggle}</summary>
+                              <summary className="cursor-pointer font-medium text-[var(--admin-ink)] hover:underline">{od.billing.markPaidToggle}</summary>
                               <OpForm op="brandBilling.invoice.markPaid" back={`${backUrl}#billing-invoices`} className="mt-2 grid gap-1.5">
                                 <input type="hidden" name="invoiceId" value={inv.id} />
                                 <input name="paidMethod" placeholder={od.billing.paidMethodLabel} required className={INPUT} />
@@ -1499,7 +1509,7 @@ export default async function StudioOrganization({
                         )}
                         {sub.cancelAtPeriodEnd && (
                           <div className="mt-1">
-                            <StatusPill tone="action">{od.billing.subscriptionCancelScheduled}</StatusPill>
+                            <StatusPill tone="warn">{od.billing.subscriptionCancelScheduled}</StatusPill>
                           </div>
                         )}
                       </div>
@@ -1576,7 +1586,7 @@ export default async function StudioOrganization({
                                   })}
                                 </span>
                               </label>
-                              <button type="submit" className={BUTTON_PRIMARY}>
+                              <button type="submit" className={BUTTON} data-size="sm">
                                 {od.billing.subscriptionReissueSubmit}
                               </button>
                             </OpForm>
@@ -1639,7 +1649,7 @@ export default async function StudioOrganization({
 
                         <OpForm op="brandSubscription.reconcile" back={`${backUrl}#billing-subscription`}>
                           <input type="hidden" name="organizationId" value={id} />
-                          <button type="submit" className={BUTTON_PRIMARY}>
+                          <button type="submit" className={BUTTON} data-size="sm">
                             {od.billing.subscriptionReconcileSubmit}
                           </button>
                         </OpForm>

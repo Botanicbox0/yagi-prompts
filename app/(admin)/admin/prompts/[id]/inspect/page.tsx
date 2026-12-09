@@ -374,7 +374,7 @@ export default async function InspectPromptPage({
               <div className="rounded-[12px] border border-hairline bg-[var(--admin-wash)] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[12px] font-medium opacity-75">Legacy Audio</p>
-                  <StatusPill tone="hold">{ins.legacyAudioWarning}</StatusPill>
+                  <StatusPill tone="warn">{ins.legacyAudioWarning}</StatusPill>
                 </div>
                 <audio
                   src={adminMediaPath(promptAdminRef(row.id, 'audio'))}

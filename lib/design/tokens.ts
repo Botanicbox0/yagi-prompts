@@ -200,6 +200,81 @@ export const CONTRAST_MATRIX_DARK: ReadonlyArray<ContrastCheckSpec> = [
   { id: 'd-success', label: 'Success Ink on Dark Surface', labelKo: '성공 텍스트 / 다크 표면', fg: '#4ADE80', fgLabel: 'status.success (#4ADE80)', bg: '#101013', bgLabel: 'bg.surface (#101013)', expectedPass: true },
 ];
 
+export const OPERATE_TOKENS = rawTokens.semantic.operate;
+
+export const OPERATE_STATUS_MATRIX: ReadonlyArray<ContrastCheckSpec> = [
+  {
+    id: 'op-action',
+    label: 'Operate Action Pill',
+    labelKo: '운영 즉시처리 상태',
+    fg: OPERATE_TOKENS.status.action.fg,
+    fgLabel: `operate.status.action.fg (${OPERATE_TOKENS.status.action.fg})`,
+    bg: OPERATE_TOKENS.status.action.bg,
+    bgLabel: `operate.status.action.bg (${OPERATE_TOKENS.status.action.bg})`,
+    expectedPass: true,
+  },
+  {
+    id: 'op-progress',
+    label: 'Operate Progress Pill',
+    labelKo: '운영 진행 상태',
+    fg: OPERATE_TOKENS.status.progress.fg,
+    fgLabel: `operate.status.progress.fg (${OPERATE_TOKENS.status.progress.fg})`,
+    bg: OPERATE_TOKENS.status.progress.bg,
+    bgLabel: `operate.status.progress.bg (${OPERATE_TOKENS.status.progress.bg})`,
+    expectedPass: true,
+  },
+  {
+    id: 'op-done',
+    label: 'Operate Done Pill',
+    labelKo: '운영 완료 상태',
+    fg: OPERATE_TOKENS.status.done.fg,
+    fgLabel: `operate.status.done.fg (${OPERATE_TOKENS.status.done.fg})`,
+    bg: OPERATE_TOKENS.status.done.bg,
+    bgLabel: `operate.status.done.bg (${OPERATE_TOKENS.status.done.bg})`,
+    expectedPass: true,
+  },
+  {
+    id: 'op-warn',
+    label: 'Operate Warning Pill',
+    labelKo: '운영 경고·주의 상태',
+    fg: OPERATE_TOKENS.status.warn.fg,
+    fgLabel: `operate.status.warn.fg (${OPERATE_TOKENS.status.warn.fg})`,
+    bg: OPERATE_TOKENS.status.warn.bg,
+    bgLabel: `operate.status.warn.bg (${OPERATE_TOKENS.status.warn.bg})`,
+    expectedPass: true,
+  },
+  {
+    id: 'op-hold',
+    label: 'Operate Neutral Hold Pill',
+    labelKo: '운영 대기·메타 중립 상태',
+    fg: OPERATE_TOKENS.status.hold.fg,
+    fgLabel: `operate.status.hold.fg (${OPERATE_TOKENS.status.hold.fg})`,
+    bg: OPERATE_TOKENS.status.hold.bg,
+    bgLabel: `operate.status.hold.bg (${OPERATE_TOKENS.status.hold.bg})`,
+    expectedPass: true,
+  },
+  {
+    id: 'op-fail',
+    label: 'Operate Fail Pill',
+    labelKo: '운영 실패·거절 상태',
+    fg: OPERATE_TOKENS.status.fail.fg,
+    fgLabel: `operate.status.fail.fg (${OPERATE_TOKENS.status.fail.fg})`,
+    bg: OPERATE_TOKENS.status.fail.bg,
+    bgLabel: `operate.status.fail.bg (${OPERATE_TOKENS.status.fail.bg})`,
+    expectedPass: true,
+  },
+  {
+    id: 'op-muted',
+    label: 'Operate Muted Ink on Stage',
+    labelKo: '운영 보조 텍스트 / 스테이지',
+    fg: rawTokens.primitive.color.neutral['500'].$value,
+    fgLabel: `operate.ink.muted (${rawTokens.primitive.color.neutral['500'].$value})`,
+    bg: rawTokens.primitive.color.neutral['0'].$value,
+    bgLabel: `operate.surface.stage (${rawTokens.primitive.color.neutral['0'].$value})`,
+    expectedPass: true,
+  },
+];
+
 export interface UsageContractSpec {
   id:
     | 'button'

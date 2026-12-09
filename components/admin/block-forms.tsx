@@ -317,8 +317,8 @@ export function AddBlockForm({
 }) {
   const a = dict.admin;
   return (
-    <div className="mt-4 border border-accent p-4">
-      <p className="font-label text-eyebrow uppercase text-accent">
+    <div className="mt-4 rounded-[10px] border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] p-4">
+      <p className="font-label text-eyebrow uppercase font-semibold text-[var(--admin-ink)]">
         {a.addBlock} · {kindLabel(dict, kind)}
       </p>
       <OpForm op="block.create" back={back} className="mt-4 grid gap-4">

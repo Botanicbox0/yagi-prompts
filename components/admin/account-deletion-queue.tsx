@@ -3,6 +3,8 @@ import { deletionConfirmPhrase, type DeletionQueueItem } from '@/lib/account/del
 import { interpolate } from '@/lib/i18n/format';
 import { ADMIN_NAV_PATHS } from '@/lib/admin/workflow';
 import { OpForm, INPUT, BUTTON, BUTTON_PRIMARY } from '@/components/admin/chrome';
+import { CopyIdButton } from '@/components/admin/copy-text-button';
+import { StatusPill } from '@/components/admin/patterns';
 
 type Copy = Dictionary['accountDeletion']['admin'];
 const BACK = ADMIN_NAV_PATHS.accountDeletions;
@@ -12,11 +14,13 @@ const BACK = ADMIN_NAV_PATHS.accountDeletions;
  * on its own; this page shows what it is waiting on and what it could not finish, oldest deadline
  * first, with the three buttons: delete now (or retry the cleanup), mark done by hand, close.
  */
-export function AccountDeletionQueue({ copy, locale, queue, now }: {
+export function AccountDeletionQueue({ copy, locale, queue, now, copyIdLabel, copiedIdLabel }: {
   copy: Copy;
   locale: string;
   queue: { open: DeletionQueueItem[]; closed: DeletionQueueItem[] } | null;
   now: Date;
+  copyIdLabel?: string;
+  copiedIdLabel?: string;
 }) {
   const tag = locale === 'ko' ? 'ko-KR' : 'en-US';
   const when = (iso: string) => new Date(iso).toLocaleString(tag, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul' });
@@ -32,13 +36,13 @@ export function AccountDeletionQueue({ copy, locale, queue, now }: {
         })
       : null;
     return (
-      <article key={item.id} data-deletion-review={item.id} data-status={item.status} data-overdue={overdue ? 'true' : undefined} className={`space-y-3 rounded-xl border p-4 text-sm ${overdue ? 'border-accent' : 'border-hairline'}`}>
+      <article key={item.id} data-deletion-review={item.id} data-status={item.status} data-overdue={overdue ? 'true' : undefined} className={`space-y-3 rounded-[14px] border bg-[var(--admin-paper)] p-4 text-sm ${overdue ? 'border-[var(--op-danger-ink)]' : 'border-hairline'}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           {/* A closed request keeps no address; its outcome is the only name it has left. */}
           <h3 className="break-all font-semibold">{item.email ?? (open ? copy.noEmail : copy.statuses[item.status])}</h3>
-          <span className="text-xs opacity-70">
-            {waiting ? copy.waitingGrace : copy.statuses[item.status]}
-            {overdue ? <strong className="text-accent"> · {copy.overdue}</strong> : null}
+          <span className="flex flex-wrap items-center gap-2 text-xs text-[var(--admin-muted)]">
+            <span>{waiting ? copy.waitingGrace : copy.statuses[item.status]}</span>
+            {overdue ? <StatusPill tone="fail">{copy.overdue}</StatusPill> : null}
           </span>
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
@@ -46,17 +50,17 @@ export function AccountDeletionQueue({ copy, locale, queue, now }: {
           <dt className="opacity-60">{copy.scheduledFor}</dt><dd>{when(item.scheduledFor)}</dd>
           <dt className="opacity-60">{copy.dueAt}</dt><dd>{when(item.dueAt)}</dd>
           <dt className="opacity-60">{copy.account}</dt>
-          <dd className="break-all text-xs">{item.accountExists ? <span className="opacity-60">{item.userId}</span> : copy.accountGone}</dd>
+          <dd className="break-all text-xs">{item.accountExists ? (item.userId ? <CopyIdButton value={item.userId} copyLabel={copyIdLabel} copiedLabel={copiedIdLabel} /> : '—') : copy.accountGone}</dd>
           {item.hold.length > 0 ? (
             <>
               <dt className="opacity-60">{copy.hold}</dt>
-              <dd data-deletion-hold={item.hold.join(' ')} className="text-accent">{item.hold.map((code) => copy.holds[code]).join(' · ')}</dd>
+              <dd data-deletion-hold={item.hold.join(' ')} className="admin-text-danger font-medium">{item.hold.map((code) => copy.holds[code]).join(' · ')}</dd>
             </>
           ) : null}
           {item.cleanupLeft > 0 ? (
             <>
               <dt className="opacity-60">{copy.cleanup}</dt>
-              <dd data-deletion-cleanup-left={item.cleanupLeft} className="text-accent">{interpolate(copy.cleanupLeft, { count: String(item.cleanupLeft) })}</dd>
+              <dd data-deletion-cleanup-left={item.cleanupLeft} className="admin-text-danger font-medium">{interpolate(copy.cleanupLeft, { count: String(item.cleanupLeft) })}</dd>
             </>
           ) : null}
           {item.lastError ? <><dt className="opacity-60">{copy.lastError}</dt><dd className="break-words font-mono text-xs">{item.lastError}</dd></> : null}
@@ -103,7 +107,7 @@ export function AccountDeletionQueue({ copy, locale, queue, now }: {
     <section id="deletions" data-account-deletion-queue className="scroll-mt-24 space-y-4">
       {queue === null ? <p role="status" className="text-sm opacity-65">{copy.unavailable}</p> : (
         <>
-          {queue.open.length ? queue.open.map((item) => card(item, true)) : <p className="text-sm opacity-65">{copy.empty}</p>}
+          {queue.open.length ? queue.open.map((item) => card(item, true)) : <div className="admin-empty">{copy.empty}</div>}
           {queue.closed.length ? (
             <details className="space-y-3 rounded-xl border border-hairline p-4">
               <summary className="cursor-pointer py-2 font-medium">{copy.closed}</summary>

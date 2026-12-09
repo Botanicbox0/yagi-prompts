@@ -6,8 +6,9 @@ import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { interpolate } from '@/lib/i18n/format';
-import { AdminShell, OpForm, OutcomeBanner, INPUT, BUTTON_PRIMARY } from '@/components/admin/chrome';
+import { AdminShell, OpForm, OutcomeBanner, INPUT, BUTTON, BUTTON_PRIMARY } from '@/components/admin/chrome';
 import { AdminPageHeader, FilterPills } from '@/components/admin/patterns';
+import { CopyIdButton } from '@/components/admin/copy-text-button';
 import { SocialQueue } from '@/components/admin/social-queue';
 import { RecipeReviewPanel } from '@/components/recipes/review-panel';
 import { makerBlogOpen } from '@/lib/posts/flag';
@@ -55,28 +56,28 @@ export default async function PlatformAdminPage({
     <nav
       data-admin-community-nav
       aria-label={cm.title}
-      className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-y border-hairline bg-surface/95 py-2.5 backdrop-blur"
+      className="sticky top-[52px] z-10 -mx-1 flex flex-wrap items-center gap-1.5 border-b border-[var(--admin-line)] bg-[var(--admin-paper)]/95 px-1 py-2 backdrop-blur"
     >
-      <a href="#social" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+      <a href="#social" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
         {cm.anchors.social}
       </a>
-      <a href="#applications" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+      <a href="#applications" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
         {cm.anchors.applications}
       </a>
-      <a href="#formats" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+      <a href="#formats" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
         {cm.anchors.formats}
       </a>
-      <a href="#threads" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+      <a href="#threads" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
         {cm.anchors.threads}
       </a>
-      <a href="#claims" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+      <a href="#claims" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
         {cm.anchors.claims}
       </a>
-      <a href="#ratings" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+      <a href="#ratings" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
         {cm.anchors.ratings}
       </a>
       {blogEnabled ? (
-        <a href="#posts" className="rounded-full border border-hairline px-3 py-1 font-mono text-xs hover:border-current">
+        <a href="#posts" className="rounded-full border border-[var(--admin-line)] bg-[var(--admin-paper)] px-3 py-1 text-[12px] font-medium text-[var(--admin-body)] hover:border-[var(--admin-ink)] hover:text-[var(--admin-ink)]">
           {cm.anchors.posts}
         </a>
       ) : null}
@@ -169,8 +170,18 @@ export default async function PlatformAdminPage({
       {reason()}
     </OpForm>
   );
-  const submit = (label: string, name?: string, value?: string) => (
-    <button className={`${BUTTON_PRIMARY} min-h-10`} name={name} value={value}>
+  const submit = (
+    label: string,
+    name?: string,
+    value?: string,
+    variant: 'primary' | 'secondary' = 'secondary',
+  ) => (
+    <button
+      className={variant === 'primary' ? BUTTON_PRIMARY : BUTTON}
+      data-size={variant === 'secondary' ? 'sm' : undefined}
+      name={name}
+      value={value}
+    >
       {label}
     </button>
   );
@@ -229,8 +240,8 @@ export default async function PlatformAdminPage({
               </label>
               {optional('note', c.decisionNote, c.decisionNoteHint)}
               <div className="flex flex-wrap gap-3">
-                {submit(c.decideApprove, 'decision', 'approve')}
-                {submit(c.decideDecline, 'decision', 'decline')}
+                {submit(c.decideApprove, 'decision', 'approve', 'primary')}
+                {submit(c.decideDecline, 'decision', 'decline', 'secondary')}
               </div>
             </>,
             a.id,
@@ -247,6 +258,7 @@ export default async function PlatformAdminPage({
             <h2 id="threads" className="scroll-mt-24 text-lg font-semibold">
               {cm.anchors.threads}
             </h2>
+            {threads.length === 0 ? <div className="admin-empty">—</div> : null}
             {threads.map((t) => (
               <section key={t.id} className="space-y-3 border-b border-hairline pb-5">
                 <p className="break-all text-xs opacity-60">{t.user_id}</p>
@@ -280,6 +292,7 @@ export default async function PlatformAdminPage({
             <h2 id="formats" className="scroll-mt-24 text-lg font-semibold">
               {cm.anchors.formats}
             </h2>
+            {formats.length === 0 ? <div className="admin-empty">—</div> : null}
             {formats.map((f) => (
               <section key={f.id} id={`format-${f.id}`} data-platform-format={f.id} className="scroll-mt-24 space-y-3 rounded-xl border border-hairline p-4">
                 <h3>{f.title}</h3>
@@ -318,8 +331,8 @@ export default async function PlatformAdminPage({
                       <>
                         {onboarding ? optional('note', c.formatNote, c.formatNoteHint) : null}
                         <div className="flex flex-wrap gap-3">
-                          {submit(c.accept, 'accept', 'true')}
-                          {submit(c.reject, 'accept', 'false')}
+                          {submit(c.accept, 'accept', 'true', 'primary')}
+                          {submit(c.reject, 'accept', 'false', 'secondary')}
                         </div>
                       </>,
                       f.id,
@@ -345,6 +358,7 @@ export default async function PlatformAdminPage({
             <h2 id="ratings" className="scroll-mt-24 text-lg font-semibold">
               {cm.anchors.ratings}
             </h2>
+            {ratings.length === 0 ? <div className="admin-empty">—</div> : null}
             {ratings.map((r) => (
               <section key={r.id} className="space-y-3">
                 <p className="text-sm">
@@ -419,15 +433,22 @@ export default async function PlatformAdminPage({
                   <span className="mt-1 block text-xs opacity-60">{c.payoutHint}</span>
                 </label>
                 <div className="flex flex-wrap gap-3">
-                  {submit(c.grant, 'active', 'true')}
-                  {submit(c.revoke, 'active', 'false')}
+                  {submit(c.grant, 'active', 'true', 'primary')}
+                  {submit(c.revoke, 'active', 'false', 'secondary')}
                 </div>
               </>,
             )}
             {creators.map((u) => (
-              <p key={u.user_id} data-creator-row={u.payout ?? 'external'} className="break-all text-xs">
-                {u.user_id} · {u.active ? c.grant : c.revoke} · {u.contract_version} · {u.payout === 'company' ? c.payoutCompany : c.payoutExternal}
-              </p>
+              <div
+                key={u.user_id}
+                data-creator-row={u.payout ?? 'external'}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-hairline px-3 py-2 text-xs"
+              >
+                <CopyIdButton value={u.user_id} copyLabel={dict.adminConsole.home.copyId} copiedLabel={dict.adminConsole.home.copiedId} />
+                <span className="text-[var(--admin-muted)]">
+                  {u.active ? c.grant : c.revoke} · {u.contract_version} · {u.payout === 'company' ? c.payoutCompany : c.payoutExternal}
+                </span>
+              </div>
             ))}
           </>
         ) : null}
@@ -437,6 +458,7 @@ export default async function PlatformAdminPage({
             <h2 id="claims" className="scroll-mt-24 text-lg font-semibold">
               {cm.anchors.claims}
             </h2>
+            {claims.length === 0 ? <div className="admin-empty">—</div> : null}
             {claims.map((r) => (
               <section key={r.id} className="space-y-3 border-b border-hairline pb-5">
                 <a className="block break-all text-sm underline" href={r.post_url} target="_blank" rel="noopener noreferrer">
@@ -458,11 +480,11 @@ export default async function PlatformAdminPage({
                         <div className="flex flex-wrap gap-3">
                           {r.status === 'submitted' ? (
                             <>
-                              {submit(c.approve, 'decision', 'approve')}
-                              {submit(c.reject, 'decision', 'reject')}
+                              {submit(c.approve, 'decision', 'approve', 'primary')}
+                              {submit(c.reject, 'decision', 'reject', 'secondary')}
                             </>
                           ) : (
-                            submit(c.revokeAward, 'decision', 'revoke')
+                            submit(c.revokeAward, 'decision', 'revoke', 'secondary')
                           )}
                         </div>
                       </>,
@@ -533,7 +555,7 @@ export default async function PlatformAdminPage({
                     >
                       {hidden('id', post.id)}
                       <div className="min-w-[14rem] flex-1">{reason()}</div>
-                      <button type="submit" className={BUTTON_PRIMARY}>
+                      <button type="submit" className={BUTTON} data-size="sm">
                         {actionLabel}
                       </button>
                     </OpForm>

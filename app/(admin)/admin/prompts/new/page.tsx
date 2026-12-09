@@ -73,11 +73,6 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
       : err === 'invalid' && detail.startsWith('poster')
         ? { field: 'poster', text: a.refusedPoster }
         : null;
-  const steps = [
-    [a.authorStep1Title, interpolate(a.authorStep1Body, caps)],
-    [a.authorStep2Title, a.authorStep2Body],
-    [a.authorStep3Title, a.authorStep3Body],
-  ] as const;
 
   return (
     <AdminShell dict={a} locale={locale} active="prompts">
@@ -101,36 +96,21 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
         {...(detail ? { detail } : {})}
       />
       {refused && (
-        <p data-refused-field={refused.field} className="mt-3 rounded-[10px] border border-accent px-3.5 py-2.5 text-[13px] text-accent">
+        <p data-refused-field={refused.field} className="mt-3 rounded-[10px] border border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] px-3.5 py-2.5 text-[13px] admin-text-danger">
           {refused.text}
         </p>
       )}
       {/* docs/PERSONAL-STUDIO.md §3.4.9, rule 3: a person template without a styling block (no-JS answer). */}
       {err === 'stylingRequired' && (
-        <div data-refused-field="promptText" data-styling-required className="mt-3 rounded-[10px] border border-accent px-3.5 py-2.5 text-[13px]">
-          <p className="text-accent">{a.stylingRequiredExample}</p>
+        <div data-refused-field="promptText" data-styling-required className="mt-3 rounded-[10px] border border-[var(--op-danger-ink)] bg-[var(--op-danger-bg)] px-3.5 py-2.5 text-[13px] admin-text-danger">
+          <p>{a.stylingRequiredExample}</p>
           <pre className="mt-2 overflow-auto font-mono text-[12px] whitespace-pre-wrap select-all">{TEMPLATE_STYLING_DEFAULT_BLOCK}</pre>
         </div>
       )}
 
-      <section data-template-steps className="admin-spec-card">
-        <div className="admin-spec-head">
-          <h2>{a.authorStepsHeading}</h2>
-        </div>
-        <ol className="admin-card-grid">
-          {steps.map(([title, body], index) => (
-            <li key={title} className="admin-subcard">
-              <h3>
-                {index + 1}. {title}
-              </h3>
-              <p>{body}</p>
-            </li>
-          ))}
-        </ol>
-        <p data-publish-notice className="mt-3 border-t border-hairline pt-3 text-[13px] opacity-80">
-          {a.authorPublishNotice}
-        </p>
-      </section>
+      <p data-publish-notice className="admin-notice mt-4">
+        {a.authorPublishNotice}
+      </p>
 
       <div data-prompt-workspace className="flex flex-col gap-6">
         <PromptCreateFeedback labels={{

@@ -38,7 +38,8 @@ import {
   OutcomeBanner,
   Panel,
 } from '@/components/admin/chrome';
-import { AdminPageHeader } from '@/components/admin/patterns';
+import { AdminPageHeader, StatusPill } from '@/components/admin/patterns';
+import { formatCount } from '@/lib/admin/format';
 
 /**
  * `/admin/contests` — PLAN §14.2: CRUD, the entry moderation queue and the placements editor, in
@@ -270,7 +271,7 @@ function PlacementControl({
           ))}
         </select>
       </Field>
-      <button type="submit" className={BUTTON}>
+      <button type="submit" className={BUTTON} data-size="sm">
         {a.savePlacement}
       </button>
     </OpForm>
@@ -309,7 +310,7 @@ function EntryRowView({
         <div>
           <dt className={LABEL}>{a.colEntryTitle}</dt>
           <dd className="mt-1 break-all">
-            <a href={entry.videoUrl} target="_blank" rel="noopener noreferrer" className="text-accent">
+            <a href={entry.videoUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--admin-ink)] underline underline-offset-2">
               {entry.videoUrl}
             </a>
           </dd>
@@ -317,7 +318,7 @@ function EntryRowView({
         <div>
           <dt className={LABEL}>{a.colEntrySns}</dt>
           <dd className="mt-1 break-all">
-            <a href={entry.snsUrl} target="_blank" rel="noopener noreferrer" className="text-accent">
+            <a href={entry.snsUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--admin-ink)] underline underline-offset-2">
               {entry.snsUrl}
             </a>
           </dd>
@@ -346,7 +347,7 @@ function EntryRowView({
                   between this render and the press, the guarded UPDATE matches nothing and the
                   moderator is told to watch the new one rather than blessing it unseen. */}
               <input type="hidden" name="version" value={entry.version} />
-              <button type="submit" className={BUTTON_PRIMARY}>
+              <button type="submit" className={BUTTON_PRIMARY} data-size="sm">
                 {a.approveEntry}
               </button>
             </OpForm>
@@ -362,7 +363,7 @@ function EntryRowView({
               <textarea name="reason" rows={2} required minLength={3} className={INPUT} />
             </Field>
             <div>
-              <button type="submit" className={BUTTON}>
+              <button type="submit" className={BUTTON} data-size="sm">
                 {a.rejectEntry}
               </button>
             </div>
@@ -404,26 +405,26 @@ function ContestEditor({
       }
     >
       <div data-admin-contest={row.slug} className="flex flex-col gap-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <a href={adminContestPreviewPath(row.slug)} className={BUTTON}>
+        <div className="flex flex-wrap items-center gap-2">
+          <a href={adminContestPreviewPath(row.slug)} className={BUTTON} data-size="sm">
             {a.previewContest}
           </a>
           {row.status === 'published' && (
-            <PublicLink href={contestHref(locale, row.slug)} className={BUTTON}>
+            <PublicLink href={contestHref(locale, row.slug)} className={BUTTON} data-size="sm">
               {a.open}
             </PublicLink>
           )}
           {row.status !== 'published' ? (
             <OpForm op="contest.publish" back={ADMIN_CONTESTS_PATH}>
               <input type="hidden" name="id" value={row.id} />
-              <button type="submit" className={BUTTON_PRIMARY} disabled={blockers.length > 0}>
+              <button type="submit" className={BUTTON_PRIMARY} data-size="sm" disabled={blockers.length > 0}>
                 {a.publishContest}
               </button>
             </OpForm>
           ) : (
             <OpForm op="contest.unpublish" back={ADMIN_CONTESTS_PATH}>
               <input type="hidden" name="id" value={row.id} />
-              <button type="submit" className={BUTTON}>
+              <button type="submit" className={BUTTON} data-size="sm">
                 {a.unpublishContest}
               </button>
             </OpForm>
@@ -431,7 +432,7 @@ function ContestEditor({
           <OpForm op="contest.archive" back={ADMIN_CONTESTS_PATH}>
             <input type="hidden" name="id" value={row.id} />
             <input type="hidden" name="archived" value={row.status === 'archived' ? 'false' : 'true'} />
-            <button type="submit" className={BUTTON}>
+            <button type="submit" className={BUTTON} data-size="sm">
               {row.status === 'archived' ? a.unarchive : a.archive}
             </button>
           </OpForm>
@@ -451,19 +452,7 @@ function ContestEditor({
         </p>
         <p className="font-mono text-[0.72rem] opacity-45">{a.publishContestHint}</p>
 
-        <StagedMedia row={row} dict={dict} />
-
-        <OpForm op="contest.update" back={ADMIN_CONTESTS_PATH} className="flex flex-col gap-4">
-          <input type="hidden" name="id" value={row.id} />
-          <ContestFields row={row} dict={dict} />
-          <div>
-            <button type="submit" className={BUTTON_PRIMARY}>
-              {a.saveContest}
-            </button>
-          </div>
-        </OpForm>
-
-        <section className="border-t border-hairline pt-5">
+        <section className="border-t border-hairline pt-4">
           <h3 className="font-label text-eyebrow uppercase">
             {a.entriesHeading} ({entries.length})
           </h3>
@@ -482,6 +471,25 @@ function ContestEditor({
             </ul>
           )}
         </section>
+
+        <details className="admin-collapsible">
+          <summary className="admin-collapsible-summary cursor-pointer px-4 py-2.5 text-[13px] font-medium text-[var(--admin-ink)]">
+            {a.saveContest} · {a.previewMedia}
+          </summary>
+          <div className="space-y-4 px-4 pb-4 pt-3">
+            <StagedMedia row={row} dict={dict} />
+
+            <OpForm op="contest.update" back={ADMIN_CONTESTS_PATH} className="flex flex-col gap-4">
+              <input type="hidden" name="id" value={row.id} />
+              <ContestFields row={row} dict={dict} />
+              <div>
+                <button type="submit" className={BUTTON} data-size="sm">
+                  {a.saveContest}
+                </button>
+              </div>
+            </OpForm>
+          </div>
+        </details>
       </div>
     </Panel>
   );
@@ -515,8 +523,8 @@ export default async function AdminContestsPage({
   return (
     <AdminShell dict={a} locale={locale} active="contests">
       <AdminPageHeader
-        eyebrow={a.navContests}
         title={a.contestsHeading}
+        count={formatCount(rows.length, locale)}
         lede={a.contestsLede}
       />
 
@@ -545,12 +553,12 @@ export default async function AdminContestsPage({
               data-contest-fold={row.slug}
               className="admin-collapsible mt-6"
             >
-              <summary className="admin-collapsible-summary cursor-pointer px-4 py-3 font-label text-eyebrow uppercase">
+              <summary className="admin-collapsible-summary flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-[13px] font-semibold">
                 <span>
                   {row.slug} · {contestStatusLabel(a, row.status)}
                 </span>
                 {pending > 0 && (
-                  <span className="text-accent"> · {interpolate(a.contestFoldPending, { count: String(pending) })}</span>
+                  <StatusPill tone="action">{interpolate(a.contestFoldPending, { count: String(pending) })}</StatusPill>
                 )}
               </summary>
               <div className="px-4 pb-4">
@@ -561,17 +569,22 @@ export default async function AdminContestsPage({
         })
       )}
 
-      <Panel title={a.newContestHeading}>
-        <p className="mb-4 max-w-detail font-mono text-[0.75rem] opacity-55">{a.newContestLede}</p>
-        <OpForm op="contest.create" back={ADMIN_CONTESTS_PATH} className="flex flex-col gap-4">
-          <ContestFields row={null} dict={dict} />
-          <div>
-            <button type="submit" className={BUTTON_PRIMARY}>
-              {a.createContest}
-            </button>
-          </div>
-        </OpForm>
-      </Panel>
+      <details className="admin-collapsible mt-6">
+        <summary className="admin-collapsible-summary cursor-pointer px-4 py-3 text-[13.5px] font-semibold">
+          + {a.newContestHeading}
+        </summary>
+        <div className="px-4 pb-4 pt-3">
+          <p className="mb-4 max-w-detail font-mono text-[0.75rem] opacity-55">{a.newContestLede}</p>
+          <OpForm op="contest.create" back={ADMIN_CONTESTS_PATH} className="flex flex-col gap-4">
+            <ContestFields row={null} dict={dict} />
+            <div>
+              <button type="submit" className={BUTTON_PRIMARY}>
+                {a.createContest}
+              </button>
+            </div>
+          </OpForm>
+        </div>
+      </details>
     </AdminShell>
   );
 }

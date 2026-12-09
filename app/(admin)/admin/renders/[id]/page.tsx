@@ -17,6 +17,7 @@ import {
 } from "@/lib/admin/render-board";
 import { adminRenderMediaHref, loadAdminRenderMediaSummary } from "@/lib/admin/render-media";
 import { formatAdminTime, formatKrw, formatUsd, shortId } from "@/lib/admin/format";
+import { CopyIdButton } from "@/components/admin/copy-text-button";
 
 /**
  * `/admin/renders/[id]` — one render (docs/ADMIN.md §7.1): what it was, what it cost, the payment
@@ -404,7 +405,7 @@ export default async function RenderDetailPage({
           <h2 id="render-facts">{r.factsHeading}</h2>
           <FactList
             items={[
-              { label: r.facts.id, value: mono(job.id), wide: true },
+              { label: r.facts.id, value: <CopyIdButton value={job.id} display={job.id} copyLabel={c.home.copyId} copiedLabel={c.home.copiedId} />, wide: true },
               {
                 label: r.facts.account,
                 value: job.userId ? (

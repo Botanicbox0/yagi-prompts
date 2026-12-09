@@ -50,7 +50,7 @@ export const dynamic = "force-dynamic";
 
 const REVIEW_TONES: Record<ReviewStatus, AdminTone> = { open: "action", changes_requested: "progress", approved: "done" };
 const BOARD_TONES: Record<StoryboardStatus, AdminTone> = { draft: "hold", shared: "action", changes_requested: "progress", approved: "done" };
-const SHARE_TONES: Record<ShareState, AdminTone> = { live: "action", expired: "hold", revoked: "done" };
+const SHARE_TONES: Record<ShareState, AdminTone> = { live: "done", expired: "hold", revoked: "fail" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function projectTone(status: string): AdminTone {
