@@ -103,9 +103,13 @@ describe("campaign page", () => {
     expect(tabFromHash("")).toBeNull();
   });
 
-  it("asks for the confirmation only when approving", () => {
+  it("starts unselected and asks for the confirmation only when approving", () => {
     const b = getDictionary("ko").brandWorkspace;
-    const approve = renderToStaticMarkup(<DecisionFields b={b} />);
+    const idle = renderToStaticMarkup(<DecisionFields b={b} />);
+    expect(idle).not.toContain(b.approveConfirm);
+    expect(idle).not.toContain('name="confirmed"');
+    expect(idle).toContain('value=""');
+    const approve = renderToStaticMarkup(<DecisionFields b={b} initial="approved" />);
     expect(approve).toContain(b.approveConfirm);
     expect(approve).toMatch(/<input type="checkbox" required="" name="confirmed"/);
     const changes = renderToStaticMarkup(<DecisionFields b={b} initial="changes_requested" />);

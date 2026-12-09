@@ -1,8 +1,13 @@
 import type { RoomTrack } from '@/lib/brand-rooms/overview';
 import type { BrandProjectSummary } from '@/lib/brands/workspace/types';
 import type { CampaignOpsCopy } from '@/messages/campaign-ops';
+import type { CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
 import type { BrandCopy } from '../action-form';
 import type { CampaignListRooms } from '../campaign-list';
+import {
+  CampaignModeExplainer,
+  ProductionPipelineStrip,
+} from '../motion/workflow-explainers';
 import { ProcessStage } from '../process-stage';
 import { CampaignOpsAfterHeader } from './header-after';
 import {
@@ -27,6 +32,7 @@ export interface CampaignOpsPageViewProps {
   rooms: CampaignListRooms;
   trackLabels: Record<RoomTrack, string>;
   selfStudioClosed?: boolean;
+  opsCopy?: CampaignOpsV2Copy['ops'];
 }
 
 export function CampaignOpsPageView({
@@ -40,6 +46,7 @@ export function CampaignOpsPageView({
   rooms,
   trackLabels,
   selfStudioClosed = false,
+  opsCopy,
 }: CampaignOpsPageViewProps) {
   const section = kind === 'campaigns' ? copy.campaigns : copy.production;
   const pageTitle = copy.rail[kind];
@@ -368,6 +375,17 @@ export function CampaignOpsPageView({
             </section>
           )}
 
+          {opsCopy && kind === 'campaigns' ? (
+            <CampaignModeExplainer
+              copy={opsCopy.explainers}
+              density="rich"
+              organizationId={organizationId}
+              canRequest={canRequest}
+            />
+          ) : null}
+          {opsCopy && kind === 'production' ? (
+            <ProductionPipelineStrip copy={opsCopy.explainers} />
+          ) : null}
           <section className={s.howSection} aria-labelledby="campaign-ops-how-heading" data-campaign-ops-how="">
             <h2 id="campaign-ops-how-heading" className={s.howTitle}>
               {section.how.title}
@@ -456,7 +474,19 @@ export function CampaignOpsPageView({
             locale={locale}
             rooms={rooms}
             trackLabels={trackLabels}
+            opsCopy={opsCopy}
           />
+          {opsCopy && kind === 'campaigns' ? (
+            <CampaignModeExplainer
+              copy={opsCopy.explainers}
+              density="compact"
+              organizationId={organizationId}
+              canRequest={canRequest}
+            />
+          ) : null}
+          {opsCopy && kind === 'production' ? (
+            <ProductionPipelineStrip copy={opsCopy.explainers} />
+          ) : null}
         </>
       )}
     </div>

@@ -50,7 +50,7 @@
 
 .workspaceHeading {
   margin: 0;
-  font-size: 22px;
+  font-size: 28px;
   font-weight: 650;
   color: var(--ys-ink);
   line-height: 1.3;
@@ -195,6 +195,17 @@
   background: var(--ys-surface);
   box-shadow: var(--ys-rim);
   min-width: 0;
+  transition: border-color var(--ys-fast) var(--ys-ease), background var(--ys-fast) var(--ys-ease);
+}
+
+:global(.bw-main) .opsHome a.kpiTile:hover {
+  border-color: var(--ys-line-strong);
+  background: var(--ys-panel);
+}
+
+.kpiTile:focus-visible {
+  outline: 2px solid var(--ys-focus);
+  outline-offset: 2px;
 }
 
 .kpiLabel {
@@ -291,7 +302,12 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 0;
+  border-radius: var(--ys-r-card);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-rim);
+  overflow: hidden;
 }
 
 .queueRow {
@@ -300,16 +316,20 @@
   align-items: center;
   gap: 14px;
   padding: 12px 16px;
-  border-radius: var(--ys-r-card);
-  border: 1px solid var(--ys-line);
-  background: var(--ys-surface);
-  box-shadow: var(--ys-rim);
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--ys-hairline);
+  background: transparent;
+  box-shadow: none;
   min-width: 0;
-  transition: border-color var(--ys-fast) var(--ys-ease), background var(--ys-fast) var(--ys-ease);
+  transition: background var(--ys-fast) var(--ys-ease);
+}
+
+.queueRow:last-child {
+  border-bottom: 0;
 }
 
 .queueRow:hover {
-  border-color: var(--ys-line-strong);
   background: var(--ys-panel);
 }
 
@@ -1073,6 +1093,13 @@
 
   .queueRow {
     grid-template-columns: 44px minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+
+  .queueRow > a {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 2px;
   }
 
   .queueThumb {
@@ -1086,6 +1113,12 @@
 
   .projectMedia {
     width: 88px;
+  }
+}
+
+@media (max-width: 620px) {
+  .workspaceHeading {
+    font-size: 22px;
   }
 }
 

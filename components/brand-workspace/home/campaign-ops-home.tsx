@@ -173,7 +173,8 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
     })),
   });
 
-  const urgentCount = actionQueue.filter((item) => item.kind !== 'meeting').length;
+  const urgentItems = actionQueue.filter((item) => item.kind !== 'meeting');
+  const urgentCount = urgentItems.length;
   const activeCount = props.totalProjects > 0 ? props.totalProjects : props.projects.length;
   const isActiveBrand =
     props.projects.length > 0 || props.reviews.length > 0 || props.posts.length > 0 || urgentCount > 0;
@@ -192,8 +193,12 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
   const campaignIdSet = new Set(props.campaignIds);
   const reviewById = new Map(props.reviews.map((r) => [`room-review:${r.id}`, r]));
   const roomAlertsByProject = new Map<string, number>();
+  const firstRoomAlertByProject = new Map<string, RoomAlertItem>();
   for (const alert of props.reviews) {
     roomAlertsByProject.set(alert.projectId, (roomAlertsByProject.get(alert.projectId) ?? 0) + 1);
+    if (!firstRoomAlertByProject.has(alert.projectId)) {
+      firstRoomAlertByProject.set(alert.projectId, alert);
+    }
   }
 
   const subModes: ReadonlyArray<{
@@ -206,7 +211,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
   ];
 
   const firstReviewItemId =
-    actionQueue.find(
+    urgentItems.find(
       (item) => item.kind === 'room_review' || item.kind === 'content_review' || item.kind === 'shortlist_pick',
     )?.id ?? null;
 
@@ -216,7 +221,8 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
       const age = formatWaitingAgeKst(item.updatedAt, nowDate, locale);
       const detail = source ? alertLine(source) : '';
       return {
-        badge: v2.actionQueue.roomReviewBadge,
+        badge:
+          item.reviewKind === 'storyboard' ? v2.actionQueue.storyboardReviewBadge : v2.actionQueue.roomReviewBadge,
         headline: item.subtitle || item.title,
         cta: v2.waitingReviewCta,
         meta: [item.title, detail, age].filter(Boolean).join(' · '),
@@ -263,15 +269,15 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
   const kpiSection =
     homeState === 'active' ? (
       <section className={s.kpiGrid} aria-label={v2.eyebrow} data-ops-kpi-strip="">
-        <div className={s.kpiTile} data-ops-kpi="pending">
+        <a href="#ops-home-waiting" className={s.kpiTile} data-ops-kpi="pending">
           <p className={s.kpiLabel}>{v2.kpi.pendingLabel}</p>
           <p className={s.kpiValue}>{urgentCount.toLocaleString(numLocale)}</p>
           <p className={s.kpiHint}>
             {urgentCount > 0 ? interpolate(v2.kpi.pendingCountHint, { count: urgentCount }) : v2.kpi.pendingZeroHint}
           </p>
-        </div>
+        </a>
 
-        <div className={s.kpiTile} data-ops-kpi="projects">
+        <a href="#ops-home-projects" className={s.kpiTile} data-ops-kpi="projects">
           <p className={s.kpiLabel}>{v2.kpi.activeLabel}</p>
           <p className={s.kpiValue}>{activeCount.toLocaleString(numLocale)}</p>
           <p className={s.kpiHint}>
@@ -279,9 +285,9 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
               ? interpolate(v2.kpi.campaignsAndPostsHint, { posts: perfSummary.totalPosts.toLocaleString(numLocale) })
               : v2.campaignNoPostsYet}
           </p>
-        </div>
+        </a>
 
-        <div className={s.kpiTile} data-ops-kpi="views">
+        <a href="#ops-home-performance" className={s.kpiTile} data-ops-kpi="views">
           <p className={s.kpiLabel}>{v2.kpi.viewsLabel}</p>
           <p className={s.kpiValue}>{perfSummary.totalViews.toLocaleString(numLocale)}</p>
           <p className={s.kpiHint}>
@@ -289,9 +295,9 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
               ? interpolate(v2.performanceWall.measuredBasis, { count: perfSummary.measuredViewsCount })
               : v2.campaignNoPostsYet}
           </p>
-        </div>
+        </a>
 
-        <div className={s.kpiTile} data-ops-kpi="reactions">
+        <a href="#ops-home-performance" className={s.kpiTile} data-ops-kpi="reactions">
           <p className={s.kpiLabel}>{v2.kpi.reactionsLabel}</p>
           <p className={s.kpiValue}>{perfSummary.totalReactions.toLocaleString(numLocale)}</p>
           <p className={s.kpiHint}>
@@ -301,30 +307,30 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                 ? interpolate(v2.performanceWall.lastMeasured, { date: formatKstShortDate(latestMeasured, locale) })
                 : v2.campaignNoPostsYet}
           </p>
-        </div>
+        </a>
       </section>
     ) : null;
 
   const actionQueueSection =
     homeState === 'active' ? (
-      actionQueue.length > 0 ? (
+      urgentItems.length > 0 ? (
         <section
           id="ops-home-waiting"
           className={s.section}
           aria-labelledby="ops-home-waiting-heading"
-          data-home-team-waiting={actionQueue.length}
+          data-home-team-waiting={urgentItems.length}
         >
           <div className={s.sectionHeader}>
             <div className={s.sectionTitleGroup}>
               <h2 id="ops-home-waiting-heading" className={s.sectionTitle}>
                 {v2.actionQueue.title}
               </h2>
-              <span className={s.sectionCount}>{interpolate(v2.actionQueue.countBadge, { count: actionQueue.length })}</span>
+              <span className={s.sectionCount}>{interpolate(v2.actionQueue.countBadge, { count: urgentItems.length })}</span>
             </div>
           </div>
 
           <ul className={s.queueList}>
-            {actionQueue.slice(0, 6).map((item) => {
+            {urgentItems.slice(0, 6).map((item) => {
               const info = queueKindMeta(item);
               const isPrimaryDecision = item.id === firstReviewItemId;
               return (
@@ -338,7 +344,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                     <img
                       src={item.thumbnailUrl}
                       alt={item.title || info.headline}
-                      loading="lazy"
+                      loading="eager"
                       decoding="async"
                       className={s.queueThumbImg}
                     />
@@ -383,7 +389,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
             <span className={s.sectionCount}>{activeCount}</span>
           </div>
           {props.totalProjects > props.projects.length ? (
-            <a href={scope('/brand/projects')} className={s.inlineLink}>
+            <a href={scope('/brand')} className={s.inlineLink}>
               {v2.viewAllProjects}
             </a>
           ) : null}
@@ -397,6 +403,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
             const pendingContentCount = project.pendingContentCount ?? 0;
             const shortlistPending = project.shortlist?.pendingCount ?? 0;
             const roomAlerts = roomAlertsByProject.get(project.id) ?? 0;
+            const firstRoomAlert = firstRoomAlertByProject.get(project.id) ?? null;
             const pendingOpsCount = pendingContentCount + shortlistPending + project.unread + roomAlerts;
 
             const stageKey = resolveUnifiedOpsStage({
@@ -445,6 +452,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                       video={cover.video}
                       alt={project.title}
                       ratio="4 / 5"
+                      eager
                       playLabel={v2.playPreview}
                       pauseLabel={v2.pausePreview}
                     />
@@ -493,18 +501,23 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                 </dl>
 
                 <div className={s.cardActions}>
-                  {(shortlistPending > 0 || pendingContentCount > 0) ? (
+                  {pendingContentCount > 0 ? (
                     <div className={s.cardQuickPills}>
-                      {shortlistPending > 0 ? (
-                        <a href={`${scope(`/brand/projects/${project.id}`)}#shortlist`} className={s.outlineBtn}>
-                          {interpolate(v2.projectCard.shortlistAction, { count: shortlistPending })}
-                        </a>
-                      ) : null}
-                      {pendingContentCount > 0 ? (
-                        <a href={`${scope(`/brand/projects/${project.id}`)}#review`} className={s.outlineBtn}>
-                          {interpolate(v2.projectCard.reviewAction, { count: pendingContentCount })}
-                        </a>
-                      ) : null}
+                      <a href={`${scope(`/brand/projects/${project.id}`)}#review`} className={s.outlineBtn}>
+                        {interpolate(v2.projectCard.reviewAction, { count: pendingContentCount })}
+                      </a>
+                    </div>
+                  ) : shortlistPending > 0 ? (
+                    <div className={s.cardQuickPills}>
+                      <a href={`${scope(`/brand/projects/${project.id}`)}#shortlist`} className={s.outlineBtn}>
+                        {interpolate(v2.projectCard.shortlistAction, { count: shortlistPending })}
+                      </a>
+                    </div>
+                  ) : roomAlerts > 0 && firstRoomAlert ? (
+                    <div className={s.cardQuickPills}>
+                      <a href={alertHref(firstRoomAlert)} className={s.outlineBtn}>
+                        {interpolate(v2.projectCard.reviewAction, { count: roomAlerts })}
+                      </a>
                     </div>
                   ) : null}
 
@@ -586,6 +599,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                   video={mediaFallback.video}
                   alt={handleText}
                   ratio="4 / 5"
+                  eager
                   label={PLATFORM_LABEL[post.platform]}
                   playLabel={v2.playPreview}
                   pauseLabel={v2.pausePreview}
@@ -669,6 +683,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                   video={item.video}
                   alt={title}
                   ratio="4 / 5"
+                  eager
                   playLabel={v2.playPreview}
                   pauseLabel={v2.pausePreview}
                 />
@@ -715,6 +730,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
               alt={v2.doors.campaigns.title}
               ratio={homeState === 'fresh' ? '4 / 5' : '16 / 9'}
               portrait={homeState === 'fresh'}
+              eager
               playLabel={v2.playPreview}
               pauseLabel={v2.pausePreview}
               className={s.trackReelFrame}
@@ -794,6 +810,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
               alt={v2.doors.production.title}
               ratio={homeState === 'fresh' ? '4 / 5' : '16 / 9'}
               portrait={homeState === 'fresh'}
+              eager
               playLabel={v2.playPreview}
               pauseLabel={v2.pausePreview}
               className={s.trackReelFrame}
@@ -839,6 +856,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                 alt={v2.doors.template.title}
                 ratio={homeState === 'fresh' ? '4 / 5' : '16 / 9'}
                 portrait={homeState === 'fresh'}
+                eager
                 playLabel={v2.playPreview}
                 pauseLabel={v2.pausePreview}
                 className={s.trackReelFrame}
@@ -848,7 +866,7 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
                   src={APPROVED_CAMPAIGN_OPS_MEDIA.templateRef}
                   alt=""
                   aria-hidden="true"
-                  loading="lazy"
+                  loading="eager"
                   decoding="async"
                   className={s.templateRefImg}
                 />

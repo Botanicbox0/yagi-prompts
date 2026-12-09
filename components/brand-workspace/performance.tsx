@@ -19,7 +19,7 @@ function PostThumb({post,project,label,c}:{post:BrandPost;project:PerformancePro
  const media=postPreview(post,project);
  const alt=`${c.thumbnailAlt}: ${label}`;
  return <div className="bw-post-thumb" data-post-thumbnail={thumbnail?'studio':media?'content':undefined} data-thumbnail-missing={!media?'true':undefined}>
-  {media&&!media.video?<img src={media.src} alt={alt} loading="lazy"/>
+  {media&&!media.video?<img src={media.src} alt={alt} loading="eager" decoding="async"/>
   :media?<video src={`${media.src}#t=0.1`} aria-label={alt} muted playsInline preload="metadata"/>
   :<span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 2.5-2 5 3.5"/></svg>{c.thumbnailMissing}</span>}
  </div>;
@@ -28,10 +28,11 @@ function PostThumb({post,project,label,c}:{post:BrandPost;project:PerformancePro
 /** `usageCta`: owners and editors get a "2차 활용 견적 문의" link on each post, imported links included. */
 export function CampaignPerformance({project:p,posts=p.posts,b,locale,frozen=false,compact=false,usageCta=false,showUnready=false,payoutSummary=null}:{project:PerformanceProject;posts?:BrandPost[];b:BrandCopy;locale:string;frozen?:boolean;compact?:boolean;usageCta?:boolean;showUnready?:boolean;payoutSummary?:CampaignPayoutSummary|null}){
  const c=b.performance;
+ const fmtLocale=locale==='ko'?'ko-KR':'en-US';
  const stats=useMemo(()=>campaignPerformance(posts),[posts]);
- const number=(n:number|null)=>n===null?'—':n.toLocaleString(locale);
+ const number=(n:number|null)=>n===null?'—':n.toLocaleString(fmtLocale);
  // A publicly rounded count keeps its value but never reads as exact: "약 12,300" / "≈ 12,300".
- const approx=(n:number|null,approximate:boolean)=>n!==null&&approximate?interpolate(c.approxValue,{value:n.toLocaleString(locale)}):number(n);
+ const approx=(n:number|null,approximate:boolean)=>n!==null&&approximate?interpolate(c.approxValue,{value:n.toLocaleString(fmtLocale)}):number(n);
  const views=(post:BrandPost)=>approx(post.views,post.viewsApproximate);
  const [query,setQuery]=useState(''),[platform,setPlatform]=useState('all'),[sort,setSort]=useState('views');
  const titles=Object.fromEntries(p.contents.map(content=>[content.id,content.title]));
@@ -52,9 +53,24 @@ export function CampaignPerformance({project:p,posts=p.posts,b,locale,frozen=fal
  const coverage=(known:number)=>interpolate(c.coverage,{known,total:posts.length});
  function download(){const csv=campaignCsv(posts,titles,[c.csvId,c.csvTitle,b.platformLabel,c.csvUrl,b.postPublishedAt,b.views,b.likes,b.comments,b.shares,b.saves,b.source,b.measuredAt,c.csvViewsApproximate],{platform:c.platformNames,source:b.sourceLabels,verification:b.verificationLabels,yes:c.csvYes,no:c.csvNo});const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));const link=document.createElement('a');link.href=url;link.download='twings-campaign-results.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  const metricCards=[{label:c.views,...stats.views,approximate:stats.viewsApproximate>0},{label:c.engagement,...stats.engagement,approximate:false},{label:b.comments,...stats.comments,approximate:false},{label:c.posts,total:stats.totalPosts,measured:posts.length,approximate:false}];
+ const rankedForChart=!compact?rankCampaignPosts(displayPosts,'views').filter(post=>typeof post.views==='number'&&post.views>0).slice(0,6):[];
+ const maxChartViews=rankedForChart[0]?.views??0;
  return <section className="bw-performance" data-campaign-performance>
   <div className="bw-row"><div><p className="bw-kicker">{frozen?c.snapshot:c.live}</p><h2>{c.title}</h2><p className="bw-muted">{c.subtitle}</p></div>{!compact&&<button type="button" className="bw-button bw-no-print" onClick={download} disabled={!posts.length}>{c.download}</button>}</div>
   <div className="bw-performance-stats">{metricCards.map(metric=><div key={metric.label} data-approximate={metric.approximate?'true':undefined}><span>{metric.label}</span><strong>{approx(metric.total,metric.approximate)}</strong><small>{coverage(metric.measured)}</small></div>)}</div>
+  {rankedForChart.length>=2&&maxChartViews>0&&<div className="bw-perf-chart" data-perf-chart>
+   <div className="bw-perf-chart-head"><strong>{locale==='en'?'Views by post':'게시물별 조회수 비교'}</strong><span>{coverage(rankedForChart.length)}</span></div>
+   <ul className="bw-perf-bar-list">
+    {rankedForChart.map(post=>{
+     const widthPct=Math.max(4,Math.min(100,Math.round(((post.views??0)/maxChartViews)*100)));
+     return <li key={post.id} className="bw-perf-bar-row">
+      <span className="bw-perf-bar-label">{label(post)}</span>
+      <span className="bw-perf-bar-track" aria-hidden="true"><span className="bw-perf-bar-fill" style={{width:`${widthPct}%`}}/></span>
+      <span className="bw-perf-bar-val">{views(post)}</span>
+     </li>;
+    })}
+   </ul>
+  </div>}
   {payoutSummary && (
    <div className="bw-method" data-campaign-payout-summary>
     <p>
@@ -80,7 +96,7 @@ export function CampaignPerformance({project:p,posts=p.posts,b,locale,frozen=fal
    <div className="bw-highlights">{(['views','engagement'] as const).map(ranking=><section key={ranking}><h3>{ranking==='views'?c.topViews:c.topEngagement}</h3><ol className="bw-top-posts">{rankCampaignPosts(displayPosts,ranking).slice(0,3).map((post,index)=>
     <li key={post.id} className="bw-top-post"><PostThumb post={post} project={p} label={label(post)} c={c}/><div><span className="bw-kicker">{String(index+1).padStart(2,'0')} · {c.platformNames[post.platform]}</span><h4>{label(post)}</h4><span className="bw-muted">{followers(post)}</span><strong>{ranking==='views'?views(post):number(postEngagement(post))}</strong><small>{ranking==='views'?b.views:c.engagement}</small><a href={post.url} target="_blank" rel="noopener noreferrer">{c.openPost} ↗</a><span className="bw-muted">{provenance(post)}</span></div></li>
    )}</ol>{!rankCampaignPosts(displayPosts,ranking).length&&<p className="bw-note">{c.noRanking}</p>}</section>)}</div>
-   <div className="bw-method"><p>{c.engagementNote}</p><p><strong>{c.rate}: {stats.engagementRate===null?'—':stats.engagementRateApproximate?interpolate(c.approxValue,{value:`${stats.engagementRate.toLocaleString(locale,{maximumFractionDigits:2})}%`}):`${stats.engagementRate.toLocaleString(locale,{maximumFractionDigits:2})}%`}</strong> · {interpolate(c.rateCoverage,{count:stats.ratePosts})}</p><p className="bw-muted">{c.firstMeasured}: {formatBrandTimestamp(stats.firstMeasuredAt,locale)??'—'} · {c.lastMeasured}: {formatBrandTimestamp(stats.lastMeasuredAt,locale)??'—'}</p><p className="bw-muted">{c.sourceNotice}</p></div>
+   <div className="bw-method"><p>{c.engagementNote}</p><p><strong>{c.rate}: {stats.engagementRate===null?'—':stats.engagementRateApproximate?interpolate(c.approxValue,{value:`${stats.engagementRate.toLocaleString(fmtLocale,{maximumFractionDigits:2})}%`}):`${stats.engagementRate.toLocaleString(fmtLocale,{maximumFractionDigits:2})}%`}</strong> · {interpolate(c.rateCoverage,{count:stats.ratePosts})}</p><p className="bw-muted">{c.firstMeasured}: {formatBrandTimestamp(stats.firstMeasuredAt,locale)??'—'} · {c.lastMeasured}: {formatBrandTimestamp(stats.lastMeasuredAt,locale)??'—'}</p><p className="bw-muted">{c.sourceNotice}</p></div>
    <h3>{c.allPosts}</h3><div className="bw-filter-bar bw-no-print"><label>{c.search}<input value={query} onChange={event=>setQuery(event.target.value)} placeholder={c.searchHint}/></label><label>{b.platformLabel}<select value={platform} onChange={event=>setPlatform(event.target.value)}><option value="all">{c.allPlatforms}</option>{Object.entries(b.platforms).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label><label>{c.sort}<select value={sort} onChange={event=>setSort(event.target.value)}><option value="views">{c.topViews}</option><option value="engagement">{c.topEngagement}</option><option value="latest">{c.latest}</option></select></label></div>
    {sorted.length?<ul className="bw-post-grid" aria-label={c.allPosts}>{sorted.map(post=>{
     const v=postPresentation(post),handle=postHandle(post),title=postContentTitle(post,titles);

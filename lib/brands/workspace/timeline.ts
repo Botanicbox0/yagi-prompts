@@ -18,7 +18,11 @@ export interface CampaignTimeline {
   stages: Array<{ key: TimelineStage; state: StageState }>;
 }
 
-type Input = Pick<BrandProjectDetail, 'status' | 'productionMode' | 'reports' | 'posts' | 'contents'> & Partial<Pick<BrandProjectDetail, 'participation'>>;
+type Input = Pick<BrandProjectDetail, 'status' | 'productionMode'> & {
+  reports: ReadonlyArray<unknown>;
+  posts: ReadonlyArray<unknown>;
+  contents: ReadonlyArray<unknown>;
+} & Partial<Pick<BrandProjectDetail, 'participation'>>;
 
 function currentStage(p: Input): CampaignTimeline['current'] {
   if (p.status === 'cancelled') return 'cancelled';
@@ -31,11 +35,20 @@ function currentStage(p: Input): CampaignTimeline['current'] {
     return p.reports.length > 0 ? 'done' : 'report';
   }
   // Active.
-  if (!creators) return p.reports.length > 0 ? 'report' : 'production';
-  if (campaigns.length === 0) return 'recruiting';
+  const hasPendingContent = p.contents.some(
+    (c) => typeof c === 'object' && c !== null && 'decision' in c && (c as { decision?: unknown }).decision === 'pending',
+  );
+  if (!creators) return !hasPendingContent && p.reports.length > 0 ? 'report' : 'production';
+  const hasLivePosts = p.posts.length > 0 || campaigns.some((c) => c.posted > 0);
+  if (campaigns.length === 0) {
+    if (hasPendingContent) return 'production';
+    if (p.reports.length > 0) return 'report';
+    if (hasLivePosts || p.contents.length > 0) return 'production';
+    return 'recruiting';
+  }
   const statuses = campaigns.map((c) => c.status ?? 'draft');
   if (statuses.every((s) => s === 'closed' || s === 'archived')) return unpaid ? 'settlement' : 'report';
-  if (statuses.includes('running') || campaigns.some((c) => c.posted > 0)) return 'production';
+  if (statuses.includes('running') || hasLivePosts || hasPendingContent) return 'production';
   if (statuses.includes('selecting')) return 'selection';
   return 'recruiting';
 }

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { campaignListReturnPath } from "@/lib/brands/workspace/navigation";
 import { notFound } from "next/navigation";
 import { brandContext } from "@/components/brand-workspace/context";
@@ -33,6 +34,18 @@ import type { LinkedContestSummary } from "@/components/brand-workspace/project-
 import { RoomEntry } from "@/components/brand-rooms/room/room-entry";
 import { roomHref, roomsOpenFor } from "@/components/brand-rooms/room/visibility";
 import { roomTrack, roomUnreadCounts } from "@/lib/brand-rooms/overview";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const [{ id }, { sql, viewer, verifiedEmail }] = await Promise.all([params, brandContext()]);
+  if (!sql) return {};
+  const project = await loadBrandProject({ sql, verifiedEmail }, viewer, id).catch(() => null);
+  return project ? { title: project.title } : {};
+}
+
 export default async function BrandProject({
   params,
   searchParams,

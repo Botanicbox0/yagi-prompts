@@ -185,12 +185,17 @@ describe('pages in the TWINGS team view are read-only', () => {
     expect(page).toContain('data-project-unshared');
     expect(page).toContain(`href="/admin/brand-workspace/${P_HIDDEN}"`);
     expect(page).not.toContain(b.approveConfirm);
+    expect(page).not.toContain('data-decision-mode');
+    expect(page).not.toContain(b.approve);
     expect(page).not.toContain(b.upload);
     expect(page).not.toContain(b.sendComment);
     expect(page).toContain(b.managed.private);
-    // The same campaign for its owner keeps the approval form (unchanged customer rights).
+    // The same campaign for its owner keeps the approval form (unselected by default, never auto-approving).
     const owner = renderToStaticMarkup(<ProjectDetail project={{ ...project, role: 'owner', canComment: true }} b={b} locale="ko" />);
-    expect(owner).toContain(b.approveConfirm);
+    expect(owner).toContain('data-decision-mode=""');
+    expect(owner).toContain(b.approve);
+    expect(owner).toContain(b.requestChanges);
+    expect(owner).not.toContain(b.approveConfirm);
     expect(owner).not.toContain('data-brand-staff-view');
   });
 

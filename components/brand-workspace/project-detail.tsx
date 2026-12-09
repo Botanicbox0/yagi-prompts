@@ -12,7 +12,7 @@ import { CampaignContracts } from './contracts';
 import { CampaignPerformance, type CampaignPayoutSummary } from './performance';
 import { metricProvenance, postHandle, postPresentation } from '@/lib/brands/workspace/performance';
 import { unsetDateKey } from '@/lib/brands/workspace/schedule';
-import { DecisionFields } from './decision-fields';
+import { ContentDecisionForm } from './decision-fields';
 import { StaffNotice } from './staff-notice';
 import { campaignListReturnPath } from '@/lib/brands/workspace/navigation';
 import { CreatorCampaignProgress } from './creator-campaign';
@@ -463,6 +463,7 @@ export function ProjectDetail({
                   contents={p.contents}
                   messages={p.messages}
                   decisions={p.decisions}
+                  attachments={p.attachments}
                   locale={locale}
                 />
               ) : null
@@ -512,18 +513,12 @@ export function ProjectDetail({
                     p.status === "active" &&
                     newest.get(c.slotKey) === c.version &&
                     c.decision === "pending" && (
-                      <ActionForm
-                        operation="content.decide"
-                        fixed={{
-                          projectId: p.id,
-                          contentVersionId: c.id,
-                          expectedRevision: c.reviewRevision,
-                        }}
+                      <ContentDecisionForm
+                        projectId={p.id}
+                        contentVersionId={c.id}
+                        expectedRevision={c.reviewRevision}
                         b={b}
-                        submit={b.save}
-                      >
-                        <DecisionFields b={b} />
-                      </ActionForm>
+                      />
                     )}
                   {p.decisions
                     .filter((d) => d.contentVersionId === c.id)

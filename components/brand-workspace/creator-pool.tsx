@@ -40,12 +40,12 @@ function CreatorShowcaseBlock({ showcase }: { showcase: CreatorPoolShowcase }) {
           ) : null}
         </div>
         <div className="bw-creator-showcase-faces" aria-hidden="true">
-          <img src="/reel/landing/entry-lead.jpg" alt="" loading="lazy" decoding="async" />
-          <img src="/reel/landing/entry-fur.jpg" alt="" loading="lazy" decoding="async" />
-          <img src="/reel/landing/entry-zip.jpg" alt="" loading="lazy" decoding="async" />
-          <img src="/reel/landing/yunseol-peach.jpg" alt="" loading="lazy" decoding="async" />
-          <img src="/reel/campaigns/retro-phone-01.jpg" alt="" loading="lazy" decoding="async" />
-          <img src="/reel/campaigns/highteen.jpg" alt="" loading="lazy" decoding="async" />
+          <img src="/reel/landing/entry-lead.jpg" alt="" loading="eager" decoding="async" />
+          <img src="/reel/landing/entry-fur.jpg" alt="" loading="eager" decoding="async" />
+          <img src="/reel/landing/entry-zip.jpg" alt="" loading="eager" decoding="async" />
+          <img src="/reel/landing/yunseol-peach.jpg" alt="" loading="eager" decoding="async" />
+          <img src="/reel/campaigns/retro-phone-01.jpg" alt="" loading="eager" decoding="async" />
+          <img src="/reel/campaigns/highteen.jpg" alt="" loading="eager" decoding="async" />
         </div>
       </div>
       <div className="bw-creator-showcase-pillars">
@@ -138,25 +138,36 @@ export function CreatorPoolView({ pool, query, b, locale, organizationId, showca
       </p>
       {pool.cards.length ? (
         <ul className="bw-campaign-grid bw-creator-grid">
-          {pool.cards.map((card) => (
-            <li key={card.id} data-creator-card={card.platform}>
-              <article className="bw-campaign-card bw-creator-card">
-                <div className="bw-cover bw-creator-art" data-creator-platform={card.platform}>
-                  <PlatformGlyph platform={card.platform} />
-                </div>
-                <div className="bw-card-copy">
-                  <p>{PLATFORM_NAMES[card.platform]}</p>
-                  <h2 translate="no">@{card.handle}</h2>
-                  <span>{interpolate(t.followers, { band: compactFollowers(card.followers, locale) })}</span>
-                  {card.invitedTo.length > 0 && <span className="bw-badge" data-creator-invited>{interpolate(t.invitedCount, { count: String(card.invitedTo.length) })}</span>}
-                  <footer>
-                    <small className="bw-creator-checked"><time dateTime={card.checkedOn}>{interpolate(t.checked, { date: card.checkedOn })}</time></small>
-                    {inviting && <CreatorInvite card={{ id: card.id, handle: card.handle, invitedTo: card.invitedTo }} campaigns={campaigns} copy={t} />}
-                  </footer>
-                </div>
-              </article>
-            </li>
-          ))}
+          {pool.cards.map((card) => {
+            const cleanHandle = card.handle.replace(/^@+/, '');
+            const segments = cleanHandle.split(/[._-]+/).filter(Boolean);
+            const monogramSeed = [...segments].reverse().find((seg) => seg.length >= 2) ?? cleanHandle;
+            const monogram = (monogramSeed.slice(0, 2) || 'TW').toUpperCase();
+            return (
+              <li key={card.id} data-creator-card={card.platform}>
+                <article className="bw-campaign-card bw-creator-card">
+                  <div className="bw-cover bw-creator-art" data-creator-platform={card.platform}>
+                    <span className="bw-creator-monogram" aria-hidden="true">{monogram}</span>
+                    <span className="bw-creator-platform-pill">
+                      <PlatformGlyph platform={card.platform} />
+                      <span>{PLATFORM_NAMES[card.platform]}</span>
+                    </span>
+                    <span className="bw-creator-band-pill">{compactFollowers(card.followers, locale)}</span>
+                  </div>
+                  <div className="bw-card-copy">
+                    <p>{PLATFORM_NAMES[card.platform]}</p>
+                    <h2 translate="no">@{card.handle}</h2>
+                    <span>{interpolate(t.followers, { band: compactFollowers(card.followers, locale) })}</span>
+                    {card.invitedTo.length > 0 && <span className="bw-badge" data-creator-invited>{interpolate(t.invitedCount, { count: String(card.invitedTo.length) })}</span>}
+                    <footer>
+                      <small className="bw-creator-checked"><time dateTime={card.checkedOn}>{interpolate(t.checked, { date: card.checkedOn })}</time></small>
+                      {inviting && <CreatorInvite card={{ id: card.id, handle: card.handle, invitedTo: card.invitedTo }} campaigns={campaigns} copy={t} />}
+                    </footer>
+                  </div>
+                </article>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <>

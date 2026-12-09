@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { brandContext } from '@/components/brand-workspace/context';
 import { brandScope } from '@/components/brand-workspace/scope';
@@ -7,6 +8,11 @@ import { listOrgTemplatePasses } from '@/lib/brands/templates/service';
 import { TemplatePassesView } from '@/components/brand-workspace/templates/template-passes-view';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { dict } = await brandContext();
+  return { title: dict.campaignOpsV2.templates.brandPageTitle };
+}
 
 export default async function BrandTemplatesPage({
   searchParams,

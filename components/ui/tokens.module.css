@@ -137,6 +137,32 @@
   color-scheme: dark;
 }
 
+.dsRoot[data-ds-theme='dark'][data-ds-surface='brand-ops'] {
+  --ds-bg-canvas: #08080a;
+  --ds-bg-surface: #101013;
+  --ds-bg-surface-hover: rgba(255, 255, 255, 0.06);
+  --ds-bg-elevated: #17171c;
+  --ds-bg-wash: rgba(255, 255, 255, 0.04);
+  --ds-bg-glass: rgba(16, 16, 19, 0.88);
+  --ds-text-primary: #efeff1;
+  --ds-text-body: rgba(255, 255, 255, 0.84);
+  --ds-text-secondary: rgba(255, 255, 255, 0.72);
+  --ds-text-muted: rgba(255, 255, 255, 0.50);
+  --ds-border-subtle: rgba(255, 255, 255, 0.08);
+  --ds-border-hover: rgba(255, 255, 255, 0.16);
+  --ds-border-strong: rgba(255, 255, 255, 0.24);
+  --ds-action-solid: #efeff1;
+  --ds-action-solid-hover: #ffffff;
+  --ds-action-solid-text: #09090b;
+  --ds-accent-link: var(--ys-accent, #ff58ae);
+  --ds-accent-soft: rgba(255, 88, 174, 0.14);
+  --ds-accent-soft-text: #ff9ed4;
+  --ds-accent-focus: var(--ys-accent, #ff58ae);
+  --ds-status-success: #4ade80;
+  --ds-status-success-soft: rgba(74, 222, 128, 0.14);
+  --ds-inset-top: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+}
+
 .dsRoot[data-ds-density='compact'] {
   --ds-ctrl-sm: 32px;
   --ds-ctrl-md: 36px;

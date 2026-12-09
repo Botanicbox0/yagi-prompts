@@ -74,6 +74,7 @@ export async function renderCampaignOpsPage(
       rooms={rooms}
       trackLabels={dict.roomsShell.room.tracks}
       selfStudioClosed={featureDenied(choice.denied, 'self_studio')}
+      opsCopy={dict.campaignOpsV2.ops}
     />
   );
 }

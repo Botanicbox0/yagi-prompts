@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { brandContext } from '@/components/brand-workspace/context';
 import { brandScope } from '@/components/brand-workspace/scope';
@@ -10,6 +11,11 @@ import {
 import { BrandMeetingsClient } from '@/components/brand-workspace/meetings/brand-meetings-client';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { dict } = await brandContext();
+  return { title: dict.campaignOpsV2.meetings.pageTitle };
+}
 
 export default async function BrandMeetingsPage({
   searchParams,

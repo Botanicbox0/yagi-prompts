@@ -282,8 +282,11 @@ describe('support drawer states', () => {
 });
 
 describe('change request reason', () => {
-  it('is optional for approval and required, with a reason hint, for a change request', () => {
-    const approve = renderToStaticMarkup(<DecisionFields b={b} />);
+  it('starts neutral, keeps comment optional for approval, and requires a reason for a change request', () => {
+    const idle = renderToStaticMarkup(<DecisionFields b={b} />);
+    expect(idle).not.toMatch(/<textarea[^>]*required/);
+    expect(idle).toContain(b.decisionForm.selectFirst);
+    const approve = renderToStaticMarkup(<DecisionFields b={b} initial="approved" />);
     expect(approve).not.toMatch(/<textarea[^>]*required/);
     expect(approve).toContain(b.decisionForm.commentOptional);
     const changes = renderToStaticMarkup(<DecisionFields b={b} initial="changes_requested" />);

@@ -19,6 +19,7 @@ export function ActionForm({
   redirectTo,
   className = "",
   disabled = false,
+  submitDisabled = false,
   confirm,
   tone = "primary",
   successNotice,
@@ -32,6 +33,8 @@ export function ActionForm({
   redirectTo?: string;
   className?: string;
   disabled?: boolean;
+  /** Disable only the submit action (keeps inputs interactive inside the fieldset). */
+  submitDisabled?: boolean;
   /** Ask once more, inline, before a removal or disclosure is sent. */
   confirm?: ConfirmCopy;
   tone?: ButtonTone;
@@ -62,7 +65,7 @@ export function ActionForm({
     const submitter = (event.nativeEvent as SubmitEvent | undefined)?.submitter as HTMLElement | null | undefined;
     if (submitter?.dataset?.signOut === "true") return;
     event.preventDefault();
-    if (busy || disabled || inFlight.current) return;
+    if (busy || disabled || submitDisabled || inFlight.current) return;
     if (step.intercept(event)) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
@@ -236,7 +239,7 @@ export function ActionForm({
       ) : null}
       <div className="bw-form-actions">
         {!(confirm && step.open) && (
-          <button ref={step.trigger} className={toneClass(tone)} disabled={!ready || busy || disabled} type="submit">
+          <button ref={step.trigger} className={toneClass(tone)} disabled={!ready || busy || disabled || submitDisabled} type="submit">
             {busy ? b.working : submit}
           </button>
         )}

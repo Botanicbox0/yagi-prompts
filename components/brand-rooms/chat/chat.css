@@ -12,11 +12,11 @@
 .brc-channel,
 .brc-refthread,
 .brc-admin-room {
-  --brc-accent: var(--ys-accent, var(--admin-accent, #0033ff));
+  --brc-accent: var(--ys-accent, var(--admin-accent, var(--ys-ink, #09090b)));
   --brc-accent-text: var(--ys-ink, var(--admin-ink, #09090b));
   --brc-accent-soft: var(--ys-panel, #f4f4f5);
   --brc-accent-mid: var(--ys-hover, #e4e4e7);
-  --brc-accent-line: rgba(9, 9, 11, 0.14);
+  --brc-accent-line: var(--ys-line-strong, rgba(255, 255, 255, 0.16));
   --brc-ink: var(--ys-ink, var(--admin-ink, #09090b));
   --brc-body: var(--ys-ink-secondary, var(--admin-body, #52525b));
   --brc-muted: var(--ys-ink-muted, var(--admin-muted, #71717a));
@@ -236,8 +236,8 @@ body:has([data-room-channel]) [data-concierge-launcher] {
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--brc-accent);
-  color: var(--ys-on-accent, #ffffff);
+  background: var(--ys-active-bg, #09090b);
+  color: var(--ys-active-fg, #ffffff);
   font-size: 11px;
   font-weight: 650;
   line-height: 20px;
@@ -419,7 +419,7 @@ body:has([data-room-channel]) [data-concierge-launcher] {
   transition: transform var(--brc-dur) var(--brc-ease);
 }
 .brc-switch[aria-checked='true'] .brc-switch-track {
-  background: var(--brc-accent);
+  background: var(--ys-emerald, #4ade80);
 }
 .brc-switch[aria-checked='true'] .brc-switch-track::after {
   transform: translateX(16px);

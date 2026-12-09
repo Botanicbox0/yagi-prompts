@@ -11,7 +11,7 @@
 
 export const campaignOpsV2En = {
   home: {
-    eyebrow: 'Campaign Operations',
+    eyebrow: 'With YAGI Team',
     workspaceTitle: '{name} · Operations',
     activeSubtitle: '{projects} active · {waiting} waiting · {views} views',
     freshLead: 'Pick the workflow that matches the output you need to send a brief right away.',
@@ -33,9 +33,9 @@ export const campaignOpsV2En = {
     kpi: {
       pendingLabel: 'Needs review',
       pendingZeroHint: 'All caught up',
-      pendingCountHint: '{count} waiting now',
+      pendingCountHint: 'Reviews, shortlist & replies',
       activeLabel: 'Active operations',
-      campaignsAndPostsHint: '{posts} creator posts',
+      campaignsAndPostsHint: '{posts} creator posts live',
       viewsLabel: 'Total views',
       reactionsLabel: 'Reactions (likes + comments)',
     },
@@ -43,6 +43,7 @@ export const campaignOpsV2En = {
       title: 'Ready for your decision',
       countBadge: '{count} pending',
       roomReviewBadge: 'Room review',
+      storyboardReviewBadge: 'Storyboard review',
       contentReviewBadge: 'Draft approval',
       shortlistBadge: 'Creator shortlist',
       unreadBadge: 'New messages',
@@ -243,7 +244,7 @@ export const campaignOpsV2En = {
     meetingToggleLabel: 'Schedule a meeting along with this brief',
   },
   meetings: {
-    pageTitle: 'Meeting Scheduler',
+    pageTitle: 'Meetings & Schedule',
     pageSubtitle:
       'Finalize campaign scope, budget, and creator rewards with the YAGI team. In-person sessions are available in Seoul; all other regions connect online.',
     regionLabel: 'Your location',
@@ -273,9 +274,13 @@ export const campaignOpsV2En = {
     submitting: 'Booking…',
     bookSuccess: 'Your meeting request has been booked.',
     slotTakenError: 'That slot was just reserved. Please pick another available time.',
+    genericError: 'Something went wrong while updating your booking. Please try again.',
+    datePastError: 'Choose today or a future date.',
     listTitle: 'Scheduled meetings',
     listEmpty: 'No meetings booked yet.',
     cancelCta: 'Cancel meeting',
+    cancelConfirmCta: 'Confirm cancel',
+    cancelKeepCta: 'Keep',
     joinOnlineCta: 'Join online meeting',
     statuses: {
       requested: 'Requested',
@@ -296,7 +301,9 @@ export const campaignOpsV2En = {
     copyLink: 'Copy invite link',
     copied: 'Copied',
     seatsUsed: '{used} / {max} seats used',
+    seatsProgressAria: 'Seat usage: {used} of {max} seats',
     perSeatFee: '${usd} per creator ({krw} KRW eq.)',
+    buildFeeLabel: 'Build fee',
     signedContractsTitle: 'Signed creator contracts ({count})',
     signedContractsEmpty: 'No creator has signed this contract yet.',
     signerCol: 'Creator',
@@ -304,6 +311,13 @@ export const campaignOpsV2En = {
     signedAtCol: 'Signed on',
     versionCol: 'Contract version',
     usageCol: 'Generation fee',
+    awaitingGeneration: 'Signed · awaiting generation',
+    billingStatuses: {
+      recorded: 'Pending billing',
+      invoiced: 'Invoiced',
+      settled: 'Settled',
+      waived: 'Included',
+    },
     statuses: {
       draft: 'Draft',
       active: 'Active',
@@ -376,7 +390,7 @@ export const campaignOpsV2En = {
     completeMeetingCta: 'Mark completed',
     cancelMeetingCta: 'Cancel booking',
     meetUrlPlaceholder: 'https://meet.google.com/...',
-    crawlPanelTitle: 'Official Post Metrics Batch Recorder (Crawl / API Snapshot)',
+    crawlPanelTitle: 'Official Post Metrics Batch Recorder (Metrics Snapshot)',
     crawlPanelHint: 'Paste lines as: postUrl, views, likes, comments, shares, saves (comma or tab separated). Automatically updates brand dashboard & hybrid bonuses within caps.',
     crawlSingleCta: 'Record snapshot',
     crawlBatchCta: 'Apply batch snapshots',
@@ -384,6 +398,55 @@ export const campaignOpsV2En = {
     approveDraftCta: 'Approve pre-publish draft',
     templatePassTitle: 'Brand Template-Only Passes',
     createPassCta: 'Issue template pass',
+  },
+  ops: {
+    viewCard: 'Cards',
+    viewTable: 'Table',
+    searchPlaceholder: 'Search campaigns, briefs, or formats…',
+    productionSearchPlaceholder: 'Search production projects or briefs…',
+    modeCol: 'Format',
+    stageCol: 'Stage',
+    metricsCol: 'Live output',
+    updatedCol: 'Updated',
+    openAction: 'Open',
+    postsCount: '{count} posts',
+    viewsCount: '{views} views',
+    noPostsYet: 'Awaiting posts',
+    explainers: {
+      campaignsTitle: 'Three execution structures',
+      campaignsSubtitle: 'Choose how strictly your visual format is locked versus creator direction.',
+      modes: {
+        locked_format: {
+          badge: '1 → N Lock',
+          title: 'Locked format rollout',
+          desc: 'One verified master beat multiplies cleanly into creator cuts.',
+          ratioLabel: '9:16 Master Lock',
+          metricTag: 'Frame sync',
+        },
+        freestyle: {
+          badge: 'Adaptive Frame',
+          title: 'Freestyle creative',
+          desc: 'Mandatory product cues locked, framing adapts across 9:16, 4:5, and 16:9.',
+          ratioLabel: 'Multi-ratio guide',
+          metricTag: 'Creator voice',
+        },
+        contest: {
+          badge: 'Ranking Funnel',
+          title: 'Creative contest',
+          desc: 'Open creator entries filter down to your top-performing brand winners.',
+          ratioLabel: 'Entries → Winners',
+          metricTag: 'Performance pick',
+        },
+      },
+      productionTitle: 'Single-film production flow',
+      productionSubtitle: 'Aligned frame-by-frame in the room from first brief through final master.',
+      productionSteps: {
+        brief: 'Brief lock',
+        storyboard: 'Storyboard sign-off',
+        draft: 'Cut review',
+        master: 'Master delivery',
+      },
+    },
   },
 } as const;
 
@@ -421,6 +484,7 @@ export type CampaignOpsV2Copy = {
       title: string;
       countBadge: string;
       roomReviewBadge: string;
+      storyboardReviewBadge: string;
       contentReviewBadge: string;
       shortlistBadge: string;
       unreadBadge: string;
@@ -558,9 +622,13 @@ export type CampaignOpsV2Copy = {
     submitting: string;
     bookSuccess: string;
     slotTakenError: string;
+    genericError: string;
+    datePastError: string;
     listTitle: string;
     listEmpty: string;
     cancelCta: string;
+    cancelConfirmCta: string;
+    cancelKeepCta: string;
     joinOnlineCta: string;
     statuses: Record<'requested' | 'confirmed' | 'rescheduled' | 'cancelled' | 'completed', string>;
   };
@@ -574,7 +642,9 @@ export type CampaignOpsV2Copy = {
     copyLink: string;
     copied: string;
     seatsUsed: string;
+    seatsProgressAria: string;
     perSeatFee: string;
+    buildFeeLabel: string;
     signedContractsTitle: string;
     signedContractsEmpty: string;
     signerCol: string;
@@ -582,6 +652,8 @@ export type CampaignOpsV2Copy = {
     signedAtCol: string;
     versionCol: string;
     usageCol: string;
+    awaitingGeneration: string;
+    billingStatuses: Record<'recorded' | 'invoiced' | 'settled' | 'waived', string>;
     statuses: Record<'draft' | 'active' | 'paused' | 'closed', string>;
     consumer: {
       eyebrow: string;
@@ -649,11 +721,44 @@ export type CampaignOpsV2Copy = {
     templatePassTitle: string;
     createPassCta: string;
   };
+  ops: {
+    viewCard: string;
+    viewTable: string;
+    searchPlaceholder: string;
+    productionSearchPlaceholder: string;
+    modeCol: string;
+    stageCol: string;
+    metricsCol: string;
+    updatedCol: string;
+    openAction: string;
+    postsCount: string;
+    viewsCount: string;
+    noPostsYet: string;
+    explainers: {
+      campaignsTitle: string;
+      campaignsSubtitle: string;
+      modes: Record<'locked_format' | 'freestyle' | 'contest', {
+        badge: string;
+        title: string;
+        desc: string;
+        ratioLabel: string;
+        metricTag: string;
+      }>;
+      productionTitle: string;
+      productionSubtitle: string;
+      productionSteps: {
+        brief: string;
+        storyboard: string;
+        draft: string;
+        master: string;
+      };
+    };
+  };
 };
 
 export const campaignOpsV2Ko: CampaignOpsV2Copy = {
   home: {
-    eyebrow: '캠페인 운영',
+    eyebrow: '야기 팀과 협업',
     workspaceTitle: '{name} · 캠페인 운영',
     activeSubtitle: '진행 {projects}건 · 확인 대기 {waiting}건 · 누적 조회 {views}',
     freshLead: '원하는 결과물에 맞는 방식을 고르면 바로 의뢰할 수 있어요.',
@@ -675,9 +780,9 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     kpi: {
       pendingLabel: '처리 대기 작업',
       pendingZeroHint: '모두 확인 완료',
-      pendingCountHint: '지금 확인 {count}건',
+      pendingCountHint: '검수·선정·메시지 포함',
       activeLabel: '진행 프로젝트',
-      campaignsAndPostsHint: '게시물 {posts}편 집계',
+      campaignsAndPostsHint: '총 {posts}편 게시 완료',
       viewsLabel: '누적 조회수',
       reactionsLabel: '반응 (좋아요+댓글)',
     },
@@ -685,6 +790,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
       title: '지금 결정할 작업',
       countBadge: '{count}건 대기',
       roomReviewBadge: '룸 시안 검수',
+      storyboardReviewBadge: '스토리보드 검수',
       contentReviewBadge: '시안 승인 필요',
       shortlistBadge: '크리에이터 후보 선정',
       unreadBadge: '새 메시지',
@@ -770,7 +876,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
         title: '인플루언서 전용 템플릿',
         prepare: '브랜드 포맷 기획',
         receive: '전용 초대 링크와 계약 관리',
-        pricingNote: '구축비 별도 · 참여자 생성당 $30',
+        pricingNote: '구축비 별도 · 참여자 생성당 42,000원 ($30)',
         cta: '전용 템플릿 의뢰',
         viewAll: '패스·계약 관리',
       },
@@ -816,7 +922,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
         desc: '동일한 포맷·구도 안에 각 참여자 얼굴과 연출만 자연스럽게 입혀 확산합니다.',
       },
       freestyle: {
-        title: 'Freestyle 자유 제작',
+        title: '자유 제작',
         desc: '주제와 필수 포함 요소만 지정하고 크리에이터가 자유롭게 컷을 구성합니다.',
       },
       contest: {
@@ -876,7 +982,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     budgetHintPlaceholder: '예: 크리에이터 보상 포함 총 500만 원 / 30명 규모',
     templateBuildNoticeTitle: '인플루언서 템플릿 단독 제작 비용 안내',
     templateBuildNoticeBody:
-      '템플릿 구축 비용은 별도 견적으로 책정되며, 브랜드가 직접 섭외한 인원은 개인 TWINGS 가입 및 플랫폼 내 계약 동의 후 생성 1인당 30달러의 수수료가 부과됩니다.',
+      '템플릿 구축 비용은 별도 견적으로 책정되며, 브랜드가 직접 섭외한 인원은 개인 TWINGS 가입 및 플랫폼 내 계약 동의 후 생성 1인당 42,000원 ($30)의 수수료가 부과됩니다.',
     templateSeatEstimateLabel: '예상 생성 인원 수',
     templateContractScopeLabel: '계약에 담을 활용 범위 · 기간',
     templateContractScopePlaceholder: '예: 게시일로부터 6개월간 브랜드 공식 SNS 및 퍼포먼스 광고 2차 활용',
@@ -885,7 +991,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     meetingToggleLabel: '의뢰 제출과 함께 미팅 일정도 바로 예약하기',
   },
   meetings: {
-    pageTitle: '캠페인 킥오프 미팅 예약',
+    pageTitle: '미팅 일정 및 예약',
     pageSubtitle:
       '미팅에서 캠페인 범위, 예산, 보상 구조를 확정하고 바로 전용 포맷과 견적서를 받아보세요. 서울은 대면/비대면을 고를 수 있고, 서울 외 지역 및 해외는 비대면 화상 미팅으로 진행됩니다.',
     regionLabel: '미팅 지역 선택',
@@ -915,9 +1021,13 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     submitting: '예약 처리 중…',
     bookSuccess: '미팅 예약이 접수되었습니다. 확정 및 참여 안내가 곧 전달됩니다.',
     slotTakenError: '방금 다른 예약이 먼저 확정되었습니다. 다른 시간대를 선택해 주세요.',
+    genericError: '예약 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+    datePastError: '오늘 이후의 날짜를 선택해 주세요.',
     listTitle: '우리 브랜드 미팅 내역',
     listEmpty: '아직 예약된 미팅이 없습니다.',
     cancelCta: '예약 취소',
+    cancelConfirmCta: '취소 확정',
+    cancelKeepCta: '유지',
     joinOnlineCta: '화상 미팅 링크 열기',
     statuses: {
       requested: '예약 요청됨',
@@ -930,7 +1040,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
   templates: {
     brandPageTitle: '브랜드 전용 템플릿 패스 · 계약 관리',
     brandPageSubtitle:
-      '인플루언서에게 전용 초대 링크를 공유하세요. 참여자는 개인 TWINGS 가입 후 플랫폼 안에서 계약을 체결하고 영상을 생성(1인당 $30 수수료)합니다.',
+      '인플루언서에게 전용 초대 링크를 공유하세요. 참여자는 개인 TWINGS 가입 후 플랫폼 안에서 계약을 체결하고 영상을 생성(1인당 42,000원 ($30))합니다.',
     emptyTitle: '발급된 전용 템플릿 패스가 아직 없습니다',
     emptyBody: '인플루언서 템플릿 단독 제작을 의뢰하시면 전용 링크와 플랫폼 내 디지털 계약서가 여기에 표시됩니다.',
     commissionCta: '템플릿 단독 제작 의뢰하기',
@@ -938,14 +1048,23 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     copyLink: '초대 링크 복사',
     copied: '복사됨',
     seatsUsed: '{used} / {max}명 생성 사용',
-    perSeatFee: '1인 생성당 ${usd} (약 {krw}원)',
-    signedContractsTitle: '플랫폼 내 체결 계약 목록 ({count}건)',
+    seatsProgressAria: '생성 한도 {max}명 중 {used}명 사용됨',
+    perSeatFee: '1인 생성당 {krw}원 (${usd})',
+    buildFeeLabel: '템플릿 제작비',
+    signedContractsTitle: '체결된 계약 ({count}건)',
     signedContractsEmpty: '아직 이 템플릿 계약에 서명한 참여자가 없습니다.',
     signerCol: '참여자',
     handleCol: 'SNS 계정',
     signedAtCol: '서명 일시',
     versionCol: '계약 버전',
-    usageCol: '생성 과금 상태',
+    usageCol: '정산 상태',
+    awaitingGeneration: '서명 완료 · 생성 대기',
+    billingStatuses: {
+      recorded: '정산 예정',
+      invoiced: '청구 완료',
+      settled: '정산 완료',
+      waived: '패스 포함',
+    },
     statuses: {
       draft: '준비 중',
       active: '사용 가능',
@@ -992,7 +1111,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     draftSubmitCta: '초안 링크 제출하기',
     draftResubmitCta: '초안 링크 수정하기',
     disclosureCheckbox: '필수 해시태그·계정 태그 및 광고 표기(#광고 등)를 모두 포함했습니다.',
-    linkGuideTitle: 'SNS 업로드 링크 등록 (브랜더진 연동 방식)',
+    linkGuideTitle: 'SNS 업로드 링크 등록',
     linkGuideBody: '인스타그램 릴스·틱톡·유튜브 쇼츠에 영상을 올린 뒤 게시물 링크를 등록하세요. 이후 게시일 기준 {days}일 동안 야기 팀이 조회수와 반응을 자동 확인합니다.',
     measurementTitle: '야기 팀 성과 측정 현황 (게시 후 {days}일 정산)',
     measurementTimeline: [
@@ -1018,7 +1137,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     completeMeetingCta: '완료 처리',
     cancelMeetingCta: '예약 취소',
     meetUrlPlaceholder: '화상 회의 URL (예: https://meet.google.com/...)',
-    crawlPanelTitle: '캠페인 게시물 공식 수치 일괄 입력 (수동 크롤링 / 스냅샷)',
+    crawlPanelTitle: '캠페인 게시물 공식 수치 일괄 입력 (지표 일괄 스냅샷)',
     crawlPanelHint: '한 줄에 하나씩 입력: postUrl, views, likes, comments, shares, saves (쉼표 또는 탭 구분). 브랜드 대시보드와 상한 내 성과 보너스가 즉시 재계산됩니다.',
     crawlSingleCta: '단건 수치 기록',
     crawlBatchCta: '일괄 스냅샷 반영',
@@ -1026,5 +1145,54 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
     approveDraftCta: '사전 시안 승인',
     templatePassTitle: '브랜드 전용 템플릿 패스 발급·관리',
     createPassCta: '전용 템플릿 패스 발급',
+  },
+  ops: {
+    viewCard: '카드',
+    viewTable: '표',
+    searchPlaceholder: '캠페인명, 브리프, 포맷 검색…',
+    productionSearchPlaceholder: '제작 프로젝트명, 브리프 검색…',
+    modeCol: '진행 방식',
+    stageCol: '진행 단계',
+    metricsCol: '실시간 지표',
+    updatedCol: '최근 업데이트',
+    openAction: '열기',
+    postsCount: '게시 {count}건',
+    viewsCount: '조회 {views}',
+    noPostsYet: '게시 대기',
+    explainers: {
+      campaignsTitle: '캠페인 3가지 운영 구조',
+      campaignsSubtitle: '브랜드가 포맷을 어디까지 고정하고 크리에이터에게 열어줄지 선택합니다.',
+      modes: {
+        locked_format: {
+          badge: '고정 포맷',
+          title: '고정 포맷 확산',
+          desc: '검증된 마스터 포맷 하나에 각 크리에이터의 얼굴과 스타일을 확산합니다.',
+          ratioLabel: '세로 고정 포맷',
+          metricTag: '포맷 통일',
+        },
+        freestyle: {
+          badge: '자유 구성',
+          title: '자유 제작',
+          desc: '필수 제품 컷과 메시지만 고정하고 9:16·4:5·16:9 등 자율 연출로 제작합니다.',
+          ratioLabel: '비율 자유',
+          metricTag: '자율 연출',
+        },
+        contest: {
+          badge: '수상작 선별',
+          title: '공모전',
+          desc: '공개 참여작을 넓게 모집해 성과가 검증된 수상작 중심으로 확산합니다.',
+          ratioLabel: '응모 → 수상작 선정',
+          metricTag: '성과 기반 선별',
+        },
+      },
+      productionTitle: '영상 단건 제작 진행 흐름',
+      productionSubtitle: '브리프 접수부터 스토리보드 합의·컷 검수·마스터 납품까지 한 룸에서 진행됩니다.',
+      productionSteps: {
+        brief: '브리프 확정',
+        storyboard: '스토리보드 합의',
+        draft: '시안 컷 검수',
+        master: '최종 납품',
+      },
+    },
   },
 };

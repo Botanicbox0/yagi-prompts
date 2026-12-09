@@ -3187,6 +3187,10 @@ export const en = {
       changesReason: 'What needs to change',
       changesReasonHint: 'Tell the studio what to change when you request changes.',
       commentOptional: 'Add a note with your approval if you like.',
+      selectFirst: 'Choose approve or request changes above before submitting.',
+      submitIdle: 'Select a decision',
+      submitApproval: 'Approve version',
+      submitChanges: 'Send change request',
     },
     confirm: {
       cancel: 'Cancel',

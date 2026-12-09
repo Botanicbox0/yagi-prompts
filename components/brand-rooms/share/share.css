@@ -9,7 +9,7 @@
 .brh-dialog,
 .brh-open,
 .brh-page {
-  --brh-accent: var(--ys-accent, #0033ff);
+  --brh-accent: var(--ys-accent, var(--ys-ink, #09090b));
   --brh-accent-text: var(--ys-ink, #09090b);
   --brh-accent-soft: var(--ys-panel, #f4f4f5);
   --brh-ink: var(--ys-ink, #09090b);

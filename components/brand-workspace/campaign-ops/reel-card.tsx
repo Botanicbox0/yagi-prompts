@@ -11,6 +11,7 @@ export interface ReelCardProps {
   portrait?: boolean;
   label?: string;
   autoPlay?: boolean;
+  eager?: boolean;
   playLabel?: string;
   pauseLabel?: string;
   className?: string;
@@ -24,6 +25,7 @@ export function ReelCard({
   portrait = true,
   label,
   autoPlay = false,
+  eager = false,
   playLabel = 'Play preview',
   pauseLabel = 'Pause preview',
   className,
@@ -31,6 +33,7 @@ export function ReelCard({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [progress, setProgress] = useState(0);
   const active = Boolean(video) && (pinned || hovered);
 
   useEffect(() => {
@@ -73,7 +76,7 @@ export function ReelCard({
       <img
         src={poster}
         alt={alt}
-        loading="lazy"
+        loading={eager ? 'eager' : 'lazy'}
         decoding="async"
         className={s.reelPoster}
       />
@@ -88,6 +91,12 @@ export function ReelCard({
           preload={active ? 'metadata' : 'none'}
           aria-hidden="true"
           className={`${s.reelVideo} ${active ? s.reelVideoVisible : ''}`}
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget;
+            if (el.duration > 0) {
+              setProgress(Math.min(100, Math.round((el.currentTime / el.duration) * 100)));
+            }
+          }}
         />
       ) : null}
       {video ? (
@@ -112,6 +121,11 @@ export function ReelCard({
         </button>
       ) : null}
       {label ? <span className={s.reelBadge}>{label}</span> : null}
+      {video && active ? (
+        <span className={s.reelProgress} aria-hidden="true">
+          <span className={s.reelProgressFill} style={{ width: `${progress}%` }} />
+        </span>
+      ) : null}
     </div>
   );
 }

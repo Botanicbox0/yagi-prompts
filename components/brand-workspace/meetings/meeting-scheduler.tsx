@@ -180,8 +180,10 @@ export function MeetingScheduler({
           setError(copy.slotTakenError);
           setSelectedStart('');
           await loadSlots();
+        } else if (data?.code === 'date_in_past') {
+          setError(copy.datePastError);
         } else {
-          setError(data?.code ?? 'error');
+          setError(copy.genericError);
         }
         setSubmitting(false);
         return;
@@ -190,6 +192,8 @@ export function MeetingScheduler({
       setSelectedStart('');
       onBooked?.(data.booking);
       await loadSlots();
+    } catch {
+      setError(copy.genericError);
     } finally {
       setSubmitting(false);
     }
@@ -362,9 +366,7 @@ export function MeetingScheduler({
           <div>
             <button
               type="button"
-              className="bs-btn"
-              data-variant="solid"
-              data-size="md"
+              className={s.submitBtn}
               disabled={submitting || !selectedStart || !contactName.trim() || !contactEmail.trim()}
               onClick={() => void submitStandalone()}
               data-meeting-submit

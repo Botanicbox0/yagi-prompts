@@ -9,10 +9,10 @@
  */
 .brs,
 .brs-overlay {
-  --brs-accent: var(--ys-accent, var(--admin-accent, #0033ff));
+  --brs-accent: var(--ys-accent, var(--admin-accent, var(--ys-ink, #09090b)));
   --brs-accent-text: var(--ys-ink, var(--admin-ink, #09090b));
   --brs-accent-soft: var(--ys-panel, #f4f4f5);
-  --brs-accent-line: rgba(9, 9, 11, 0.14);
+  --brs-accent-line: var(--ys-line-strong, rgba(255, 255, 255, 0.16));
   --brs-ink: var(--ys-ink, var(--admin-ink, #09090b));
   --brs-body: var(--ys-ink-secondary, var(--admin-body, #52525b));
   --brs-muted: var(--ys-ink-muted, var(--admin-muted, #71717a));
@@ -195,7 +195,7 @@
   box-shadow: var(--brs-well);
 }
 .brs-seg-btn {
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 14px;
   border: 0;
   border-radius: 999px;

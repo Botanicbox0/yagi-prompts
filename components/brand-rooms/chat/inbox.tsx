@@ -189,9 +189,13 @@ export function RoomInbox({
                   onClick={() => setFilter(mode)}
                   style={{
                     flex: 1,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minHeight: 32,
                     border: 0,
                     borderRadius: 999,
-                    padding: "5px 10px",
+                    padding: "6px 10px",
                     fontSize: 12,
                     fontWeight: active ? 600 : 500,
                     cursor: "pointer",

@@ -3199,6 +3199,10 @@ export const ko: Dictionary = {
       changesReason: '수정할 내용',
       changesReasonHint: '어느 장면(타임코드)을 어떻게 고치면 좋을지 적어주시면 스튜디오가 정확히 반영해 드립니다.',
       commentOptional: '승인과 함께 스튜디오에 전달할 메모가 있다면 편하게 적어주세요.',
+      selectFirst: '위에서 승인 또는 수정 요청을 먼저 선택해 주세요.',
+      submitIdle: '결정을 선택하세요',
+      submitApproval: '승인하기',
+      submitChanges: '수정 요청 보내기',
     },
     confirm: {
       cancel: '취소',

@@ -45,4 +45,15 @@ describe('campaign timeline', () => {
     expect(t.current).toBe('cancelled');
     expect(t.stages.some((s) => s.state === 'current')).toBe(false);
   });
+
+  it('keeps active campaign in production when an interim report exists alongside a pending content cut', () => {
+    const t = campaignTimeline({
+      ...base,
+      reports: [{ id: 'r1' }],
+      posts: [{ id: 'p1' }],
+      contents: [{ id: 'c1', decision: 'pending' }],
+      participation: [campaign({ status: 'selecting', posted: 1 })],
+    });
+    expect(t.current).toBe('production');
+  });
 });

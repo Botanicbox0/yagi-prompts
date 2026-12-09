@@ -93,7 +93,7 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   color: var(--ys-ink-secondary);
 }
 .brr-back:hover {
-  background: rgba(17, 17, 20, 0.05);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--ys-ink);
 }
 .brr-detail {
@@ -591,7 +591,7 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   white-space: nowrap;
 }
 .brr-todo-note {
-  color: var(--ys-accent-text);
+  color: var(--ys-ink-2);
   font-size: 12px;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
@@ -600,7 +600,7 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: var(--ys-accent-text);
+  color: var(--ys-ink);
   font-size: 12.5px;
   font-weight: 650;
   white-space: nowrap;
@@ -653,7 +653,7 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   font-variant-numeric: tabular-nums;
 }
 .brr-requested-link {
-  color: var(--ys-accent-text);
+  color: var(--ys-ink-2);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -684,7 +684,7 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   text-decoration: none;
 }
 .brr-activity a:hover .brr-activity-line {
-  color: var(--ys-accent-text);
+  color: var(--ys-ink);
 }
 .brr-activity-dot {
   width: 7px;
@@ -694,7 +694,7 @@ body:has([data-room-review-mode]):not(:has([data-brand-layout-mode="rail"])) .bw
   transform: translateY(-1px);
 }
 .brr-activity-dot[data-team] {
-  background: var(--ys-accent);
+  background: var(--ys-emerald);
 }
 .brr-activity-text {
   display: grid;

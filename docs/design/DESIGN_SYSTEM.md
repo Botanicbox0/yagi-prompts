@@ -94,3 +94,11 @@ Admin TWINGS (`admin.twings.app`) shares the monochrome neutral foundation with 
    - **Validation & Error Messaging:** Explicitly styled with `.admin-text-danger` (`#A3392F`), never relying on `#FF58AE`.
 3. **Operate Density & Typography Scale:** Geist UI first with Pretendard Hangul fallback (`word-break: keep-all`, `tabular-nums`), fixed 6-step ramp (`title 20px` identical on desktop & mobile, `section 14.5px`, `body 13px`, `meta 12px`, `micro 11px`, `numeral 22px`), `28px` `.admin-btn[data-size="sm"]`, and `38px` compact table rows.
 4. **Cross-Console Productivity Primitives:** Topbar `⌘K` Command Palette (`AdminCommandPalette`, mounted outside `<main>` to keep SSR news snapshots immutable), `CopyIdButton` (8-char monospace code + one-click full UUID copy), `AdminTabs` (segmented tabs), and zero-collapse `QueueCard`.
+---
+
+## 7. Brand Operations Obsidian Extension (`v2.3`)
+
+- **Specular Active Selection (`--ys-selected-bg` / `--ys-selected-ring`):** Selected cards, option tiles, and schedule slots on `brand.twings.app` Campaign Operations screens use `rgba(255, 255, 255, 0.07)` fill with `0 0 0 1px rgba(255, 255, 255, 0.24)` rim instead of jarring white background floods or pink radio halos.
+- **Magnific Pink Exclusivity:** Active statuses, progress dots, unread inbox switches, and notification counters resolve to semantic emerald (`#4ADE80`) or obsidian monochrome (`#EFEFF1` / `#09090B`), preserving `#FF58AE` strictly for primary commission/approval creation CTAs.
+- **Hairline Action Queues:** Multi-item brand queues group rows inside one bordered obsidian surface separated by `1px` `rgba(255, 255, 255, 0.08)` hairlines with unified waiting counts across header, KPI strip, and queue rows.
+- **Pure-CSS Workflow Motion Explainers:** `CampaignModeExplainer`, `ProductionPipelineStrip`, and `TemplateSeatRing` communicate 1-to-N locked formats, multi-ratio freestyle bounds, winner funnels, pipeline playheads, and seat saturation using zero runtime animation overhead and full `prefers-reduced-motion` compliance.

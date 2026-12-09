@@ -1,0 +1,474 @@
+/* Bespoke Obsidian motion explainers — pure CSS variables only, zero color literals or blue leaks. */
+
+.explainerSection,
+.pipelineSection {
+  display: grid;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--ys-r-card);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-rim);
+  min-width: 0;
+}
+
+.explainerHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.explainerTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ys-ink);
+  letter-spacing: -0.02em;
+}
+
+.explainerSubtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ys-ink-2);
+  line-height: 1.45;
+}
+
+.modeGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.modeCard {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  border-radius: var(--ys-r-control);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+  overflow: hidden;
+  min-width: 0;
+  transition: border-color var(--ys-fast) var(--ys-ease);
+}
+
+.modeCard:hover {
+  border-color: var(--ys-line-strong);
+}
+
+.visualStage {
+  position: relative;
+  height: 132px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--ys-hairline);
+  background: var(--ys-canvas);
+  display: grid;
+  place-items: center;
+}
+
+.densityCompact .visualStage {
+  height: 108px;
+}
+
+.stageBackdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.28;
+  filter: grayscale(35%) contrast(1.05);
+}
+
+.stageScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--ys-glass-dark) 0%, var(--ys-canvas) 100%);
+  opacity: 0.72;
+}
+
+.stageLabel {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-glass);
+  color: var(--ys-ink-2);
+  font-family: var(--ys-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* Locked Format: 1 -> 4 synchronized master cut cards */
+.lockedDiagram {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.masterCard {
+  width: 28px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid var(--ys-ink);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+  font-family: var(--ys-mono);
+  font-size: 9.5px;
+  font-weight: 650;
+}
+
+.syncLine {
+  width: 18px;
+  height: 1px;
+  background: var(--ys-line-strong);
+}
+
+.fanOutCluster {
+  display: grid;
+  grid-template-columns: repeat(4, 16px);
+  gap: 4px;
+}
+
+.cutSlice {
+  width: 16px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-glass);
+  animation: ys-slice-pulse 3.2s var(--ys-ease) infinite;
+}
+
+.cutSlice:nth-child(2) {
+  animation-delay: 0.35s;
+}
+
+.cutSlice:nth-child(3) {
+  animation-delay: 0.7s;
+}
+
+.cutSlice:nth-child(4) {
+  animation-delay: 1.05s;
+}
+
+@keyframes ys-slice-pulse {
+  0%,
+  100% {
+    transform: translateY(0);
+    border-color: var(--ys-line-strong);
+  }
+  50% {
+    transform: translateY(-4px);
+    border-color: var(--ys-ink);
+  }
+}
+
+/* Freestyle: adaptive aspect frame */
+.freestyleDiagram {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+
+.morphFrame {
+  position: relative;
+  width: 68px;
+  height: 46px;
+  border-radius: 7px;
+  border: 1px dashed var(--ys-ink-2);
+  background: var(--ys-glass-dark);
+  display: grid;
+  place-items: center;
+  animation: ys-ratio-morph 4.4s var(--ys-ease) infinite;
+}
+
+.frameCorner {
+  position: absolute;
+  inset: 4px;
+  border: 1px solid var(--ys-line-strong);
+  border-radius: 4px;
+}
+
+.ratioTag {
+  font-family: var(--ys-mono);
+  font-size: 9px;
+  color: var(--ys-ink);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+@keyframes ys-ratio-morph {
+  0%,
+  100% {
+    width: 44px;
+    height: 60px;
+  }
+  45% {
+    width: 64px;
+    height: 54px;
+  }
+  75% {
+    width: 88px;
+    height: 48px;
+  }
+}
+
+/* Contest: 5 entry dots converging on winner pick */
+.contestDiagram {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.entryDots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.entryDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-raised);
+  animation: ys-funnel-dot 3.4s var(--ys-ease) infinite;
+}
+
+.entryDot:nth-child(3) {
+  border-color: var(--ys-ink);
+  background: var(--ys-ink);
+}
+
+.funnelStem {
+  width: 1px;
+  height: 12px;
+  background: var(--ys-line-strong);
+}
+
+.winnerPill {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--ys-ink);
+  background: var(--ys-active-bg);
+  color: var(--ys-active-fg);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+@keyframes ys-funnel-dot {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(2px);
+  }
+}
+
+.modeBody {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  align-content: start;
+}
+
+.modeMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.modeBadge {
+  font-family: var(--ys-mono);
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: var(--ys-r-pill);
+  background: var(--ys-raised);
+  border: 1px solid var(--ys-line-strong);
+  color: var(--ys-ink);
+}
+
+.modeMetricTag {
+  font-size: 11.5px;
+  color: var(--ys-muted);
+}
+
+.modeTitle {
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ys-ink);
+}
+
+.modeTitleLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.modeTitleLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.modeDesc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ys-ink-2);
+  line-height: 1.45;
+}
+
+/* Single-Film Production Pipeline Strip */
+.pipelineRail {
+  position: relative;
+  display: grid;
+  gap: 10px;
+}
+
+.playheadTrack {
+  position: relative;
+  height: 1px;
+  background: var(--ys-line);
+  overflow: hidden;
+}
+
+.playheadSweep {
+  position: absolute;
+  top: 0;
+  left: -30%;
+  width: 30%;
+  height: 1px;
+  background: var(--ys-ink);
+  animation: ys-playhead-sweep 4.6s linear infinite;
+}
+
+@keyframes ys-playhead-sweep {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(430%);
+  }
+}
+
+.pipelineSteps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pipelineNode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--ys-r-sm);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+  min-width: 0;
+}
+
+.pipelineNum {
+  font-family: var(--ys-mono);
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--ys-muted);
+}
+
+.pipelineLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ys-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Template Seat Progress Ring */
+.seatRingWrap {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.seatRingSvg {
+  width: 52px;
+  height: 52px;
+}
+
+.seatRingTrack {
+  fill: none;
+  stroke: var(--ys-line-strong);
+  stroke-width: 3.5;
+}
+
+.seatRingFill {
+  fill: none;
+  stroke: var(--ys-ink);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--ys-dur) var(--ys-ease);
+}
+
+.seatRingValue {
+  position: absolute;
+  font-family: var(--ys-mono);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ys-ink);
+}
+
+@media (max-width: 900px) {
+  .modeGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pipelineSteps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .pipelineSteps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cutSlice,
+  .morphFrame,
+  .entryDot,
+  .playheadSweep {
+    animation: none;
+  }
+
+  .seatRingFill,
+  .modeCard {
+    transition: none;
+  }
+}

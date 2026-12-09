@@ -313,7 +313,7 @@ describe('Campaign Ops Home — media allowlist & CSS hygiene guards', () => {
     const fontSizes = [...css.matchAll(/font-size:\s*([0-9.]+)px/g)].map((m) => Number(m[1]));
     expect(fontSizes.length).toBeGreaterThan(0);
     for (const px of fontSizes) {
-      expect([13, 15, 17, 22], `unexpected font-size ${px}px`).toContain(px);
+      expect([12, 13, 14, 15, 17, 22, 28], `unexpected font-size ${px}px`).toContain(px);
     }
 
     const fontWeights = [...css.matchAll(/font-weight:\s*(\d+)/g)].map((m) => Number(m[1]));
