@@ -7,7 +7,9 @@ import { interpolate } from "@/lib/i18n/format";
 import { AdminShell, BUTTON, BUTTON_PRIMARY, ConfirmCheck, Field, INPUT, OpForm, OutcomeBanner } from "@/components/admin/chrome";
 import { AdminPageHeader, FactList, StatusPill, Timeline } from "@/components/admin/patterns";
 import { RenderDetailGallery } from "@/components/admin/render-detail-gallery";
+import { RenderPromptPanel } from "@/components/admin/render-prompt-panel";
 import { getTossGateway } from "@/lib/billing/toss-gateway";
+import { formatDirectorSpecSummaryLines } from "@/lib/template-director/summary-lines";
 import {
   canResendRenderNotice,
   canRetryRender,
@@ -77,6 +79,9 @@ export default async function RenderDetailPage({
   const feedbackReasons = dict.renders.feedback.reasons as Record<string, string>;
   const mp = r.mediaPanel;
   const hasTemplatePreview = Boolean(media?.templateVideoUrl || media?.templatePosterUrl);
+  const liveSlotCount = media ? media.slots.filter((item) => item.available).length : 0;
+  const totalInputCount = (media?.hasInput ? 1 : 0) + liveSlotCount + (media?.references.length ?? 0);
+  const directorLines = formatDirectorSpecSummaryLines(media?.promptInspection.directorSpec, dict);
   const mono = (value: string) => <code className="admin-id">{value}</code>;
 
   return (
@@ -118,7 +123,15 @@ export default async function RenderDetailPage({
           <div className="admin-render-media-card" data-admin-render-input>
             <div className="admin-render-media-head">
               <h3>{mp.inputTitle}</h3>
-              {media?.inputMime ? <span className="admin-cell-sub">{media.inputMime}</span> : null}
+              <span className="admin-cell-sub">
+                {[
+                  media?.hasInput ? mp.primaryRoleLabel : null,
+                  media?.inputMime ?? null,
+                  totalInputCount > 0 ? interpolate(mp.allInputsHeading, { count: String(totalInputCount) }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </div>
             {media?.hasInput ? (
               <>
@@ -199,23 +212,103 @@ export default async function RenderDetailPage({
                               alt={mp.slotLabels[slotItem.slot]}
                             />
                           </a>
-                          <a
-                            href={adminRenderMediaHref(job.id, { kind: "slot", slot: slotItem.slot })}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="admin-btn"
-                          >
-                            {mp.openOriginal}
-                          </a>
+                          <div className="admin-action-row">
+                            <a
+                              href={adminRenderMediaHref(job.id, { kind: "slot", slot: slotItem.slot })}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="admin-btn"
+                            >
+                              {mp.openOriginal}
+                            </a>
+                            <a
+                              href={adminRenderMediaHref(job.id, { kind: "slot", slot: slotItem.slot, download: true })}
+                              className="admin-btn"
+                            >
+                              {mp.downloadFile}
+                            </a>
+                          </div>
                         </>
                       ) : (
-                        <span className="admin-cell-sub">{mp.slotDeleted}</span>
+                        <span className="admin-cell-sub">
+                          {slotItem.deletedAt
+                            ? interpolate(mp.slotDeletedAt, { date: formatAdminTime(slotItem.deletedAt, locale) })
+                            : mp.slotDeleted}
+                        </span>
                       )}
                     </div>
                   ))}
                 </div>
               </div>
             ) : null}
+
+            <div className="admin-render-slot-grid" data-admin-render-references>
+              <h4>{mp.referencesHeading}</h4>
+              {media && media.references.length > 0 ? (
+                <div className="admin-render-slot-items">
+                  {media.references.map((refItem) => (
+                    <div
+                      key={refItem.key}
+                      className="admin-render-slot-item"
+                      data-render-reference={refItem.source}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                        <span className="font-mono font-semibold text-[var(--admin-ink)]">
+                          {refItem.handle}
+                        </span>
+                        <span className="text-[var(--admin-muted)]">
+                          {mp.referenceSources[refItem.source]}
+                        </span>
+                      </div>
+                      <span className="admin-render-slot-label" title={refItem.label}>
+                        {refItem.label}
+                      </span>
+                      {refItem.kind === "image" ? (
+                        <a
+                          href={refItem.viewUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="admin-render-slot-thumb"
+                        >
+                          <img src={refItem.viewUrl} alt={refItem.label} />
+                        </a>
+                      ) : refItem.kind === "video" ? (
+                        <video
+                          controls
+                          muted
+                          playsInline
+                          preload="metadata"
+                          src={refItem.viewUrl}
+                          className="h-28 w-full rounded-[6px] bg-black object-contain"
+                        />
+                      ) : (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={refItem.viewUrl}
+                          className="w-full"
+                        />
+                      )}
+                      <div className="admin-action-row">
+                        <a
+                          href={refItem.viewUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="admin-btn"
+                        >
+                          {mp.openOriginal}
+                        </a>
+                        <a href={refItem.downloadUrl} className="admin-btn">
+                          {mp.downloadFile}
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="admin-cell-sub">{mp.referenceEmpty}</p>
+              )}
+            </div>
           </div>
 
           {hasTemplatePreview ? (
@@ -344,6 +437,20 @@ export default async function RenderDetailPage({
           </div>
         </div>
       </section>
+
+      {media ? (
+        <RenderPromptPanel
+          source={media.promptInspection.source}
+          mode={media.promptInspection.mode}
+          templateVersion={media.promptInspection.templateVersion}
+          promptText={media.promptInspection.promptText}
+          steps={media.promptInspection.steps}
+          customTextInputs={media.promptInspection.customTextInputs}
+          directorLines={directorLines}
+          selectedFrames={media.promptInspection.selectedFrames}
+          labels={r.promptPanel}
+        />
+      ) : null}
 
       {canRetry ? (
         <section className="admin-section" data-admin-render-retry aria-labelledby="render-retry-heading">

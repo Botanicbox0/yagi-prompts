@@ -31,6 +31,7 @@ import {
   validateCustomTextInputField,
   type TemplateTextInputSpec,
 } from '@/lib/prompts/text-inputs';
+import { notifyTemplatesQcSlack } from '@/lib/prompts/qc-slack';
 import {
   QC_VERDICTS,
   buildGenerationSnapshot,
@@ -1693,6 +1694,21 @@ const qcReview: AdminOperation<z.infer<typeof QcReviewSchema>> = {
     if (!outcome.ok) {
       return fail(outcome.code, outcome.code === 'not_available_yet' ? 'apply 0234 first' : NOT_FOUND_DETAIL);
     }
+    await notifyTemplatesQcSlack({
+      renderId: input.renderId,
+      promptId: outcome.promptId,
+      templateSlug: outcome.templateSlug,
+      templateTitle: outcome.templateTitle,
+      templateTitleKo: outcome.templateTitleKo,
+      source: outcome.source,
+      medium: outcome.medium,
+      versionNumber: outcome.versionNumber,
+      resolution: outcome.resolution,
+      verdict: input.verdict,
+      note: input.note,
+      authorType: 'human',
+      authorLabel: outcome.reviewerName ?? outcome.reviewerEmail,
+    }).catch(() => {});
     return ok('saved', { detail: `${outcome.templateSlug} v${outcome.versionNumber} · ${input.verdict}` });
   },
 };

@@ -520,4 +520,83 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     const boardSectionHtml = html.slice(html.indexOf('data-prompt-qc-board'));
     expect(boardSectionHtml).not.toContain('#FF58AE');
   });
+
+  it('separates internal vs maker templates, collapses older runs, and shows author-attributed QC comment history', async () => {
+    const sql = runner(harness.db);
+    await sql.query(`update profiles set display_name = 'Byeongsam Yun' where id = $1`, [ADMIN_VIEWER.userId]);
+    await upsertTemplateQcReview(sql, {
+      renderId: render480Id,
+      verdict: 'fail',
+      note: 'Second comment preserving first reviewer timeline.',
+      reviewerId: ADMIN_VIEWER.userId,
+    });
+    const olderRunId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, created_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-inspect-demo', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'succeeded', 'r0/in.jpg', 'image/jpeg', 'r0/out.mp4', 'video/mp4', 1024, 'tok-old-1',
+               now() + interval '7 days', now() - interval '2 hours', now() - interval '2 hours', now() - interval '2 hours', true, 1)`,
+      [olderRunId, ADMIN_VIEWER.userId, promptId],
+    );
+
+    const makerPromptId = randomUUID();
+    await insertPrompt(sql, {
+      id: makerPromptId,
+      slug: 'qc-maker-origin-demo',
+      source: 'community',
+      authorId: ADMIN_VIEWER.userId,
+      authorHandle: 'studio_maker',
+      status: 'pending',
+      publishedAt: null,
+      models: ['seedance-2.5'],
+      title: 'Maker Origin Demo',
+      titleKo: '외부 테스트 데모',
+      promptText: `Maker prompt.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'public',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 690,
+      priceKrw: 9900,
+    });
+    const makerRunId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-maker-origin-demo', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'succeeded', 'rm/in.jpg', 'image/jpeg', 'rm/out.mp4', 'video/mp4', 1024, 'tok-m-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), true, 1)`,
+      [makerRunId, ADMIN_VIEWER.userId, makerPromptId],
+    );
+
+    const allHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({}) }))).prelude,
+    ).text();
+    expect(allHtml).toContain('data-qc-origin-tabs');
+    expect(allHtml).toContain('data-filter="origin-internal"');
+    expect(allHtml).toContain('data-filter="origin-maker"');
+    expect(allHtml).toContain('data-qc-older-runs="qc-inspect-demo"');
+    expect(allHtml).toContain(`data-qc-review-history="${render480Id}"`);
+    expect(allHtml).toContain('Byeongsam Yun');
+    expect(allHtml).toContain('Second comment preserving first reviewer timeline.');
+    expect(allHtml).toContain('AI 크리에이티브 · @studio_maker');
+    expect(allHtml.slice(allHtml.indexOf('data-prompt-qc-board'))).not.toContain('#FF58AE');
+
+    const makerOnlyHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({ origin: 'maker' }) }))).prelude,
+    ).text();
+    expect(makerOnlyHtml).toContain('data-qc-template="qc-maker-origin-demo"');
+    expect(makerOnlyHtml).not.toContain('data-qc-template="qc-inspect-demo"');
+  });
 });

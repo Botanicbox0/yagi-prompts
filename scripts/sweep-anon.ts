@@ -2177,16 +2177,23 @@ async function sweepRenders(): Promise<void> {
     expectPresent(`admin company-makers ${method} response is private`, companyMakersRes.cacheControl ?? '', 'no-store');
   }
 
-  for (const kind of ['input', 'result'] as const) {
-    const adminRenderMedia = await request(`/api/admin/renders/${ID}/media?kind=${kind}`);
-    expectEqual(`admin render ${kind} media conceals existence from anonymous`, adminRenderMedia.status, 404);
-    expectPresent(`admin render ${kind} media response is private`, adminRenderMedia.cacheControl ?? '', 'no-store');
+  for (const [label, query] of [
+    ['input', 'kind=input'],
+    ['result', 'kind=result'],
+    ['reference', 'kind=reference&pos=1'],
+    ['recipe_asset', 'kind=recipe_asset&ref=ast_00000000000000000000000000000000'],
+    ['campaign_ref', 'kind=campaign_ref&pos=1'],
+    ['sub_ref', 'kind=sub_ref&pos=1'],
+  ] as const) {
+    const adminRenderMedia = await request(`/api/admin/renders/${ID}/media?${query}`);
+    expectEqual(`admin render ${label} media conceals existence from anonymous`, adminRenderMedia.status, 404);
+    expectPresent(`admin render ${label} media response is private`, adminRenderMedia.cacheControl ?? '', 'no-store');
     if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
-      const adminHostMedia = await request(`/api/admin/renders/${ID}/media?kind=${kind}`, {
+      const adminHostMedia = await request(`/api/admin/renders/${ID}/media?${query}`, {
         headers: { host: 'admin.twings.app' },
       });
-      expectEqual(`admin.twings.app render ${kind} media conceals existence from anonymous`, adminHostMedia.status, 404);
-      expectPresent(`admin.twings.app render ${kind} media response is private`, adminHostMedia.cacheControl ?? '', 'no-store');
+      expectEqual(`admin.twings.app render ${label} media conceals existence from anonymous`, adminHostMedia.status, 404);
+      expectPresent(`admin.twings.app render ${label} media response is private`, adminHostMedia.cacheControl ?? '', 'no-store');
     }
   }
 

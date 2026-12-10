@@ -11,7 +11,7 @@ vi.mock('@/lib/db/connect', () => ({ getSqlRunner: async () => db.sql }));
 vi.mock('@/lib/i18n/server', () => ({ getLocaleFromHeaders: async () => 'ko' }));
 vi.mock('@/lib/routing/request-surface', () => ({ requestSurface: async () => ({ admin: true }), publicHref: (path: string) => `https://twings.app${path}` }));
 
-import { insertRenderJob } from '@/lib/renders/repo';
+import { insertRenderJob, saveRenderCompiledPrompt } from '@/lib/renders/repo';
 import { upsertRenderFeedback } from '@/lib/renders/feedback';
 import { FIXTURE_USERS } from '@/scripts/fixtures';
 import { promptHarness, type PromptHarness } from '@/tests/helpers/prompts';
@@ -97,6 +97,8 @@ describe('render board and payment check screens', () => {
     expect(markup).toContain('data-admin-render-media');
     expect(markup).toContain('data-columns="3"');
     expect(markup).toContain('data-admin-render-input');
+    expect(markup).toContain('data-admin-render-references');
+    expect(markup).toContain('data-admin-render-prompt');
     expect(markup).toContain('data-admin-render-template');
     expect(markup).toContain('data-admin-render-output');
     expect(markup).toContain(`/api/admin/renders/${paid}/media?kind=input`);
@@ -113,6 +115,52 @@ describe('render board and payment check screens', () => {
     expect(markup).toContain(ko.renders.timeline.finished);
     // No action posts from this page: retry and re-send wait for docs/ADMIN.md §8.
     expect(markup).not.toMatch(/name="_op" value="render\./);
+  });
+
+  it('shows exact dispatched prompt snapshot, custom text inputs, and all attached references on render detail', async () => {
+    const detailedId = randomUUID();
+    const templateId = (await h.sql.query<{ id: string }>('select id from prompt_items where slug = $1', [TEMPLATE])).rows[0]!.id;
+    await insertRenderJob(h.sql, {
+      id: detailedId,
+      userId: FIXTURE_USERS.free.id,
+      templateId,
+      templateSlug: TEMPLATE,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspect: '9:16',
+      resolution: '720p',
+      locale: 'ko',
+      inputKey: 'private/d-in.jpg',
+      inputMime: 'image/jpeg',
+      customTextInputs: { custom_name: 'YUNA' },
+      directorSpec: { userMessage: '실크 드레스 톤 유지', own: ['makeup'], audioMode: 'ambient' },
+    });
+    await h.sql.query(
+      `insert into render_job_references (render_id, position, asset_id, kind, role, label, storage_key, mime, mode)
+       values ($1, 1, null, 'image', 'product', 'YAGI Pink Gloss', 'private/fixed-gloss.jpg', 'image/jpeg', 'reference')`,
+      [detailedId],
+    );
+    await saveRenderCompiledPrompt(h.sql, detailedId, {
+      v: 1,
+      mode: 'single',
+      provider: 'sunra',
+      engine: 'seedance-2.5',
+      capturedAt: '2026-12-10T12:15:00.000Z',
+      prompt: '@Image1 holds @Image2 beside neon glass sign "YUNA". Full exact prompt snapshot.',
+    });
+
+    const markup = await html(RenderDetailPage({ params: Promise.resolve({ id: detailedId }) }));
+    expect(markup).toContain('data-admin-render-prompt="compiled_snapshot"');
+    expect(markup).toContain('@Image1 holds @Image2 beside neon glass sign &quot;YUNA&quot;. Full exact prompt snapshot.');
+    expect(markup).toContain('data-admin-render-custom-text-inputs');
+    expect(markup).toContain('YUNA');
+    expect(markup).toContain('data-admin-render-director-spec');
+    expect(markup).toContain('실크 드레스 톤 유지');
+    expect(markup).toContain('data-admin-render-references');
+    expect(markup).toContain('YAGI Pink Gloss');
+    expect(markup).toContain(`/api/admin/renders/${detailedId}/media?kind=reference&amp;pos=1`);
+    expect(markup).not.toContain('private/fixed-gloss.jpg');
+    expect(markup).not.toContain('private/d-in.jpg');
   });
 
   it('answers 404 for a render that does not exist', async () => {

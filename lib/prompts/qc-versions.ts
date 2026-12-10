@@ -47,6 +47,7 @@ import {
 import {
   QC_BOARD_LIVE_FILTERS,
   QC_BOARD_MEDIUM_FILTERS,
+  QC_BOARD_ORIGIN_FILTERS,
   QC_BOARD_RESOLUTION_FILTERS,
   QC_BOARD_SORT_OPTIONS,
   QC_BOARD_VERDICT_FILTERS,
@@ -57,19 +58,23 @@ import {
   type QcBoardFilter,
   type QcBoardLiveFilter,
   type QcBoardMediumFilter,
+  type QcBoardOriginFilter,
   type QcBoardResolutionFilter,
   type QcBoardSortOption,
   type QcBoardVerdictFilter,
+  type QcReviewAuthorType,
+  type QcReviewNoteEntry,
   type QcRunOutputFrame,
   type QcTestableTemplate,
   type QcVerdict,
   type QcVersionState,
 } from './qc-types';
-import { toTemplateCast, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
+import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
 
 export {
   QC_BOARD_LIVE_FILTERS,
   QC_BOARD_MEDIUM_FILTERS,
+  QC_BOARD_ORIGIN_FILTERS,
   QC_BOARD_RESOLUTION_FILTERS,
   QC_BOARD_SORT_OPTIONS,
   QC_BOARD_VERDICT_FILTERS,
@@ -82,9 +87,12 @@ export type {
   QcBoardFilter,
   QcBoardLiveFilter,
   QcBoardMediumFilter,
+  QcBoardOriginFilter,
   QcBoardResolutionFilter,
   QcBoardSortOption,
   QcBoardVerdictFilter,
+  QcReviewAuthorType,
+  QcReviewNoteEntry,
   QcRunOutputFrame,
   QcTestableTemplate,
   QcVerdict,
@@ -158,6 +166,7 @@ export interface TemplateQcRun {
   errorCode: string | null;
   errorMessage: string | null;
   testerId: string;
+  testerName: string | null;
   testerEmail: string | null;
   hasInput: boolean;
   hasResult: boolean;
@@ -172,8 +181,10 @@ export interface TemplateQcRun {
   verdict: QcVerdict | null;
   note: string;
   reviewerId: string | null;
+  reviewerName: string | null;
   reviewerEmail: string | null;
   reviewedAt: string | null;
+  reviewNotes: QcReviewNoteEntry[];
 }
 
 export interface TemplateQcGroup {
@@ -181,6 +192,8 @@ export interface TemplateQcGroup {
   slug: string;
   title: string;
   titleKo: string | null;
+  source: PromptSource;
+  authorHandle: string | null;
   medium: TemplateMedium;
   engine: string | null;
   status: PromptStatus;
@@ -196,6 +209,11 @@ export interface TemplateQcGroup {
 
 export interface TemplateQcBoard {
   groups: TemplateQcGroup[];
+  originCounts: {
+    all: number;
+    internal: number;
+    maker: number;
+  };
   mediumCounts: {
     all: number;
     video: number;
@@ -515,11 +533,41 @@ export async function recordPromptVersionOnEdit(
   });
 }
 
+async function hasReviewNotesTable(sql: SqlRunner): Promise<boolean> {
+  try {
+    const { rows } = await sql.query<{ ok: boolean }>(
+      `select to_regclass('public.template_qc_review_notes') is not null as ok`,
+    );
+    return rows[0]?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function upsertTemplateQcReview(
   sql: SqlRunner,
-  args: { renderId: string; verdict: QcVerdict; note: string; reviewerId: string | null },
+  args: {
+    renderId: string;
+    verdict: QcVerdict;
+    note: string;
+    reviewerId: string | null;
+    authorType?: QcReviewAuthorType;
+    authorLabel?: string | null;
+  },
 ): Promise<
-  | { ok: true; promptId: string; versionNumber: number; templateSlug: string }
+  | {
+      ok: true;
+      promptId: string;
+      versionNumber: number;
+      templateSlug: string;
+      templateTitle: string | null;
+      templateTitleKo: string | null;
+      source: PromptSource;
+      medium: TemplateMedium;
+      resolution: string | null;
+      reviewerName: string | null;
+      reviewerEmail: string | null;
+    }
   | { ok: false; code: 'not_available_yet' | 'notFound' }
 > {
   if (!UUID_RE.test(args.renderId)) return { ok: false, code: 'notFound' };
@@ -530,16 +578,44 @@ export async function upsertTemplateQcReview(
     id: string;
     template_id: string;
     template_slug: string;
+    template_title: string | null;
+    template_title_ko: string | null;
+    source: PromptSource | null;
+    medium: TemplateMedium;
+    resolution: string | null;
     template_version: number;
     is_internal_test: boolean;
   }>(
-    `select id, template_id, template_slug, coalesce(template_version, 1) as template_version, is_internal_test
-       from render_jobs
-      where id = $1`,
+    `select j.id, j.template_id, coalesce(pi.slug, j.template_slug) as template_slug,
+            pi.title as template_title, pi.title_ko as template_title_ko,
+            coalesce(pi.source, 'yagi') as source, j.medium, j.resolution,
+            coalesce(j.template_version, 1) as template_version, j.is_internal_test
+       from render_jobs j
+       left join prompt_items pi on pi.id = j.template_id
+      where j.id = $1`,
     [args.renderId],
   );
   const job = rows[0];
   if (!job || !job.is_internal_test) return { ok: false, code: 'notFound' };
+
+  let reviewerName: string | null = null;
+  let reviewerEmail: string | null = null;
+  if (args.reviewerId && UUID_RE.test(args.reviewerId)) {
+    const { rows: profileRows } = await sql.query<{
+      display_name: string | null;
+      email: string | null;
+    }>(
+      `select nullif(btrim(display_name), '') as display_name, email from profiles where id = $1`,
+      [args.reviewerId],
+    );
+    reviewerName = profileRows[0]?.display_name ?? null;
+    reviewerEmail = profileRows[0]?.email ?? null;
+  }
+
+  const trimmedNote = args.note.trim().slice(0, 1000);
+  const authorType: QcReviewAuthorType = args.authorType === 'ai' ? 'ai' : 'human';
+  const storedAuthorLabel =
+    args.authorLabel?.trim().slice(0, 120) || reviewerName || reviewerEmail || null;
 
   await sql.query(
     `insert into template_qc_reviews (
@@ -550,15 +626,42 @@ export async function upsertTemplateQcReview(
        verdict = excluded.verdict,
        note = excluded.note,
        reviewer_id = excluded.reviewer_id,
+       reviewed_at = now(),
        updated_at = now()`,
-    [args.renderId, job.template_id, job.template_version, args.verdict, args.note.trim().slice(0, 1000), args.reviewerId],
+    [args.renderId, job.template_id, job.template_version, args.verdict, trimmedNote, args.reviewerId],
   );
+
+  if (await hasReviewNotesTable(sql)) {
+    await sql.query(
+      `insert into template_qc_review_notes (
+         render_id, prompt_id, version_number, verdict, note, author_type, author_id, author_label
+       )
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        args.renderId,
+        job.template_id,
+        job.template_version,
+        args.verdict,
+        trimmedNote,
+        authorType,
+        args.reviewerId,
+        storedAuthorLabel,
+      ],
+    );
+  }
 
   return {
     ok: true,
     promptId: job.template_id,
     versionNumber: Number(job.template_version),
     templateSlug: job.template_slug,
+    templateTitle: job.template_title,
+    templateTitleKo: job.template_title_ko,
+    source: job.source === 'community' ? 'community' : 'yagi',
+    medium: job.medium,
+    resolution: job.resolution,
+    reviewerName,
+    reviewerEmail,
   };
 }
 
@@ -625,6 +728,8 @@ interface QcQueryRow {
   template_slug: string;
   prompt_title: string | null;
   prompt_title_ko: string | null;
+  prompt_source: PromptSource | null;
+  prompt_author_handle: string | null;
   prompt_medium: TemplateMedium | null;
   prompt_engine: string | null;
   prompt_status: PromptStatus | null;
@@ -640,6 +745,7 @@ interface QcQueryRow {
   error_code: string | null;
   error_message: string | null;
   user_id: string;
+  tester_name: string | null;
   tester_email: string | null;
   has_input: boolean;
   has_result: boolean;
@@ -652,6 +758,7 @@ interface QcQueryRow {
   verdict: QcVerdict | null;
   note: string | null;
   reviewer_id: string | null;
+  reviewer_name: string | null;
   reviewer_email: string | null;
   reviewed_at: Date | string | null;
 }
@@ -732,11 +839,79 @@ async function loadQcOutputsMap(
   return map;
 }
 
+async function loadQcReviewNotesMap(
+  sql: SqlRunner,
+  renderIds: readonly string[],
+): Promise<Map<string, QcReviewNoteEntry[]>> {
+  const map = new Map<string, QcReviewNoteEntry[]>();
+  const validIds = renderIds.filter((id) => UUID_RE.test(id));
+  if (validIds.length === 0) return map;
+  if (!(await hasReviewNotesTable(sql))) return map;
+
+  const { rows } = await sql.query<{
+    id: string;
+    render_id: string;
+    verdict: QcVerdict;
+    note: string;
+    author_type: QcReviewAuthorType;
+    author_id: string | null;
+    author_label: string | null;
+    created_at: Date | string;
+  }>(
+    `select n.id,
+            n.render_id,
+            n.verdict,
+            n.note,
+            n.author_type,
+            n.author_id,
+            coalesce(nullif(btrim(p.display_name), ''), nullif(btrim(n.author_label), ''), p.email) as author_label,
+            n.created_at
+       from template_qc_review_notes n
+       left join profiles p on p.id = n.author_id
+      where n.render_id = any($1::uuid[])
+      order by n.render_id, n.created_at desc`,
+    [validIds],
+  );
+  for (const row of rows) {
+    const list = map.get(row.render_id) ?? [];
+    list.push({
+      id: row.id,
+      verdict: row.verdict,
+      note: row.note,
+      authorType: row.author_type === 'ai' ? 'ai' : 'human',
+      authorId: row.author_id ?? null,
+      authorLabel: row.author_label ?? null,
+      createdAt: iso(row.created_at) ?? '',
+    });
+    map.set(row.render_id, list);
+  }
+  return map;
+}
+
 function mapQcRunRow(
   row: QcQueryRow,
   slotsMap: ReadonlyMap<string, AdminRenderSlotSummary[]>,
   outputsMap: ReadonlyMap<string, QcRunOutputFrame[]>,
+  notesMap: ReadonlyMap<string, QcReviewNoteEntry[]> = new Map(),
 ): TemplateQcRun {
+  const existingNotes = notesMap.get(row.render_id);
+  const reviewedAtIso = iso(row.reviewed_at);
+  const fallbackNotes: QcReviewNoteEntry[] =
+    existingNotes && existingNotes.length > 0
+      ? existingNotes
+      : row.verdict && reviewedAtIso
+        ? [
+            {
+              id: row.render_id,
+              verdict: row.verdict,
+              note: row.note ?? '',
+              authorType: 'human',
+              authorId: row.reviewer_id ?? null,
+              authorLabel: row.reviewer_name ?? row.reviewer_email ?? null,
+              createdAt: reviewedAtIso,
+            },
+          ]
+        : [];
   return {
     renderId: row.render_id,
     promptId: row.prompt_id,
@@ -751,6 +926,7 @@ function mapQcRunRow(
     errorCode: row.error_code,
     errorMessage: row.error_message,
     testerId: row.user_id,
+    testerName: row.tester_name ?? null,
     testerEmail: row.tester_email,
     hasInput: Boolean(row.has_input),
     hasResult: Boolean(row.has_result),
@@ -765,8 +941,10 @@ function mapQcRunRow(
     verdict: row.verdict ?? null,
     note: row.note ?? '',
     reviewerId: row.reviewer_id ?? null,
+    reviewerName: row.reviewer_name ?? null,
     reviewerEmail: row.reviewer_email ?? null,
-    reviewedAt: iso(row.reviewed_at),
+    reviewedAt: reviewedAtIso,
+    reviewNotes: fallbackNotes,
   };
 }
 
@@ -778,12 +956,14 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
     fullSchema
       ? `select j.id as render_id, j.template_id as prompt_id, j.template_slug,
                 null::text as prompt_title, null::text as prompt_title_ko,
+                null::text as prompt_source, null::text as prompt_author_handle,
                 null::text as prompt_medium, null::text as prompt_engine,
                 null::text as prompt_status, null::jsonb as prompt_media,
                 null::int as prompt_current_version,
                 coalesce(j.template_version, 1) as template_version,
                 j.medium, j.engine, j.aspect, j.resolution, j.status,
                 j.cost_usd, j.error_code, j.error_message, j.user_id,
+                nullif(btrim(tester.display_name), '') as tester_name,
                 tester.email as tester_email,
                 (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
                 (j.result_key is not null) as has_result,
@@ -792,7 +972,9 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
                 to_jsonb(j.*)->'director_spec' as director_spec,
                 to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
-                qc.verdict, qc.note, qc.reviewer_id, reviewer.email as reviewer_email, qc.reviewed_at
+                qc.verdict, qc.note, qc.reviewer_id,
+                nullif(btrim(reviewer.display_name), '') as reviewer_name,
+                reviewer.email as reviewer_email, qc.reviewed_at
            from render_jobs j
            left join profiles tester on tester.id = j.user_id
            left join template_qc_reviews qc on qc.render_id = j.id
@@ -803,12 +985,14 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
           limit 100`
       : `select j.id as render_id, j.template_id as prompt_id, j.template_slug,
                 null::text as prompt_title, null::text as prompt_title_ko,
+                null::text as prompt_source, null::text as prompt_author_handle,
                 null::text as prompt_medium, null::text as prompt_engine,
                 null::text as prompt_status, null::jsonb as prompt_media,
                 null::int as prompt_current_version,
                 1 as template_version,
                 j.medium, j.engine, j.aspect, j.resolution, j.status,
                 j.cost_usd, j.error_code, j.error_message, j.user_id,
+                nullif(btrim(tester.display_name), '') as tester_name,
                 tester.email as tester_email,
                 (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
                 (j.result_key is not null) as has_result,
@@ -818,7 +1002,7 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
                 to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
                 null::text as verdict, null::text as note, null::uuid as reviewer_id,
-                null::text as reviewer_email, null::timestamptz as reviewed_at
+                null::text as reviewer_name, null::text as reviewer_email, null::timestamptz as reviewed_at
            from render_jobs j
            left join profiles tester on tester.id = j.user_id
           where j.template_id = $1
@@ -828,11 +1012,12 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
     [promptId],
   );
   const renderIds = rows.map((r) => r.render_id);
-  const [slotsMap, outputsMap] = await Promise.all([
+  const [slotsMap, outputsMap, notesMap] = await Promise.all([
     loadQcSlotsMap(sql, renderIds),
     loadQcOutputsMap(sql, renderIds),
+    loadQcReviewNotesMap(sql, renderIds),
   ]);
-  return rows.map((row) => mapQcRunRow(row, slotsMap, outputsMap));
+  return rows.map((row) => mapQcRunRow(row, slotsMap, outputsMap, notesMap));
 }
 
 function matchesResolutionFilter(
@@ -847,6 +1032,7 @@ function matchesResolutionFilter(
 export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter): Promise<TemplateQcBoard> {
   const empty: TemplateQcBoard = {
     groups: [],
+    originCounts: { all: 0, internal: 0, maker: 0 },
     mediumCounts: { all: 0, video: 0, image: 0 },
     mediumTemplateCounts: { all: 0, video: 0, image: 0 },
     liveCounts: { all: 0, live: 0, unlisted: 0 },
@@ -864,6 +1050,8 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
       ? `select j.id as render_id, j.template_id as prompt_id,
                 coalesce(pi.slug, j.template_slug) as template_slug,
                 pi.title as prompt_title, pi.title_ko as prompt_title_ko,
+                coalesce(pi.source, 'yagi') as prompt_source,
+                pi.author_handle as prompt_author_handle,
                 pi.medium as prompt_medium, pi.engine as prompt_engine,
                 pi.status as prompt_status,
                 pi.media as prompt_media,
@@ -871,6 +1059,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 coalesce(j.template_version, 1) as template_version,
                 j.medium, j.engine, j.aspect, j.resolution, j.status,
                 j.cost_usd, j.error_code, j.error_message, j.user_id,
+                nullif(btrim(tester.display_name), '') as tester_name,
                 tester.email as tester_email,
                 (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
                 (j.result_key is not null) as has_result,
@@ -879,7 +1068,9 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 to_jsonb(j.*)->'director_spec' as director_spec,
                 to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
-                qc.verdict, qc.note, qc.reviewer_id, reviewer.email as reviewer_email, qc.reviewed_at
+                qc.verdict, qc.note, qc.reviewer_id,
+                nullif(btrim(reviewer.display_name), '') as reviewer_name,
+                reviewer.email as reviewer_email, qc.reviewed_at
            from render_jobs j
            left join prompt_items pi on pi.id = j.template_id
            left join profiles tester on tester.id = j.user_id
@@ -892,6 +1083,8 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
       : `select j.id as render_id, j.template_id as prompt_id,
                 coalesce(pi.slug, j.template_slug) as template_slug,
                 pi.title as prompt_title, pi.title_ko as prompt_title_ko,
+                coalesce(pi.source, 'yagi') as prompt_source,
+                pi.author_handle as prompt_author_handle,
                 pi.medium as prompt_medium, pi.engine as prompt_engine,
                 pi.status as prompt_status,
                 pi.media as prompt_media,
@@ -899,6 +1092,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 1 as template_version,
                 j.medium, j.engine, j.aspect, j.resolution, j.status,
                 j.cost_usd, j.error_code, j.error_message, j.user_id,
+                nullif(btrim(tester.display_name), '') as tester_name,
                 tester.email as tester_email,
                 (j.input_key is not null or (to_jsonb(j.*)->>'identity_selfie_id') is not null) as has_input,
                 (j.result_key is not null) as has_result,
@@ -908,7 +1102,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
                 null::text as verdict, null::text as note, null::uuid as reviewer_id,
-                null::text as reviewer_email, null::timestamptz as reviewed_at
+                null::text as reviewer_name, null::text as reviewer_email, null::timestamptz as reviewed_at
            from render_jobs j
            left join prompt_items pi on pi.id = j.template_id
            left join profiles tester on tester.id = j.user_id
@@ -921,6 +1115,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
   const emptySlots = new Map<string, AdminRenderSlotSummary[]>();
   const emptyOutputs = new Map<string, QcRunOutputFrame[]>();
   const q = filter.query.trim().toLowerCase();
+  const originFilter = filter.origin ?? 'all';
   const mediumFilter = filter.medium ?? 'all';
   const liveFilter = filter.live ?? 'all';
   const includeFailed = filter.includeFailed === true;
@@ -931,6 +1126,8 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
       row.template_slug,
       row.prompt_title ?? '',
       row.prompt_title_ko ?? '',
+      row.prompt_author_handle ?? '',
+      row.tester_name ?? '',
       row.tester_email ?? '',
       row.render_id,
     ]
@@ -939,7 +1136,15 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     return hay.includes(q);
   });
 
+  const matchesOrigin = (row: QcQueryRow): boolean => {
+    const src = row.prompt_source === 'community' ? 'community' : 'yagi';
+    if (originFilter === 'internal') return src === 'yagi';
+    if (originFilter === 'maker') return src === 'community';
+    return true;
+  };
+
   const matchesActiveRowFilters = (row: QcQueryRow): boolean => {
+    if (!matchesOrigin(row)) return false;
     const rowMedium = row.prompt_medium ?? row.medium;
     if (mediumFilter !== 'all' && rowMedium !== mediumFilter) return false;
     if (mediumFilter !== 'image') {
@@ -963,11 +1168,27 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     ? queryMatched
     : queryMatched.filter((row) => row.status !== 'failed');
 
+  const originTemplatesAll = new Set<string>();
+  const originTemplatesInternal = new Set<string>();
+  const originTemplatesMaker = new Set<string>();
+  for (const row of visibleQueryMatched) {
+    originTemplatesAll.add(row.prompt_id);
+    if (row.prompt_source === 'community') originTemplatesMaker.add(row.prompt_id);
+    else originTemplatesInternal.add(row.prompt_id);
+  }
+  const originCounts = {
+    all: originTemplatesAll.size,
+    internal: originTemplatesInternal.size,
+    maker: originTemplatesMaker.size,
+  };
+
+  const originMatched = visibleQueryMatched.filter(matchesOrigin);
+
   const mediumCounts = { all: 0, video: 0, image: 0 };
   const templateIdsAll = new Set<string>();
   const templateIdsVideo = new Set<string>();
   const templateIdsImage = new Set<string>();
-  for (const row of visibleQueryMatched) {
+  for (const row of originMatched) {
     const rowMedium = row.prompt_medium ?? row.medium;
     mediumCounts.all += 1;
     templateIdsAll.add(row.prompt_id);
@@ -985,7 +1206,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     image: templateIdsImage.size,
   };
 
-  const baseMatched = visibleQueryMatched.filter((row) => {
+  const baseMatched = originMatched.filter((row) => {
     const rowMedium = row.prompt_medium ?? row.medium;
     if (mediumFilter !== 'all' && rowMedium !== mediumFilter) return false;
     const run = mapQcRunRow(row, emptySlots, emptyOutputs);
@@ -1022,15 +1243,16 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
   });
 
   const filteredIds = verdictMatched.map((r) => r.render_id);
-  const [slotsMap, outputsMap] = await Promise.all([
+  const [slotsMap, outputsMap, notesMap] = await Promise.all([
     loadQcSlotsMap(sql, filteredIds),
     loadQcOutputsMap(sql, filteredIds),
+    loadQcReviewNotesMap(sql, filteredIds),
   ]);
 
   const byPrompt = new Map<string, TemplateQcGroup>();
   let totalRuns = 0;
   for (const row of verdictMatched) {
-    const run = mapQcRunRow(row, slotsMap, outputsMap);
+    const run = mapQcRunRow(row, slotsMap, outputsMap, notesMap);
     totalRuns += 1;
     let group = byPrompt.get(row.prompt_id);
     if (!group) {
@@ -1040,6 +1262,8 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
         slug: row.template_slug,
         title: row.prompt_title ?? row.template_slug,
         titleKo: row.prompt_title_ko,
+        source: row.prompt_source === 'community' ? 'community' : 'yagi',
+        authorHandle: row.prompt_author_handle ?? null,
         medium: row.prompt_medium ?? run.medium,
         engine: row.prompt_engine ?? run.engine,
         status: row.prompt_status ?? 'pending',
@@ -1090,6 +1314,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
   const unlistedTemplateCount = groups.length - liveTemplateCount;
   return {
     groups,
+    originCounts,
     mediumCounts,
     mediumTemplateCounts,
     liveCounts,
@@ -1373,6 +1598,8 @@ interface QcTestableTemplateRow {
   slug: string;
   title: string;
   title_ko: string | null;
+  source: PromptSource | null;
+  author_handle: string | null;
   status: PromptStatus;
   medium: TemplateMedium;
   engine: string | null;
@@ -1399,7 +1626,7 @@ export async function loadQcTestableTemplates(
 ): Promise<QcTestableTemplate[]> {
   const hasRecipes = await recipeSchemaReady(sql);
   const { rows } = await sql.query<QcTestableTemplateRow>(
-    `select id, slug, title, title_ko, status, medium, engine, runtime_seconds, aspect_default, media, prompt_text,
+    `select id, slug, title, title_ko, source, author_handle, status, medium, engine, runtime_seconds, aspect_default, media, prompt_text,
             coalesce(to_jsonb(prompt_items.*)->>'cast_kind', 'solo') as cast_kind,
             coalesce((to_jsonb(prompt_items.*)->>'version_number')::int, 1) as version_number,
             to_jsonb(prompt_items.*)->'recipe' as recipe,
@@ -1495,6 +1722,8 @@ export async function loadQcTestableTemplates(
       slug: row.slug,
       title: row.title,
       titleKo: row.title_ko,
+      source: row.source === 'community' ? 'community' : 'yagi',
+      authorHandle: row.author_handle ?? null,
       status: row.status,
       medium: row.medium,
       engine: row.engine,
