@@ -1,0 +1,721 @@
+/* ── Onboarding Client Stage + Screen 2 Moat Proof + Screen 3 Walkthrough ── */
+
+.onboardingRoot {
+  display: grid;
+  gap: 56px;
+  min-width: 0;
+}
+
+/* ── Screen 1: Krea-Style Floating Stage ────────────────────────────── */
+
+.heroStage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(620px, 76vh, 760px);
+  padding: 44px 24px;
+  border-radius: var(--ys-r-frame);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-stage);
+  box-shadow: var(--ys-shadow-3), var(--ys-rim);
+  overflow: hidden;
+  transition: padding var(--ys-dur-spring) var(--ys-spring);
+}
+
+.heroStageExpanded {
+  align-items: flex-start;
+  min-height: 680px;
+  padding: 28px 20px 36px;
+}
+
+.ambientLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  transition:
+    opacity var(--ys-dur) var(--ys-ease),
+    visibility var(--ys-dur) var(--ys-ease);
+}
+
+.ambientLayerHidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ambientCard {
+  position: absolute;
+  margin: 0;
+  border-radius: var(--ys-r-panel);
+  overflow: hidden;
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-shadow-3), var(--ys-rim);
+  filter: brightness(0.76) saturate(0.92);
+  transition: filter var(--ys-dur) var(--ys-ease);
+}
+
+.ambientMedia {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Strictly 6 clean staggered slots with guaranteed >=24px vertical gap & zero central zone overlap */
+.slotLeftTop {
+  top: 24px;
+  left: 20px;
+  width: clamp(104px, 9.5vw, 136px);
+  max-height: 204px;
+  aspect-ratio: 9 / 16;
+  transform: rotate(-3.5deg);
+}
+
+.slotLeftMid {
+  top: 50%;
+  left: 16px;
+  width: clamp(146px, 13.5vw, 196px);
+  aspect-ratio: 16 / 9;
+  transform: translateY(-48%) rotate(2deg);
+}
+
+.slotLeftBottom {
+  bottom: 24px;
+  left: 26px;
+  width: clamp(134px, 12.2vw, 178px);
+  aspect-ratio: 4 / 3;
+  transform: rotate(-2.5deg);
+}
+
+.slotRightTop {
+  top: 24px;
+  right: 20px;
+  width: clamp(144px, 13.5vw, 194px);
+  aspect-ratio: 16 / 9;
+  transform: rotate(3deg);
+}
+
+.slotRightMid {
+  top: 50%;
+  right: 22px;
+  width: clamp(104px, 9.5vw, 136px);
+  max-height: 204px;
+  aspect-ratio: 9 / 16;
+  transform: translateY(-48%) rotate(-3deg);
+}
+
+.slotRightBottom {
+  bottom: 24px;
+  right: 22px;
+  width: clamp(136px, 12.2vw, 180px);
+  aspect-ratio: 4 / 3;
+  transform: rotate(2.5deg);
+}
+
+.heroVignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 58% 66% at 50% 50%,
+    var(--ys-stage) 0%,
+    transparent 74%
+  );
+  opacity: 0.72;
+}
+
+@media (max-width: 1220px) {
+  .slotLeftTop,
+  .slotRightMid {
+    opacity: 0.34;
+  }
+}
+
+@media (max-width: 1080px) {
+  .ambientLayer {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambientCard {
+    transform: none;
+  }
+}
+
+/* ── Screen 2: Viral Moat Proof (Selfie -> Creator Feed) ─────────────── */
+
+.editorialSection {
+  display: grid;
+  gap: 24px;
+  padding: 32px;
+  border-radius: var(--ys-r-frame);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-card);
+  min-width: 0;
+}
+
+.sectionIntro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+}
+
+.introCopy {
+  display: grid;
+  gap: 8px;
+  max-width: 62ch;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ys-muted);
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: clamp(24px, 2.5vw, 34px);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--ys-ink);
+  word-break: keep-all;
+}
+
+.sectionSub {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ys-ink-secondary);
+  word-break: keep-all;
+}
+
+.milestonePill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--ys-rim);
+}
+
+.moatGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 1fr);
+  gap: 24px;
+  align-items: start;
+  min-width: 0;
+}
+
+.moatPrimaryCol {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.moatCinema {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--ys-r-card);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-stage);
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.moatVideo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  background: var(--ys-stage);
+}
+
+.moatProofPair {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: calc(100% - 28px);
+}
+
+.selfieInset {
+  margin: 0;
+  width: clamp(104px, 18%, 140px);
+  display: grid;
+  gap: 5px;
+  padding: 6px;
+  border-radius: var(--ys-r-control);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-dock-bg);
+  box-shadow: var(--ys-dock-shadow);
+  backdrop-filter: blur(14px);
+}
+
+.selfieFrame {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--ys-r-sm);
+  overflow: hidden;
+  background: var(--ys-surface);
+}
+
+.selfieImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+.selfieCaption {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ys-ink-secondary);
+  text-align: center;
+  line-height: 1.2;
+}
+
+.moatResultBadge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-dock-bg);
+  color: var(--ys-ink);
+  font-size: 12px;
+  font-weight: 600;
+  backdrop-filter: blur(12px);
+}
+
+.moatSidebar {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.switcherGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.switcherTile {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  min-width: 0;
+  border-radius: var(--ys-r-control);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--ys-dur) var(--ys-ease),
+    background var(--ys-dur) var(--ys-ease);
+}
+
+.switcherTile:hover {
+  border-color: var(--ys-line-strong);
+}
+
+.switcherTile[data-selected='true'] {
+  border-color: var(--ys-selected-ring);
+  background: var(--ys-selected-bg);
+}
+
+.switcherThumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--ys-r-sm);
+  overflow: hidden;
+  background: var(--ys-stage);
+}
+
+.switcherImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+}
+
+.switcherTag {
+  font-size: 11px;
+  color: var(--ys-muted);
+  line-height: 1.25;
+}
+
+.switcherTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ys-ink);
+  line-height: 1.3;
+  word-break: keep-all;
+}
+
+.moatDetailBox {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: var(--ys-r-card);
+  border: 1px solid var(--ys-hairline);
+  background: var(--ys-panel);
+}
+
+.moatDetailTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ys-ink);
+}
+
+.moatDetailCopy {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ys-ink-secondary);
+  word-break: keep-all;
+}
+
+.moatNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ys-muted);
+}
+
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.outlineCta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-surface);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--ys-dur) var(--ys-ease),
+    border-color var(--ys-dur) var(--ys-ease);
+}
+
+.outlineCta:hover {
+  background: var(--ys-panel);
+  border-color: var(--ys-ink-secondary);
+}
+
+/* ── Screen 3: Runway-Inspired 5-Step Walkthrough ────────────────────── */
+
+.walkthroughGrid {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.92fr) minmax(0, 1.15fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.stepsRail {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.stepBtn {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--ys-r-control);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--ys-dur) var(--ys-ease),
+    background var(--ys-dur) var(--ys-ease);
+}
+
+.stepBtn:hover {
+  border-color: var(--ys-line-strong);
+}
+
+.stepBtn[data-selected='true'] {
+  border-color: var(--ys-selected-ring);
+  background: var(--ys-selected-bg);
+}
+
+.stepBtnBadge {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--ys-muted);
+}
+
+.stepBtn[data-selected='true'] .stepBtnBadge {
+  color: var(--ys-ink-secondary);
+}
+
+.stepBtnTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ys-ink);
+  line-height: 1.35;
+}
+
+.stepBtnDesc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ys-ink-secondary);
+  line-height: 1.48;
+  word-break: keep-all;
+}
+
+.stageCanvas {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: var(--ys-r-card);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-stage);
+  align-self: start;
+}
+
+.stageHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.stageHighlightVal {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ys-ink);
+}
+
+.stageVisualBody {
+  display: grid;
+  gap: 14px;
+}
+
+.stageCompareGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stageMockCard {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--ys-r-panel);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-surface);
+}
+
+.stageMockTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ys-ink);
+}
+
+.stageMockDesc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ys-ink-secondary);
+  line-height: 1.48;
+}
+
+.stageMediaRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stageMediaTile {
+  aspect-ratio: 9 / 16;
+  border-radius: var(--ys-r-control);
+  overflow: hidden;
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-surface);
+}
+
+.stageMediaImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.channelDualGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.channelVisualCard {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--ys-r-panel);
+  border: 1px solid var(--ys-line);
+  background: var(--ys-surface);
+}
+
+.channelVisualMedia {
+  width: 100%;
+  aspect-ratio: 9 / 14;
+  border-radius: var(--ys-r-control);
+  overflow: hidden;
+  background: var(--ys-stage);
+}
+
+.channelFeatureHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ── Active Mode Modal & Inline Guide Drawer ─────────────────────────── */
+
+.activeToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.utilityPillBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--ys-r-pill);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-panel);
+  color: var(--ys-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--ys-dur) var(--ys-ease),
+    border-color var(--ys-dur) var(--ys-ease);
+}
+
+.utilityPillBtn:hover {
+  background: var(--ys-surface);
+  border-color: var(--ys-ink-secondary);
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 28px 20px;
+  background: var(--ys-dock-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  overflow-y: auto;
+}
+
+.modalDialog {
+  width: 100%;
+  max-width: 1140px;
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+  border-radius: var(--ys-r-frame);
+  border: 1px solid var(--ys-line-strong);
+  background: var(--ys-surface);
+  box-shadow: var(--ys-shadow-3), var(--ys-rim);
+}
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ys-hairline);
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--ys-ink);
+}
+
+.modalSub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ys-ink-secondary);
+}
+
+@media (max-width: 980px) {
+  .editorialSection {
+    padding: 22px 18px;
+  }
+
+  .moatGrid,
+  .walkthroughGrid,
+  .channelDualGrid,
+  .stageCompareGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .heroStage {
+    padding: 24px 12px;
+    min-height: 540px;
+  }
+
+  .switcherGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -302,6 +302,7 @@ export default async function BrandWorkspaceHome({
                 upcomingMeetings: opsMeetings,
                 selfStudioClosed: featureDenied(choice.denied, 'self_studio'),
                 nowIso: new Date().toISOString(),
+                defaultContactValue: verifiedEmail ?? viewer.email ?? '',
                 meetingFormats: dict.campaignOpsV2.meetings.formats,
                 meetingStatuses: dict.campaignOpsV2.meetings.statuses,
               },

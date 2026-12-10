@@ -85,7 +85,7 @@ describe('Campaign Ops v2 — Krea Action Home & rail mode switch', () => {
     });
   });
 
-  it('renders Krea Action Home with 3 action doors, sub-modes, showcase fallback and strictly 1 solid CTA', () => {
+  it('renders State A viral hero stage, A2UI presets, IG/TikTok walkthrough, and strictly 1 solid CTA', () => {
     const dict = getDictionary('ko');
     const html = renderToStaticMarkup(
       <CampaignOpsHome
@@ -114,20 +114,18 @@ describe('Campaign Ops v2 — Krea Action Home & rail mode switch', () => {
     );
 
     expect(html).toContain('data-campaign-ops-home-v2="true"');
+    expect(html).toContain('data-home-hero-stage="true"');
+    expect(html).toContain('data-a2ui-surface="twings-campaign-intake-v1"');
+    expect(html).toContain('data-a2ui-chip="viral_launch"');
+    expect(html).toContain('data-a2ui-chip="own_template"');
+    expect(html).toContain('data-home-moat-proof="true"');
+    expect(html).toContain('data-home-walkthrough="true"');
     expect(html).toContain('data-home-meetings');
-    expect(html).toContain('track=creator_campaign');
-    expect(html).toContain('mode=locked_format');
-    expect(html).toContain('mode=freestyle');
-    expect(html).toContain('mode=contest');
-    expect(html).toContain('track=studio_film');
-    expect(html).toContain('data-home-door="production"');
-    expect(html).toContain('track=template_build');
-    expect(html).toContain('data-home-door="template"');
     expect(html).toContain('/brand/meetings');
-    expect(html).toContain('/brand/templates');
-    expect(html).toContain('$30');
+    expect(html).toContain('인스타그램 릴스');
+    expect(html).toContain('틱톡');
     expect(html.match(/data-variant="solid"/g) ?? []).toHaveLength(1);
-    expect(html).not.toMatch(/\bSlack\b|Meta API|크롤링|Frame\.io/);
+    expect(html).not.toMatch(/A2UI|Gemini|AI 디렉터|\bSlack\b|Meta API|크롤링|Frame\.io|Morphic|브랜더진/);
   });
 
   it('keeps legacy WorkspaceTeamHome untouched when campaignOps prop is omitted', () => {
@@ -195,13 +193,16 @@ describe('Campaign Ops v2 — Krea Action Home & rail mode switch', () => {
       />,
     );
 
-    expect(homeHtml).toContain('/reel/studio-demo/different-person.jpg');
-    expect(homeHtml).not.toContain('/reel/studio-demo/designed-format.jpg');
+    expect(homeHtml).toContain('data-home-state="active"');
+    expect(homeHtml).toContain('data-home-performance-wall');
+    expect(homeHtml).toContain('data-home-walkthrough-toggle="true"');
+    expect(homeHtml).toContain('data-home-action="commission"');
+    expect(homeHtml).toContain('/reel/brands/studio-rain-editorial-1080p.jpg');
     expect(homeHtml).toContain('<dl');
     expect(homeHtml).toContain('186,400');
-    expect(homeHtml).toContain('8,384');
+    expect(homeHtml).toContain('8,000 · 384');
     expect(homeHtml.match(/data-variant="solid"/g) ?? []).toHaveLength(1);
-    expect(homeHtml).not.toMatch(/\bSlack\b|Meta API|크롤링|Frame\.io/);
+    expect(homeHtml).not.toMatch(/A2UI|Gemini|AI 디렉터|\bSlack\b|Meta API|크롤링|Frame\.io|Morphic|브랜더진/);
 
     const templatesHtml = renderToStaticMarkup(
       <TemplatePassesView

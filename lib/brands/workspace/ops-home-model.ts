@@ -51,6 +51,82 @@ export const APPROVED_CAMPAIGN_OPS_MEDIA_FILES: readonly string[] = [
   APPROVED_CAMPAIGN_OPS_MEDIA.showcase[2].video,
 ] as const;
 
+export interface ViralStageCardSpec {
+  id: string;
+  titleKey: 'someones_x' | 'interview_90s' | 'sakuranbo' | 'wearable_look';
+  video: string;
+  poster: string;
+  refImage?: string;
+  aspect: '9/16' | '4/3' | '16/9';
+  formatId: 'someones_x' | 'interview_90s' | 'sakuranbo' | 'wearable_look' | 'product_closeup';
+}
+
+export const APPROVED_VIRAL_RESET_MEDIA: readonly ViralStageCardSpec[] = [
+  {
+    id: 'interview-90s-01',
+    titleKey: 'interview_90s',
+    video: '/reel/viral/interview-90s-01.mp4',
+    poster: '/reel/viral/interview-90s-01.jpg',
+    refImage: '/reel/viral/interview-90s-01-ref.jpg',
+    aspect: '4/3',
+    formatId: 'interview_90s',
+  },
+  {
+    id: 'someones-x-01',
+    titleKey: 'someones_x',
+    video: '/reel/viral/someones-x-01.mp4',
+    poster: '/reel/viral/someones-x-01.jpg',
+    refImage: '/reel/viral/someones-x-01-ref.jpg',
+    aspect: '16/9',
+    formatId: 'someones_x',
+  },
+  {
+    id: 'sakuranbo-clean-01',
+    titleKey: 'sakuranbo',
+    video: '/reel/viral/sakuranbo-clean-01.mp4',
+    poster: '/reel/viral/sakuranbo-clean-01.jpg',
+    aspect: '16/9',
+    formatId: 'sakuranbo',
+  },
+  {
+    id: 'house-runway-1080p',
+    titleKey: 'wearable_look',
+    video: '/reel/brands/house-runway-1080p.mp4',
+    poster: '/reel/brands/house-runway-1080p.jpg',
+    refImage: '/reel/studio-demo/reference-selfie.jpeg',
+    aspect: '9/16',
+    formatId: 'wearable_look',
+  },
+] as const;
+
+export const APPROVED_VIRAL_RESET_MEDIA_FILES: readonly string[] = [
+  '/reel/viral/someones-x-01.mp4',
+  '/reel/viral/someones-x-01.jpg',
+  '/reel/viral/someones-x-01-ref.jpg',
+  '/reel/viral/someones-x-02.mp4',
+  '/reel/viral/someones-x-02.jpg',
+  '/reel/viral/someones-x-02-ref.jpg',
+  '/reel/viral/someones-x-03.mp4',
+  '/reel/viral/someones-x-03.jpg',
+  '/reel/viral/interview-90s-01.mp4',
+  '/reel/viral/interview-90s-01.jpg',
+  '/reel/viral/interview-90s-01-ref.jpg',
+  '/reel/viral/interview-90s-02.mp4',
+  '/reel/viral/interview-90s-02.jpg',
+  '/reel/viral/interview-90s-02-ref.jpg',
+  '/reel/viral/sakuranbo-clean-01.mp4',
+  '/reel/viral/sakuranbo-clean-01.jpg',
+  '/reel/brands/house-runway-1080p.mp4',
+  '/reel/brands/house-runway-1080p.jpg',
+  '/reel/brands/house-french-blue-hero-1080p.mp4',
+  '/reel/brands/house-french-blue-hero-1080p.jpg',
+  '/reel/brands/studio-editorial-blue-1080p.mp4',
+  '/reel/brands/studio-editorial-blue-1080p.jpg',
+  '/reel/brands/studio-rain-editorial-1080p.mp4',
+  '/reel/brands/studio-rain-editorial-1080p.jpg',
+  '/reel/studio-demo/reference-selfie.jpeg',
+] as const;
+
 export type OpsProjectBadgeKey =
   | 'done'
   | 'revision'
