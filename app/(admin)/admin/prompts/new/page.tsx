@@ -11,7 +11,7 @@ import { AdminPageHeader } from '@/components/admin/patterns';
 import { AdminTemplateStudio } from '@/components/admin/admin-template-studio';
 import { buildAdminStudioCopy } from '@/lib/admin/template-studio-copy';
 import { getSqlRunner } from '@/lib/db/connect';
-import { promptLookSchemaReady, promptPostProcessSchemaReady } from '@/lib/prompts/repo';
+import { promptLookSchemaReady, promptPostProcessSchemaReady, promptTextInputsSchemaReady } from '@/lib/prompts/repo';
 import { listCompanyMakers } from '@/lib/makers/company';
 import { personalMagi2Open } from '@/lib/flags';
 import { listReusableStudioReferences, studioReferencesSchemaReady } from '@/lib/renders/studio-references';
@@ -52,10 +52,11 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
   await requireAdmin();
   const [locale, params, sql] = await Promise.all([getLocaleFromHeaders(), searchParams, getSqlRunner()]);
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied; a new template starts "for anyone".
-  const [lookReady, referencesSchemaReady, postProcessSchemaReady, companyMakers] = await Promise.all([
+  const [lookReady, referencesSchemaReady, postProcessSchemaReady, textInputsSchemaReady, companyMakers] = await Promise.all([
     sql !== null ? promptLookSchemaReady(sql).catch(() => false) : false,
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
+    sql !== null ? promptTextInputsSchemaReady(sql).catch(() => false) : false,
     sql !== null ? listCompanyMakers(sql).catch(() => []) : [],
   ]);
   const reusableReferences =
@@ -134,6 +135,8 @@ export default async function AdminPromptNewPage({ searchParams }: { searchParam
               referencesSchemaReady={referencesSchemaReady}
               initialPostProcessSpec={null}
               postProcessSchemaReady={postProcessSchemaReady}
+              initialTextInputs={[]}
+              textInputsSchemaReady={textInputsSchemaReady}
               companyMakers={companyMakers}
               companyMakerLocked={false}
               copy={studioCopy}

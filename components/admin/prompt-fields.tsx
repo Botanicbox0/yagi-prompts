@@ -31,6 +31,7 @@ import { checkStylingBlock, type PublicTemplateStyling } from '@/lib/template-di
 import { LockRefusalNotice } from '@/components/admin/prompt-create-feedback';
 import { TemplateStylingHelper } from '@/components/admin/template-styling-helper';
 import { TemplatePostProcess } from '@/components/admin/template-post-process';
+import { TemplateTextInputs } from '@/components/admin/template-text-inputs';
 import type { PostProcessSpec } from '@/lib/renders/post-process-contract';
 import { visibilityLabel, visibilityOptions } from '@/components/admin/labels';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
@@ -331,6 +332,7 @@ export function PromptFields({
   referencesSchemaReady = false,
   initialPostProcessSpec = null,
   postProcessSchemaReady = false,
+  textInputsSchemaReady = false,
   companyMakers = [],
   companyMakerLocked = false,
 }: {
@@ -354,6 +356,7 @@ export function PromptFields({
   referencesSchemaReady?: boolean;
   initialPostProcessSpec?: PostProcessSpec | null;
   postProcessSchemaReady?: boolean;
+  textInputsSchemaReady?: boolean;
   /** Active `payout = 'company'` makers assignable from the admin form. */
   companyMakers?: CompanyMakerOption[];
   /** True when linked to a `platform_formats` row whose `author_id` is frozen by 0059. */
@@ -486,6 +489,13 @@ export function PromptFields({
           uploadFailedLabel={a.fixedReferences.uploadFailed}
         />
       )}
+
+      <TemplateTextInputs
+        initialItems={row?.textInputs ?? []}
+        schemaReady={textInputsSchemaReady}
+        promptText={row?.promptText}
+        labels={a.textInputs}
+      />
 
       <details open={row !== null} className="border border-hairline p-3">
         <summary className="cursor-pointer font-label text-eyebrow">{a.promptOptionalDetails}</summary>

@@ -453,4 +453,71 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(v1Html).toContain('data-qc-inputs');
     expect(v1Html).toContain('data-qc-compare');
   });
+
+  it('renders custom text input fields inside QC runner when selected template defines text_inputs (without exposing tokens) and shows tested values on QcRunCard', async () => {
+    const sql = runner(harness.db);
+    const createRes = await harness.run('prompt.create', {
+      saveMode: 'draft',
+      title: 'Custom Text Queen',
+      titleKo: '프롬 퀸 커스텀 이름',
+      promptText: `@Image1 smiles wearing sash "[CUSTOM_SASH_NAME]".\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      useCase: ['brand-ad'],
+      medium: 'video',
+      engine: 'seedance-2.5',
+      runtimeSeconds: '5',
+      aspectDefault: '9:16',
+      textVisibility: 'pro',
+      models: ['seedance-2.5'],
+      textInputsJson: JSON.stringify([
+        {
+          key: 'custom_name',
+          token: '[CUSTOM_SASH_NAME]',
+          labelKo: '왕관 띠 영문 이름',
+          labelEn: 'Sash Name (English)',
+          placeholderKo: '예: SOPHIA',
+          maxLength: 24,
+          pattern: 'latin_name',
+          required: true,
+        },
+      ]),
+    });
+    expect(createRes).toMatchObject({ ok: true, code: 'saved' });
+    const slug = (createRes as { ok: true; detail?: string }).detail!;
+    const row = (await sql.query<{ id: string }>(`select id from prompt_items where slug = $1`, [slug])).rows[0]!;
+
+    const testedRunId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version, custom_text_inputs
+       )
+       values ($1, $2, $3, $4, 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'succeeded', 'ti/in.jpg', 'image/jpeg', 'ti/out.mp4', 'video/mp4', 1024, 'ti-tok-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), true, 1, '{"custom_name":"SOPHIA"}'::jsonb)`,
+      [testedRunId, ADMIN_VIEWER.userId, row.id, slug],
+    );
+
+    const html = await new Response(
+      (
+        await prerender(
+          await TemplateQcBoardPage({ searchParams: Promise.resolve({ test: slug }) }),
+        )
+      ).prelude,
+    ).text();
+
+    expect(html).toContain('data-qc-runner-text-inputs');
+    expect(html).toContain('data-qc-runner-text-input="custom_name"');
+    expect(html).toContain('왕관 띠 영문 이름');
+    expect(html).not.toContain('[CUSTOM_SASH_NAME]');
+    const textInputsSlice = html.slice(
+      html.indexOf('data-qc-runner-text-inputs'),
+      html.indexOf('data-qc-runner-text-inputs') + 2000,
+    );
+    expect(textInputsSlice).not.toContain('#FF58AE');
+    expect(html).toContain('data-qc-custom-text-inputs');
+    expect(html).toContain('SOPHIA');
+    const boardSectionHtml = html.slice(html.indexOf('data-prompt-qc-board'));
+    expect(boardSectionHtml).not.toContain('#FF58AE');
+  });
 });

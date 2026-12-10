@@ -443,6 +443,43 @@ export default async function InspectPromptPage({
               </div>
             )}
           </div>
+
+          <div data-inspect-text-inputs className="mt-5 border-t border-hairline pt-4">
+            <h3 className="text-[13px] font-semibold">{ins.textInputsHeading}</h3>
+            {!row.textInputs || row.textInputs.length === 0 ? (
+              <p className="mt-1.5 text-[13px] opacity-65">{ins.textInputsEmpty}</p>
+            ) : (
+              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                {row.textInputs.map((slot) => (
+                  <li
+                    key={slot.key}
+                    data-inspect-text-input={slot.key}
+                    className="rounded-[8px] border border-hairline bg-[var(--admin-wash)] p-3 text-[12px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-semibold text-[var(--admin-ink)]">
+                        {slot.key}
+                      </span>
+                      <span className="admin-pill" data-tone={slot.required ? 'action' : 'hold'}>
+                        {slot.pattern} · max {slot.maxLength}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-[var(--admin-muted)]">
+                      token: {slot.token}
+                    </p>
+                    <p className="mt-1 text-[12.5px] text-[var(--admin-ink)]">
+                      {slot.labelKo} / {slot.labelEn}
+                    </p>
+                    {slot.defaultValue ? (
+                      <p className="mt-0.5 text-[11px] text-[var(--admin-muted)]">
+                        default: {slot.defaultValue}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </Panel>
 
         <Panel title={ins.metadataHeading}>

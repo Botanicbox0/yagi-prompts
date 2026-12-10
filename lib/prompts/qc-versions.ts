@@ -39,6 +39,12 @@ import { parseVideoKeyframes, splitKeyframes } from './keyframes';
 import { templateEditRoom, templateEditsClosed } from './prompt-length';
 import type { PromptRow } from './repo';
 import {
+  parseCustomTextInputsPayload,
+  parseTemplateTextInputs,
+  toPublicTemplateTextInputs,
+  type CustomTextInputValues,
+} from './text-inputs';
+import {
   QC_BOARD_LIVE_FILTERS,
   QC_BOARD_MEDIUM_FILTERS,
   QC_BOARD_RESOLUTION_FILTERS,
@@ -159,6 +165,7 @@ export interface TemplateQcRun {
   resultMime: string | null;
   outputs: QcRunOutputFrame[];
   directorSpec: PersonalDirectorSpec | null;
+  customTextInputs?: CustomTextInputValues | null;
   slots: AdminRenderSlotSummary[];
   createdAt: string;
   finishedAt: string | null;
@@ -639,6 +646,7 @@ interface QcQueryRow {
   has_poster: boolean;
   result_mime: string | null;
   director_spec: unknown;
+  custom_text_inputs?: unknown;
   created_at: Date | string;
   finished_at: Date | string | null;
   verdict: QcVerdict | null;
@@ -750,6 +758,7 @@ function mapQcRunRow(
     resultMime: row.result_mime,
     outputs: outputsMap.get(row.render_id) ?? [],
     directorSpec: parseDirectorSpecInput(parseJsonValue(row.director_spec)),
+    customTextInputs: parseCustomTextInputsPayload(parseJsonValue(row.custom_text_inputs)),
     slots: slotsMap.get(row.render_id) ?? [],
     createdAt: iso(row.created_at) ?? '',
     finishedAt: iso(row.finished_at),
@@ -781,6 +790,7 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
                 ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
                 j.result_mime,
                 to_jsonb(j.*)->'director_spec' as director_spec,
+                to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
                 qc.verdict, qc.note, qc.reviewer_id, reviewer.email as reviewer_email, qc.reviewed_at
            from render_jobs j
@@ -805,6 +815,7 @@ export async function loadTemplateQcRunsForPrompt(sql: SqlRunner, promptId: stri
                 ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
                 j.result_mime,
                 to_jsonb(j.*)->'director_spec' as director_spec,
+                to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
                 null::text as verdict, null::text as note, null::uuid as reviewer_id,
                 null::text as reviewer_email, null::timestamptz as reviewed_at
@@ -866,6 +877,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
                 j.result_mime,
                 to_jsonb(j.*)->'director_spec' as director_spec,
+                to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
                 qc.verdict, qc.note, qc.reviewer_id, reviewer.email as reviewer_email, qc.reviewed_at
            from render_jobs j
@@ -893,6 +905,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 ((to_jsonb(j.*)->>'poster_key') is not null) as has_poster,
                 j.result_mime,
                 to_jsonb(j.*)->'director_spec' as director_spec,
+                to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs,
                 j.created_at, j.finished_at,
                 null::text as verdict, null::text as note, null::uuid as reviewer_id,
                 null::text as reviewer_email, null::timestamptz as reviewed_at
@@ -1371,6 +1384,7 @@ interface QcTestableTemplateRow {
   version_number: number | null;
   recipe: unknown;
   keyframes: unknown;
+  text_inputs?: unknown;
 }
 
 /**
@@ -1389,7 +1403,8 @@ export async function loadQcTestableTemplates(
             coalesce(to_jsonb(prompt_items.*)->>'cast_kind', 'solo') as cast_kind,
             coalesce((to_jsonb(prompt_items.*)->>'version_number')::int, 1) as version_number,
             to_jsonb(prompt_items.*)->'recipe' as recipe,
-            to_jsonb(prompt_items.*)->'keyframes' as keyframes
+            to_jsonb(prompt_items.*)->'keyframes' as keyframes,
+            to_jsonb(prompt_items.*)->'text_inputs' as text_inputs
        from prompt_items
       where audience <> 'brand'
         and status in ('pending', 'published', 'archived')
@@ -1506,6 +1521,7 @@ export async function loadQcTestableTemplates(
       templateVideoUrl: preview.videoUrl,
       templatePosterUrl: preview.posterUrl,
       templateGalleryUrls: resolveAdminTemplateGallery(row.id, row.media),
+      textInputs: toPublicTemplateTextInputs(parseTemplateTextInputs(row.text_inputs)),
     });
   }
   return items;

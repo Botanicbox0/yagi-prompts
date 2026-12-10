@@ -625,6 +625,32 @@ export async function savePromptPostProcessSpec(
   ]);
 }
 
+/** Whether migration 0236 (`prompt_items.text_inputs`) is applied. */
+export async function promptTextInputsSchemaReady(sql: SqlRunner): Promise<boolean> {
+  const { rows } = await sql.query<{ ready: boolean }>(
+    `select exists (select 1 from information_schema.columns
+                     where table_schema = 'public' and table_name = 'prompt_items' and column_name = 'text_inputs') as ready`,
+  );
+  return rows[0]?.ready === true;
+}
+
+/** Saves or clears a template's custom text input slot specs (0236). */
+export async function savePromptTextInputs(
+  sql: SqlRunner,
+  id: string,
+  specs: readonly TemplateTextInputSpec[] | null,
+): Promise<void> {
+  const cleaned = specs && specs.length > 0 ? specs : null;
+  if (!(await promptTextInputsSchemaReady(sql))) {
+    if (cleaned === null) return;
+    throw new Error('prompt_items.text_inputs is missing — apply 0236_core_template_text_inputs first');
+  }
+  await sql.query('update prompt_items set text_inputs = $2::jsonb where id = $1', [
+    id,
+    cleaned === null ? null : JSON.stringify(cleaned),
+  ]);
+}
+
 /** Stamp the published media refs back onto the row after the copier has run (§13.1 lifecycle). */
 export async function updatePromptMedia(
   sql: SqlRunner,

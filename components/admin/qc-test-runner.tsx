@@ -11,6 +11,11 @@ import type { Dictionary } from '@/lib/i18n/dictionaries';
 import { interpolate } from '@/lib/i18n/format';
 import { shrinkPhoto } from '@/lib/images/client-photo';
 import type { QcTestableTemplate } from '@/lib/prompts/qc-types';
+import {
+  effectiveMaxLength,
+  sanitizeCustomTextInputs,
+  validateCustomTextInputField,
+} from '@/lib/prompts/text-inputs';
 import { locksFromPublic } from '@/lib/template-director/locks';
 import {
   orderSpecField,
@@ -35,8 +40,26 @@ export interface QcTestRunnerProps {
   };
   statusLabels: Record<string, string>;
   copy: Dictionary['adminConsole']['promptsQc'];
+  textInputsCopy?: {
+    latinHint: string;
+    shortHint: string;
+    needRequired: string;
+    invalidLatin: string;
+    tooLong: string;
+    unsafe: string;
+  };
   embeddedInDialog?: boolean;
   externalOpen?: boolean;
+}
+
+function initialTextValuesFor(template: QcTestableTemplate | null): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const spec of template?.textInputs ?? []) {
+    if (spec.defaultValue !== undefined) {
+      values[spec.key] = spec.defaultValue;
+    }
+  }
+  return values;
 }
 
 interface ActiveQcJob {
@@ -72,6 +95,7 @@ export function QcTestRunner({
   partsCopyBase,
   statusLabels,
   copy,
+  textInputsCopy,
   embeddedInDialog = false,
   externalOpen,
 }: QcTestRunnerProps) {
@@ -115,6 +139,10 @@ export function QcTestRunner({
     () => savedSelfies[0]?.id ?? '',
   );
   const [castPhotos, setCastPhotos] = useState<CastPhotoState>(EMPTY_CAST_PHOTOS);
+  const [customTextValues, setCustomTextValues] = useState<Record<string, string>>(() =>
+    initialTextValuesFor(selected),
+  );
+  const [touchedTextKeys, setTouchedTextKeys] = useState<Record<string, boolean>>({});
   const [styleChoices, setStyleChoices] = useState<StyleChoices>({});
   const [outfitPhotoRequest, setOutfitPhotoRequest] = useState(0);
   const [directorDraft, setDirectorDraft] = useState<{
@@ -134,6 +162,8 @@ export function QcTestRunner({
         setSelectedSlug(next.slug);
         setResolution(next.resolutions[0]?.id ?? '');
         setAspect(next.defaultAspect);
+        setCustomTextValues(initialTextValuesFor(next));
+        setTouchedTextKeys({});
       }
     }
   }, [initialSlug, templates]);
@@ -156,6 +186,8 @@ export function QcTestRunner({
       setAspect(next.defaultAspect);
     }
     setCastPhotos(EMPTY_CAST_PHOTOS);
+    setCustomTextValues(initialTextValuesFor(next));
+    setTouchedTextKeys({});
     setStyleChoices({});
     setOutfitPhotoRequest(0);
     setDirectorDraft({ directorSpec: null, slotFiles: {} });
@@ -227,6 +259,9 @@ export function QcTestRunner({
       })
     : [];
 
+  const textInputSpecs = selected?.textInputs ?? [];
+  const textInputCheck = sanitizeCustomTextInputs(textInputSpecs, customTextValues);
+
   const submitTestRun = async () => {
     if (!selected || submitting) return;
     if (selected.castInputs.selfie && !faceFile && !selectedSelfieId) {
@@ -236,6 +271,23 @@ export function QcTestRunner({
     const needsCast = selected.castInputs.pet || selected.castInputs.partner;
     if (needsCast && !castPhotosReady(selected.castInputs, castPhotos, false)) {
       setError(copy.runnerNeedCast);
+      return;
+    }
+    if (textInputSpecs.length > 0 && !textInputCheck.ok) {
+      const allTouched: Record<string, boolean> = {};
+      for (const spec of textInputSpecs) allTouched[spec.key] = true;
+      setTouchedTextKeys(allTouched);
+      setError(
+        textInputCheck.code === 'text_input_required'
+          ? (textInputsCopy?.needRequired ?? copy.runnerErrorGeneric)
+          : textInputCheck.reason === 'pattern'
+            ? (textInputsCopy?.invalidLatin ?? copy.runnerErrorGeneric)
+            : textInputCheck.reason === 'too_long'
+              ? (textInputsCopy?.tooLong
+                  ? interpolate(textInputsCopy.tooLong, { max: String(effectiveMaxLength(textInputSpecs.find((s) => s.key === textInputCheck.key) ?? textInputSpecs[0]!)) })
+                  : copy.runnerErrorGeneric)
+              : (textInputsCopy?.unsafe ?? copy.runnerErrorGeneric),
+      );
       return;
     }
 
@@ -278,6 +330,9 @@ export function QcTestRunner({
         form.set('slot_partner', await shrinkPhoto(castPhotos.partner, 1_400_000));
         if (castPhotos.partnerConsent) form.set('partnerConsent', 'yes');
       }
+      if (textInputCheck.ok && textInputCheck.values && Object.keys(textInputCheck.values).length > 0) {
+        form.set('customTextInputs', JSON.stringify(textInputCheck.values));
+      }
 
       const res = await fetch('/api/admin/prompts/qc/run', {
         method: 'POST',
@@ -291,7 +346,13 @@ export function QcTestRunner({
         code?: string;
       } | null;
       if (!res.ok || !payload?.ok || !payload.id) {
-        setError(payload?.code ? `${copy.runnerErrorGeneric} (${payload.code})` : copy.runnerErrorGeneric);
+        if (payload?.code === 'text_input_required' && textInputsCopy?.needRequired) {
+          setError(textInputsCopy.needRequired);
+        } else if (payload?.code === 'text_input_invalid' && textInputsCopy?.invalidLatin) {
+          setError(textInputsCopy.invalidLatin);
+        } else {
+          setError(payload?.code ? `${copy.runnerErrorGeneric} (${payload.code})` : copy.runnerErrorGeneric);
+        }
         return;
       }
 
@@ -626,6 +687,86 @@ export function QcTestRunner({
                   disabled={submitting}
                   adult={false}
                 />
+              </div>
+            ) : null}
+
+            {textInputSpecs.length > 0 ? (
+              <div
+                data-qc-runner-text-inputs
+                className="rounded-[12px] border border-hairline bg-[var(--admin-wash)] p-3"
+              >
+                <p className="text-[12px] font-semibold text-[var(--admin-ink)]">
+                  {copy.runnerTextInputsTitle}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--admin-muted)]">
+                  {copy.runnerTextInputsLede}
+                </p>
+                <div className="mt-2.5 flex flex-col gap-2.5">
+                  {textInputSpecs.map((spec) => {
+                    const maxLen = effectiveMaxLength(spec);
+                    const value = customTextValues[spec.key] ?? '';
+                    const validation = validateCustomTextInputField(spec, value);
+                    const showErr =
+                      !validation.ok && (Boolean(touchedTextKeys[spec.key]) || value.length > 0);
+                    const errText = showErr
+                      ? validation.reason === 'required'
+                        ? (textInputsCopy?.needRequired ?? copy.runnerErrorGeneric)
+                        : validation.reason === 'too_long'
+                          ? (textInputsCopy?.tooLong
+                              ? interpolate(textInputsCopy.tooLong, { max: String(maxLen) })
+                              : copy.runnerErrorGeneric)
+                          : validation.reason === 'pattern'
+                            ? (textInputsCopy?.invalidLatin ?? copy.runnerErrorGeneric)
+                            : (textInputsCopy?.unsafe ?? copy.runnerErrorGeneric)
+                      : undefined;
+                    const hintText =
+                      spec.pattern === 'latin_name'
+                        ? textInputsCopy?.latinHint
+                          ? interpolate(textInputsCopy.latinHint, { max: String(maxLen) })
+                          : undefined
+                        : textInputsCopy?.shortHint
+                          ? interpolate(textInputsCopy.shortHint, { max: String(maxLen) })
+                          : undefined;
+                    return (
+                      <label key={spec.key} className="block">
+                        <span className="block text-[11.5px] font-medium text-[var(--admin-body)]">
+                          {locale === 'en' ? spec.labelEn : spec.labelKo}
+                          {spec.required ? ' *' : ''}
+                        </span>
+                        <input
+                          type="text"
+                          data-qc-runner-text-input={spec.key}
+                          value={value}
+                          maxLength={maxLen}
+                          required={spec.required}
+                          disabled={submitting}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={locale === 'en' ? spec.placeholderEn : spec.placeholderKo}
+                          onBlur={() =>
+                            setTouchedTextKeys((prev) => ({ ...prev, [spec.key]: true }))
+                          }
+                          onChange={(event) => {
+                            const nextVal = event.target.value;
+                            setError(null);
+                            setCustomTextValues((prev) => ({ ...prev, [spec.key]: nextVal }));
+                          }}
+                          className="admin-input mt-1 w-full bg-white px-2.5 py-1.5 text-[12.5px]"
+                        />
+                        {hintText ? (
+                          <span className="mt-1 block text-[10.5px] text-[var(--admin-muted)]">
+                            {hintText}
+                          </span>
+                        ) : null}
+                        {errText ? (
+                          <span className="admin-text-danger mt-1 block text-[11px]">
+                            {errText}
+                          </span>
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             ) : null}
           </div>

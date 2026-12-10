@@ -6,6 +6,7 @@ import { isLocale } from '@/lib/i18n/config';
 import { readSavedSelfie } from '@/lib/identity/selfie-service';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
 import { deleteFailedInternalQcRun, purgeFailedInternalQcRuns } from '@/lib/prompts/qc-versions';
+import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
 import { castFormPhotos } from '@/lib/renders/cast-form';
 import { listJobOutputs } from '@/lib/recipes/repo';
 import { loadRenderJob } from '@/lib/renders/repo';
@@ -191,6 +192,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     resolution: typeof form.get('resolution') === 'string' ? String(form.get('resolution')) : null,
     selectedFrames: parseSelectedFrames(form.get('selectedFrames')),
     directorSpec,
+    customTextInputs: parseCustomTextInputsPayload(form.get('customTextInputs')),
   });
   if (!outcome.ok) return json(outcome, STATUS[outcome.code]);
 

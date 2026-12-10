@@ -13,7 +13,9 @@ import {
   loadPromptLook,
   promptLookSchemaReady,
   promptPostProcessSchemaReady,
+  promptTextInputsSchemaReady,
   savePromptPostProcessSpec,
+  savePromptTextInputs,
   setPromptLook,
   rejectPrompt,
   setPromptArchived,
@@ -23,6 +25,12 @@ import {
   updatePromptMedia,
   type PromptRow,
 } from '@/lib/prompts/repo';
+import {
+  TemplateTextInputsSchema,
+  effectiveMaxLength,
+  validateCustomTextInputField,
+  type TemplateTextInputSpec,
+} from '@/lib/prompts/text-inputs';
 import {
   QC_VERDICTS,
   buildGenerationSnapshot,
@@ -428,6 +436,70 @@ async function validatePostProcessForPrompt(
   return { ok: true, spec };
 }
 
+async function validateTextInputsForPrompt(
+  ctx: AdminContext,
+  rawJson: string,
+): Promise<{ ok: true; specs: TemplateTextInputSpec[] | null | undefined } | { ok: false; detail: string }> {
+  const trimmed = rawJson.trim();
+  if (trimmed === '') return { ok: true, specs: undefined };
+  const schemaReady = await promptTextInputsSchemaReady(ctx.sql);
+  if (trimmed === 'null' || trimmed === '[]') {
+    return schemaReady ? { ok: true, specs: null } : { ok: true, specs: undefined };
+  }
+
+  let parsedRaw: unknown;
+  try {
+    parsedRaw = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, detail: 'textInputs: invalid JSON payload' };
+  }
+
+  const parsed = TemplateTextInputsSchema.safeParse(parsedRaw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return { ok: false, detail: `textInputs: ${issue?.message ?? 'invalid slot definition'}` };
+  }
+
+  const normalized: TemplateTextInputSpec[] = parsed.data.map((spec) => {
+    const placeholderKo = spec.placeholderKo?.trim();
+    const placeholderEn = spec.placeholderEn?.trim();
+    const defaultValue = spec.defaultValue?.trim();
+    return {
+      key: spec.key,
+      token: spec.token,
+      labelKo: spec.labelKo,
+      labelEn: spec.labelEn,
+      ...(placeholderKo ? { placeholderKo } : {}),
+      ...(placeholderEn ? { placeholderEn } : {}),
+      maxLength: effectiveMaxLength(spec),
+      pattern: spec.pattern,
+      required: spec.required,
+      ...(defaultValue ? { defaultValue } : {}),
+    };
+  });
+
+  for (const spec of normalized) {
+    if (spec.defaultValue !== undefined) {
+      const checked = validateCustomTextInputField(spec, spec.defaultValue);
+      if (!checked.ok) {
+        return {
+          ok: false,
+          detail: `textInputs[${spec.key}]: defaultValue is invalid (${checked.reason})`,
+        };
+      }
+    }
+  }
+
+  if (!schemaReady) {
+    if (normalized.length > 0) {
+      return { ok: false, detail: 'textInputs: migration 0236 required' };
+    }
+    return { ok: true, specs: undefined };
+  }
+
+  return { ok: true, specs: normalized.length > 0 ? normalized : null };
+}
+
 type ValidatedAdminRecipe =
   | {
       ok: true;
@@ -705,6 +777,8 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       medium: fields.medium,
     });
     if (!postProcessCheck.ok) return fail('invalid', postProcessCheck.detail);
+    const textInputsCheck = await validateTextInputsForPrompt(ctx, f.str(form, 'textInputsJson'));
+    if (!textInputsCheck.ok) return fail('invalid', textInputsCheck.detail);
     const resolvedPrices = resolveTemplatePricesOrRefuse(fields, {
       medium: fields.medium,
       engine: fields.engine,
@@ -779,6 +853,9 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     }
     if (postProcessCheck.spec !== undefined) {
       await savePromptPostProcessSpec(ctx.sql, id, postProcessCheck.spec);
+    }
+    if (textInputsCheck.specs !== undefined) {
+      await savePromptTextInputs(ctx.sql, id, textInputsCheck.specs);
     }
 
     ctx.revalidatePrompts?.();
@@ -1136,6 +1213,8 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       medium: fields.medium,
     });
     if (!postProcessCheck.ok) return fail('invalid', postProcessCheck.detail);
+    const textInputsCheck = await validateTextInputsForPrompt(ctx, f.str(form, 'textInputsJson'));
+    if (!textInputsCheck.ok) return fail('invalid', textInputsCheck.detail);
 
     const effectiveRecipe =
       !linkedFormat && recipeCheck.recipe !== undefined
@@ -1221,6 +1300,9 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
     }
     if (postProcessCheck.spec !== undefined) {
       await savePromptPostProcessSpec(ctx.sql, input.id, postProcessCheck.spec);
+    }
+    if (textInputsCheck.specs !== undefined) {
+      await savePromptTextInputs(ctx.sql, input.id, textInputsCheck.specs);
     }
     const afterFixedRefs =
       fixedRefsCheck.items !== null && refsReady

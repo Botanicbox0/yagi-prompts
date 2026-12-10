@@ -423,6 +423,14 @@ export default async function TemplateQcBoardPage({
               partsCopyBase,
               statusLabels: a.statusLabels,
               copy: qc,
+              textInputsCopy: {
+                latinHint: dict.studio.textInputLatinHint,
+                shortHint: dict.studio.textInputShortHint,
+                needRequired: dict.studio.textInputNeedRequired,
+                invalidLatin: dict.studio.textInputInvalidLatin,
+                tooLong: dict.studio.textInputTooLong,
+                unsafe: dict.studio.textInputUnsafe,
+              },
             }}
           />
         }

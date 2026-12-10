@@ -46,7 +46,13 @@ import { DELETE as qcRunDelete, GET as qcRunGet, POST as qcRunPost } from '@/app
 import { POST as qcDirectorPost } from '@/app/api/admin/prompts/qc/director/route';
 import { GET as qcSelfieGet } from '@/app/api/admin/prompts/qc/selfie/route';
 import { POST as qcImportPost, PUT as qcImportPut } from '@/app/api/admin/prompts/qc/import/route';
-import { upsertTemplateQcReview } from '@/lib/prompts/qc-versions';
+import {
+  loadQcTestableTemplates,
+  loadTemplateQcBoard,
+  loadTemplateQcRunsForPrompt,
+  upsertTemplateQcReview,
+} from '@/lib/prompts/qc-versions';
+import { getDictionary } from '@/lib/i18n/dictionaries';
 
 async function makeJpeg(width = 320, height = 320): Promise<Uint8Array> {
   const buf = await sharp({
@@ -484,5 +490,109 @@ describe('Admin QC Runner APIs (/api/admin/prompts/qc/{run,director,selfie})', (
     });
     expect(await loadRenderJob(sql, failTwoId)).toBeNull();
     expect(await loadRenderJob(sql, okId)).not.toBeNull();
+  });
+
+  it('validates & stores customTextInputs via POST /api/admin/prompts/qc/run, strips tokens from QcTestableTemplate, and shows values on QC board', async () => {
+    const sql = runner(harness.db);
+
+    const createRes = await harness.run('prompt.create', {
+      saveMode: 'draft',
+      title: 'Prom Queen QC Slot',
+      titleKo: '프롬 퀸 슬롯 테스트',
+      promptText: `@Image1 wears a sparkling crown and sash reading "[CUSTOM_NAME]".\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      useCase: ['brand-ad'],
+      medium: 'video',
+      engine: 'seedance-2.5',
+      runtimeSeconds: '5',
+      aspectDefault: '9:16',
+      textVisibility: 'pro',
+      models: ['seedance-2.5'],
+      textInputsJson: JSON.stringify([
+        {
+          key: 'custom_name',
+          token: '[CUSTOM_NAME]',
+          labelKo: '영문 이름',
+          labelEn: 'Name (English)',
+          placeholderKo: 'MINJI',
+          maxLength: 24,
+          pattern: 'latin_name',
+          required: true,
+        },
+      ]),
+    });
+    expect(createRes).toMatchObject({ ok: true, code: 'saved' });
+    const slug = (createRes as { ok: true; detail?: string }).detail!;
+    const promptRow = (await loadPromptBySlug(sql, slug))!;
+
+    // loadQcTestableTemplates projects public spec WITHOUT leaking raw prompt token!
+    const testable = await loadQcTestableTemplates(sql, 'ko', getDictionary('ko'));
+    const projected = testable.find((item) => item.slug === slug);
+    expect(projected).toBeDefined();
+    expect(projected!.textInputs).toEqual([
+      {
+        key: 'custom_name',
+        labelKo: '영문 이름',
+        labelEn: 'Name (English)',
+        placeholderKo: 'MINJI',
+        maxLength: 24,
+        pattern: 'latin_name',
+        required: true,
+      },
+    ]);
+    expect(JSON.stringify(projected!.textInputs)).not.toContain('[CUSTOM_NAME]');
+
+    // Missing required custom text returns 400 text_input_required.
+    const missingForm = new FormData();
+    missingForm.set('template', slug);
+    missingForm.set('aspect', '9:16');
+    missingForm.set('resolution', '480p');
+    missingForm.set('locale', 'ko');
+    missingForm.set('photo', new File([Buffer.from(jpegBytes)], 'face.jpg', { type: 'image/jpeg' }));
+    const missingRes = await qcRunPost(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/run', { method: 'POST', body: missingForm }),
+    );
+    expect(missingRes.status).toBe(400);
+    expect(await missingRes.json()).toMatchObject({ ok: false, code: 'text_input_required' });
+
+    // Non-Latin input on latin_name slot returns 400 text_input_invalid.
+    const badForm = new FormData();
+    badForm.set('template', slug);
+    badForm.set('aspect', '9:16');
+    badForm.set('resolution', '480p');
+    badForm.set('locale', 'ko');
+    badForm.set('photo', new File([Buffer.from(jpegBytes)], 'face.jpg', { type: 'image/jpeg' }));
+    badForm.set('customTextInputs', JSON.stringify({ custom_name: '민지' }));
+    const badRes = await qcRunPost(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/run', { method: 'POST', body: badForm }),
+    );
+    expect(badRes.status).toBe(400);
+    expect(await badRes.json()).toMatchObject({ ok: false, code: 'text_input_invalid' });
+
+    // Valid English name enqueues QC render job with normalized custom_text_inputs.
+    const okForm = new FormData();
+    okForm.set('template', slug);
+    okForm.set('aspect', '9:16');
+    okForm.set('resolution', '480p');
+    okForm.set('locale', 'ko');
+    okForm.set('photo', new File([Buffer.from(jpegBytes)], 'face.jpg', { type: 'image/jpeg' }));
+    okForm.set('customTextInputs', JSON.stringify({ custom_name: '  MINJI  ' }));
+    const okRes = await qcRunPost(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/run', { method: 'POST', body: okForm }),
+    );
+    expect(okRes.status).toBe(201);
+    const created = (await okRes.json()) as { ok: true; id: string };
+
+    const job = (await loadRenderJob(sql, created.id))!;
+    expect(job.customTextInputs).toEqual({ custom_name: 'MINJI' });
+
+    const runsForPrompt = await loadTemplateQcRunsForPrompt(sql, promptRow.id);
+    expect(runsForPrompt[0]!.customTextInputs).toEqual({ custom_name: 'MINJI' });
+
+    const board = await loadTemplateQcBoard(sql, {
+      verdict: 'all',
+      resolution: 'all',
+      query: slug,
+    });
+    expect(board.groups[0]!.runs[0]!.customTextInputs).toEqual({ custom_name: 'MINJI' });
   });
 });
