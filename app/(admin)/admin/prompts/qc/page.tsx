@@ -150,8 +150,15 @@ export default async function TemplateQcBoardPage({
       filter.verdict !== 'all' ||
       filter.resolution !== 'all' ||
       filter.sort !== 'latest' ||
+      filter.includeFailed ||
       filter.query,
   );
+  const visibleFailedRenderIds = board
+    ? board.groups
+        .flatMap((group) => group.runs)
+        .filter((run) => run.status === 'failed')
+        .map((run) => run.renderId)
+    : [];
 
   const renderSection = (opts: {
     kind: 'live' | 'unlisted';
@@ -296,6 +303,7 @@ export default async function TemplateQcBoardPage({
                         templatePosterUrl={group.templatePosterUrl}
                         templateGalleryUrls={group.templateGalleryUrls}
                         compactHeader
+                        allowDeleteFailed={filter.includeFailed && run.status === 'failed'}
                         locale={locale}
                         dict={dict}
                         backUrl={qcBoardHref(filter, {})}
@@ -518,6 +526,8 @@ export default async function TemplateQcBoardPage({
             filter={filter}
             mediumTemplateCounts={board.mediumTemplateCounts}
             liveCounts={board.liveCounts}
+            failedCount={board.failedCount}
+            failedRenderIds={visibleFailedRenderIds}
             hasActiveFilters={hasActiveFilters}
             copy={{
               mediumFilter: qc.mediumFilter,
@@ -539,6 +549,13 @@ export default async function TemplateQcBoardPage({
               filterApply: qc.filterApply,
               filterReset: qc.filterReset,
               searchLabel: c.list.search,
+              showFailedToggle: qc.showFailedToggle,
+              hideFailedToggle: qc.hideFailedToggle,
+              hideFailedToggleEmpty: qc.hideFailedToggleEmpty,
+              purgeFailedRuns: qc.purgeFailedRuns,
+              purgingFailedRuns: qc.purgingFailedRuns,
+              purgeFailedConfirm: qc.purgeFailedConfirm,
+              purgeFailedError: qc.purgeFailedError,
             }}
           />
 

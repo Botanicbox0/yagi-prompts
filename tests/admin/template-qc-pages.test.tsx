@@ -255,6 +255,17 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
       priceKrw: 0,
     });
 
+    const failedLiveRunId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, error_code, error_message, finished_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-live-demo', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'failed', 'failed/in.jpg', 'image/jpeg', 'provider_timeout', 'Result file not ready yet.', now(), true, 1)`,
+      [failedLiveRunId, ADMIN_VIEWER.userId, livePromptId],
+    );
+
     const jsx = await TemplateQcBoardPage({ searchParams: Promise.resolve({}) });
     const { prelude } = await prerender(jsx);
     const html = await new Response(prelude).text();
@@ -272,6 +283,11 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(html).toContain('data-qc-version-state="unlisted"');
     expect(html).toContain('data-qc-untested-template="qc-untested-archived"');
     expect(html).toContain(`data-qc-run="${render480Id}"`);
+    expect(html).not.toContain(`data-qc-run="${failedLiveRunId}"`);
+    expect(html).not.toContain(`data-qc-delete-run="${failedLiveRunId}"`);
+    expect(html).toContain('data-qc-failed-toggle');
+    expect(html).toContain('실패 이력 1건 보기');
+    expect(html).toContain('failed=1');
     expect(html).toContain('480p 드래프트');
     expect(html).toContain('admin@yagiworkshop.xyz');
     expect(html).toContain(`/api/admin/renders/${render480Id}/media?kind=input`);
@@ -290,6 +306,17 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(html).toContain('data-qc-inspect="qc-inspect-demo"');
     expect(html).toContain('admin-btn-primary');
     expect(html).not.toContain('#FF58AE');
+
+    const failedExpandedHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({ failed: '1' }) }))).prelude,
+    ).text();
+    expect(failedExpandedHtml).toContain(`data-qc-run="${failedLiveRunId}"`);
+    expect(failedExpandedHtml).toContain('provider_timeout');
+    expect(failedExpandedHtml).toContain('Result file not ready yet.');
+    expect(failedExpandedHtml).toContain(`data-qc-delete-run="${failedLiveRunId}"`);
+    expect(failedExpandedHtml).toContain('data-qc-purge-failed');
+    expect(failedExpandedHtml).toContain('실패 이력 숨기기 (1건)');
+    expect(failedExpandedHtml).not.toContain('#FF58AE');
 
     const liveOnlyHtml = await new Response(
       (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({ live: 'live' }) }))).prelude,

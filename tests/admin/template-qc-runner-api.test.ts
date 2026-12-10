@@ -42,7 +42,7 @@ vi.mock('@/lib/renders/store', async (orig) => {
   };
 });
 
-import { GET as qcRunGet, POST as qcRunPost } from '@/app/api/admin/prompts/qc/run/route';
+import { DELETE as qcRunDelete, GET as qcRunGet, POST as qcRunPost } from '@/app/api/admin/prompts/qc/run/route';
 import { POST as qcDirectorPost } from '@/app/api/admin/prompts/qc/director/route';
 import { GET as qcSelfieGet } from '@/app/api/admin/prompts/qc/selfie/route';
 import { POST as qcImportPost, PUT as qcImportPut } from '@/app/api/admin/prompts/qc/import/route';
@@ -118,6 +118,12 @@ describe('Admin QC Runner APIs (/api/admin/prompts/qc/{run,director,selfie})', (
         new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${randomUUID()}`),
       );
       expect(resRunGet.status).toBe(404);
+      expect(resRunGet.headers.get('cache-control')).toContain('no-store');
+      const resRunDelete = await qcRunDelete(
+        new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${randomUUID()}`, { method: 'DELETE' }),
+      );
+      expect(resRunDelete.status).toBe(404);
+      expect(resRunDelete.headers.get('cache-control')).toContain('no-store');
       const resDir = await qcDirectorPost(
         new Request('https://admin.twings.app/api/admin/prompts/qc/director', { method: 'POST' }),
       );
@@ -387,5 +393,96 @@ describe('Admin QC Runner APIs (/api/admin/prompts/qc/{run,director,selfie})', (
     const dup = (await dupRes.json()) as { id: string; alreadyExists: boolean };
     expect(dup.alreadyExists).toBe(true);
     expect(dup.id).toBe(fin.id);
+  });
+
+  it('DELETE /api/admin/prompts/qc/run enforces same-origin, deletes unreferenced failed internal runs, and supports bulk purge', async () => {
+    const sql = runner(harness.db);
+    const localStore = createLocalRenderStore(harness.root);
+    mocks.store.mockResolvedValue(localStore);
+
+    const promptRow = (await loadPromptBySlug(sql, templateSlug))!;
+    const okId = randomUUID();
+    const failOneId = randomUUID();
+    const failTwoId = randomUUID();
+
+    await localStore.put(`${failOneId}/input.jpg`, jpegBytes, 'image/jpeg');
+    await localStore.put(`${failTwoId}/input.jpg`, jpegBytes, 'image/jpeg');
+
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, $4, 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'succeeded', $5, 'image/jpeg', $6, 'video/mp4', 1024, 'tok-del-ok',
+               now() + interval '7 days', now() - interval '1 minute', now(), true, 1)`,
+      [okId, ADMIN_VIEWER.userId, promptRow.id, templateSlug, `${okId}/input.jpg`, `${okId}/result.mp4`],
+    );
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, error_code, error_message, finished_at, is_internal_test, template_version
+       )
+       values
+         ($1, $2, $3, $4, 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+          'failed', $5, 'image/jpeg', 'provider_timeout', 'Result file not ready yet.', now(), true, 1),
+         ($6, $2, $3, $4, 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+          'failed', $7, 'image/jpeg', 'provider_timeout', 'Second failure', now(), true, 1)`,
+      [failOneId, ADMIN_VIEWER.userId, promptRow.id, templateSlug, `${failOneId}/input.jpg`, failTwoId, `${failTwoId}/input.jpg`],
+    );
+
+    const crossOrigin = await qcRunDelete(
+      new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${failOneId}`, {
+        method: 'DELETE',
+        headers: { origin: 'https://evil.example' },
+      }),
+    );
+    expect(crossOrigin.status).toBe(403);
+
+    const notFailed = await qcRunDelete(
+      new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${okId}`, {
+        method: 'DELETE',
+        headers: { origin: 'https://admin.twings.app' },
+      }),
+    );
+    expect(notFailed.status).toBe(409);
+
+    const delOne = await qcRunDelete(
+      new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${failOneId}`, {
+        method: 'DELETE',
+        headers: { origin: 'https://admin.twings.app' },
+      }),
+    );
+    expect(delOne.status).toBe(200);
+    expect(await delOne.json()).toMatchObject({ ok: true, deletedId: failOneId, cleanedKeys: 1 });
+    expect(await loadRenderJob(sql, failOneId)).toBeNull();
+    await expect(localStore.read(`${failOneId}/input.jpg`)).rejects.toThrow();
+
+    const delAgain = await qcRunDelete(
+      new Request(`https://admin.twings.app/api/admin/prompts/qc/run?id=${failOneId}`, {
+        method: 'DELETE',
+        headers: { origin: 'https://admin.twings.app' },
+      }),
+    );
+    expect(delAgain.status).toBe(404);
+
+    const purgeRes = await qcRunDelete(
+      new Request('https://admin.twings.app/api/admin/prompts/qc/run', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', origin: 'https://admin.twings.app' },
+        body: JSON.stringify({ mode: 'purge', renderIds: [failTwoId, okId] }),
+      }),
+    );
+    expect(purgeRes.status).toBe(200);
+    expect(await purgeRes.json()).toMatchObject({
+      ok: true,
+      deletedCount: 1,
+      skippedCount: 1,
+      deletedIds: [failTwoId],
+      cleanedKeys: 1,
+    });
+    expect(await loadRenderJob(sql, failTwoId)).toBeNull();
+    expect(await loadRenderJob(sql, okId)).not.toBeNull();
   });
 });

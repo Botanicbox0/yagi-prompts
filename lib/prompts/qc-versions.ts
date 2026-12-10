@@ -16,6 +16,7 @@ import {
 } from '@/lib/renders/cast-inputs';
 import type { PromptFixedReference } from '@/lib/renders/studio-reference-contract';
 import type { RenderStatus } from '@/lib/renders/repo';
+import type { RenderStore } from '@/lib/renders/store';
 import { parseRecipe } from '@/lib/recipes/schema';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { recipeSubscriptionResolutions } from '@/lib/recipes/resolution';
@@ -211,6 +212,7 @@ export interface TemplateQcBoard {
     hold: number;
   };
   totalRuns: number;
+  failedCount: number;
   totalTemplates: number;
   liveTemplateCount: number;
   unlistedTemplateCount: number;
@@ -839,6 +841,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     liveCounts: { all: 0, live: 0, unlisted: 0 },
     counts: { all: 0, unreviewed: 0, pass: 0, fail: 0, hold: 0 },
     totalRuns: 0,
+    failedCount: 0,
     totalTemplates: 0,
     liveTemplateCount: 0,
     unlistedTemplateCount: 0,
@@ -906,6 +909,9 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
   const emptyOutputs = new Map<string, QcRunOutputFrame[]>();
   const q = filter.query.trim().toLowerCase();
   const mediumFilter = filter.medium ?? 'all';
+  const liveFilter = filter.live ?? 'all';
+  const includeFailed = filter.includeFailed === true;
+
   const queryMatched = rows.filter((row) => {
     if (!q) return true;
     const hay = [
@@ -920,11 +926,35 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     return hay.includes(q);
   });
 
+  const matchesActiveRowFilters = (row: QcQueryRow): boolean => {
+    const rowMedium = row.prompt_medium ?? row.medium;
+    if (mediumFilter !== 'all' && rowMedium !== mediumFilter) return false;
+    if (mediumFilter !== 'image') {
+      const run = mapQcRunRow(row, emptySlots, emptyOutputs);
+      if (!matchesResolutionFilter(run, filter.resolution)) return false;
+    }
+    if (liveFilter !== 'all') {
+      const isLive = row.prompt_status === 'published';
+      if (liveFilter === 'live' ? !isLive : isLive) return false;
+    }
+    if (filter.verdict === 'unreviewed') return !row.verdict;
+    if (filter.verdict !== 'all') return row.verdict === filter.verdict;
+    return true;
+  };
+
+  const failedCount = queryMatched.filter(
+    (row) => row.status === 'failed' && matchesActiveRowFilters(row),
+  ).length;
+
+  const visibleQueryMatched = includeFailed
+    ? queryMatched
+    : queryMatched.filter((row) => row.status !== 'failed');
+
   const mediumCounts = { all: 0, video: 0, image: 0 };
   const templateIdsAll = new Set<string>();
   const templateIdsVideo = new Set<string>();
   const templateIdsImage = new Set<string>();
-  for (const row of queryMatched) {
+  for (const row of visibleQueryMatched) {
     const rowMedium = row.prompt_medium ?? row.medium;
     mediumCounts.all += 1;
     templateIdsAll.add(row.prompt_id);
@@ -942,7 +972,7 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     image: templateIdsImage.size,
   };
 
-  const baseMatched = queryMatched.filter((row) => {
+  const baseMatched = visibleQueryMatched.filter((row) => {
     const rowMedium = row.prompt_medium ?? row.medium;
     if (mediumFilter !== 'all' && rowMedium !== mediumFilter) return false;
     const run = mapQcRunRow(row, emptySlots, emptyOutputs);
@@ -957,7 +987,6 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     else liveCounts.unlisted += 1;
   }
 
-  const liveFilter = filter.live ?? 'all';
   const liveMatched = baseMatched.filter((row) => {
     if (liveFilter === 'all') return true;
     const isLive = row.prompt_status === 'published';
@@ -1053,9 +1082,276 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     liveCounts,
     counts,
     totalRuns,
+    failedCount,
     totalTemplates: groups.length,
     liveTemplateCount,
     unlistedTemplateCount,
+  };
+}
+
+export type DeleteFailedQcRunError =
+  | 'notFound'
+  | 'not_available_yet'
+  | 'not_internal_test'
+  | 'not_failed'
+  | 'referenced';
+
+export type DeleteFailedQcRunResult =
+  | { ok: true; renderId: string; cleanedKeys: number }
+  | { ok: false; code: DeleteFailedQcRunError };
+
+export type PurgeFailedQcRunsResult =
+  | {
+      ok: true;
+      deletedCount: number;
+      skippedCount: number;
+      deletedIds: string[];
+      cleanedKeys: number;
+    }
+  | { ok: false; code: 'not_available_yet' };
+
+function collectRecipeStepKeys(state: unknown, renderId: string): string[] {
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return [];
+  const steps = (state as { steps?: unknown }).steps;
+  if (!steps || typeof steps !== 'object' || Array.isArray(steps)) return [];
+  const keys: string[] = [];
+  for (const step of Object.values(steps as Record<string, unknown>)) {
+    if (!step || typeof step !== 'object' || Array.isArray(step)) continue;
+    const key = (step as { key?: unknown }).key;
+    if (typeof key === 'string' && key.startsWith(`${renderId}/`)) {
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Explicitly deletes ONE failed internal staff QC run (`is_internal_test = true AND status = 'failed'`)
+ * after verifying zero external payment/settlement/platform/subscription/brand/feedback references,
+ * followed by best-effort R2/local object cleanup for files under `{renderId}/`.
+ */
+export async function deleteFailedInternalQcRun(
+  sql: SqlRunner,
+  store: RenderStore,
+  renderId: string,
+): Promise<DeleteFailedQcRunResult> {
+  if (!UUID_RE.test(renderId)) return { ok: false, code: 'notFound' };
+  if (!(await hasInternalTestCol(sql))) return { ok: false, code: 'not_available_yet' };
+
+  const deleted = await sql.transaction(
+    async (
+      tx,
+    ): Promise<
+      | { ok: true; keys: string[] }
+      | { ok: false; code: DeleteFailedQcRunError }
+    > => {
+      const { rows } = await tx.query<{
+        id: string;
+        is_internal_test: boolean;
+        status: RenderStatus;
+        input_key: string | null;
+        result_key: string | null;
+        poster_key: string | null;
+      }>(
+        `select id, is_internal_test, status, input_key, result_key,
+                (to_jsonb(render_jobs.*)->>'poster_key') as poster_key
+           from render_jobs
+          where id = $1
+            for update`,
+        [renderId],
+      );
+      const job = rows[0];
+      if (!job) return { ok: false, code: 'notFound' };
+      if (!job.is_internal_test) return { ok: false, code: 'not_internal_test' };
+      if (job.status !== 'failed') return { ok: false, code: 'not_failed' };
+
+      const { rows: tableRows } = await tx.query<{
+        billing_payments: boolean;
+        platform_settlements: boolean;
+        platform_claims: boolean;
+        platform_credit_ledger: boolean;
+        platform_redemptions: boolean;
+        platform_ratings: boolean;
+        creator_subscription_renders: boolean;
+        brand_production_reservations: boolean;
+        store_iap_transactions: boolean;
+        brand_template_seat_usages: boolean;
+        render_feedback: boolean;
+        render_job_outputs: boolean;
+        render_job_recipes: boolean;
+        render_slot_inputs: boolean;
+        render_job_post_processes: boolean;
+      }>(
+        `select
+           to_regclass('public.billing_payments') is not null as billing_payments,
+           to_regclass('public.platform_settlements') is not null as platform_settlements,
+           to_regclass('public.platform_claims') is not null as platform_claims,
+           to_regclass('public.platform_credit_ledger') is not null as platform_credit_ledger,
+           to_regclass('public.platform_redemptions') is not null as platform_redemptions,
+           to_regclass('public.platform_ratings') is not null as platform_ratings,
+           to_regclass('public.creator_subscription_renders') is not null as creator_subscription_renders,
+           to_regclass('public.brand_production_reservations') is not null as brand_production_reservations,
+           to_regclass('public.store_iap_transactions') is not null as store_iap_transactions,
+           to_regclass('public.brand_template_seat_usages') is not null as brand_template_seat_usages,
+           to_regclass('public.render_feedback') is not null as render_feedback,
+           to_regclass('public.render_job_outputs') is not null as render_job_outputs,
+           to_regclass('public.render_job_recipes') is not null as render_job_recipes,
+           to_regclass('public.render_slot_inputs') is not null as render_slot_inputs,
+           to_regclass('public.render_job_post_processes') is not null as render_job_post_processes`,
+      );
+      const t = tableRows[0]!;
+
+      const checks: Array<[boolean, string]> = [
+        [t.billing_payments, `select 1 from billing_payments where render_id = $1 or render_ref = $1 limit 1`],
+        [t.platform_settlements, `select 1 from platform_settlements where render_id = $1 limit 1`],
+        [t.platform_claims, `select 1 from platform_claims where render_id = $1 limit 1`],
+        [t.platform_credit_ledger, `select 1 from platform_credit_ledger where render_id = $1 limit 1`],
+        [t.platform_redemptions, `select 1 from platform_redemptions where render_id = $1 limit 1`],
+        [t.platform_ratings, `select 1 from platform_ratings where render_id = $1 limit 1`],
+        [t.creator_subscription_renders, `select 1 from creator_subscription_renders where render_ref = $1 limit 1`],
+        [t.brand_production_reservations, `select 1 from brand_production_reservations where render_id = $1 limit 1`],
+        [t.store_iap_transactions, `select 1 from store_iap_transactions where render_id = $1 limit 1`],
+        [t.brand_template_seat_usages, `select 1 from brand_template_seat_usages where render_job_id = $1 limit 1`],
+        [t.render_feedback, `select 1 from render_feedback where render_id = $1 limit 1`],
+      ];
+
+      for (const [existsTable, queryText] of checks) {
+        if (!existsTable) continue;
+        const { rows: refRows } = await tx.query<{ '?column?': number }>(queryText, [renderId]);
+        if (refRows.length > 0) {
+          return { ok: false, code: 'referenced' };
+        }
+      }
+
+      const keySet = new Set<string>();
+      for (const rawKey of [job.input_key, job.result_key, job.poster_key]) {
+        if (typeof rawKey === 'string' && rawKey.startsWith(`${renderId}/`)) {
+          keySet.add(rawKey);
+        }
+      }
+
+      if (t.render_job_outputs) {
+        const { rows: outRows } = await tx.query<{ storage_key: string }>(
+          `select storage_key from render_job_outputs where render_id = $1`,
+          [renderId],
+        );
+        for (const out of outRows) {
+          if (out.storage_key.startsWith(`${renderId}/`)) keySet.add(out.storage_key);
+        }
+      }
+
+      if (t.render_job_recipes) {
+        const { rows: recipeRows } = await tx.query<{ state: unknown }>(
+          `select state from render_job_recipes where render_id = $1`,
+          [renderId],
+        );
+        for (const rec of recipeRows) {
+          for (const stepKey of collectRecipeStepKeys(parseJsonValue(rec.state), renderId)) {
+            keySet.add(stepKey);
+          }
+        }
+      }
+
+      if (t.render_slot_inputs) {
+        const { rows: slotRows } = await tx.query<{ storage_key: string; deleted_at: Date | null }>(
+          `select storage_key, deleted_at from render_slot_inputs where render_id = $1`,
+          [renderId],
+        );
+        for (const slot of slotRows) {
+          if (slot.deleted_at === null && slot.storage_key.startsWith(`${renderId}/`)) {
+            keySet.add(slot.storage_key);
+          }
+        }
+        await tx.query(`delete from render_slot_inputs where render_id = $1`, [renderId]);
+      }
+
+      if (t.render_job_post_processes) {
+        const { rows: ppRows } = await tx.query<{ source_key: string | null; output_key: string | null }>(
+          `select source_key, output_key from render_job_post_processes where render_id = $1`,
+          [renderId],
+        );
+        for (const pp of ppRows) {
+          if (pp.source_key && pp.source_key.startsWith(`${renderId}/`)) keySet.add(pp.source_key);
+          if (pp.output_key && pp.output_key.startsWith(`${renderId}/`)) keySet.add(pp.output_key);
+        }
+      }
+
+      const { rows: delRows } = await tx.query<{ id: string }>(
+        `delete from render_jobs
+          where id = $1
+            and is_internal_test = true
+            and status = 'failed'
+          returning id`,
+        [renderId],
+      );
+      if (delRows.length === 0) return { ok: false, code: 'notFound' };
+      return { ok: true, keys: [...keySet] };
+    },
+  );
+
+  if (!deleted.ok) return deleted;
+
+  let cleanedKeys = 0;
+  if (typeof store.delete === 'function') {
+    for (const key of deleted.keys) {
+      if (!key.startsWith(`${renderId}/`)) continue;
+      try {
+        await store.delete(key);
+        cleanedKeys += 1;
+      } catch (error) {
+        console.warn(`[admin-qc] best-effort storage cleanup failed for ${key}`, error);
+      }
+    }
+  }
+  return { ok: true, renderId, cleanedKeys };
+}
+
+/**
+ * Bulk-deletes failed internal staff QC runs (`is_internal_test = true AND status = 'failed'`),
+ * skipping any referenced or ineligible runs without aborting remaining deletions.
+ */
+export async function purgeFailedInternalQcRuns(
+  sql: SqlRunner,
+  store: RenderStore,
+  options?: { renderIds?: readonly string[] },
+): Promise<PurgeFailedQcRunsResult> {
+  if (!(await hasInternalTestCol(sql))) return { ok: false, code: 'not_available_yet' };
+
+  let candidateIds: string[];
+  if (options?.renderIds) {
+    candidateIds = [...new Set(options.renderIds.filter((id) => UUID_RE.test(id)))].slice(0, 200);
+  } else {
+    const { rows } = await sql.query<{ id: string }>(
+      `select id
+         from render_jobs
+        where is_internal_test = true
+          and status = 'failed'
+        order by created_at desc
+        limit 200`,
+    );
+    candidateIds = rows.map((r) => r.id);
+  }
+
+  const deletedIds: string[] = [];
+  let skippedCount = 0;
+  let cleanedKeys = 0;
+
+  for (const id of candidateIds) {
+    const res = await deleteFailedInternalQcRun(sql, store, id);
+    if (res.ok) {
+      deletedIds.push(res.renderId);
+      cleanedKeys += res.cleanedKeys;
+    } else {
+      skippedCount += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    deletedCount: deletedIds.length,
+    skippedCount,
+    deletedIds,
+    cleanedKeys,
   };
 }
 

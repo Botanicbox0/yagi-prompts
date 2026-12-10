@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { QcExternalImportPanel } from '@/components/admin/qc-external-import';
 import { QcTestRunner, type QcTestRunnerProps } from '@/components/admin/qc-test-runner';
+import { interpolate } from '@/lib/i18n/format';
 import { ADMIN_PROMPTS_PATH } from '@/lib/prompts/links';
 
 export interface QcBoardActionsProps {
@@ -146,5 +148,126 @@ export function QcBoardActions({ navPromptsLabel, runnerProps }: QcBoardActionsP
         </div>
       </dialog>
     </>
+  );
+}
+
+export interface QcDeleteFailedRunButtonProps {
+  renderId: string;
+  labels: {
+    deleteLabel: string;
+    deletingLabel: string;
+    confirm: string;
+    error: string;
+  };
+}
+
+/** Explicit single-item delete trigger rendered only on expanded `status === 'failed'` QC cards. */
+export function QcDeleteFailedRunButton({ renderId, labels }: QcDeleteFailedRunButtonProps) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleDelete = async () => {
+    if (busy) return;
+    if (typeof window !== 'undefined' && !window.confirm(labels.confirm)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/prompts/qc/run?id=${encodeURIComponent(renderId)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        setError(labels.error);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setError(labels.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <button
+        type="button"
+        data-qc-delete-run={renderId}
+        data-size="sm"
+        disabled={busy}
+        onClick={handleDelete}
+        className="admin-btn admin-text-danger hover:border-[var(--op-danger-ink)] hover:bg-[var(--op-danger-bg)]"
+      >
+        {busy ? labels.deletingLabel : labels.deleteLabel}
+      </button>
+      {error ? (
+        <span role="alert" className="admin-text-danger text-[11px]">
+          {error}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export interface QcPurgeFailedButtonProps {
+  renderIds: string[];
+  labels: {
+    purgeLabel: string;
+    purgingLabel: string;
+    confirm: string;
+    error: string;
+  };
+}
+
+/** Bulk-cleanup trigger shown alongside `?failed=1` toggle when failed internal runs are expanded. */
+export function QcPurgeFailedButton({ renderIds, labels }: QcPurgeFailedButtonProps) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handlePurge = async () => {
+    if (busy || renderIds.length === 0) return;
+    const message = interpolate(labels.confirm, { count: renderIds.length });
+    if (typeof window !== 'undefined' && !window.confirm(message)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/prompts/qc/run', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'purge', renderIds }),
+      });
+      if (!res.ok) {
+        setError(labels.error);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setError(labels.error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        data-qc-purge-failed
+        data-size="sm"
+        disabled={busy || renderIds.length === 0}
+        onClick={handlePurge}
+        className="admin-btn admin-text-danger hover:border-[var(--op-danger-ink)] hover:bg-[var(--op-danger-bg)]"
+      >
+        {busy
+          ? labels.purgingLabel
+          : interpolate(labels.purgeLabel, { count: renderIds.length })}
+      </button>
+      {error ? (
+        <span role="alert" className="admin-text-danger text-[11.5px]">
+          {error}
+        </span>
+      ) : null}
+    </span>
   );
 }

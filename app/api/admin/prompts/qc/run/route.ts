@@ -5,6 +5,7 @@ import { getSqlRunner } from '@/lib/db/connect';
 import { isLocale } from '@/lib/i18n/config';
 import { readSavedSelfie } from '@/lib/identity/selfie-service';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
+import { deleteFailedInternalQcRun, purgeFailedInternalQcRuns } from '@/lib/prompts/qc-versions';
 import { castFormPhotos } from '@/lib/renders/cast-form';
 import { listJobOutputs } from '@/lib/recipes/repo';
 import { loadRenderJob } from '@/lib/renders/repo';
@@ -66,6 +67,19 @@ function refuse(status: 404 | 500): NextResponse {
 
 function json(body: unknown, status: number): NextResponse {
   return NextResponse.json(body, { status, headers: HEADERS });
+}
+
+function sameOrigin(request: Request): boolean {
+  const site = request.headers.get('sec-fetch-site');
+  if (site !== null && site !== 'same-origin' && site !== 'none') return false;
+  const origin = request.headers.get('origin');
+  if (origin === null) return true;
+  try {
+    const requestHost = request.headers.get('host') || new URL(request.url).host;
+    return new URL(origin).host === requestHost;
+  } catch {
+    return false;
+  }
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
@@ -198,4 +212,72 @@ export async function POST(request: Request): Promise<NextResponse> {
     },
     201,
   );
+}
+
+export async function DELETE(request: Request): Promise<NextResponse> {
+  const viewer = await getViewer();
+  if (!viewer.isAdmin || !viewer.userId) return refuse(404);
+  if (!sameOrigin(request)) return json({ ok: false, code: 'forbidden' }, 403);
+
+  const sql = await getSqlRunner();
+  if (sql === null) return json({ ok: false, code: 'unavailable' }, 503);
+  const store = await getRenderStore();
+
+  const queryId = new URL(request.url).searchParams.get('id')?.trim() ?? '';
+  let body: Record<string, unknown> | null = null;
+  if (!queryId) {
+    try {
+      const parsed = await request.json();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        body = parsed as Record<string, unknown>;
+      }
+    } catch {
+      body = null;
+    }
+  }
+
+  const singleId =
+    queryId || (typeof body?.renderId === 'string' ? body.renderId.trim() : '');
+  if (singleId) {
+    if (!UUID_RE.test(singleId)) {
+      return json({ ok: false, code: 'invalid' }, 400);
+    }
+    const outcome = await deleteFailedInternalQcRun(sql, store, singleId);
+    if (outcome.ok) {
+      return json(
+        { ok: true, deletedId: outcome.renderId, cleanedKeys: outcome.cleanedKeys },
+        200,
+      );
+    }
+    if (outcome.code === 'notFound') return json({ ok: false, code: 'notFound' }, 404);
+    if (outcome.code === 'not_available_yet') {
+      return json({ ok: false, code: 'unavailable' }, 503);
+    }
+    return json({ ok: false, code: outcome.code }, 409);
+  }
+
+  if (body?.mode === 'purge') {
+    let renderIds: string[] | undefined;
+    if (body.renderIds !== undefined) {
+      if (
+        !Array.isArray(body.renderIds) ||
+        body.renderIds.length > 200 ||
+        !body.renderIds.every((item) => typeof item === 'string' && UUID_RE.test(item))
+      ) {
+        return json({ ok: false, code: 'invalid' }, 400);
+      }
+      renderIds = body.renderIds;
+    }
+    const outcome = await purgeFailedInternalQcRuns(
+      sql,
+      store,
+      renderIds ? { renderIds } : undefined,
+    );
+    if (!outcome.ok) {
+      return json({ ok: false, code: 'unavailable' }, 503);
+    }
+    return json(outcome, 200);
+  }
+
+  return json({ ok: false, code: 'invalid' }, 400);
 }
