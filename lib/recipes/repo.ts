@@ -1,4 +1,5 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import type { RenderProvider } from '@/lib/renders/repo';
 import { parseRecipe, type Recipe } from './schema';
 
 /**
@@ -11,7 +12,8 @@ import { parseRecipe, type Recipe } from './schema';
 
 export type RenderPurpose = 'customer' | 'maker_test' | 'studio_review';
 export interface StepRecord { key: string; mime: string; bytes: number; usd: number | null }
-export interface RecipeState { steps?: Record<string, StepRecord> }
+export interface PendingVideoTask { taskId: string; provider: RenderProvider; seconds: number }
+export interface RecipeState { steps?: Record<string, StepRecord>; pending?: Record<string, PendingVideoTask> }
 /** `recipe` is null when a stored snapshot no longer passes the rules: the pass refuses it rather than half-running it. */
 export interface JobRecipe { renderId: string; purpose: RenderPurpose; formatId: string | null; recipe: Recipe | null; state: RecipeState }
 export interface Disclosure { prompts: boolean; assets: boolean }
@@ -64,6 +66,43 @@ export async function ensureJobRecipe(sql: SqlRunner, renderId: string, template
 export async function saveStepRecord(sql: SqlRunner, renderId: string, stepId: string, record: StepRecord): Promise<void> {
   await sql.query(`update render_job_recipes set state=jsonb_set(case when state ? 'steps' then state else state||'{"steps":{}}'::jsonb end,array['steps',$2::text],$3::jsonb,true) where render_id=$1`,
     [renderId, stepId, JSON.stringify(record)]);
+}
+
+export async function savePendingVideoTask(sql: SqlRunner, renderId: string, stepId: string, pending: PendingVideoTask): Promise<void> {
+  await sql.query(
+    `update render_job_recipes
+        set state = jsonb_set(
+          case when state ? 'pending' then state else state || '{"pending":{}}'::jsonb end,
+          array['pending', $2::text],
+          $3::jsonb,
+          true
+        )
+      where render_id = $1`,
+    [renderId, stepId, JSON.stringify(pending)],
+  );
+}
+
+export async function completePendingVideoStep(sql: SqlRunner, renderId: string, stepId: string, record: StepRecord): Promise<void> {
+  await sql.query(
+    `update render_job_recipes
+        set state = jsonb_set(
+          case when state ? 'steps' then state else state || '{"steps":{}}'::jsonb end,
+          array['steps', $2::text],
+          $3::jsonb,
+          true
+        ) #- array['pending', $2::text]
+      where render_id = $1`,
+    [renderId, stepId, JSON.stringify(record)],
+  );
+}
+
+export async function clearPendingVideoTask(sql: SqlRunner, renderId: string, stepId: string): Promise<void> {
+  await sql.query(
+    `update render_job_recipes
+        set state = state #- array['pending', $2::text]
+      where render_id = $1`,
+    [renderId, stepId],
+  );
 }
 
 export async function insertJobOutputs(sql: SqlRunner, renderId: string, outputs: ReadonlyArray<{ stepId: string; key: string; mime: string; bytes: number }>): Promise<void> {

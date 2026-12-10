@@ -146,21 +146,21 @@ async function handleMotionRender(body, workDir) {
   const hasPreset = Boolean(body.motionPreset && MOTION_PRESET_IDS.includes(body.motionPreset.kind));
   if (clips.length === 0 && !hasHtml && !hasPreset) throw new Error('missing_clips');
 
-  const clipEntries = [];
-  for (let i = 0; i < clips.length; i += 1) {
-    const clip = clips[i];
-    const p = join(workDir, `clip_${i}.mp4`);
-    await downloadToFile(clip.url, p);
-    const probe = await probeMediaInfo(p);
-    clipEntries.push({
-      path: p,
-      trimStartSec: Number(clip.trimStartSec ?? 0),
-      trimEndSec: Number(clip.trimEndSec ?? probe.durationSec),
-      volume: Number(clip.volume ?? 1),
-      muted: Boolean(clip.muted),
-      hasAudio: probe.hasAudio,
-    });
-  }
+  const clipEntries = await Promise.all(
+    clips.map(async (clip, i) => {
+      const p = join(workDir, `clip_${i}.mp4`);
+      await downloadToFile(clip.url, p);
+      const probe = await probeMediaInfo(p);
+      return {
+        path: p,
+        trimStartSec: Number(clip.trimStartSec ?? 0),
+        trimEndSec: Number(clip.trimEndSec ?? probe.durationSec),
+        volume: Number(clip.volume ?? 1),
+        muted: Boolean(clip.muted),
+        hasAudio: probe.hasAudio,
+      };
+    }),
+  );
 
   const overlayEntries = [];
   const rawOverlays = Array.isArray(body.overlays) ? body.overlays : [];
@@ -191,10 +191,10 @@ async function handleMotionRender(body, workDir) {
   const fps = body.fps === 24 ? 24 : 30;
   const { width, height } = targetDimensionsForAspect(aspect, outputResolution);
   const clipDuration = clipEntries.reduce((sum, c) => sum + Math.max(0.1, c.trimEndSec - c.trimStartSec), 0);
-  const totalSec = Math.max(
-    1,
-    Math.min(60, clipEntries.length > 0 ? clipDuration : Number(body.durationSec ?? 15)),
-  );
+  const totalSec =
+    clipEntries.length > 0
+      ? Math.max(1, Math.min(180, clipDuration))
+      : Math.max(1, Math.min(60, Number(body.durationSec ?? 15)));
 
   let motionOverlayPath = null;
   let motionOverlayFramesPattern = null;

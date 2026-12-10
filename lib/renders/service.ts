@@ -46,10 +46,10 @@ import { deleteExpiredEditReferences, loadSubscriptionRender, subscriptionRender
 import { prepareSubscriptionPrompt } from '@/lib/premium-editing/service';
 import type { PremiumEditClient } from '@/lib/premium-editing/provider';
 import { RenderFailure, baseFailureCode, pollVideoRender, runImageRender, startVideoRender, videoModelFor, type EngineOutput, type RenderEngineDeps, type RenderFailureCode, type RenderPhoto, type StepReference } from './engines';
-import { ensureJobRecipe, ensureMakerSandbox, insertJobOutputs, insertJobRecipe, loadJobRecipe, loadTemplateRecipe, MAKER_SANDBOX_ID, MAKER_SANDBOX_SLUG, renderPurpose, saveStepRecord, type JobRecipe, type RecipeState, type StepRecord } from '@/lib/recipes/repo';
+import { clearPendingVideoTask, completePendingVideoStep, ensureJobRecipe, ensureMakerSandbox, insertJobOutputs, insertJobRecipe, loadJobRecipe, loadTemplateRecipe, MAKER_SANDBOX_ID, MAKER_SANDBOX_SLUG, renderPurpose, savePendingVideoTask, saveStepRecord, type JobRecipe, type RecipeState, type StepRecord } from '@/lib/recipes/repo';
 import { nextPendingVideoStep, recordedUsd, runRecipe, stepReferenceVideoSeconds, type RecipeResult } from '@/lib/recipes/execute';
 import { recipeAtExecutionResolution } from '@/lib/recipes/resolution';
-import { primaryStep, recipeNeedsIdentity, recipeOutputAudioSlot, recipeRequiresVideoAssembly, type Recipe } from '@/lib/recipes/schema';
+import { primaryStep, recipeNeedsIdentity, recipeOutputAudioSlot, recipeRequiresVideoAssembly, type Recipe, type VideoRecipeStep } from '@/lib/recipes/schema';
 import { compileDirectorPrompt } from '@/lib/template-director/flash-director';
 import { parseDirectorSpecInput, type PersonalDirectorSpec } from '@/lib/template-director/schema';
 import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/lib/twings/selective-frames';
@@ -71,8 +71,11 @@ import type { RenderNotifier } from './notify';
 import { buildRenderPrompt } from './prompt';
 import {
   ASSET_TASK_PREFIX,
+  RECIPE_ASSEMBLE_TASK_PREFIX,
+  RECIPE_BATCH_TASK_PREFIX,
   advanceRenderVideoStep,
   claimAssetDispatch,
+  claimRecipeAssembly,
   parseAssetTask,
   claimRenderJobs,
   countRenderJobsSince,
@@ -1226,6 +1229,14 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
     await pollAssetWait(deps, job, parseAssetTask(job.providerTaskId).assetId, now, report);
     return;
   }
+  if (job.providerTaskId.startsWith(RECIPE_ASSEMBLE_TASK_PREFIX)) {
+    await pollRecipeAssembly(deps, job, now, report);
+    return;
+  }
+  if (job.providerTaskId.startsWith(RECIPE_BATCH_TASK_PREFIX)) {
+    await pollBatchRecipeVideos(deps, job, now, report);
+    return;
+  }
   if (!isVideoEngine(job.engine)) return;
   const passId = randomUUID();
   let collecting = false;
@@ -1302,6 +1313,10 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
             collecting = false;
             await endCollect(deps.sql, job.id, passId);
           }
+          if (!(await claimRecipeAssembly(deps.sql, job, now))) {
+            report.waiting += 1;
+            return;
+          }
           await assembleStitchedRecipeVideo(deps, job, sizedRecipe, updatedState, polled.output.provider, totalUsd, now);
         } else {
           await finishRecipe(deps, job, [{ step: activeStep.id, key, mime: polled.output.mime, bytes: polled.output.bytes.byteLength }], totalUsd, polled.output, now);
@@ -1313,6 +1328,170 @@ async function pollAwaiting(deps: RenderPassDeps, job: RenderJob, now: Date, rep
     await settleFailure(deps, job, activeStep ? new RenderFailure(polled.failure.code, `[${activeStep.id}] ${polled.failure.message}`, polled.failure.retryable, activeStep.id) : polled.failure, now, report, collector());
   } catch (error) {
     await settleFailure(deps, job, error, now, report, collector());
+  }
+}
+
+const BATCH_POLL_CONCURRENCY = 4;
+
+/**
+ * Polls parallel multi-clip video tasks (`batch:<jobId>`), persisting each finished clip into R2 and
+ * `render_job_recipes.state.steps` incrementally, then claiming the single `assemble:<ms>` Cloud Run lease.
+ */
+async function pollBatchRecipeVideos(deps: RenderPassDeps, job: RenderJob, now: Date, report: RenderPassReport): Promise<void> {
+  if (!isVideoEngine(job.engine)) return;
+  const fallbackVideoEngine = job.engine;
+  const passId = randomUUID();
+  let collecting = false;
+  let collectAttempted = false;
+  const collector = (): string | null => (collecting ? passId : null);
+  const ensureCollecting = async () => {
+    if (collectAttempted) return;
+    collectAttempted = true;
+    collecting = (await beginCollect(deps.sql, job, passId, now)) === 'collecting';
+  };
+  try {
+    const recipe = await loadJobRecipe(deps.sql, job.id);
+    if (!recipe?.recipe) {
+      throw new RenderFailure('engine_error', 'the stored recipe no longer passes the recipe rules', false);
+    }
+    const effectiveRecipe = sliceCarouselRecipe(recipe.recipe, job.selectedFrames);
+    const sizedRecipe = recipeAtExecutionResolution(effectiveRecipe, job.resolution);
+    const videoSteps = sizedRecipe.steps.filter((step): step is VideoRecipeStep => step.kind === 'video');
+    const doneSteps = recipe.state.steps ?? {};
+    const pendingMap = recipe.state.pending ?? {};
+    const pendingEntries = videoSteps
+      .filter((step) => !doneSteps[step.id] && Boolean(pendingMap[step.id]))
+      .map((step) => ({ step, task: pendingMap[step.id]! }));
+
+    const stepFailures: RenderFailure[] = [];
+    if (pendingEntries.length > 0) {
+      let cursor = 0;
+      const workerCount = Math.min(BATCH_POLL_CONCURRENCY, pendingEntries.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < pendingEntries.length) {
+            const idx = cursor++;
+            const { step, task } = pendingEntries[idx]!;
+            const activeEngine = isVideoEngine(step.engine) ? step.engine : fallbackVideoEngine;
+            const { model, seconds } = videoModelFor(activeEngine, step.params.duration);
+            const recipeRefSec = stepReferenceVideoSeconds(sizedRecipe, step);
+            const polled = await pollVideoRender(
+              {
+                taskId: task.taskId,
+                model,
+                seconds,
+                resolution: renderResolution(job.resolution),
+                aspect: job.aspect,
+                ...(recipeRefSec > 0 ? { referenceVideoSeconds: recipeRefSec } : {}),
+                onProviderDone: ensureCollecting,
+              },
+              engineDepsForJob(deps, { ...job, provider: task.provider }, now),
+            );
+            if (polled.status === 'pending') continue;
+            if (polled.status === 'succeeded') {
+              const key = `${job.id}/step-${step.id.replace(/_/g, '-')}.${extensionFor(polled.output.mime)}`;
+              await deps.store.put(key, polled.output.bytes, polled.output.mime);
+              const record: StepRecord = {
+                key,
+                mime: polled.output.mime,
+                bytes: polled.output.bytes.byteLength,
+                usd: polled.output.costUsd,
+              };
+              await completePendingVideoStep(deps.sql, job.id, step.id, record);
+              continue;
+            }
+            await clearPendingVideoTask(deps.sql, job.id, step.id);
+            stepFailures.push(
+              new RenderFailure(polled.failure.code, `[${step.id}] ${polled.failure.message}`, polled.failure.retryable, step.id),
+            );
+          }
+        }),
+      );
+    }
+
+    if (stepFailures.length > 0) {
+      if (collecting) {
+        collecting = false;
+        await endCollect(deps.sql, job.id, passId);
+      }
+      const fatal = stepFailures.find((failure) => !failure.retryable);
+      await settleFailure(deps, job, fatal ?? stepFailures[0]!, now, report, null);
+      return;
+    }
+
+    const freshRecipe = await loadJobRecipe(deps.sql, job.id);
+    const freshState = freshRecipe?.state ?? recipe.state;
+    const freshDone = freshState.steps ?? {};
+    const freshPending = freshState.pending ?? {};
+
+    const stillRunning = videoSteps.some((step) => !freshDone[step.id] && Boolean(freshPending[step.id]));
+    if (stillRunning) {
+      if (collecting) {
+        collecting = false;
+        await endCollect(deps.sql, job.id, passId);
+      }
+      report.waiting += 1;
+      return;
+    }
+
+    const missingDispatch = videoSteps.some((step) => !freshDone[step.id] && !freshPending[step.id]);
+    if (missingDispatch) {
+      if (collecting) {
+        collecting = false;
+        await endCollect(deps.sql, job.id, passId);
+      }
+      const advanced = await advanceRenderVideoStep(deps.sql, job.id, job.providerTaskId!);
+      if (!advanced) {
+        report.waiting += 1;
+        return;
+      }
+      const claimed = await claimRenderJobs(deps.sql, { now, limit: 1, jobId: job.id });
+      if (claimed[0]) await executeClaimed(deps, claimed[0], now, report, new Set());
+      else report.waiting += 1;
+      return;
+    }
+
+    if (collecting) {
+      collecting = false;
+      await endCollect(deps.sql, job.id, passId);
+    }
+    if (!(await claimRecipeAssembly(deps.sql, job, now))) {
+      report.waiting += 1;
+      return;
+    }
+    const totalUsd = recordedUsd(freshState);
+    const primary = primaryStep(sizedRecipe).engine;
+    const provider: RenderProvider = job.provider ?? (isEngineId(primary) ? engineProvider(primary) : 'modelark');
+    await assembleStitchedRecipeVideo(deps, job, sizedRecipe, freshState, provider, totalUsd, now);
+    report.succeeded += 1;
+  } catch (error) {
+    await settleFailure(deps, job, error, now, report, collector());
+  }
+}
+
+/**
+ * Handles overlapping polls while Cloud Run stitches (`assemble:<epochMs>`). Active leases keep
+ * waiting without duplicating work; an expired lease takes over stitching using the R2 clips already saved.
+ */
+async function pollRecipeAssembly(deps: RenderPassDeps, job: RenderJob, now: Date, report: RenderPassReport): Promise<void> {
+  try {
+    if (!(await claimRecipeAssembly(deps.sql, job, now))) {
+      report.waiting += 1;
+      return;
+    }
+    const recipe = await loadJobRecipe(deps.sql, job.id);
+    if (!recipe?.recipe) {
+      throw new RenderFailure('engine_error', 'the stored recipe no longer passes the recipe rules', false);
+    }
+    const effectiveRecipe = sliceCarouselRecipe(recipe.recipe, job.selectedFrames);
+    const sizedRecipe = recipeAtExecutionResolution(effectiveRecipe, job.resolution);
+    const totalUsd = recordedUsd(recipe.state);
+    const primary = primaryStep(sizedRecipe).engine;
+    const provider: RenderProvider = job.provider ?? (isEngineId(primary) ? engineProvider(primary) : 'modelark');
+    await assembleStitchedRecipeVideo(deps, job, sizedRecipe, recipe.state, provider, totalUsd, now);
+    report.succeeded += 1;
+  } catch (error) {
+    await settleFailure(deps, job, error, now, report);
   }
 }
 
@@ -1425,6 +1604,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
       return reference;
     },
     saveStep: (stepId, record) => saveStepRecord(deps.sql, job.id, stepId, record),
+    savePendingStep: (stepId, pending) => savePendingVideoTask(deps.sql, job.id, stepId, pending),
     outOfTime: () => (deps.clock ?? Date.now)() - startedAt >= RECIPE_PASS_BUDGET_MS,
     ...(deps.callbackUrl ? { callbackUrl: deps.callbackUrl } : {}),
   });
@@ -1441,6 +1621,13 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
   }
   if (run.kind === 'handed') {
     await markRenderRunningWithTask(deps.sql, job.id, { provider: run.provider, taskId: run.taskId });
+    for (const assetId of new Set(run.assets)) await recordIdentityUse(deps.sql, { userId: job.userId, assetId, now });
+    handedOff.add(job.id);
+    report.waiting += 1;
+    return;
+  }
+  if (run.kind === 'handed_batch') {
+    await markRenderRunningWithTask(deps.sql, job.id, { provider: run.provider, taskId: `${RECIPE_BATCH_TASK_PREFIX}${job.id}` });
     for (const assetId of new Set(run.assets)) await recordIdentityUse(deps.sql, { userId: job.userId, assetId, now });
     handedOff.add(job.id);
     report.waiting += 1;
@@ -1519,8 +1706,8 @@ async function assembleStitchedRecipeVideo(
   }
 
   const rawAspect = isVideoAspect(job.aspect) ? job.aspect : primaryStep(recipe).params.aspect;
-  const mappedAspect: '9:16' | '16:9' | '4:5' | '1:1' =
-    rawAspect === '9:16' || rawAspect === '16:9' || rawAspect === '4:5' || rawAspect === '1:1'
+  const mappedAspect: '9:16' | '16:9' | '4:5' | '4:3' | '1:1' =
+    rawAspect === '9:16' || rawAspect === '16:9' || rawAspect === '4:5' || rawAspect === '4:3' || rawAspect === '1:1'
       ? rawAspect
       : '16:9';
 
@@ -1539,7 +1726,11 @@ async function assembleStitchedRecipeVideo(
           }
         : null,
       letterboxBlack: true,
-      audioLoudness: hasExternalAudio ? 'reels_music_9lufs' : 'keep',
+      audioLoudness: hasExternalAudio
+        ? 'reels_music_9lufs'
+        : clips.length > 1
+          ? 'dialogue_14lufs'
+          : 'keep',
       outputResolution: renderResolution(job.resolution) === '1080p' ? '1080p' : '720p',
     });
   } catch (error) {

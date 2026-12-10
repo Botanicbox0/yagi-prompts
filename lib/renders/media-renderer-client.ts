@@ -94,7 +94,7 @@ export type MotionPresetSpec =
 
 export interface MotionRenderRequest {
   requestId: string;
-  aspect: '9:16' | '16:9' | '4:5' | '1:1';
+  aspect: '9:16' | '16:9' | '4:5' | '4:3' | '1:1';
   fps?: 24 | 30;
   clips: MotionRenderClipInput[];
   overlays?: MotionRenderOverlayInput[];
@@ -150,7 +150,7 @@ export function createMediaRendererClient(
 
   async function callBinary(path: string, payload: unknown): Promise<MediaRenderResult> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 180_000);
+    const timer = setTimeout(() => controller.abort(), 240_000);
     try {
       const response = await fetchImpl(`${baseUrl}${path}`, {
         method: 'POST',

@@ -23,6 +23,7 @@ const ASPECT_DIMENSIONS_1080 = {
   '9:16': { width: 1080, height: 1920 },
   '16:9': { width: 1920, height: 1080 },
   '4:5': { width: 1080, height: 1350 },
+  '4:3': { width: 1440, height: 1080 },
   '1:1': { width: 1080, height: 1080 },
 };
 
@@ -30,6 +31,7 @@ const ASPECT_DIMENSIONS_720 = {
   '9:16': { width: 720, height: 1280 },
   '16:9': { width: 1280, height: 720 },
   '4:5': { width: 720, height: 900 },
+  '4:3': { width: 960, height: 720 },
   '1:1': { width: 720, height: 720 },
 };
 
@@ -393,6 +395,7 @@ export function buildMotionTimelineFfmpegArgs(options) {
   const aLabels = [];
   const hasAudibleClip = clipEntries.some((clip) => clip.hasAudio && !clip.muted && clip.volume > 0);
   const buildClipAudio = hasAudibleClip || bgmIdx === null;
+  const applyFoleySeamFades = bgmIdx === null && clipEntries.length > 1;
 
   if (clipEntries.length === 0) {
     chains.push(`color=c=${bgColor}:s=${width}x${height}:r=${fps}:d=${totalSec.toFixed(3)},setsar=1[v_concat]`);
@@ -411,11 +414,19 @@ export function buildMotionTimelineFfmpegArgs(options) {
         const dur = Math.max(0.1, clip.trimEndSec - clip.trimStartSec);
         if (clip.hasAudio && !clip.muted && clip.volume > 0) {
           const al = `ac${i}`;
-          chains.push(`[${clip.inputIdx}:a]aresample=48000,volume=${clip.volume.toFixed(2)},apad,atrim=0:${dur.toFixed(3)}[${al}]`);
+          if (applyFoleySeamFades) {
+            const fadeSec = Math.min(0.025, Math.max(0.005, dur / 4));
+            const fadeOutStart = Math.max(0, dur - fadeSec);
+            chains.push(
+              `[${clip.inputIdx}:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=35,volume=${clip.volume.toFixed(2)},apad,atrim=0:${dur.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=${fadeSec.toFixed(3)}:curve=hsin,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeSec.toFixed(3)}:curve=hsin[${al}]`,
+            );
+          } else {
+            chains.push(`[${clip.inputIdx}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${clip.volume.toFixed(2)},apad,atrim=0:${dur.toFixed(3)},asetpts=PTS-STARTPTS[${al}]`);
+          }
           aLabels.push(`[${al}]`);
         } else {
           const al = `as${i}`;
-          chains.push(`anullsrc=r=48000:cl=stereo,atrim=0:${dur.toFixed(3)}[${al}]`);
+          chains.push(`anullsrc=r=48000:cl=stereo,atrim=0:${dur.toFixed(3)},asetpts=PTS-STARTPTS[${al}]`);
           aLabels.push(`[${al}]`);
         }
       }

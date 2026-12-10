@@ -55,6 +55,57 @@ describe('media-renderer FFmpeg timeline builder', () => {
     expect(filter).toContain('amix=inputs=2');
   });
 
+  it('supports official 4:3 dimensions (1440x1080 / 960x720), pure #000000 padding, 25ms foley seam fades, and -14 LUFS loudness for multi-clip no-BGM stitching', () => {
+    expect(targetDimensionsForAspect('4:3', '1080p')).toEqual({ width: 1440, height: 1080 });
+    expect(targetDimensionsForAspect('4:3', '720p')).toEqual({ width: 960, height: 720 });
+
+    const durations = [4, 5, 5, 5, 5, 5, 6, 6];
+    const args: string[] = buildMotionTimelineFfmpegArgs({
+      clipEntries: durations.map((dur, i) => ({
+        path: `/tmp/clip_${i}.mp4`,
+        trimStartSec: 0,
+        trimEndSec: dur,
+        volume: 1,
+        muted: false,
+        hasAudio: true,
+      })),
+      bgmPath: null,
+      aspect: '4:3',
+      outputResolution: '1080p',
+      fps: 24,
+      letterboxBlack: true,
+      audioLoudness: 'dialogue_14lufs',
+      outputPath: '/tmp/london_4x3.mp4',
+    });
+
+    const filter = args[args.indexOf('-filter_complex') + 1]!;
+    expect(filter).toContain('scale=1440:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1440:1080:(ow-iw)/2:(oh-ih)/2:color=#000000,setsar=1');
+    expect(filter).toContain('concat=n=8:v=1:a=0[v_concat]');
+    expect(filter).toContain('concat=n=8:v=0:a=1[a_clips]');
+    expect(filter).toContain('aformat=channel_layouts=stereo,highpass=f=35,volume=1.00,apad,atrim=0:4.000,asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.025:curve=hsin,afade=t=out:st=3.975:d=0.025:curve=hsin[ac0]');
+    expect(filter).toContain('afade=t=out:st=5.975:d=0.025:curve=hsin[ac7]');
+    expect(filter).toContain('[a_clips]loudnorm=I=-14.0:TP=-1.0:LRA=7[a_out]');
+    expect(filter).not.toContain('amix=inputs=2');
+
+    // 720p 4:3 produces exact 960x720 with clamped fade on very short clip
+    const args720: string[] = buildMotionTimelineFfmpegArgs({
+      clipEntries: [
+        { path: '/tmp/a.mp4', trimStartSec: 0, trimEndSec: 0.1, volume: 1, muted: false, hasAudio: true },
+        { path: '/tmp/b.mp4', trimStartSec: 0, trimEndSec: 2, volume: 1, muted: false, hasAudio: true },
+      ],
+      bgmPath: null,
+      aspect: '4:3',
+      outputResolution: '720p',
+      fps: 24,
+      letterboxBlack: true,
+      audioLoudness: 'dialogue_14lufs',
+      outputPath: '/tmp/london_720.mp4',
+    });
+    const filter720 = args720[args720.indexOf('-filter_complex') + 1]!;
+    expect(filter720).toContain('scale=960:720:force_original_aspect_ratio=decrease:flags=lanczos,pad=960:720:(ow-iw)/2:(oh-ih)/2:color=#000000,setsar=1');
+    expect(filter720).toContain('afade=t=in:st=0:d=0.025:curve=hsin,afade=t=out:st=0.075:d=0.025:curve=hsin[ac0]');
+  });
+
   it('buildMotionPresetDocument renders valid HyperFrames documents for all presets and escapes HTML', () => {
     expect(MOTION_PRESET_IDS).toEqual(['kinetic_captions', 'stat_callout', 'brand_outro']);
 

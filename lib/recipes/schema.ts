@@ -20,7 +20,7 @@ import { MAX_ENGINE_PROMPT_CHARS, promptCharLimit, verifiedPromptCharLimit } fro
 export const RECIPE_VERSION = 2;
 /** Ten since 2026-11-02 (founder): render_job_outputs must accept it first (0072). */
 export const MAX_RECIPE_STEPS = 10;
-export const MAX_VIDEO_SEGMENTS = 6;
+export const MAX_VIDEO_SEGMENTS = 10;
 export const MAX_STEP_INPUTS = 6;
 /**
  * The most one step's prompt may hold on any engine: 15,000 characters, Seedance 2.5's limit PER CLIP (founder,
