@@ -12,6 +12,7 @@ import { castFormPhotos } from '@/lib/renders/cast-form';
 import { recordAdultAnswerFromForm } from '@/lib/account/adult-confirmation';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
+import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
 
 /**
@@ -51,6 +52,8 @@ const STATUS: Record<CreateRenderFailure, number> = {
   partner_consent_required: 400,
   not_a_pet: 400,
   pet_check_unavailable: 503,
+  text_input_required: 400,
+  text_input_invalid: 400,
   // docs/PERSONAL-STUDIO.md §6.1–6.2 — only while the Sunra face switch is on.
   adult_confirmation_required: 400,
   adult_only: 403,
@@ -111,6 +114,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     resolution: typeof form.get('resolution') === 'string' ? String(form.get('resolution')) : null,
     selectedFrames: parseSelectedFrames(form.get('selectedFrames')),
     directorSpec,
+    customTextInputs: parseCustomTextInputsPayload(form.get('customTextInputs')),
   });
   if (!outcome.ok) return json(outcome, STATUS[outcome.code]);
 

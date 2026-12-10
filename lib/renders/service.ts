@@ -20,6 +20,12 @@ import { sunraConfigFromEnv } from '@/lib/sunra/client';
 import { isPublicHttpsUrl } from '@/lib/sunra/seedance';
 import { publicContentUrl } from '@/lib/content/asset-url';
 import { parsePromptMedia } from '@/lib/prompts/schemas';
+import {
+  applyCustomTextInputs,
+  parseCustomTextInputsPayload,
+  sanitizeCustomTextInputs,
+  type CustomTextInputValues,
+} from '@/lib/prompts/text-inputs';
 import { recordSunraCircuit, sunraStaffGate } from './sunra-lane';
 import { getTossGateway, type TossGateway } from '@/lib/billing/toss-gateway';
 import { addTossReport, billingErrorCode, emptyTossReport, logBilling, reconcileTossPayments, renderPaymentStatus, type TossReconcileReport } from '@/lib/billing/toss-service';
@@ -253,6 +259,10 @@ export type CreateRenderFailure =
   | 'not_a_pet'
   /** The pet check could not run; fail-closed, so the photo is refused. */
   | 'pet_check_unavailable'
+  /** Template requires a custom text input (e.g. custom English name) that was left blank. */
+  | 'text_input_required'
+  /** Customer text input failed length, allowed-character, or prompt-safety validation. */
+  | 'text_input_invalid'
   /** docs/PERSONAL-STUDIO.md §6.1–6.2, Sunra face switch on only: 19+ and the partner photo check (lib/renders/partner-rules.ts). */
   | PartnerRuleRefusal;
 
@@ -287,6 +297,8 @@ export interface CreateRenderInput {
   selectedFrames?: number[] | null;
   /** Hydrogen customization spec + Seedance native audio mode (`ambient` | `bgm`). */
   directorSpec?: PersonalDirectorSpec | null;
+  /** Per-template custom text input values (0236), validated against `template.textInputs`. */
+  customTextInputs?: CustomTextInputValues | null;
 }
 
 export async function createRenderJob(deps: RenderServiceDeps, viewer: Viewer, input: CreateRenderInput): Promise<CreateRenderOutcome> {
@@ -296,8 +308,8 @@ export async function createRenderJob(deps: RenderServiceDeps, viewer: Viewer, i
   if (!input.paymentOrderId) return { ok: false, code: 'not_open' };
   return deps.sql.transaction(async (sql) => {
     const { rows } = await sql.query<{
-      status: string; template_slug: string; aspect: string; render_ref: string; render_id: string | null; identity_selfie_id: string | null; resolution: string | null; selected_frames: number[] | null; director_spec: unknown;
-    }>("select status,template_slug,aspect,render_ref,render_id,identity_selfie_id,resolution,selected_frames,director_spec from billing_payments where id=$1 and user_id=$2 and payment_type='NORMAL' for update", [input.paymentOrderId, viewer.userId]);
+      status: string; template_slug: string; aspect: string; render_ref: string; render_id: string | null; identity_selfie_id: string | null; resolution: string | null; selected_frames: number[] | null; director_spec: unknown; custom_text_inputs: unknown;
+    }>("select status,template_slug,aspect,render_ref,render_id,identity_selfie_id,resolution,selected_frames,director_spec,to_jsonb(billing_payments.*)->'custom_text_inputs' as custom_text_inputs from billing_payments where id=$1 and user_id=$2 and payment_type='NORMAL' for update", [input.paymentOrderId, viewer.userId]);
     const payment = rows[0];
     if (!payment || payment.status !== 'paid' || payment.template_slug !== input.templateSlug || payment.aspect !== input.aspect) return { ok: false, code: 'not_open' };
     if (payment.render_id) {
@@ -310,6 +322,7 @@ export async function createRenderJob(deps: RenderServiceDeps, viewer: Viewer, i
       resolution: payment.resolution,
       selectedFrames: parseSelectedFrames(payment.selected_frames),
       directorSpec: parseDirectorSpecInput(payment.director_spec),
+      customTextInputs: parseCustomTextInputsPayload(payment.custom_text_inputs) ?? input.customTextInputs,
     }, payment.render_ref);
     if (result.ok) await sql.query('update billing_payments set render_id=$2,fulfilled_at=$3,lease_until=null where id=$1', [input.paymentOrderId, result.id, deps.now ?? new Date()]);
     return result;
@@ -350,6 +363,8 @@ export interface CreateSubscriptionRenderInput {
    * nothing is reserved and the answer is `price_changed`. Never the amount charged: the server's quote is.
    */
   expectedCredits?: number;
+  /** Per-template custom text input values (0236), validated against `template.textInputs`. */
+  customTextInputs?: CustomTextInputValues | null;
 }
 export type CreateSubscriptionRenderOutcome = { ok: true; id: string; held: boolean } | { ok: false; code: CreateRenderFailure | EditValidationCode | 'consent_required' | 'bad_request' | 'unsupported_template' | 'subscription_required' | 'video_plan_required' | 'premium_required' | 'usage_exhausted' | 'conflict' | 'not_open' | 'edit_unavailable' | 'edit_request_limit' | 'price_changed' };
 class SubscriptionEnqueueAbort extends Error { constructor(readonly code: CreateRenderFailure | 'edit_unavailable' | 'edit_request_limit') { super(code); } }
@@ -367,7 +382,7 @@ const SUBSCRIPTION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a
 export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { environment: BillingEnvironment }, viewer: Viewer, input: CreateSubscriptionRenderInput): Promise<CreateSubscriptionRenderOutcome> {
   if (!viewer.userId) return { ok: false, code: 'sign_in_required' };
   if (input.ownFaceConsent !== true) return { ok: false, code: 'consent_required' };
-  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits'];
+  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits', 'customTextInputs'];
   if (input.expectedCredits !== undefined && (!Number.isSafeInteger(input.expectedCredits) || input.expectedCredits <= 0)) return { ok: false, code: 'bad_request' };
   if (input.resolution !== undefined && input.resolution !== '' && !isSubscriptionVideoResolution(input.resolution)) return { ok: false, code: 'bad_request' };
   const requestedResolution: string | undefined = isSubscriptionVideoResolution(input.resolution) ? input.resolution : undefined;
@@ -383,6 +398,7 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
   if (totalBytes >= MAX_SUBSCRIPTION_BODY_BYTES) return { ok: false, code: 'references_too_large' };
   const cleaned = await cleanEditReferences(references);
   if (!cleaned.ok) return cleaned;
+  const cleanedCustomTextInputs = parseCustomTextInputsPayload(input.customTextInputs);
   const fingerprint = createHash('sha256').update(JSON.stringify([input.templateSlug, input.selfieId ?? null,
     input.selfieId ? null : input.photo ? createHash('sha256').update(input.photo.bytes).digest('hex') : null,
     input.selfieId ? null : input.photo?.mime ?? null, text?.ok ? text.text : null,
@@ -391,6 +407,7 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
     ...(requestedResolution && requestedResolution !== DEFAULT_CREATOR_RESOLUTION ? [requestedResolution] : []),
     ...(requestedAspect ? [requestedAspect] : []),
     ...(selectedFrames ? [selectedFrames] : []),
+    ...(cleanedCustomTextInputs ? [Object.entries(cleanedCustomTextInputs).sort(([a], [b]) => a.localeCompare(b))] : []),
   ])).digest('hex');
   const now = deps.now ?? new Date();
   const writtenKeys: string[] = [];
@@ -421,6 +438,8 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
       if (input.expectedCredits !== undefined && input.expectedCredits !== eligibility.quote.units) return { ok: false, code: 'price_changed' };
       const resolvedAspect = requestedAspect || template.aspectDefault || defaultAspect(template.medium);
       if (!(aspectsForMedium(template.medium) as readonly string[]).includes(resolvedAspect)) return { ok: false, code: 'bad_aspect' };
+      const textChecked = sanitizeCustomTextInputs(template.textInputs ?? [], cleanedCustomTextInputs);
+      if (!textChecked.ok) return { ok: false, code: textChecked.code };
       // A paid edit rewrites one prompt; a recipe or non-editable template cannot take prompt edits.
       if (wantsEdit && (!eligibility.supportsEditing || templateRecipe)) {
         return { ok: false, code: 'edit_unavailable' };
@@ -465,6 +484,7 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         locale: input.locale,
         resolution: resolvedResolution,
         selectedFrames: template.medium === 'image' ? eligibility.selectedFrames : null,
+        customTextInputs: textChecked.values,
         holdForIdentity: true,
       }, id);
       if (!result.ok) throw new SubscriptionEnqueueAbort(result.code);
@@ -475,7 +495,8 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         await deps.store.put(key, reference.bytes, reference.mime);
         referenceKeys.push(key);
       }
-      const requestRow = [id, viewer.userId, deps.environment, input.requestId, fingerprint, template.promptText ?? '', template.runtimeSeconds ?? null, text?.ok ? text.text : null, scopes, JSON.stringify(referenceKeys), PREMIUM_EDIT_GUIDE_VERSION, wantsEdit ? 'pending' : 'not_requested', new Date(now.getTime() + EDIT_REFERENCE_RETENTION_DAYS * 86400000), now];
+      const substitutedBasePrompt = applyCustomTextInputs(template.promptText ?? '', template.textInputs ?? [], textChecked.values);
+      const requestRow = [id, viewer.userId, deps.environment, input.requestId, fingerprint, substitutedBasePrompt, template.runtimeSeconds ?? null, text?.ok ? text.text : null, scopes, JSON.stringify(referenceKeys), PREMIUM_EDIT_GUIDE_VERSION, wantsEdit ? 'pending' : 'not_requested', new Date(now.getTime() + EDIT_REFERENCE_RETENTION_DAYS * 86400000), now];
       // The quote columns arrive with 0227. The catalog was asked before the transaction: a failed statement would abort it.
       if (quoteColumnsReady) {
         await sql.query(`insert into creator_subscription_renders(render_ref,user_id,environment,request_id,fingerprint,base_prompt,runtime_seconds,edit_text,allowed_scopes,reference_keys,guide_version,edit_status,references_expire_at,created_at,quoted_credits,quoted_provider_usd,quote_basis)
@@ -532,6 +553,9 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
   if (!(aspectsForMedium(template.medium) as readonly string[]).includes(input.aspect)) return { ok: false, code: 'bad_aspect' };
   const resolution = renderableResolution(template, input.resolution);
   if (!resolution.ok) return { ok: false, code: 'bad_resolution' };
+
+  const textChecked = sanitizeCustomTextInputs(template.textInputs ?? [], input.customTextInputs);
+  if (!textChecked.ok) return { ok: false, code: textChecked.code };
 
   if (input.photo === null || input.photo.bytes.byteLength === 0 || !isPhotoMime(input.photo.mime)) return { ok: false, code: 'bad_photo' };
   if (input.photo.bytes.byteLength > MAX_PHOTO_BYTES) return { ok: false, code: 'photo_too_large' };
@@ -648,6 +672,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     status: held ? 'held' : 'queued',
     selectedFrames: normalizedFrames,
     directorSpec,
+    customTextInputs: textChecked.values,
     provider: useSunraStaff ? 'sunra' : null,
     isInternalTest,
     templateVersion: template.versionNumber ?? 1,
@@ -945,12 +970,18 @@ async function renderNow(
 ): Promise<void> {
   const request = deps.subscriptionSchemaReady ? await loadSubscriptionRender(deps.sql, job.id) : null;
   const prepared = request ? await prepareSubscriptionPrompt(deps.sql, deps.store, request, now, deps.premiumEditor) : null;
-  const prompt = buildRenderPrompt({ promptText: prepared?.promptText ?? template.promptText, medium: job.medium, hasPhoto: photo !== null || assetId !== null });
+  const prompt = buildRenderPrompt({
+    promptText: prepared?.promptText ?? template.promptText,
+    medium: job.medium,
+    hasPhoto: photo !== null || assetId !== null,
+    textInputs: template.textInputs,
+    customTextInputs: job.customTextInputs,
+  });
   const slotFiles = job.directorSpec || (await liveSlotRows(deps.sql, job.id)).length > 0
     ? await loadSlotPhotos(deps.sql, deps.store, job.id)
     : {};
   const customSlots = CUSTOM_REF_SLOTS.filter((slot) => Boolean(slotFiles[slot]));
-  const finalPromptText = !prepared && (job.directorSpec || customSlots.length > 0)
+  const compiledPromptText = !prepared && (job.directorSpec || customSlots.length > 0)
     ? await compileDirectorPrompt({
         basePrompt: prompt.text,
         medium: job.medium,
@@ -962,6 +993,11 @@ async function renderNow(
         directorSpec: job.directorSpec,
       })
     : prompt.text;
+  const finalPromptText = applyCustomTextInputs(
+    compiledPromptText,
+    template.textInputs ?? [],
+    job.customTextInputs,
+  );
 
   const fixed = await resolveTemplateFixedReferences(deps.sql, template.id, deps.siteUrl);
   if (fixed.source === 'db') {
@@ -1163,7 +1199,7 @@ async function executeClaimed(deps: RenderPassDeps, job: RenderJob, now: Date, r
     const template = await loadPromptById(deps.sql, job.templateId);
     if (template === null) throw new RenderFailure('engine_error', 'the template no longer exists', false);
     const recipe = await jobRecipeFor(deps, job);
-    if (recipe) { await renderRecipe(deps, job, recipe, now, report, handedOff); return; }
+    if (recipe) { await renderRecipe(deps, job, template, recipe, now, report, handedOff); return; }
     const photo = await readPhoto(deps.store, job);
     const reference: Reference =
       job.provider === 'sunra' || isSunraEngine(job.engine)
@@ -1290,7 +1326,7 @@ async function pollAssetWait(deps: RenderPassDeps, job: RenderJob, assetId: stri
       const template = await loadPromptById(deps.sql, job.templateId);
       if (template === null) throw new RenderFailure('engine_error', 'the template no longer exists', false);
       const recipe = await jobRecipeFor(deps, job);
-      if (recipe) { await renderRecipe(deps, job, recipe, now, report, new Set()); return; }
+      if (recipe) { await renderRecipe(deps, job, template, recipe, now, report, new Set()); return; }
       const photo = await readPhoto(deps.store, job);
       // A job parked on an asset before its engine took bytes (Seedream, 2026-10-28) finishes on the photo.
       await renderNow(deps, job, template, photo, isEngineId(job.engine) && needsIdentity(job.engine) ? assetId : null, now, report, new Set());
@@ -1333,7 +1369,7 @@ async function jobRecipeFor(deps: RenderPassDeps, job: RenderJob): Promise<JobRe
   return recipe;
 }
 
-async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRecipe, now: Date, report: RenderPassReport, handedOff: Set<string>): Promise<void> {
+async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: PromptRow, recipe: JobRecipe, now: Date, report: RenderPassReport, handedOff: Set<string>): Promise<void> {
   const startedAt = (deps.clock ?? Date.now)();
   const useSunra = job.provider === 'sunra';
   if (useSunra && job.isInternalTest) {
@@ -1364,6 +1400,8 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, recipe: JobRec
     userSlots,
     ...(useSunra ? { videoLane: 'sunra' as const, staffTest: job.isInternalTest === true } : {}),
     audioMode: job.directorSpec?.audioMode,
+    textInputs: template.textInputs,
+    customTextInputs: job.customTextInputs,
     stepPromptOverride: job.directorSpec || CUSTOM_REF_SLOTS.some((slot) => Boolean(userSlots[slot]))
       ? ({ step, prompt, isOutput, customSlots }) => {
           if (!isOutput && customSlots.length === 0) return prompt;
@@ -2000,6 +2038,10 @@ export async function createStoreIapRenderJob(
       const resolution = renderableResolution(template, input.resolution);
       if (!resolution.ok) {
         throw new StoreIapRenderAbort({ ok: false, code: 'bad_resolution' });
+      }
+      const textChecked = sanitizeCustomTextInputs(template.textInputs ?? [], input.customTextInputs);
+      if (!textChecked.ok) {
+        throw new StoreIapRenderAbort({ ok: false, code: textChecked.code });
       }
 
       const recipe = await loadTemplateRecipe(sql, template.id);

@@ -1,5 +1,6 @@
 import { rewriteReferenceHandles, type PromptReferences } from '@/lib/ark/prompt';
 import type { TemplateCast, TemplateMedium } from '@/lib/prompts/schemas';
+import { applyCustomTextInputs, type CustomTextInputValues, type TemplateTextInputSpec } from '@/lib/prompts/text-inputs';
 
 /**
  * Template recipe → the prompt an engine receives, with the visitor's photo wired in.
@@ -48,8 +49,16 @@ export interface RenderPrompt {
   namesPhoto: boolean;
 }
 
-export function buildRenderPrompt(args: { promptText: string; medium: TemplateMedium; hasPhoto: boolean; cast?: TemplateCast }): RenderPrompt {
-  const rewritten = rewriteReferenceHandles(args.promptText.trim());
+export function buildRenderPrompt(args: {
+  promptText: string;
+  medium: TemplateMedium;
+  hasPhoto: boolean;
+  cast?: TemplateCast;
+  textInputs?: readonly TemplateTextInputSpec[];
+  customTextInputs?: CustomTextInputValues | null;
+}): RenderPrompt {
+  const substituted = applyCustomTextInputs(args.promptText.trim(), args.textInputs ?? [], args.customTextInputs);
+  const rewritten = rewriteReferenceHandles(substituted);
   const namesPhoto = rewritten.references.images.length > 0;
   const lock = identityLockFor(args.cast ?? 'solo', args.medium);
 

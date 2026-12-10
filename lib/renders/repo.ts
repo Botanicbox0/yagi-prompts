@@ -5,6 +5,10 @@ import {
   personalDirectorSpecSchema,
   type PersonalDirectorSpec,
 } from '@/lib/template-director/schema';
+import {
+  parseCustomTextInputsPayload,
+  type CustomTextInputValues,
+} from '@/lib/prompts/text-inputs';
 
 /**
  * Every `render_jobs` statement, in one driver-agnostic module (the same seam as
@@ -54,6 +58,7 @@ export interface RenderJob {
   updatedAt: string;
   selectedFrames: number[] | null;
   directorSpec: PersonalDirectorSpec | null;
+  customTextInputs?: CustomTextInputValues | null;
   isInternalTest: boolean;
   templateVersion?: number | null;
 }
@@ -93,6 +98,7 @@ interface RawRow {
   updated_at: Date | string;
   selected_frames?: number[] | null;
   director_spec?: unknown;
+  custom_text_inputs?: unknown;
   is_internal_test?: boolean | null;
   template_version?: number | null;
 }
@@ -105,9 +111,9 @@ const COLUMN_NAMES = [
   'claimed_at', 'started_at', 'finished_at', 'created_at', 'updated_at',
   'selected_frames', 'director_spec',
 ] as const;
-const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version`;
+const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version, to_jsonb(render_jobs.*)->'custom_text_inputs' as custom_text_inputs`;
 /** The same list qualified for the claim's UPDATE … FROM, where the CTE also carries an `id`. */
-const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version`;
+const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version, to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs`;
 
 function iso(value: Date | string | null): string | null {
   if (value === null) return null;
@@ -176,6 +182,7 @@ function toJob(raw: RawRow): RenderJob {
     updatedAt: iso(raw.updated_at) ?? '',
     selectedFrames: parseSelectedFramesRow(raw.selected_frames),
     directorSpec: parseDirectorSpecRow(raw.director_spec),
+    customTextInputs: parseCustomTextInputsPayload(raw.custom_text_inputs),
     isInternalTest: raw.is_internal_test === true,
     templateVersion: typeof raw.template_version === 'number' && Number.isInteger(raw.template_version) && raw.template_version >= 1 ? raw.template_version : null,
   };
@@ -187,6 +194,7 @@ function toJob(raw: RawRow): RenderJob {
 
 const internalTestColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 const templateVersionColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+const customTextInputsColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 
 /** True once migration 0218 (`render_jobs.is_internal_test`) is present. Fail-safe false for minimal test DBs. */
 export function hasInternalTestColumn(sql: SqlRunner): Promise<boolean> {
@@ -224,6 +232,24 @@ export function hasTemplateVersionColumn(sql: SqlRunner): Promise<boolean> {
   return cached;
 }
 
+/** True once migration 0236 (`render_jobs.custom_text_inputs`) is present. Fail-safe false for minimal test DBs. */
+export function hasCustomTextInputsColumn(sql: SqlRunner): Promise<boolean> {
+  let cached = customTextInputsColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'custom_text_inputs'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    customTextInputsColCache.set(sql, cached);
+  }
+  return cached;
+}
+
 export interface InsertRenderJobArgs {
   id: string;
   userId: string;
@@ -241,97 +267,79 @@ export interface InsertRenderJobArgs {
   status?: 'queued' | 'held';
   selectedFrames?: number[] | null;
   directorSpec?: PersonalDirectorSpec | null;
+  customTextInputs?: CustomTextInputValues | null;
   provider?: RenderProvider | null;
   isInternalTest?: boolean;
   templateVersion?: number | null;
 }
 
 export async function insertRenderJob(sql: SqlRunner, args: InsertRenderJobArgs): Promise<void> {
-  const [withInternalTest, withTemplateVersion] = await Promise.all([
+  const [withInternalTest, withTemplateVersion, withCustomTextInputs] = await Promise.all([
     hasInternalTestColumn(sql),
     hasTemplateVersionColumn(sql),
+    hasCustomTextInputsColumn(sql),
   ]);
   const directorJson = args.directorSpec ? JSON.stringify(args.directorSpec) : null;
-  if (withInternalTest && withTemplateVersion) {
-    await sql.query(
-      `insert into render_jobs (
-         id, user_id, template_id, template_slug, medium, engine, aspect, locale,
-         input_key, input_mime, status, resolution, selected_frames, director_spec, provider, is_internal_test, template_version
-       )
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb, $15, $16, $17)`,
-      [
-        args.id,
-        args.userId,
-        args.templateId,
-        args.templateSlug,
-        args.medium,
-        args.engine,
-        args.aspect,
-        args.locale,
-        args.inputKey,
-        args.inputMime,
-        args.status ?? 'queued',
-        args.resolution ?? null,
-        args.selectedFrames ?? null,
-        directorJson,
-        args.provider ?? null,
-        args.isInternalTest === true,
-        args.templateVersion ?? null,
-      ],
-    );
-    return;
-  }
+  const customTextJson =
+    args.customTextInputs && Object.keys(args.customTextInputs).length > 0
+      ? JSON.stringify(args.customTextInputs)
+      : null;
+
+  const cols = [
+    'id',
+    'user_id',
+    'template_id',
+    'template_slug',
+    'medium',
+    'engine',
+    'aspect',
+    'locale',
+    'input_key',
+    'input_mime',
+    'status',
+    'resolution',
+    'selected_frames',
+    'director_spec',
+    'provider',
+  ];
+  const casts: Record<string, string> = {
+    selected_frames: '::integer[]',
+    director_spec: '::jsonb',
+    custom_text_inputs: '::jsonb',
+  };
+  const params: unknown[] = [
+    args.id,
+    args.userId,
+    args.templateId,
+    args.templateSlug,
+    args.medium,
+    args.engine,
+    args.aspect,
+    args.locale,
+    args.inputKey,
+    args.inputMime,
+    args.status ?? 'queued',
+    args.resolution ?? null,
+    args.selectedFrames ?? null,
+    directorJson,
+    args.provider ?? null,
+  ];
   if (withInternalTest) {
-    await sql.query(
-      `insert into render_jobs (
-         id, user_id, template_id, template_slug, medium, engine, aspect, locale,
-         input_key, input_mime, status, resolution, selected_frames, director_spec, provider, is_internal_test
-       )
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb, $15, $16)`,
-      [
-        args.id,
-        args.userId,
-        args.templateId,
-        args.templateSlug,
-        args.medium,
-        args.engine,
-        args.aspect,
-        args.locale,
-        args.inputKey,
-        args.inputMime,
-        args.status ?? 'queued',
-        args.resolution ?? null,
-        args.selectedFrames ?? null,
-        directorJson,
-        args.provider ?? null,
-        args.isInternalTest === true,
-      ],
-    );
-    return;
+    cols.push('is_internal_test');
+    params.push(args.isInternalTest === true);
   }
+  if (withTemplateVersion) {
+    cols.push('template_version');
+    params.push(args.templateVersion ?? null);
+  }
+  if (withCustomTextInputs) {
+    cols.push('custom_text_inputs');
+    params.push(customTextJson);
+  }
+  const placeholders = cols.map((col, idx) => `$${idx + 1}${casts[col] ?? ''}`).join(', ');
   await sql.query(
-    `insert into render_jobs (
-       id, user_id, template_id, template_slug, medium, engine, aspect, locale,
-       input_key, input_mime, status, resolution, selected_frames, director_spec, provider
-     )
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::integer[], $14::jsonb, $15)`,
-    [
-      args.id,
-      args.userId,
-      args.templateId,
-      args.templateSlug,
-      args.medium,
-      args.engine,
-      args.aspect,
-      args.locale,
-      args.inputKey,
-      args.inputMime,
-      args.status ?? 'queued',
-      args.resolution ?? null,
-      args.selectedFrames ?? null,
-      directorJson,
-      args.provider ?? null,
-    ],
+    `insert into render_jobs (${cols.join(', ')}) values (${placeholders})`,
+    params,
   );
 }
 

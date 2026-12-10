@@ -178,6 +178,7 @@ export default async function StaffTemplatePreviewPage({
     })),
     defaultAspect: card.aspectDefault ?? defaultAspect(card.medium),
     resolutions: resolutionOptions,
+    ...(card.textInputs?.length ? { textInputs: card.textInputs } : {}),
     imageSetSpec:
       card.medium === 'image' && setSize
         ? {
@@ -325,6 +326,14 @@ export default async function StaffTemplatePreviewPage({
                   resolutionLabel: dict.studio.resolutionLabel,
                   resolutionDefault: dict.studio.resolutionDefault,
                   resolutionNote: dict.studio.resolutionNote,
+                  textInputs: {
+                    latinHint: dict.studio.textInputLatinHint,
+                    shortHint: dict.studio.textInputShortHint,
+                    needRequired: dict.studio.textInputNeedRequired,
+                    invalidLatin: dict.studio.textInputInvalidLatin,
+                    tooLong: dict.studio.textInputTooLong,
+                    unsafe: dict.studio.textInputUnsafe,
+                  },
                 }}
               />
               {templateLook && <LookMismatch template={templateLook} note={dict.templateLook.mismatch} className="mt-3" />}

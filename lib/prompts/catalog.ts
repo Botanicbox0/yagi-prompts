@@ -23,6 +23,7 @@ import { templateCardStyling } from '@/lib/template-director/compile-prompts';
 import { templateEditRoom, templateEditsClosed } from '@/lib/prompts/prompt-length';
 import { templateLookOpen } from '@/lib/flags';
 import type { TemplateLook } from '@/lib/template-look/look';
+import { toPublicTemplateTextInputs, type PublicTemplateTextInputSpec } from './text-inputs';
 
 /**
  * PLAN §13.2 — the public card projection: "cards carry NO prompt text".
@@ -144,6 +145,11 @@ export interface PromptCard {
    * catalogue loader for a template a plan can make; without it a page falls back to the row-only estimate.
    */
   subscriptionCredits?: { default: number; byResolution?: Record<string, number> };
+  /**
+   * Per-template customer text input fields (0236), present ONLY on templates that declare them.
+   * Public projection only — internal prompt tokens are never exposed on the card.
+   */
+  textInputs?: PublicTemplateTextInputSpec[];
 }
 
 export interface PromptTotals {
@@ -303,6 +309,7 @@ export function toPromptCard(
   const room = !editsClosed && styling?.styled.some((part) => part === 'hair' || part === 'makeup') ? templateEditRoom(lengthInput) : null;
   const editRoom = room && Object.values(room.own).reduce((sum, cost) => sum + (cost ?? 0), 0) > room.headroom ? room : null;
   const subscriptionCredits = pricing ? cardSubscriptionCredits(row, pricing) : null;
+  const textInputs = toPublicTemplateTextInputs(row.textInputs ?? []);
   return {
     id: row.id,
     slug: row.slug,
@@ -339,6 +346,7 @@ export function toPromptCard(
     // built from a stale row never shows a style the switch hides.
     ...(row.look && templateLookOpen() ? { look: row.look } : {}),
     ...(subscriptionCredits ? { subscriptionCredits } : {}),
+    ...(textInputs.length > 0 ? { textInputs } : {}),
   };
 }
 

@@ -32,6 +32,14 @@ import {
   type StorePlatform,
 } from '@/lib/mobile/store-bridge';
 import { creditsRequiredForKrw, STORE_IAP_PACKS } from '@/lib/mobile/iap/catalog';
+import { Input } from '@/components/ui/input';
+import {
+  effectiveMaxLength,
+  sanitizeCustomTextInputs,
+  validateCustomTextInputField,
+  type CustomTextInputValues,
+  type PublicTemplateTextInputSpec,
+} from '@/lib/prompts/text-inputs';
 
 /**
  * TWINGS — the make loop, as a four-step demo (founder, 2026-08-16: "사진만 넣으면 완성도 높은
@@ -73,6 +81,8 @@ export interface StudioStyle {
    * `selfie: false` is a pet-only template: no selfie panel at all, the pet photo is the one photo.
    */
   castInputs?: { selfie: boolean; pet: boolean; partner: boolean };
+  /** Optional customer text inputs (0236), e.g. custom English name shown in the video. */
+  textInputs?: readonly PublicTemplateTextInputSpec[];
 }
 
 /** A video template's style: it has an example film or a length (an image style has neither). */
@@ -123,6 +133,15 @@ export interface StudioLabels {
    * purchases are on sale; without these words the sheet is not rendered at all.
    */
   nativeCredits?: { badge: string; needed: string; body: string };
+  /** Dictionary strings for per-template custom text inputs (0236). */
+  textInputs?: {
+    latinHint: string;
+    shortHint: string;
+    needRequired: string;
+    invalidLatin: string;
+    tooLong: string;
+    unsafe: string;
+  };
 }
 
 /**
@@ -212,6 +231,8 @@ export function buildSubscriptionRenderForm(input: {
   selectedFrames?: readonly number[] | null;
   /** The credits this screen showed for the make. The server refuses (`price_changed`) when its own quote differs. */
   expectedCredits?: number | null;
+  /** Optional sanitized per-template custom text input values (0236). */
+  customTextInputs?: CustomTextInputValues | null;
 }) {
   const form = new FormData();
   form.set('requestId', input.requestId);
@@ -223,6 +244,9 @@ export function buildSubscriptionRenderForm(input: {
   if (input.aspect) form.set('aspect', input.aspect);
   if (input.selectedFrames && input.selectedFrames.length > 0) {
     form.set('selectedFrames', JSON.stringify(input.selectedFrames));
+  }
+  if (input.customTextInputs && Object.keys(input.customTextInputs).length > 0) {
+    form.set('customTextInputs', JSON.stringify(input.customTextInputs));
   }
   form.set('locale', input.locale);
   form.set('ownFaceConsent', '1');
@@ -466,6 +490,17 @@ export function TwingsStudio({
   const needs = chosen?.castInputs ?? { selfie: true, pet: false, partner: false };
   const needsCast = needs.pet || needs.partner;
   const [castPhotos, setCastPhotos] = useState<CastPhotoState>(EMPTY_CAST_PHOTOS);
+  const textInputSpecs = chosen?.textInputs ?? [];
+  const [customTextValues, setCustomTextValues] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const spec of styles.find((item) => item.id === (initialStyleId ?? styles[0]?.id))?.textInputs ?? []) {
+      if (spec.defaultValue !== undefined) initial[spec.key] = spec.defaultValue;
+    }
+    return initial;
+  });
+  const [touchedTextKeys, setTouchedTextKeys] = useState<Record<string, boolean>>({});
+  const textInputCheck = sanitizeCustomTextInputs(textInputSpecs, customTextValues);
+  const textInputsReady = textInputSpecs.length === 0 || textInputCheck.ok;
   // docs/PERSONAL-STUDIO.md §6.1: null = the access call carries no age field (switch off), so nothing is asked.
   const [adultConfirmed, setAdultConfirmed] = useState<boolean | null>(initialAccess?.adultConfirmed ?? null);
   const askAdult = needs.partner && adultConfirmed === false;
@@ -683,6 +718,19 @@ export function TwingsStudio({
 
   const submitLive = async () => {
     if (!live || !chosen || !selfieReady || !castReady) return;
+    if (!textInputsReady) {
+      const nextTouched: Record<string, boolean> = {};
+      for (const spec of textInputSpecs) nextTouched[spec.key] = true;
+      setTouchedTextKeys(nextTouched);
+      setLiveError(
+        textInputCheck.ok
+          ? null
+          : textInputCheck.code === 'text_input_required'
+            ? (live.labels.errors.text_input_required ?? labels.textInputs?.needRequired ?? null)
+            : (live.labels.errors.text_input_invalid ?? labels.textInputs?.invalidLatin ?? null),
+      );
+      return;
+    }
     if (subscriptionAvailable && !ownFaceConsent) return;
     if (monthly && (edit.editText.trim() || edit.references.length) && !editorOpen) {
       setLiveError((editorAvailable ? editBudgetExhausted ? subscriptionCopy?.premiumEditLimitReached : subscriptionCopy?.premiumEditBudgetUnavailable : subscriptionCopy?.studioEditUnavailable) ?? live.labels.errors.generic ?? null);
@@ -719,6 +767,7 @@ export function TwingsStudio({
           aspect: chosen && aspect && aspect !== chosen.defaultAspect ? aspect : null,
           selectedFrames,
           expectedCredits: activeCredits,
+          ...(textInputCheck.ok && textInputCheck.values ? { customTextInputs: textInputCheck.values } : {}),
         });
       } else {
         form = new FormData();
@@ -727,6 +776,9 @@ export function TwingsStudio({
         if (chosenResolution) form.set('resolution', chosenResolution.id);
         if (selectedFrames && selectedFrames.length > 0) {
           form.set('selectedFrames', selectedFrames.join(','));
+        }
+        if (textInputCheck.ok && textInputCheck.values) {
+          form.set('customTextInputs', JSON.stringify(textInputCheck.values));
         }
         // §3.4.9 (S2): the hair or makeup the buyer keeps as their own rides the spec as `own`; with none chosen the
         // spec is exactly the panel's (`withOwnChoice` hands the same value back), so the request is as before.
@@ -803,6 +855,8 @@ export function TwingsStudio({
         reference_consent_required: subscriptionCopy?.studioReferencesConsent,
         request_too_large: subscriptionCopy?.studioReferenceLarge,
         consent_required: subscriptionCopy?.studioConsentHint,
+        text_input_required: live.labels.errors.text_input_required ?? labels.textInputs?.needRequired,
+        text_input_invalid: live.labels.errors.text_input_invalid ?? labels.textInputs?.invalidLatin,
       };
       setLiveError((monthly ? monthlyErrors[json.code ?? ''] : undefined) ?? live.labels.errors[json.code ?? ''] ?? subscriptionCopy?.error ?? live.labels.errors.generic ?? 'error');
     } catch {
@@ -1116,6 +1170,57 @@ export function TwingsStudio({
             adult={askAdult}
           />
         )}
+        {textInputSpecs.length > 0 && (
+          <div data-template-text-inputs className="space-y-4">
+            {textInputSpecs.map((spec, index) => {
+              const isKo = live.locale !== 'en';
+              const value = customTextValues[spec.key] ?? '';
+              const maxLen = effectiveMaxLength(spec);
+              const validation = validateCustomTextInputField(spec, value);
+              const showErr = !validation.ok && (Boolean(touchedTextKeys[spec.key]) || value.length > 0);
+              const errorText = showErr
+                ? validation.reason === 'required'
+                  ? (labels.textInputs?.needRequired ?? live.labels.errors.text_input_required)
+                  : validation.reason === 'too_long'
+                    ? (labels.textInputs?.tooLong ? interpolate(labels.textInputs.tooLong, { max: String(maxLen) }) : live.labels.errors.text_input_invalid)
+                    : validation.reason === 'pattern'
+                      ? (labels.textInputs?.invalidLatin ?? live.labels.errors.text_input_invalid)
+                      : (labels.textInputs?.unsafe ?? live.labels.errors.text_input_invalid)
+                : undefined;
+              const helperText =
+                spec.pattern === 'latin_name'
+                  ? labels.textInputs?.latinHint
+                    ? interpolate(labels.textInputs.latinHint, { max: String(maxLen) })
+                    : undefined
+                  : labels.textInputs?.shortHint
+                    ? interpolate(labels.textInputs.shortHint, { max: String(maxLen) })
+                    : undefined;
+              return (
+                <Input
+                  key={spec.key}
+                  data-text-input-index={index}
+                  label={isKo ? spec.labelKo : spec.labelEn}
+                  placeholder={isKo ? spec.placeholderKo : spec.placeholderEn}
+                  value={value}
+                  maxLength={maxLen}
+                  required={spec.required}
+                  disabled={submitting}
+                  autoComplete="off"
+                  spellCheck={false}
+                  helperText={helperText}
+                  error={errorText}
+                  onBlur={() => setTouchedTextKeys((prev) => ({ ...prev, [spec.key]: true }))}
+                  onChange={(event) => {
+                    const nextVal = event.target.value;
+                    subscriptionRequestId.current = null;
+                    setLiveError(null);
+                    setCustomTextValues((prev) => ({ ...prev, [spec.key]: nextVal }));
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
         <div className="flex flex-col">
           {(phase === 'photo' || phase === 'style' || phase === 'pay') && (
             <>
@@ -1381,8 +1486,8 @@ export function TwingsStudio({
                   ref={payRef}
                   type="button"
                   data-pay-cta
-                  disabled={!selfieReady || !castReady || selfieEditing || !chosen || submitting || (subscriptionAvailable && !ownFaceConsent) || (monthly && (edit.references.length > 0 && (!edit.referencesConsent || !edit.editText.trim())))}
-                  aria-describedby={selfieReady && castReady ? undefined : 'studio-cta-hint'}
+                  disabled={!selfieReady || !castReady || !textInputsReady || selfieEditing || !chosen || submitting || (subscriptionAvailable && !ownFaceConsent) || (monthly && (edit.references.length > 0 && (!edit.referencesConsent || !edit.editText.trim())))}
+                  aria-describedby={selfieReady && castReady && textInputsReady ? undefined : 'studio-cta-hint'}
                   onClick={() => void submitLive()}
                   data-make-cta="card"
                   className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 py-3 font-label text-[0.9rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
@@ -1415,6 +1520,13 @@ export function TwingsStudio({
                 {selfieReady && live.cast && castPhotoHint(needs, castPhotos, live.cast, askAdult) && (
                   <p id="studio-cta-hint" data-studio-hint data-cast-hint className="mt-2 text-sm text-accent">
                     {castPhotoHint(needs, castPhotos, live.cast, askAdult)}
+                  </p>
+                )}
+                {selfieReady && castReady && !textInputsReady && (
+                  <p id="studio-cta-hint" data-studio-hint data-text-input-hint className="mt-2 text-sm text-accent">
+                    {!textInputCheck.ok && textInputCheck.code === 'text_input_required'
+                      ? (labels.textInputs?.needRequired ?? live.labels.errors.text_input_required)
+                      : (labels.textInputs?.invalidLatin ?? live.labels.errors.text_input_invalid)}
                   </p>
                 )}
                 {subscriptionAvailable && photo && !ownFaceConsent && subscriptionCopy && <p className="mt-2 text-xs text-accent">{subscriptionCopy.studioConsentHint}</p>}

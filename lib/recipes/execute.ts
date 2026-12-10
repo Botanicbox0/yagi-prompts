@@ -3,6 +3,7 @@ import type { RenderProvider } from '@/lib/renders/repo';
 import { RenderFailure, runImageRender, startVideoRender, type EngineOutput, type RenderEngineDeps, type RenderPhoto, type StepReference } from '@/lib/renders/engines';
 import { CUSTOM_REF_SLOTS, type CustomRefSlot } from '@/lib/renders/cast-inputs';
 import type { PersonalAudioMode } from '@/lib/template-director/schema';
+import { applyCustomTextInputs, type CustomTextInputValues, type TemplateTextInputSpec } from '@/lib/prompts/text-inputs';
 import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import { assetReference } from '@/lib/identity/service';
 import { engineStepPrompt, identityPath, isMakerEngine, isStudioRecipeEngine, outputSteps, partnerInputs, personInputs, recipeOutputAudioSlot, SELFIE_SLOT, type Recipe, type RecipeStep, type VideoRecipeStep } from './schema';
@@ -54,6 +55,9 @@ export interface RecipeRunContext {
   audioMode?: PersonalAudioMode;
   /** Optional director hook to compile per-step prompts from `director_spec` + customization refs. */
   stepPromptOverride?: (args: StepPromptOverrideArgs) => Promise<string> | string;
+  /** Per-template custom text input specs & sanitized customer values (0236). */
+  textInputs?: readonly TemplateTextInputSpec[];
+  customTextInputs?: CustomTextInputValues | null;
   /** A maker file by its `ast_…` handle (private bucket), or null when it is gone. */
   makerFile(handle: string): Promise<MakerFile | null>;
   /** Lightweight maker asset metadata without downloading bytes (used for video/audio URLs). */
@@ -166,7 +170,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
       const viaAsset = !useSunraVideoStep && identityPath(step.engine) === 'asset';
       if (viaAsset && step.inputs.some((input) => partners.has(input))) throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);
       const rawPrompt = engineStepPrompt(recipe, step);
-      const prompt = ctx.stepPromptOverride
+      const overriddenPrompt = ctx.stepPromptOverride
         ? await ctx.stepPromptOverride({
             step,
             prompt: rawPrompt,
@@ -175,6 +179,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
             audioMode: ctx.audioMode,
           })
         : rawPrompt;
+      const prompt = applyCustomTextInputs(overriddenPrompt, ctx.textInputs ?? [], ctx.customTextInputs);
 
       if (step.kind === 'image') {
         if (!isImageEngine(step.engine)) throw new RenderFailure('engine_error', `unknown image engine ${step.engine}`, false);

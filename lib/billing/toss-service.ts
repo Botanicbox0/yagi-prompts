@@ -16,6 +16,7 @@ import { extensionFor } from '@/lib/renders/store';
 import { useSavedSelfie } from '@/lib/identity/selfie-service';
 import { loadTemplateRecipe } from '@/lib/recipes/repo';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
+import { parseCustomTextInputsPayload, sanitizeCustomTextInputs } from '@/lib/prompts/text-inputs';
 import { orderBreakEvenKrw } from '@/lib/twings/auto-price';
 import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contract';
 import { listPromptReferences } from '@/lib/renders/studio-references';
@@ -88,6 +89,8 @@ export interface TossOrder {
   selected_frames?: number[] | null;
   /** 0088: Hydrogen director customization spec + Seedance native audio mode. */
   director_spec?: unknown;
+  /** 0236: Sanitized per-template custom text input values preserved through checkout to render fulfillment. */
+  custom_text_inputs?: unknown;
 }
 type TossRow = TossOrder & { render_status: string | null };
 export interface TossServiceDeps extends RenderServiceDeps {
@@ -120,6 +123,24 @@ const fail = (code: string): TossFailure => ({ ok: false, code });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_KEY = /^[A-Za-z0-9_-]{1,200}$/;
 const clock = (d: { now?: Date }) => d.now ?? new Date();
+const billingCustomTextColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+
+function hasBillingCustomTextInputsColumn(sql: SqlRunner): Promise<boolean> {
+  let cached = billingCustomTextColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'billing_payments' and column_name = 'custom_text_inputs'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    billingCustomTextColCache.set(sql, cached);
+  }
+  return cached;
+}
 
 type LogValue = string | number | boolean | null;
 /** One structured line per payment event — never a key, a payment key, a request body or a customer value. */
@@ -195,6 +216,8 @@ export async function createTossOrder(
     return fail('bad_aspect');
   const choice = chooseResolution(t, input.resolution);
   if (!choice.ok) return fail('bad_resolution');
+  const textChecked = sanitizeCustomTextInputs(t.textInputs ?? [], input.customTextInputs);
+  if (!textChecked.ok) return fail(textChecked.code);
   const recipe = await loadTemplateRecipe(deps.sql, t.id);
   const pricing = selectiveOrderKrw(t, recipe, input.selectedFrames, choice.resolution);
   const amountKrw = pricing.amountKrw;
@@ -243,30 +266,60 @@ export async function createTossOrder(
   const title = `TWINGS · ${locale === 'ko' ? t.titleKo || t.title : t.title}`;
   const name = `${title.slice(0, 100 - suffix.length)}${suffix}`;
   await deps.store.put(inputKey, input.photo.bytes, input.photo.mime);
-  await deps.sql.query(
-    `insert into billing_payments
-    (id,user_id,environment,amount_krw,template_id,template_slug,order_name,aspect,locale,render_ref,input_key,input_mime,expires_at,identity_selfie_id,resolution,selected_frames,director_spec)
-    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::integer[],$17::jsonb)`,
-    [
-      id,
-      viewer.userId,
-      deps.gateway.kind,
-      amountKrw,
-      t.id,
-      t.slug,
-      name,
-      input.aspect,
-      locale,
-      renderRef,
-      inputKey,
-      input.photo.mime,
-      new Date(clock(deps).getTime() + 30 * 60_000),
-      input.selfieId ?? null,
-      choice.resolution,
-      pricing.normalizedFrames,
-      directorSpec ? JSON.stringify(directorSpec) : null,
-    ],
-  );
+  const withCustomTextInputs = await hasBillingCustomTextInputsColumn(deps.sql);
+  const customTextJson = textChecked.values ? JSON.stringify(textChecked.values) : null;
+  if (withCustomTextInputs) {
+    await deps.sql.query(
+      `insert into billing_payments
+      (id,user_id,environment,amount_krw,template_id,template_slug,order_name,aspect,locale,render_ref,input_key,input_mime,expires_at,identity_selfie_id,resolution,selected_frames,director_spec,custom_text_inputs)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::integer[],$17::jsonb,$18::jsonb)`,
+      [
+        id,
+        viewer.userId,
+        deps.gateway.kind,
+        amountKrw,
+        t.id,
+        t.slug,
+        name,
+        input.aspect,
+        locale,
+        renderRef,
+        inputKey,
+        input.photo.mime,
+        new Date(clock(deps).getTime() + 30 * 60_000),
+        input.selfieId ?? null,
+        choice.resolution,
+        pricing.normalizedFrames,
+        directorSpec ? JSON.stringify(directorSpec) : null,
+        customTextJson,
+      ],
+    );
+  } else {
+    await deps.sql.query(
+      `insert into billing_payments
+      (id,user_id,environment,amount_krw,template_id,template_slug,order_name,aspect,locale,render_ref,input_key,input_mime,expires_at,identity_selfie_id,resolution,selected_frames,director_spec)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::integer[],$17::jsonb)`,
+      [
+        id,
+        viewer.userId,
+        deps.gateway.kind,
+        amountKrw,
+        t.id,
+        t.slug,
+        name,
+        input.aspect,
+        locale,
+        renderRef,
+        inputKey,
+        input.photo.mime,
+        new Date(clock(deps).getTime() + 30 * 60_000),
+        input.selfieId ?? null,
+        choice.resolution,
+        pricing.normalizedFrames,
+        directorSpec ? JSON.stringify(directorSpec) : null,
+      ],
+    );
+  }
   return { ok: true, order: { id, amountKrw, name, resolution: choice.resolution } };
 }
 
@@ -311,6 +364,7 @@ export async function retryTossOrder(
         photo: { bytes, mime: o.input_mime },
         selectedFrames: parseSelectedFrames(o.selected_frames),
         directorSpec: parseDirectorSpecInput(o.director_spec),
+        customTextInputs: parseCustomTextInputsPayload(o.custom_text_inputs),
       });
       if (!created.ok) return created;
       await tx.query('update billing_payments set retried_by=$2 where id=$1', [o.id, created.order.id]);
@@ -533,6 +587,7 @@ async function fulfill(
       paymentOrderId: o.id,
       selectedFrames: parseSelectedFrames(o.selected_frames),
       directorSpec: parseDirectorSpecInput(o.director_spec),
+      customTextInputs: parseCustomTextInputsPayload(o.custom_text_inputs),
     });
     if (result.ok) return result;
     await queueRefund(deps.sql, o.id);

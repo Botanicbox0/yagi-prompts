@@ -4,6 +4,7 @@ import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast
 import { templateLookOpen } from '@/lib/flags';
 import { isTemplateLook, toTemplateAudience, type TemplateAudience, type TemplateLook } from '@/lib/template-look/look';
 import { PostProcessSpecSchema, type PostProcessSpec } from '@/lib/renders/post-process-contract';
+import { parseTemplateTextInputs, type TemplateTextInputSpec } from './text-inputs';
 
 /**
  * PLAN §13 — every `prompt_items` query, in one driver-agnostic module.
@@ -71,6 +72,8 @@ export interface PromptRow {
   versionNumber?: number;
   /** Deterministic post-process overlay config (0216): logo, subtitles, audio loudness, HyperFrames HTML. */
   postProcessSpec?: PostProcessSpec | null;
+  /** Per-template custom text input slots (0236), e.g. custom English name injected into prompt tokens. */
+  textInputs?: TemplateTextInputSpec[];
   /** Soft-delete & 30-day trash grace metadata (0232). */
   deletedAt?: string | null;
   purgeAfter?: string | null;
@@ -116,6 +119,7 @@ interface RawRow {
   /** Present only while `TWINGS_TEMPLATE_LOOK=on` (see `columns()`). */
   look?: string | null;
   post_process_spec?: unknown;
+  text_inputs?: unknown;
   deleted_at?: Date | string | null;
   purge_after?: Date | string | null;
   deleted_from_status?: PromptStatus | null;
@@ -147,6 +151,7 @@ function baseColumns(hasCatalogListed: boolean): string {
                  ${PRICE_1080_COLUMNS},
                  ${CAST_COLUMN},
                  to_jsonb(prompt_items.*)->'post_process_spec' as post_process_spec,
+                 to_jsonb(prompt_items.*)->'text_inputs' as text_inputs,
                  to_jsonb(prompt_items.*)->>'deleted_at' as deleted_at,
                  to_jsonb(prompt_items.*)->>'purge_after' as purge_after,
                  to_jsonb(prompt_items.*)->>'deleted_from_status' as deleted_from_status,
@@ -243,6 +248,7 @@ function toRow(raw: RawRow): PromptRow {
     catalogListed: raw.catalog_listed !== false,
     ...(isTemplateLook(raw.look) ? { look: raw.look } : {}),
     postProcessSpec: parseStoredPostProcessSpec(raw.post_process_spec),
+    textInputs: parseTemplateTextInputs(raw.text_inputs),
     versionNumber: typeof raw.version_number === 'number' && Number.isInteger(raw.version_number) && raw.version_number >= 1 ? raw.version_number : 1,
     deletedAt: toIso(raw.deleted_at ?? null),
     purgeAfter: toIso(raw.purge_after ?? null),
