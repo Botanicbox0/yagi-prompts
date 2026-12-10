@@ -450,6 +450,46 @@ export async function markRenderRunningWithTask(sql: SqlRunner, id: string, args
   await sql.query(`update render_jobs set provider = $2, provider_task_id = $3 where id = $1`, [id, args.provider, args.taskId]);
 }
 
+/** Parallel multi-clip video recipe jobs carry this marker in `provider_task_id` while step tasks live in `render_job_recipes.state.pending`. */
+export const RECIPE_BATCH_TASK_PREFIX = 'batch:';
+/** Multi-clip stitching lease in `provider_task_id` (`assemble:<epochMs>`) so overlapping polls never double-invoke Cloud Run. */
+export const RECIPE_ASSEMBLE_TASK_PREFIX = 'assemble:';
+export const ASSEMBLY_LEASE_MINUTES = 6;
+
+export function parseAssemblyTask(providerTaskId: string): { claimedAtMs: number | null } {
+  if (!providerTaskId.startsWith(RECIPE_ASSEMBLE_TASK_PREFIX)) return { claimedAtMs: null };
+  const at = Number(providerTaskId.slice(RECIPE_ASSEMBLE_TASK_PREFIX.length));
+  return Number.isFinite(at) ? { claimedAtMs: at } : { claimedAtMs: null };
+}
+
+/**
+ * Atomically claims the right to call Cloud Run multi-clip assembly on a finished batch/stitched job.
+ * Overlapping polls see the active `assemble:<ms>` lease and keep waiting without duplicating FFmpeg work.
+ */
+export async function claimRecipeAssembly(
+  sql: SqlRunner,
+  job: { id: string; providerTaskId: string | null },
+  now: Date,
+): Promise<boolean> {
+  if (!job.providerTaskId) return false;
+  if (job.providerTaskId.startsWith(RECIPE_ASSEMBLE_TASK_PREFIX)) {
+    const { claimedAtMs } = parseAssemblyTask(job.providerTaskId);
+    if (claimedAtMs !== null && now.getTime() - claimedAtMs < ASSEMBLY_LEASE_MINUTES * 60_000) {
+      return false;
+    }
+  }
+  const { rows } = await sql.query<{ id: string }>(
+    `update render_jobs
+        set provider_task_id = $3
+      where id = $1
+        and status = 'running'
+        and provider_task_id = $2
+      returning id`,
+    [job.id, job.providerTaskId, `${RECIPE_ASSEMBLE_TASK_PREFIX}${now.getTime()}`],
+  );
+  return rows.length > 0;
+}
+
 /**
  * Multi-step video recipes: atomically returns a finished step's running job back to the queue
  * without spending an attempt, so only the winning poll dispatches the next video step.

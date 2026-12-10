@@ -7,7 +7,7 @@ import { applyCustomTextInputs, type CustomTextInputValues, type TemplateTextInp
 import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import { assetReference } from '@/lib/identity/service';
 import { engineStepPrompt, identityPath, isMakerEngine, isStudioRecipeEngine, outputSteps, partnerInputs, personInputs, recipeOutputAudioSlot, SELFIE_SLOT, type Recipe, type RecipeStep, type VideoRecipeStep } from './schema';
-import type { RecipeState, StepRecord } from './repo';
+import type { PendingVideoTask, RecipeState, StepRecord } from './repo';
 
 /**
  * Runs a recipe's steps for one render job (docs/PLATFORM-2.0.md §7.3), reusing the engine adapters
@@ -65,6 +65,8 @@ export interface RecipeRunContext {
   /** The customer's face (selfie or a result made from it) as a verified-library asset. Throws RenderFailure on refusal. */
   person(photo: { bytes: Uint8Array; key: string }): Promise<PersonReference>;
   saveStep(stepId: string, record: StepRecord): Promise<void>;
+  /** Records an in-flight video provider task for parallel multi-clip recipes (`batch:<jobId>`). */
+  savePendingStep?(stepId: string, pending: PendingVideoTask): Promise<void>;
   callbackUrl?: string;
   /** True once this invocation has too little time left to start another step (a large set outlives one). */
   outOfTime?(): boolean;
@@ -75,14 +77,17 @@ export interface RecipeRunContext {
 }
 
 export interface RecipeResult { step: string; key: string; mime: string; bytes: number }
+export interface RecipeBatchTask { step: string; taskId: string; provider: RenderProvider; seconds: number }
 export type RecipeRun =
   | { kind: 'done'; results: RecipeResult[]; usd: number | null; assets: string[] }
   | { kind: 'handed'; step: string; taskId: string; provider: RenderProvider; seconds: number; usd: number | null; assets: string[] }
+  | { kind: 'handed_batch'; tasks: RecipeBatchTask[]; provider: RenderProvider; usd: number | null; assets: string[] }
   | { kind: 'wait'; assetId: string }
   /** Stopped between two steps, done steps recorded; the next claim resumes after them. */
   | { kind: 'yield' };
 
 const FILE_URL_TTL_SECONDS = 30 * 60;
+const BATCH_DISPATCH_CONCURRENCY = 8;
 
 function photoMime(mime: string): RenderPhoto['mime'] {
   return mime === 'image/png' || mime === 'image/webp' ? mime : 'image/jpeg';
@@ -138,48 +143,108 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
   const partners = partnerInputs(recipe);
   const shown = new Set(outputSteps(recipe));
   const records: Record<string, StepRecord> = { ...(ctx.state.steps ?? {}) };
+  const pending: Record<string, PendingVideoTask> = { ...(ctx.state.pending ?? {}) };
   const assets: string[] = [];
   let usd = recordedUsd(ctx.state);
   let ranOne = false;
 
+  const videoSteps = recipe.steps.filter((step): step is VideoRecipeStep => step.kind === 'video');
+  const useParallelVideoBatch = videoSteps.length > 1 && Boolean(ctx.savePendingStep);
+
+  // Deduplicate verified-library person asset lookups within a single pass (critical for 8-clip recipes).
+  const personCache = new Map<string, PersonReference>();
+  const resolvePerson = async (photo: { bytes: Uint8Array; key: string }): Promise<PersonReference> => {
+    const cached = personCache.get(photo.key);
+    if (cached) return cached;
+    const ref = await ctx.person(photo);
+    personCache.set(photo.key, ref);
+    return ref;
+  };
+
+  const prepareStep = async (step: RecipeStep) => {
+    if (!isMakerEngine(step.engine) && !isStudioRecipeEngine(step.engine)) {
+      throw new RenderFailure('engine_error', `engine ${step.engine} is not a recipe engine`, false);
+    }
+    const inputs = await gather(ctx, step, records);
+    const customSlots: CustomRefSlot[] = [];
+    if (ctx.userSlots && (shown.has(step.id) || (step.kind === 'image' && recipe.steps.length === 1))) {
+      for (const slotName of CUSTOM_REF_SLOTS) {
+        if (step.inputs.includes(slotName)) continue;
+        const customFile = ctx.userSlots[slotName];
+        if (!customFile) continue;
+        customSlots.push(slotName);
+        inputs.push({
+          name: slotName,
+          key: customFile.key,
+          mime: customFile.mime,
+          kind: 'image',
+          bytes: customFile.bytes,
+        });
+      }
+    }
+    const useSunraVideoStep = ctx.videoLane === 'sunra' && isSunraRecipeVideoStep(step);
+    const viaAsset = !useSunraVideoStep && identityPath(step.engine) === 'asset';
+    if (viaAsset && step.inputs.some((input) => partners.has(input))) {
+      throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);
+    }
+    const rawPrompt = engineStepPrompt(recipe, step);
+    const overriddenPrompt = ctx.stepPromptOverride
+      ? await ctx.stepPromptOverride({
+          step,
+          prompt: rawPrompt,
+          isOutput: shown.has(step.id),
+          customSlots,
+          audioMode: ctx.audioMode,
+        })
+      : rawPrompt;
+    const prompt = applyCustomTextInputs(overriddenPrompt, ctx.textInputs ?? [], ctx.customTextInputs);
+    return { inputs, useSunraVideoStep, viaAsset, prompt };
+  };
+
+  const buildVideoReferences = async (
+    inputs: GatheredInput[],
+    viaAsset: boolean,
+    useSunraVideoStep: boolean,
+  ): Promise<{ waitAssetId: string } | { references: Array<{ type: 'image' | 'video' | 'audio'; url: string }> }> => {
+    const references: Array<{ type: 'image' | 'video' | 'audio'; url: string }> = [];
+    for (const input of inputs) {
+      if (person.has(input.name) && viaAsset) {
+        const ref = await resolvePerson({ bytes: input.bytes, key: input.key });
+        if (ref.kind === 'wait') return { waitAssetId: ref.assetId };
+        assets.push(ref.assetId);
+        references.push({ type: 'image', url: assetReference(ref.assetId) });
+        continue;
+      }
+      if (person.has(input.name) && !useSunraVideoStep) {
+        // A bytes provider (Kling): the face goes as the bytes themselves, never a storage URL.
+        references.push({ type: 'image', url: dataUrl(input.bytes, input.mime) });
+        continue;
+      }
+      const url = await ctx.store.url(input.key, FILE_URL_TTL_SECONDS);
+      if (input.kind === 'video') {
+        if (url === null) throw new RenderFailure('engine_error', 'a reference film needs a storage URL the provider can fetch', false);
+        references.push({ type: 'video', url });
+      } else if (input.kind === 'audio') {
+        if (url === null) throw new RenderFailure('engine_error', 'a reference audio needs a storage URL the provider can fetch', false);
+        references.push({ type: 'audio', url });
+      } else {
+        if (useSunraVideoStep && url === null) {
+          throw new RenderFailure('engine_error', 'a Sunra reference needs a storage URL the provider can fetch', false);
+        }
+        references.push({ type: 'image', url: url ?? dataUrl(input.bytes, input.mime) });
+      }
+    }
+    return { references };
+  };
+
   for (const step of recipe.steps) {
+    if (useParallelVideoBatch && step.kind === 'video') continue;
     if (records[step.id]) continue;
     // Never before the first step of a pass, so every pass moves the job forward.
     if (ranOne && ctx.outOfTime?.()) return { kind: 'yield' };
     ranOne = true;
     try {
-      if (!isMakerEngine(step.engine) && !isStudioRecipeEngine(step.engine)) throw new RenderFailure('engine_error', `engine ${step.engine} is not a recipe engine`, false);
-      const inputs = await gather(ctx, step, records);
-      const customSlots: CustomRefSlot[] = [];
-      if (ctx.userSlots && (shown.has(step.id) || (step.kind === 'image' && recipe.steps.length === 1))) {
-        for (const slotName of CUSTOM_REF_SLOTS) {
-          if (step.inputs.includes(slotName)) continue;
-          const customFile = ctx.userSlots[slotName];
-          if (!customFile) continue;
-          customSlots.push(slotName);
-          inputs.push({
-            name: slotName,
-            key: customFile.key,
-            mime: customFile.mime,
-            kind: 'image',
-            bytes: customFile.bytes,
-          });
-        }
-      }
-      const useSunraVideoStep = ctx.videoLane === 'sunra' && isSunraRecipeVideoStep(step);
-      const viaAsset = !useSunraVideoStep && identityPath(step.engine) === 'asset';
-      if (viaAsset && step.inputs.some((input) => partners.has(input))) throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);
-      const rawPrompt = engineStepPrompt(recipe, step);
-      const overriddenPrompt = ctx.stepPromptOverride
-        ? await ctx.stepPromptOverride({
-            step,
-            prompt: rawPrompt,
-            isOutput: shown.has(step.id),
-            customSlots,
-            audioMode: ctx.audioMode,
-          })
-        : rawPrompt;
-      const prompt = applyCustomTextInputs(overriddenPrompt, ctx.textInputs ?? [], ctx.customTextInputs);
+      const { inputs, useSunraVideoStep, viaAsset, prompt } = await prepareStep(step);
 
       if (step.kind === 'image') {
         if (!isImageEngine(step.engine)) throw new RenderFailure('engine_error', `unknown image engine ${step.engine}`, false);
@@ -188,7 +253,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
         for (const input of inputs) {
           if (input.kind === 'audio') throw new RenderFailure('engine_error', 'audio references apply to video steps only', false);
           if (person.has(input.name) && viaAsset) {
-            const ref = await ctx.person({ bytes: input.bytes, key: input.key });
+            const ref = await resolvePerson({ bytes: input.bytes, key: input.key });
             if (ref.kind === 'wait') return { kind: 'wait', assetId: ref.assetId };
             assets.push(ref.assetId);
             references.push({ kind: 'url', url: assetReference(ref.assetId) });
@@ -210,40 +275,14 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
       }
 
       if (!isVideoEngine(step.engine)) throw new RenderFailure('engine_error', `unknown video engine ${step.engine}`, false);
-      const references: Array<{ type: 'image' | 'video' | 'audio'; url: string }> = [];
-      for (const input of inputs) {
-        if (person.has(input.name) && viaAsset) {
-          const ref = await ctx.person({ bytes: input.bytes, key: input.key });
-          if (ref.kind === 'wait') return { kind: 'wait', assetId: ref.assetId };
-          assets.push(ref.assetId);
-          references.push({ type: 'image', url: assetReference(ref.assetId) });
-          continue;
-        }
-        if (person.has(input.name) && !useSunraVideoStep) {
-          // A bytes provider (Kling): the face goes as the bytes themselves, never a storage URL.
-          references.push({ type: 'image', url: dataUrl(input.bytes, input.mime) });
-          continue;
-        }
-        const url = await ctx.store.url(input.key, FILE_URL_TTL_SECONDS);
-        if (input.kind === 'video') {
-          if (url === null) throw new RenderFailure('engine_error', 'a reference film needs a storage URL the provider can fetch', false);
-          references.push({ type: 'video', url });
-        } else if (input.kind === 'audio') {
-          if (url === null) throw new RenderFailure('engine_error', 'a reference audio needs a storage URL the provider can fetch', false);
-          references.push({ type: 'audio', url });
-        } else {
-          if (useSunraVideoStep && url === null) {
-            throw new RenderFailure('engine_error', 'a Sunra reference needs a storage URL the provider can fetch', false);
-          }
-          references.push({ type: 'image', url: url ?? dataUrl(input.bytes, input.mime) });
-        }
-      }
+      const refResult = await buildVideoReferences(inputs, viaAsset, useSunraVideoStep);
+      if ('waitAssetId' in refResult) return { kind: 'wait', assetId: refResult.waitAssetId };
       const aspect: VideoAspect = shown.has(step.id) && isVideoAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
       const referenceVideoSeconds = stepReferenceVideoSeconds(recipe, step);
       const generateAudio = recipeOutputAudioSlot(recipe) === null;
       const started = await startVideoRender({
         engine: step.engine, prompt, aspect, seconds: step.params.duration, photo: null, assetId: null,
-        references, resolution: step.params.resolution,
+        references: refResult.references, resolution: step.params.resolution,
         ...(referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
         ...(generateAudio ? {} : { generateAudio: false }),
         ...(useSunraVideoStep ? { lane: 'sunra' as const, ...(ctx.staffTest ? { staffTest: true } : {}) } : {}),
@@ -252,6 +291,109 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
       return { kind: 'handed', step: step.id, taskId: started.taskId, provider: started.provider, seconds: started.seconds, usd, assets };
     } catch (error) {
       throw tagged(error, step.id);
+    }
+  }
+
+  if (useParallelVideoBatch) {
+    const toDispatch = videoSteps.filter((step) => !records[step.id] && !pending[step.id]);
+    if (toDispatch.length > 0) {
+      if (ranOne && ctx.outOfTime?.()) return { kind: 'yield' };
+      const generateAudio = recipeOutputAudioSlot(recipe) === null;
+      const prepared: Array<{
+        step: VideoRecipeStep;
+        prompt: string;
+        aspect: VideoAspect;
+        references: Array<{ type: 'image' | 'video' | 'audio'; url: string }>;
+        referenceVideoSeconds: number;
+        useSunraVideoStep: boolean;
+      }> = [];
+
+      // Prepare references and verify person assets once before submitting any video task.
+      for (const step of toDispatch) {
+        try {
+          if (!isVideoEngine(step.engine)) throw new RenderFailure('engine_error', `unknown video engine ${step.engine}`, false);
+          const { inputs, useSunraVideoStep, viaAsset, prompt } = await prepareStep(step);
+          const refResult = await buildVideoReferences(inputs, viaAsset, useSunraVideoStep);
+          if ('waitAssetId' in refResult) return { kind: 'wait', assetId: refResult.waitAssetId };
+          const aspect: VideoAspect = shown.has(step.id) && isVideoAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
+          const referenceVideoSeconds = stepReferenceVideoSeconds(recipe, step);
+          prepared.push({
+            step,
+            prompt,
+            aspect,
+            references: refResult.references,
+            referenceVideoSeconds,
+            useSunraVideoStep,
+          });
+        } catch (error) {
+          throw tagged(error, step.id);
+        }
+      }
+
+      const dispatchFailures: RenderFailure[] = [];
+      let cursor = 0;
+      const workerCount = Math.min(BATCH_DISPATCH_CONCURRENCY, prepared.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < prepared.length) {
+            const idx = cursor++;
+            const item = prepared[idx]!;
+            try {
+              const started = await startVideoRender({
+                engine: item.step.engine as Parameters<typeof startVideoRender>[0]['engine'],
+                prompt: item.prompt,
+                aspect: item.aspect,
+                seconds: item.step.params.duration,
+                photo: null,
+                assetId: null,
+                references: item.references,
+                resolution: item.step.params.resolution,
+                ...(item.referenceVideoSeconds > 0 ? { referenceVideoSeconds: item.referenceVideoSeconds } : {}),
+                ...(generateAudio ? {} : { generateAudio: false }),
+                ...(item.useSunraVideoStep ? { lane: 'sunra' as const, ...(ctx.staffTest ? { staffTest: true } : {}) } : {}),
+                ...(ctx.callbackUrl ? { callbackUrl: ctx.callbackUrl } : {}),
+              }, ctx.engines);
+              const taskRecord: PendingVideoTask = {
+                taskId: started.taskId,
+                provider: started.provider,
+                seconds: started.seconds,
+              };
+              await ctx.savePendingStep!(item.step.id, taskRecord);
+              pending[item.step.id] = taskRecord;
+            } catch (error) {
+              dispatchFailures.push(tagged(error, item.step.id));
+            }
+          }
+        }),
+      );
+
+      if (dispatchFailures.length > 0) {
+        const fatal = dispatchFailures.find((failure) => !failure.retryable);
+        throw fatal ?? dispatchFailures[0]!;
+      }
+    }
+
+    const activeTasks: RecipeBatchTask[] = [];
+    for (const step of videoSteps) {
+      if (records[step.id]) continue;
+      const task = pending[step.id];
+      if (task) {
+        activeTasks.push({
+          step: step.id,
+          taskId: task.taskId,
+          provider: task.provider,
+          seconds: task.seconds,
+        });
+      }
+    }
+    if (activeTasks.length > 0) {
+      return {
+        kind: 'handed_batch',
+        tasks: activeTasks,
+        provider: activeTasks[0]!.provider,
+        usd,
+        assets,
+      };
     }
   }
 
