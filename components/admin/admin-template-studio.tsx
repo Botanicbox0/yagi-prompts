@@ -35,6 +35,7 @@ import {
 } from '@/lib/admin/template-copilot-contract';
 import { fileToCopilotVisionImage, uploadStudioReferenceFile } from '@/lib/admin/upload-studio-reference';
 import type { PromptRow } from '@/lib/prompts/repo';
+import type { TemplateTextInputSpec } from '@/lib/prompts/text-inputs';
 import {
   AUDIO_MAX_BYTES,
   DEFAULT_PROMPT_MODEL,
@@ -79,6 +80,7 @@ import { formatKrw, suggestedKrw } from '@/lib/twings/products';
 import { MediaDrop, type MediaDropLabels } from '@/components/admin/media-drop';
 import { TemplatePostProcess } from '@/components/admin/template-post-process';
 import { TemplateStylingHelper } from '@/components/admin/template-styling-helper';
+import { TemplateTextInputs } from '@/components/admin/template-text-inputs';
 
 const CONTROL_CLS = 'admin-input w-full px-3 py-2 text-[13px] outline-none';
 const LABEL_CLS = 'admin-field-label block text-[12px] font-semibold';
@@ -125,6 +127,8 @@ export interface AdminTemplateStudioProps {
   referencesSchemaReady: boolean;
   initialPostProcessSpec: PostProcessSpec | null;
   postProcessSchemaReady: boolean;
+  initialTextInputs?: readonly TemplateTextInputSpec[];
+  textInputsSchemaReady?: boolean;
   companyMakers: CompanyMakerOption[];
   companyMakerLocked: boolean;
   hasMarksEditor?: boolean;
@@ -219,6 +223,8 @@ export function AdminTemplateStudio({
   referencesSchemaReady,
   initialPostProcessSpec,
   postProcessSchemaReady,
+  initialTextInputs,
+  textInputsSchemaReady = false,
   companyMakers,
   companyMakerLocked,
   hasMarksEditor = false,
@@ -2112,6 +2118,13 @@ export function AdminTemplateStudio({
             uploadFailedLabel={a.fixedReferences.uploadFailed}
             onSpecChange={setLivePostProcess}
             onAssetUploaded={(uploaded) => addAssetToLibraryAndAttach(uploaded, false)}
+          />
+
+          <TemplateTextInputs
+            initialItems={initialTextInputs ?? row?.textInputs ?? []}
+            schemaReady={textInputsSchemaReady}
+            promptText={workflowMode === 'single' ? promptText : undefined}
+            labels={a.textInputs}
           />
 
           {draftCheckError && (

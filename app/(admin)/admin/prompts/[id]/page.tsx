@@ -6,7 +6,13 @@ import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { resolveAdminTemplateGallery, resolveAdminTemplatePreview } from '@/lib/admin/render-media';
 import { formatDate, interpolate } from '@/lib/i18n/format';
-import { loadPromptById, loadPromptLook, promptPostProcessSchemaReady, type PromptRow } from '@/lib/prompts/repo';
+import {
+  loadPromptById,
+  loadPromptLook,
+  promptPostProcessSchemaReady,
+  promptTextInputsSchemaReady,
+  type PromptRow,
+} from '@/lib/prompts/repo';
 import {
   loadTemplateQcRunsForPrompt,
   loadTemplateVersions,
@@ -378,10 +384,11 @@ export default async function AdminPromptItemPage({
     );
   }
   // docs/PERSONAL-STUDIO.md §3.4.10 — the style select, once 0190 is applied (null without it: no select).
-  const [look, referencesSchemaReady, postProcessSchemaReady, companyMakers, companyMakerLocked, initialRecipe, versions, qcRuns] = await Promise.all([
+  const [look, referencesSchemaReady, postProcessSchemaReady, textInputsSchemaReady, companyMakers, companyMakerLocked, initialRecipe, versions, qcRuns] = await Promise.all([
     sql === null ? null : loadPromptLook(sql, row.id),
     sql !== null ? studioReferencesSchemaReady(sql).catch(() => false) : false,
     sql !== null ? promptPostProcessSchemaReady(sql).catch(() => false) : false,
+    sql !== null ? promptTextInputsSchemaReady(sql).catch(() => false) : false,
     sql !== null && row.source === 'yagi' ? listCompanyMakers(sql).catch(() => []) : [],
     sql !== null && row.source === 'yagi' ? hasLinkedPlatformFormat(sql, row.id).catch(() => false) : false,
     sql !== null ? loadTemplateRecipe(sql, row.id).catch(() => null) : null,
@@ -441,6 +448,8 @@ export default async function AdminPromptItemPage({
                 referencesSchemaReady={referencesSchemaReady}
                 initialPostProcessSpec={row.postProcessSpec ?? null}
                 postProcessSchemaReady={postProcessSchemaReady}
+                initialTextInputs={row.textInputs ?? []}
+                textInputsSchemaReady={textInputsSchemaReady}
                 companyMakers={companyMakers}
                 companyMakerLocked={companyMakerLocked}
                 existingMedia={existingMedia}
@@ -723,6 +732,8 @@ export default async function AdminPromptItemPage({
                 referencesSchemaReady={referencesSchemaReady}
                 initialPostProcessSpec={row.postProcessSpec ?? null}
                 postProcessSchemaReady={postProcessSchemaReady}
+                initialTextInputs={row.textInputs ?? []}
+                textInputsSchemaReady={textInputsSchemaReady}
                 companyMakers={companyMakers}
                 companyMakerLocked={companyMakerLocked}
                 hasMarksEditor={marksEditor !== null}
@@ -755,6 +766,7 @@ export default async function AdminPromptItemPage({
                 referencesSchemaReady={referencesSchemaReady}
                 initialPostProcessSpec={row.postProcessSpec ?? null}
                 postProcessSchemaReady={postProcessSchemaReady}
+                textInputsSchemaReady={textInputsSchemaReady}
                 companyMakers={companyMakers}
                 companyMakerLocked={companyMakerLocked}
               />

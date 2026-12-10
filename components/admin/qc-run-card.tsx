@@ -307,6 +307,25 @@ export function QcRunCard({
             </div>
           ) : null}
 
+          {run.customTextInputs && Object.keys(run.customTextInputs).length > 0 ? (
+            <div data-qc-custom-text-inputs className="border-t border-[var(--admin-line)] pt-2.5">
+              <p className="mb-1 text-[11px] font-medium text-[var(--admin-muted)]">
+                {qc.customTextInputsHeading}
+              </p>
+              <ul className="space-y-1 text-[11.5px] leading-snug">
+                {Object.entries(run.customTextInputs).map(([key, val]) => (
+                  <li
+                    key={key}
+                    className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--admin-line)] bg-white px-2 py-1 text-[var(--admin-ink)]"
+                  >
+                    <span className="font-mono text-[10.5px] text-[var(--admin-muted)]">{key}</span>
+                    <span className="truncate font-medium">{val}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           <div data-qc-director-spec className="border-t border-[var(--admin-line)] pt-2.5">
             <p className="mb-1 text-[11px] font-medium text-[var(--admin-muted)]">
               {qc.promptEditsHeading}

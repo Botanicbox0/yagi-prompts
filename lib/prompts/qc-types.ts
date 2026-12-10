@@ -1,4 +1,5 @@
 import type { PromptStatus, TemplateCast, TemplateMedium } from '@/lib/prompts/schemas';
+import type { PublicTemplateTextInputSpec } from '@/lib/prompts/text-inputs';
 import type { PublicTemplateLocks } from '@/lib/template-director/locks';
 import type { TemplatePartRow } from '@/lib/template-director/parts-view';
 import type { PersonalOwnStylePart } from '@/lib/template-director/schema';
@@ -138,4 +139,5 @@ export interface QcTestableTemplate {
   templateVideoUrl: string | null;
   templatePosterUrl: string | null;
   templateGalleryUrls?: string[];
+  textInputs?: PublicTemplateTextInputSpec[];
 }
