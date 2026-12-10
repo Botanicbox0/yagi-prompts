@@ -340,6 +340,7 @@ export default async function TemplatePage({ params }: RouteParams) {
         aspects: aspectsForMedium(card.medium).map((id) => ({ id, label: t.aspects[id as keyof typeof t.aspects] ?? id })),
         defaultAspect: card.aspectDefault ?? defaultAspect(card.medium),
         resolutions: offeredResolutions(card).map((id) => ({ id, price: formatResolutionPrice(card, id, locale) })),
+        ...(card.textInputs?.length ? { textInputs: card.textInputs } : {}),
         imageSetSpec:
           card.medium === 'image' && setSize
             ? {
@@ -623,6 +624,14 @@ export default async function TemplatePage({ params }: RouteParams) {
                             resolutionDefault: dict.studio.resolutionDefault,
                             resolutionNote: dict.studio.resolutionNote,
                             nativeCredits: { badge: dict.studio.nativeCreditsBadge, needed: dict.studio.nativeCreditsNeeded, body: dict.studio.nativeCreditsBody },
+                            textInputs: {
+                              latinHint: dict.studio.textInputLatinHint,
+                              shortHint: dict.studio.textInputShortHint,
+                              needRequired: dict.studio.textInputNeedRequired,
+                              invalidLatin: dict.studio.textInputInvalidLatin,
+                              tooLong: dict.studio.textInputTooLong,
+                              unsafe: dict.studio.textInputUnsafe,
+                            },
                           }}
                         />
                         <div data-template-trust className="mt-4 space-y-1 border-t border-hairline pt-3.5 text-xs leading-relaxed text-black/65">

@@ -58,6 +58,8 @@ const STATUS: Record<CreateRenderFailure, number> = {
   partner_minor: 400,
   partner_screen: 400,
   partner_check_unavailable: 503,
+  text_input_required: 400,
+  text_input_invalid: 400,
 };
 
 function refuse(status: 404 | 500): NextResponse {

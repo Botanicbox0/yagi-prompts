@@ -11,6 +11,7 @@ import { canStartRender } from '@/lib/renders/service';
 import { bindOrderPhotos, orderPhotos, type OrderPhotosFailure } from '@/lib/renders/cast-form';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
+import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
 import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused } from '@/lib/mobile/store-bridge';
 
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
       photo: photos.photo,
       selectedFrames: parseSelectedFrames(form.get('selectedFrames')),
       directorSpec,
+      customTextInputs: parseCustomTextInputsPayload(form.get('customTextInputs')),
     });
     if (result.ok && photos.templateId) {
       await bindOrderPhotos(deps.sql, deps.store, { orderId: result.order.id, userId: viewer.userId, templateId: photos.templateId, extras: photos.extras, partnerConsent: photos.partnerConsent, now: new Date(), ...(photos.partnerCheck ? { partnerCheck: photos.partnerCheck } : {}) });

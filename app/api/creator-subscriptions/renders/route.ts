@@ -11,6 +11,7 @@ import { renderHref } from '@/lib/renders/share';
 import { identityVerifyHref } from '@/lib/identity/links';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
 import { isSubscriptionVideoResolution } from '@/lib/twings/resolution';
+import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -28,6 +29,7 @@ const FIELDS = new Set([
   'aspect',
   'selectedFrames',
   'expectedCredits',
+  'customTextInputs',
 ]);
 /** The credits the member was shown: a plain positive integer, or the request is malformed. */
 const CREDITS = /^[1-9]\d{0,8}$/;
@@ -76,6 +78,7 @@ export async function POST(request: Request) {
     if ((editText?.trim() || rawReferences.length) && !await premiumEditingOperational(deps.sql, deps.environment)) return subscriptionFailure('editing_unavailable');
     const selfie = form.get('selfieId');
     const selectedFrames = parseSelectedFrames(form.get('selectedFrames'));
+    const customTextInputs = parseCustomTextInputsPayload(form.get('customTextInputs'));
     const outcome = await createSubscriptionRenderJob({ sql: deps.sql, environment: deps.environment, store: await getRenderStore() }, viewer, {
       requestId: String(form.get('requestId') ?? ''), templateSlug: String(form.get('template') ?? ''),
       ownFaceConsent: true, locale: String(form.get('locale') ?? ''),
@@ -87,6 +90,7 @@ export async function POST(request: Request) {
       ...(typeof rawAspect === 'string' && rawAspect.trim() ? { aspect: rawAspect.trim() } : {}),
       ...(selectedFrames && selectedFrames.length > 0 ? { selectedFrames } : {}),
       ...(typeof rawExpected === 'string' ? { expectedCredits: Number(rawExpected) } : {}),
+      ...(customTextInputs ? { customTextInputs } : {}),
     });
     if (!outcome.ok) return subscriptionFailure(outcome.code);
     if (outcome.held) return subscriptionJson({ ok: true, id: outcome.id, href: renderHref(outcome.id), held: true, verifyHref: identityVerifyHref(renderHref(outcome.id)) }, 201);
