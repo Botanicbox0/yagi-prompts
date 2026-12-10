@@ -1,5 +1,6 @@
 import { OpForm } from '@/components/admin/chrome';
 import { StatusPill, type AdminTone } from '@/components/admin/patterns';
+import { QcDeleteFailedRunButton } from '@/components/admin/qc-board-actions';
 import { QcVideoCompare } from '@/components/admin/qc-video-compare';
 import { formatAdminTime, formatUsd, shortId } from '@/lib/admin/format';
 import { renderTone } from '@/lib/admin/render-board';
@@ -25,6 +26,7 @@ export interface QcRunCardProps {
   templatePosterUrl: string | null;
   templateGalleryUrls?: string[];
   compactHeader?: boolean;
+  allowDeleteFailed?: boolean;
   locale: Locale;
   dict: Dictionary;
   backUrl?: string;
@@ -100,6 +102,7 @@ export function QcRunCard({
   templatePosterUrl,
   templateGalleryUrls,
   compactHeader = false,
+  allowDeleteFailed = false,
   locale,
   dict,
   backUrl,
@@ -201,6 +204,17 @@ export function QcRunCard({
           >
             {qc.openRender}
           </a>
+          {allowDeleteFailed && run.status === 'failed' ? (
+            <QcDeleteFailedRunButton
+              renderId={run.renderId}
+              labels={{
+                deleteLabel: qc.deleteFailedRun,
+                deletingLabel: qc.deletingFailedRun,
+                confirm: qc.deleteFailedConfirm,
+                error: qc.deleteFailedError,
+              }}
+            />
+          ) : null}
         </div>
       </div>
 

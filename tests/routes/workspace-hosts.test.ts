@@ -135,7 +135,8 @@ describe('workspace middleware boundary', () => {
     expect(adminRouteAllowed('/api/admin/staging-url', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'GET')).toBe(true);
     expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'POST')).toBe(true);
-    expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'DELETE')).toBe(false);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'DELETE')).toBe(true);
+    expect(adminRouteAllowed('/api/admin/prompts/qc/run', 'PUT')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompts/qc/director', 'POST')).toBe(true);
     expect(adminRouteAllowed('/api/admin/prompts/qc/director', 'GET')).toBe(false);
     expect(adminRouteAllowed('/api/admin/prompts/qc/selfie', 'GET')).toBe(true);
@@ -144,6 +145,7 @@ describe('workspace middleware boundary', () => {
     expect(adminRouteAllowed('/api/admin/prompts/qc/import', 'PUT')).toBe(true);
     expect(adminRouteAllowed('/api/admin/prompts/qc/import', 'GET')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/run', 'POST')).toBe(false);
+    expect(brandRouteAllowed('/api/admin/prompts/qc/run', 'DELETE')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/director', 'POST')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/selfie', 'GET')).toBe(false);
     expect(brandRouteAllowed('/api/admin/prompts/qc/import', 'POST')).toBe(false);

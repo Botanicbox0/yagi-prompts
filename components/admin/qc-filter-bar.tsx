@@ -1,6 +1,8 @@
 'use client';
 
 import type { FormEvent } from 'react';
+import { QcPurgeFailedButton } from '@/components/admin/qc-board-actions';
+import { interpolate } from '@/lib/i18n/format';
 import { ADMIN_PROMPTS_QC_PATH } from '@/lib/prompts/links';
 import {
   QC_BOARD_LIVE_FILTERS,
@@ -21,9 +23,12 @@ export interface QcFilterBarProps {
     medium: QcBoardMediumFilter;
     live: QcBoardLiveFilter;
     sort: QcBoardSortOption;
+    includeFailed: boolean;
   };
   mediumTemplateCounts: { all: number; video: number; image: number };
   liveCounts: { all: number; live: number; unlisted: number };
+  failedCount: number;
+  failedRenderIds: string[];
   hasActiveFilters: boolean;
   copy: {
     mediumFilter: string;
@@ -40,22 +45,32 @@ export interface QcFilterBarProps {
     filterApply: string;
     filterReset: string;
     searchLabel: string;
+    showFailedToggle: string;
+    hideFailedToggle: string;
+    hideFailedToggleEmpty: string;
+    purgeFailedRuns: string;
+    purgingFailedRuns: string;
+    purgeFailedConfirm: string;
+    purgeFailedError: string;
   };
 }
 
 /**
  * Structured two-row toolbar for `/admin/prompts/qc`:
- * - Top row: Medium tabs (`전체 | 영상 | 이미지`) + Live split (`전체 | 라이브 | 미게시`)
+ * - Top row: Medium tabs (`전체 | 영상 | 이미지`), Live split (`전체 | 라이브 | 미게시`), and failed-run toggle
  * - Second row: Progressive-enhancement GET form for Verdict, Video Quality (hidden on image), Sort, and Search.
  */
 export function QcFilterBar({
   filter,
   mediumTemplateCounts,
   liveCounts,
+  failedCount,
+  failedRenderIds,
   hasActiveFilters,
   copy,
 }: QcFilterBarProps) {
   const showResolutionSelect = filter.medium !== 'image';
+  const showFailedControls = failedCount > 0 || filter.includeFailed;
 
   const handleSelectChange = (event: FormEvent<HTMLSelectElement>) => {
     event.currentTarget.form?.requestSubmit();
@@ -67,39 +82,74 @@ export function QcFilterBar({
       className="mt-4 flex flex-col gap-3 rounded-[14px] border border-[var(--admin-line)] bg-white p-3.5 shadow-[var(--admin-ring)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <nav className="admin-filters" data-qc-medium-tabs aria-label={copy.mediumFilter}>
-          <ul>
-            {QC_BOARD_MEDIUM_FILTERS.map((key) => (
-              <li key={key}>
-                <a
-                  href={qcBoardHref(filter, { medium: key })}
-                  data-filter={`medium-${key}`}
-                  aria-current={filter.medium === key ? 'true' : undefined}
-                >
-                  {copy.mediumFilters[key]}
-                  <span className="admin-filter-count">{mediumTemplateCounts[key]}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <nav className="admin-filters" data-qc-medium-tabs aria-label={copy.mediumFilter}>
+            <ul>
+              {QC_BOARD_MEDIUM_FILTERS.map((key) => (
+                <li key={key}>
+                  <a
+                    href={qcBoardHref(filter, { medium: key })}
+                    data-filter={`medium-${key}`}
+                    aria-current={filter.medium === key ? 'true' : undefined}
+                  >
+                    {copy.mediumFilters[key]}
+                    <span className="admin-filter-count">{mediumTemplateCounts[key]}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
 
-        <nav className="admin-filters" data-qc-live-tabs aria-label={copy.liveFilter}>
-          <ul>
-            {QC_BOARD_LIVE_FILTERS.map((key) => (
-              <li key={key}>
-                <a
-                  href={qcBoardHref(filter, { live: key })}
-                  data-filter={`live-${key}`}
-                  aria-current={filter.live === key ? 'true' : undefined}
-                >
-                  {copy.liveFilters[key]}
-                  <span className="admin-filter-count">{liveCounts[key]}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
+          <nav className="admin-filters" data-qc-live-tabs aria-label={copy.liveFilter}>
+            <ul>
+              {QC_BOARD_LIVE_FILTERS.map((key) => (
+                <li key={key}>
+                  <a
+                    href={qcBoardHref(filter, { live: key })}
+                    data-filter={`live-${key}`}
+                    aria-current={filter.live === key ? 'true' : undefined}
+                  >
+                    {copy.liveFilters[key]}
+                    <span className="admin-filter-count">{liveCounts[key]}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </div>
+
+        {showFailedControls ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <a
+              href={qcBoardHref(filter, { includeFailed: !filter.includeFailed })}
+              data-qc-failed-toggle
+              aria-pressed={filter.includeFailed ? 'true' : 'false'}
+              data-size="sm"
+              className={
+                filter.includeFailed
+                  ? 'admin-btn border-[var(--admin-ink)] bg-[var(--admin-wash)] font-medium text-[var(--admin-ink)]'
+                  : 'admin-btn'
+              }
+            >
+              {filter.includeFailed
+                ? failedCount > 0
+                  ? interpolate(copy.hideFailedToggle, { count: failedCount })
+                  : copy.hideFailedToggleEmpty
+                : interpolate(copy.showFailedToggle, { count: failedCount })}
+            </a>
+            {filter.includeFailed && failedRenderIds.length > 0 ? (
+              <QcPurgeFailedButton
+                renderIds={failedRenderIds}
+                labels={{
+                  purgeLabel: copy.purgeFailedRuns,
+                  purgingLabel: copy.purgingFailedRuns,
+                  confirm: copy.purgeFailedConfirm,
+                  error: copy.purgeFailedError,
+                }}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <form
@@ -110,6 +160,7 @@ export function QcFilterBar({
       >
         {filter.medium !== 'all' ? <input type="hidden" name="medium" value={filter.medium} /> : null}
         {filter.live !== 'all' ? <input type="hidden" name="live" value={filter.live} /> : null}
+        {filter.includeFailed ? <input type="hidden" name="failed" value="1" /> : null}
 
         <label className="flex items-center gap-1.5 text-[12px] text-[var(--admin-muted)]">
           <span className="shrink-0 font-medium">{copy.verdictFilter}</span>

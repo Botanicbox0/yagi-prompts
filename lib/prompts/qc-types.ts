@@ -51,6 +51,7 @@ export interface QcBoardFilter {
   verdict: QcBoardVerdictFilter;
   resolution: QcBoardResolutionFilter | 'image';
   sort?: QcBoardSortOption;
+  includeFailed?: boolean;
   query: string;
 }
 
@@ -61,7 +62,12 @@ function oneParam(params: Record<string, string | string[] | undefined>, key: st
 
 export function qcBoardFilter(
   params: Record<string, string | string[] | undefined>,
-): QcBoardFilter & { medium: QcBoardMediumFilter; live: QcBoardLiveFilter; sort: QcBoardSortOption } {
+): QcBoardFilter & {
+  medium: QcBoardMediumFilter;
+  live: QcBoardLiveFilter;
+  sort: QcBoardSortOption;
+  includeFailed: boolean;
+} {
   const rawMedium = oneParam(params, 'medium').trim();
   const rawResolution = oneParam(params, 'resolution').trim();
   const medium: QcBoardMediumFilter = (QC_BOARD_MEDIUM_FILTERS as readonly string[]).includes(rawMedium)
@@ -85,8 +91,10 @@ export function qcBoardFilter(
   const sort: QcBoardSortOption = (QC_BOARD_SORT_OPTIONS as readonly string[]).includes(rawSort)
     ? (rawSort as QcBoardSortOption)
     : 'latest';
+  const rawFailed = oneParam(params, 'failed').trim();
+  const includeFailed = rawFailed === '1' || rawFailed === 'true';
   const query = oneParam(params, 'q').trim().slice(0, 120);
-  return { medium, live, verdict, resolution, sort, query };
+  return { medium, live, verdict, resolution, sort, includeFailed, query };
 }
 
 export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>): string {
@@ -100,6 +108,7 @@ export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>
   if (next.verdict !== 'all') qs.set('verdict', next.verdict);
   if (next.resolution !== 'all' && next.medium !== 'image') qs.set('resolution', next.resolution);
   if (next.sort && next.sort !== 'latest') qs.set('sort', next.sort);
+  if (next.includeFailed) qs.set('failed', '1');
   if (next.query) qs.set('q', next.query);
   const str = qs.toString();
   return str ? `/admin/prompts/qc?${str}` : '/admin/prompts/qc';

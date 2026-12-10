@@ -8,6 +8,7 @@ import { dispatchAdminMcpJsonRpc } from '@/lib/admin/mcp-server';
 import { insertPrompt, loadPromptById, loadPromptBySlug } from '@/lib/prompts/repo';
 import { insertJobOutputs } from '@/lib/recipes/repo';
 import {
+  deleteFailedInternalQcRun,
   hasGenerationSpecChanged,
   loadQcTestableTemplates,
   loadTemplateQcBoard,
@@ -15,6 +16,7 @@ import {
   loadTemplateQcSummaryMap,
   loadTemplateVersions,
   promptVersionSnapshotInput,
+  purgeFailedInternalQcRuns,
   qcBoardFilter,
   qcBoardHref,
   qcVersionState,
@@ -731,5 +733,221 @@ describe('0234/0235 schema, staff 480p Draft, automatic versioning & QC review',
     });
     expect(failFirstBoard.groups.every((g) => g.medium === 'video')).toBe(true);
     expect(failFirstBoard.groups[0]!.runs.some((r) => r.verdict === 'fail')).toBe(true);
+  });
+
+  it('hides status=failed runs by default with accurate failedCount, expands via includeFailed, and deletes only unreferenced failed internal runs cleanly', async () => {
+    const store = createLocalRenderStore(harness.root);
+    expect(qcBoardFilter({})).toMatchObject({ includeFailed: false });
+    expect(qcBoardFilter({ failed: '1' })).toMatchObject({ includeFailed: true });
+    expect(qcBoardHref(qcBoardFilter({ medium: 'video' }), { includeFailed: true })).toBe(
+      '/admin/prompts/qc?medium=video&failed=1',
+    );
+    expect(qcBoardHref(qcBoardFilter({ medium: 'video', failed: '1' }), { includeFailed: false })).toBe(
+      '/admin/prompts/qc?medium=video',
+    );
+
+    const videoId = randomUUID();
+    await insertPrompt(sql(), {
+      id: videoId,
+      slug: 'qc-failed-toggle-video',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'published',
+      publishedAt: 'now',
+      models: ['seedance-2.5'],
+      title: 'Failed Toggle Video',
+      titleKo: '실패 토글 비디오',
+      promptText: `@Image1 stands in studio light.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 0,
+      priceKrw: 0,
+    });
+
+    const imageId = randomUUID();
+    await insertPrompt(sql(), {
+      id: imageId,
+      slug: 'qc-failed-only-image',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'pending',
+      publishedAt: null,
+      models: ['nano-banana-pro'],
+      title: 'Failed Only Image',
+      titleKo: '실패 전용 이미지',
+      promptText: `Editorial portrait.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'image',
+      engine: 'nano-banana-pro',
+      aspectDefault: '3:4',
+      runtimeSeconds: null,
+      priceCents: 0,
+      priceKrw: 0,
+    });
+
+    const okId = randomUUID();
+    const failInternalId = randomUUID();
+    const failImageOnlyId = randomUUID();
+    const failReferencedId = randomUUID();
+    const failConsumerId = randomUUID();
+
+    const sharedKeepKey = `${okId}/result.mp4`;
+    await store.put(`${failInternalId}/input.jpg`, PHOTO.bytes, 'image/jpeg');
+    await store.put(`${failInternalId}/slot-look_ref.jpg`, PHOTO.bytes, 'image/jpeg');
+    await store.put(sharedKeepKey, PHOTO.bytes, 'image/jpeg');
+
+    await sql().query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-failed-toggle-video', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+               'succeeded', $4, 'image/jpeg', $5, 'video/mp4', 1024, 'tok-ok-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), true, 1)`,
+      [okId, ADMIN_VIEWER.userId, videoId, `${okId}/input.jpg`, `${okId}/result.mp4`],
+    );
+    await sql().query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, error_code, error_message, finished_at, is_internal_test, template_version
+       )
+       values
+         ($1, $2, $3, 'qc-failed-toggle-video', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+          'failed', $4, 'image/jpeg', 'provider_timeout', 'Result file not ready yet.', now(), true, 1),
+         ($5, $2, $6, 'qc-failed-only-image', 'image', 'nano-banana-pro', '3:4', null, 'ko',
+          'failed', $7, 'image/jpeg', 'provider_error', 'Upstream error', now(), true, 1),
+         ($8, $2, $3, 'qc-failed-toggle-video', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+          'failed', $9, 'image/jpeg', 'provider_timeout', 'Referenced failure', now(), true, 1),
+         ($10, $11, $3, 'qc-failed-toggle-video', 'video', 'seedance-2.5', '9:16', '480p', 'ko',
+          'failed', $12, 'image/jpeg', 'provider_timeout', 'Consumer failure', now(), false, 1)`,
+      [
+        failInternalId,
+        ADMIN_VIEWER.userId,
+        videoId,
+        `${failInternalId}/input.jpg`,
+        failImageOnlyId,
+        imageId,
+        `${failImageOnlyId}/input.jpg`,
+        failReferencedId,
+        `${failReferencedId}/input.jpg`,
+        failConsumerId,
+        viewerOf('pro').userId,
+        `${failConsumerId}/input.jpg`,
+      ],
+    );
+
+    await storeSlotPhotos(sql(), store, {
+      renderId: failInternalId,
+      userId: ADMIN_VIEWER.userId!,
+      templateId: videoId,
+      photos: { look_ref: PHOTO },
+      partnerConsentAt: null,
+      now: new Date(),
+    });
+    await sql().query(
+      `insert into render_feedback (id, render_id, user_id, reason, message)
+       values ($1, $2, $3, 'other', 'Customer reported issue')`,
+      [randomUUID(), failReferencedId, ADMIN_VIEWER.userId],
+    );
+
+    // Default board hides failed runs across groups/KPIs and reports accurate failedCount per active filter.
+    const defaultBoard = await loadTemplateQcBoard(sql(), {
+      medium: 'all',
+      live: 'all',
+      verdict: 'all',
+      resolution: 'all',
+      sort: 'latest',
+      query: '',
+    });
+    expect(defaultBoard.failedCount).toBe(3);
+    expect(defaultBoard.totalRuns).toBe(1);
+    expect(defaultBoard.groups.map((g) => g.slug)).toEqual(['qc-failed-toggle-video']);
+    expect(defaultBoard.groups[0]!.runs.map((r) => r.renderId)).toEqual([okId]);
+
+    const imageHiddenBoard = await loadTemplateQcBoard(sql(), {
+      medium: 'image',
+      live: 'all',
+      verdict: 'all',
+      resolution: 'all',
+      sort: 'latest',
+      query: '',
+    });
+    expect(imageHiddenBoard.failedCount).toBe(1);
+    expect(imageHiddenBoard.groups).toHaveLength(0);
+
+    // includeFailed=true shows failed runs under both templates.
+    const expandedBoard = await loadTemplateQcBoard(sql(), {
+      medium: 'all',
+      live: 'all',
+      verdict: 'all',
+      resolution: 'all',
+      sort: 'latest',
+      includeFailed: true,
+      query: '',
+    });
+    expect(expandedBoard.failedCount).toBe(3);
+    expect(expandedBoard.totalRuns).toBe(4);
+    expect(expandedBoard.groups).toHaveLength(2);
+
+    // Safe deletion guards.
+    expect(await deleteFailedInternalQcRun(sql(), store, okId)).toEqual({
+      ok: false,
+      code: 'not_failed',
+    });
+    expect(await deleteFailedInternalQcRun(sql(), store, failConsumerId)).toEqual({
+      ok: false,
+      code: 'not_internal_test',
+    });
+    expect(await deleteFailedInternalQcRun(sql(), store, failReferencedId)).toEqual({
+      ok: false,
+      code: 'referenced',
+    });
+
+    // Deleting an unreferenced failed internal QC run cleans DB rows + {renderId}/ files, preserving outside keys.
+    const delOk = await deleteFailedInternalQcRun(sql(), store, failInternalId);
+    expect(delOk).toMatchObject({ ok: true, renderId: failInternalId });
+    expect((delOk as { ok: true; cleanedKeys: number }).cleanedKeys).toBeGreaterThanOrEqual(2);
+    expect(await loadRenderJob(sql(), failInternalId)).toBeNull();
+    await expect(store.read(`${failInternalId}/input.jpg`)).rejects.toThrow();
+    await expect(store.read(sharedKeepKey)).resolves.toBeInstanceOf(Uint8Array);
+
+    const { rows: slotLeft } = await sql().query<{ n: number }>(
+      `select count(*)::int as n from render_slot_inputs where render_id = $1`,
+      [failInternalId],
+    );
+    expect(slotLeft[0]!.n).toBe(0);
+
+    // Bulk purge tolerates store.delete errors (best-effort cleanup) and skips referenced/non-failed rows.
+    const throwingStore = {
+      ...store,
+      async delete() {
+        throw new Error('simulated storage error');
+      },
+    };
+    const purged = await purgeFailedInternalQcRuns(sql(), throwingStore, {
+      renderIds: [failImageOnlyId, failReferencedId, okId],
+    });
+    expect(purged).toEqual({
+      ok: true,
+      deletedCount: 1,
+      skippedCount: 2,
+      deletedIds: [failImageOnlyId],
+      cleanedKeys: 0,
+    });
+    expect(await loadRenderJob(sql(), failImageOnlyId)).toBeNull();
+    expect(await loadRenderJob(sql(), failReferencedId)).not.toBeNull();
+    expect(await loadRenderJob(sql(), okId)).not.toBeNull();
   });
 });
