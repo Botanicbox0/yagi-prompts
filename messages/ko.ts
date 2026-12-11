@@ -4445,6 +4445,13 @@ export const ko: Dictionary = {
         asset: '에셋',
       },
     },
+    publicExamples: {
+      heading: '다른 얼굴로 만들었을 때',
+      note: '사진에 따라 분위기와 결과는 달라질 수 있어요.',
+      inputLabel: '적용 얼굴',
+      close: '닫기',
+      openItem: '다른 얼굴 예시 크게 보기',
+    },
     /**
      * docs/PERSONAL-STUDIO.md §3.4.4 (T1a) — the row under the example video: the parts this template fixes. Part names
      * come from `editSheet.locks` / `editSheet.slots`. Wording confirmed by the founder (2026-11-27).

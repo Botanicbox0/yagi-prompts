@@ -2205,6 +2205,8 @@ async function sweepRenders(): Promise<void> {
     [`/api/admin/prompts/qc/selfie?id=${ID}`, 'GET'],
     ['/api/admin/prompts/qc/import', 'POST'],
     [`/api/admin/prompts/qc/import?key=${ID}/input.png&mime=image/png`, 'PUT'],
+    [`/api/admin/prompts/qc/auto-worker?autoJobId=${ID}&slot=result`, 'GET'],
+    ['/api/admin/prompts/qc/auto-worker', 'POST'],
   ] as const) {
     const res = await request(path, {
       method,
@@ -2218,6 +2220,19 @@ async function sweepRenders(): Promise<void> {
     });
     expectEqual(`admin QC ${method} ${path} conceals existence from anonymous`, res.status, 404);
     expectPresent(`admin QC ${method} ${path} response is private`, res.cacheControl ?? '', 'no-store');
+  }
+
+  for (const [path, method] of [
+    [`/api/admin/prompts/qc/auto-worker?autoJobId=${ID}&slot=result`, 'GET'],
+    ['/api/admin/prompts/qc/auto-worker', 'POST'],
+  ] as const) {
+    const adminHostAuto = await request(path, {
+      method,
+      headers: { host: 'admin.twings.app', ...(method === 'POST' ? { origin: BASE } : {}) },
+      ...(method === 'POST' ? { body: '{}' } : {}),
+    });
+    expectEqual(`admin.twings.app QC ${method} ${path} conceals existence from anonymous`, adminHostAuto.status, 404);
+    expectPresent(`admin.twings.app QC ${method} ${path} response is private`, adminHostAuto.cacheControl ?? '', 'no-store');
   }
 
   const tick = await request('/api/renders/tick');

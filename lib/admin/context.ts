@@ -70,6 +70,11 @@ export interface AdminContext {
     createRender?: TossServiceDeps['createRender'];
     now?: () => Date;
   };
+  /** Optional seam for automated template QC triggers & example promotions in unit tests. */
+  qc?: {
+    store?: RenderStore;
+    runPass?: (renderId: string) => Promise<void>;
+  };
 }
 
 export interface AdminMail {

@@ -4455,6 +4455,13 @@ export const en = {
         asset: 'Asset',
       },
     },
+    publicExamples: {
+      heading: 'Tried with other faces',
+      note: 'Results vary naturally depending on each photo.',
+      inputLabel: 'Sample face',
+      close: 'Close',
+      openItem: 'View sample result',
+    },
     /**
      * docs/PERSONAL-STUDIO.md §3.4.4 (T1a) — the row under the example video: the parts this template fixes, so a
      * buyer knows before paying. `heading` names the row; `locked` says the part cannot be changed; `wholeVideo` is the

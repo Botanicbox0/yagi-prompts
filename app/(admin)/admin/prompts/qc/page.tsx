@@ -1,4 +1,4 @@
-import { AdminShell, OutcomeBanner } from '@/components/admin/chrome';
+import { AdminShell, OutcomeBanner, OpForm } from '@/components/admin/chrome';
 import { AdminPageHeader, StatusPill, type AdminTone } from '@/components/admin/patterns';
 import { PublicLink } from '@/components/admin/public-link';
 import { QcBoardActions } from '@/components/admin/qc-board-actions';
@@ -29,6 +29,11 @@ import {
   loadTemplateQcSummaryMap,
   type TemplateQcGroup,
 } from '@/lib/prompts/qc-versions';
+import {
+  loadAutoQcBoardSummary,
+  templateAutoQcEnabled,
+  type AutoQcPipelineSummary,
+} from '@/lib/prompts/auto-qc';
 import type { PromptStatus } from '@/lib/prompts/schemas';
 
 /**
@@ -79,13 +84,23 @@ export default async function TemplateQcBoardPage({
   const filter = qcBoardFilter(params);
   const initialSlug = one(params, 'test') ?? null;
 
-  const [board, testableTemplates, qcSummaryMap, selfieLib] =
+  const emptyAutoSummary: AutoQcPipelineSummary = {
+    schemaReady: false,
+    counts: { rendering: 0, awaitingAiReview: 0, aiReviewing: 0, needsHuman: 0, passed: 0, failed: 0 },
+    subjects: [],
+    byRenderId: new Map(),
+    latestByPromptId: new Map(),
+    visibleExampleByRenderId: new Map(),
+  };
+
+  const [board, testableTemplates, qcSummaryMap, selfieLib, autoSummary] =
     sql === null
       ? [
           null,
           [] as QcTestableTemplate[],
           new Map(),
           { items: [] as Array<{ id: string; label: string | null }> },
+          emptyAutoSummary,
         ]
       : await Promise.all([
           loadTemplateQcBoard(sql, filter),
@@ -96,6 +111,7 @@ export default async function TemplateQcBoardPage({
                 items: [] as Array<{ id: string; label: string | null }>,
               }))
             : Promise.resolve({ items: [] as Array<{ id: string; label: string | null }> }),
+          loadAutoQcBoardSummary(sql),
         ]);
 
   const e = dict.editSheet;
@@ -250,6 +266,36 @@ export default async function TemplateQcBoardPage({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {autoSummary.schemaReady && autoSummary.subjects.length > 0 ? (
+                        <OpForm
+                          op="prompt.autoQcRun"
+                          back={qcBoardHref(filter, {})}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <input type="hidden" name="promptId" value={group.promptId} />
+                          <select
+                            name="subjectSlug"
+                            aria-label={qc.autoQcSubjectAuto}
+                            defaultValue=""
+                            className="h-[30px] rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2 text-[12px] text-[var(--admin-body)]"
+                          >
+                            <option value="">{qc.autoQcSubjectAuto}</option>
+                            {autoSummary.subjects.map((sub) => (
+                              <option key={sub.id} value={sub.slug}>
+                                {locale === 'ko' ? sub.labelKo : sub.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="submit"
+                            data-qc-auto-run={group.slug}
+                            data-size="sm"
+                            className="admin-btn"
+                          >
+                            {qc.autoQcTriggerLabel}
+                          </button>
+                        </OpForm>
+                      ) : null}
                       {group.hasFailInCurrentVersion ? (
                         <a
                           href={editHref}
@@ -314,6 +360,9 @@ export default async function TemplateQcBoardPage({
                       <QcRunCard
                         key={run.renderId}
                         run={run}
+                        promptId={group.promptId}
+                        autoJob={autoSummary.byRenderId.get(run.renderId) ?? null}
+                        publicExampleVisible={autoSummary.visibleExampleByRenderId.get(run.renderId) ?? null}
                         templateTitle={titleText}
                         templateStatus={group.status}
                         currentVersion={group.currentVersion}
@@ -347,6 +396,9 @@ export default async function TemplateQcBoardPage({
                             <QcRunCard
                               key={run.renderId}
                               run={run}
+                              promptId={group.promptId}
+                              autoJob={autoSummary.byRenderId.get(run.renderId) ?? null}
+                              publicExampleVisible={autoSummary.visibleExampleByRenderId.get(run.renderId) ?? null}
                               templateTitle={titleText}
                               templateStatus={group.status}
                               currentVersion={group.currentVersion}
@@ -594,6 +646,52 @@ export default async function TemplateQcBoardPage({
               <strong className="text-[var(--admin-ink)]">{formatCount(board.counts.pass, locale)}</strong>
             </a>
           </div>
+
+          {autoSummary.schemaReady ? (
+            <div
+              data-qc-auto-strip
+              className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[14px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] px-4 py-2.5 text-[12px]"
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold text-[var(--admin-ink)]">{qc.autoQcHeading}</span>
+                <span className="admin-pill" data-tone={autoSummary.subjects.length > 0 ? 'progress' : 'hold'}>
+                  {autoSummary.subjects.length > 0
+                    ? interpolate(qc.autoQcSubjectsCount, {
+                        count: formatCount(autoSummary.subjects.length, locale),
+                      })
+                    : qc.autoQcNoSubjects}
+                </span>
+                {!templateAutoQcEnabled() ? (
+                  <span className="text-[11.5px] text-[var(--admin-muted)]">{qc.autoQcDisabledHint}</span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--admin-body)] tabular-nums">
+                <span>
+                  {interpolate(qc.autoQcCountsRendering, {
+                    count: formatCount(autoSummary.counts.rendering, locale),
+                  })}
+                </span>
+                <span aria-hidden="true" className="text-[var(--admin-line-strong)]">·</span>
+                <span>
+                  {interpolate(qc.autoQcCountsAwaiting, {
+                    count: formatCount(autoSummary.counts.awaitingAiReview + autoSummary.counts.aiReviewing, locale),
+                  })}
+                </span>
+                <span aria-hidden="true" className="text-[var(--admin-line-strong)]">·</span>
+                <span>
+                  {interpolate(qc.autoQcCountsNeedsHuman, {
+                    count: formatCount(autoSummary.counts.needsHuman, locale),
+                  })}
+                </span>
+                <span aria-hidden="true" className="text-[var(--admin-line-strong)]">·</span>
+                <span>
+                  {interpolate(qc.autoQcCountsPassed, {
+                    count: formatCount(autoSummary.counts.passed, locale),
+                  })}
+                </span>
+              </div>
+            </div>
+          ) : null}
 
           <QcFilterBar
             filter={filter}

@@ -30,6 +30,8 @@ import { TextSwap } from '@/components/ui/text-swap';
 import { PromptDetailMedia } from '@/components/prompts/detail-media';
 import { TemplateGallery, TransformStrip, type TemplateShowcaseAssetItem } from '@/components/prompts/template-gallery';
 import { cachedPublicTemplateAssets } from '@/lib/prompts/template-assets-cached';
+import { cachedPublicTemplateExamples } from '@/lib/prompts/public-examples-cached';
+import { TemplatePublicExamples } from '@/components/prompts/template-public-examples';
 import { TypographicPoster, posterRatio } from '@/components/prompts/poster';
 import { RelatedPrompts } from '@/components/prompts/detail';
 import { makerProfileRest } from '@/components/prompts/card-frame';
@@ -180,12 +182,13 @@ export default async function TemplatePage({ params }: RouteParams) {
   // docs/CAST-CATEGORIES.md §3: what the make card asks for (selfie · pet · partner). Null = a pet or
   // couple template without a matching recipe — shown, but not offered for making.
   const blogEnabled = makerBlogOpen();
-  const [makeInputs, storedKeyframes, templateStories, originalInstagram, templateAssets] = await Promise.all([
+  const [makeInputs, storedKeyframes, templateStories, originalInstagram, templateAssets, publicExamples] = await Promise.all([
     cachedMakeInputs(card.id, card.cast ?? 'solo'),
     card.medium === 'video' ? cachedPromptKeyframes(card.slug) : Promise.resolve(null),
     blogEnabled ? cachedTemplateStories(card.id) : Promise.resolve([]),
     blogEnabled ? cachedTemplateOriginalInstagram(card.id) : Promise.resolve(null),
     cachedPublicTemplateAssets(card.id),
+    cachedPublicTemplateExamples(card.id),
   ]);
   const showcaseAssets: TemplateShowcaseAssetItem[] = templateAssets.map((item) => ({
     id: item.id,
@@ -388,22 +391,25 @@ export default async function TemplatePage({ params }: RouteParams) {
             <header className="mt-3 grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,25rem)] lg:items-start lg:gap-12 xl:grid-cols-[minmax(0,1fr)_26rem] xl:gap-16">
               <div className="min-w-0">
                 {stageFrames ? (
-                  <TemplateGallery
-                    frames={stageFrames}
-                    initialIndex={stageStart}
-                    setSize={setSize}
-                    title={title}
-                    aspect={mediaAspect}
-                    makeHref={style !== null ? '#make' : null}
-                    selfieTile={!petOnly}
-                    assets={petOnly ? undefined : showcaseAssets}
-                    labels={{
-                      ...galleryLabels,
-                      lead: petOnly ? dict.cast.pet.transform : setSize ? transformLeadSet : transformLeadImage,
-                      position: dict.renders.frames.position,
-                      selfie: dict.creatorJourney.evidenceSelfie,
-                    }}
-                  />
+                  <>
+                    <TemplateGallery
+                      frames={stageFrames}
+                      initialIndex={stageStart}
+                      setSize={setSize}
+                      title={title}
+                      aspect={mediaAspect}
+                      makeHref={style !== null ? '#make' : null}
+                      selfieTile={!petOnly}
+                      assets={petOnly ? undefined : showcaseAssets}
+                      labels={{
+                        ...galleryLabels,
+                        lead: petOnly ? dict.cast.pet.transform : setSize ? transformLeadSet : transformLeadImage,
+                        position: dict.renders.frames.position,
+                        selfie: dict.creatorJourney.evidenceSelfie,
+                      }}
+                    />
+                    <TemplatePublicExamples examples={publicExamples} copy={t.publicExamples} />
+                  </>
                 ) : (
                   <>
                     <div className="-mx-[var(--spacing-gutter)] sm:mx-0">
@@ -437,6 +443,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                         assets={showcaseAssets}
                       />
                     )}
+                    <TemplatePublicExamples examples={publicExamples} copy={t.publicExamples} />
                   </>
                 )}
               </div>
