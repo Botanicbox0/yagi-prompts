@@ -120,7 +120,12 @@ export default async function TemplateQcBoardPage({
     tooLong: e.tooLong,
   };
 
-  const mediumFilteredTemplates = testableTemplates.filter(
+  const originFilteredTemplates = testableTemplates.filter((t) => {
+    if (filter.origin === 'internal') return t.source !== 'community';
+    if (filter.origin === 'maker') return t.source === 'community';
+    return true;
+  });
+  const mediumFilteredTemplates = originFilteredTemplates.filter(
     (t) => filter.medium === 'all' || t.medium === filter.medium,
   );
   const liveTemplatesTotal = mediumFilteredTemplates.filter((t) => t.status === 'published').length;
@@ -138,14 +143,16 @@ export default async function TemplateQcBoardPage({
           (!qLower ||
             t.slug.toLowerCase().includes(qLower) ||
             t.title.toLowerCase().includes(qLower) ||
-            (t.titleKo ?? '').toLowerCase().includes(qLower)),
+            (t.titleKo ?? '').toLowerCase().includes(qLower) ||
+            (t.authorHandle ?? '').toLowerCase().includes(qLower)),
       )
     : [];
   const untestedLive = untestedPool.filter((t) => t.status === 'published');
   const untestedUnlisted = untestedPool.filter((t) => t.status !== 'published');
 
   const hasActiveFilters = Boolean(
-    filter.medium !== 'all' ||
+    filter.origin !== 'all' ||
+      filter.medium !== 'all' ||
       filter.live !== 'all' ||
       filter.verdict !== 'all' ||
       filter.resolution !== 'all' ||
@@ -218,6 +225,17 @@ export default async function TemplateQcBoardPage({
                         <h3 className="text-[15px] font-semibold tracking-tight text-[var(--admin-ink)]">
                           {titleText}
                         </h3>
+                        <span
+                          className="admin-pill"
+                          data-qc-origin={group.source === 'community' ? 'maker' : 'internal'}
+                          data-tone={group.source === 'community' ? 'action' : undefined}
+                        >
+                          {group.source === 'community'
+                            ? group.authorHandle
+                              ? `${qc.originBadgeMaker} · @${group.authorHandle}`
+                              : qc.originBadgeMaker
+                            : qc.originBadgeInternal}
+                        </span>
                         <StatusPill tone={isLive ? 'done' : unlistedTone(group.status)}>
                           {statusPillLabel}
                         </StatusPill>
@@ -292,7 +310,7 @@ export default async function TemplateQcBoardPage({
                   </header>
 
                   <div className="divide-y divide-[var(--admin-line)]">
-                    {group.runs.map((run) => (
+                    {group.runs.slice(0, 1).map((run) => (
                       <QcRunCard
                         key={run.renderId}
                         run={run}
@@ -310,6 +328,42 @@ export default async function TemplateQcBoardPage({
                         op="prompt.qcReview"
                       />
                     ))}
+                    {group.runs.length > 1 ? (
+                      <details
+                        data-qc-older-runs={group.slug}
+                        open={
+                          filter.includeFailed &&
+                          group.runs.slice(1).some((item) => item.status === 'failed')
+                        }
+                        className="bg-[var(--admin-canvas)]"
+                      >
+                        <summary className="cursor-pointer list-none px-4 py-2.5 text-[12px] font-medium text-[var(--admin-muted)] hover:text-[var(--admin-ink)] md:px-5">
+                          {interpolate(qc.olderRunsToggle, {
+                            count: formatCount(group.runs.length - 1, locale),
+                          })}
+                        </summary>
+                        <div className="divide-y divide-[var(--admin-line)] border-t border-[var(--admin-line)]">
+                          {group.runs.slice(1).map((run) => (
+                            <QcRunCard
+                              key={run.renderId}
+                              run={run}
+                              templateTitle={titleText}
+                              templateStatus={group.status}
+                              currentVersion={group.currentVersion}
+                              templateVideoUrl={group.templateVideoUrl}
+                              templatePosterUrl={group.templatePosterUrl}
+                              templateGalleryUrls={group.templateGalleryUrls}
+                              compactHeader
+                              allowDeleteFailed={filter.includeFailed && run.status === 'failed'}
+                              locale={locale}
+                              dict={dict}
+                              backUrl={qcBoardHref(filter, {})}
+                              op="prompt.qcReview"
+                            />
+                          ))}
+                        </div>
+                      </details>
+                    ) : null}
                   </div>
                 </article>
               );
@@ -353,6 +407,17 @@ export default async function TemplateQcBoardPage({
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="truncate text-[13px] font-semibold text-[var(--admin-ink)]">
                             {titleText}
+                          </span>
+                          <span
+                            className="admin-pill"
+                            data-qc-origin={item.source === 'community' ? 'maker' : 'internal'}
+                            data-tone={item.source === 'community' ? 'action' : undefined}
+                          >
+                            {item.source === 'community'
+                              ? item.authorHandle
+                                ? `${qc.originBadgeMaker} · @${item.authorHandle}`
+                                : qc.originBadgeMaker
+                              : qc.originBadgeInternal}
                           </span>
                           {!isLive ? (
                             <span
@@ -532,12 +597,15 @@ export default async function TemplateQcBoardPage({
 
           <QcFilterBar
             filter={filter}
+            originCounts={board.originCounts}
             mediumTemplateCounts={board.mediumTemplateCounts}
             liveCounts={board.liveCounts}
             failedCount={board.failedCount}
             failedRenderIds={visibleFailedRenderIds}
             hasActiveFilters={hasActiveFilters}
             copy={{
+              originFilter: qc.originFilter,
+              originFilters: qc.originFilters,
               mediumFilter: qc.mediumFilter,
               mediumFilters: qc.mediumFilters,
               liveFilter: qc.liveFilter,

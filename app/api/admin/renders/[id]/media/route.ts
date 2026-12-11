@@ -21,7 +21,22 @@ const HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-const KINDS: ReadonlySet<string> = new Set(['input', 'result', 'slot']);
+const KINDS: ReadonlySet<string> = new Set([
+  'input',
+  'result',
+  'slot',
+  'reference',
+  'recipe_asset',
+  'campaign_ref',
+  'sub_ref',
+]);
+
+function parsePositivePos(raw: string | null): number | null | 'invalid' {
+  if (raw === null) return null;
+  if (!/^\d+$/.test(raw)) return 'invalid';
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 24 ? parsed : 'invalid';
+}
 
 function refuse(status: 404 | 500): NextResponse {
   return new NextResponse(null, { status, headers: HEADERS });
@@ -49,11 +64,15 @@ export async function GET(
   const download = !poster && url.searchParams.get('download') === '1';
   const frame = renderFrameParam(url.searchParams.get('frame'));
   const slot = url.searchParams.get('slot');
+  const pos = parsePositivePos(url.searchParams.get('pos'));
+  const ref = url.searchParams.get('ref');
 
-  if (frame === 'invalid') return refuse(404);
+  if (frame === 'invalid' || pos === 'invalid') return refuse(404);
   if (kind !== 'result' && (poster || frame !== null)) return refuse(404);
   if (poster && frame !== null) return refuse(404);
   if (kind === 'slot' && !slot) return refuse(404);
+  if ((kind === 'reference' || kind === 'campaign_ref' || kind === 'sub_ref') && pos === null) return refuse(404);
+  if (kind === 'recipe_asset' && (!ref || !/^ast_[0-9a-f]{32}$/.test(ref))) return refuse(404);
 
   const sql = await getSqlRunner();
   if (sql === null) return refuse(404);
@@ -64,6 +83,8 @@ export async function GET(
     frame,
     poster,
     slot,
+    pos,
+    ref,
   });
   if (!object) return refuse(404);
 

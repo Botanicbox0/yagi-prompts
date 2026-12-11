@@ -5,10 +5,16 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { Viewer } from '@/lib/auth/identity';
-import { insertRenderJob } from '@/lib/renders/repo';
+import { insertRenderJob, mergeRenderCompiledPromptStep, saveRenderCompiledPrompt } from '@/lib/renders/repo';
 import { createLocalRenderStore, type RenderStore } from '@/lib/renders/store';
-import { insertJobOutputs } from '@/lib/recipes/repo';
+import { insertJobRecipe, insertJobOutputs } from '@/lib/recipes/repo';
+import { storeMakerFile } from '@/lib/recipes/assets';
+import { parseRecipe } from '@/lib/recipes/schema';
+import { replacePromptReferences, storeStudioReferenceBytes } from '@/lib/renders/studio-references';
 import { upsertRenderFeedback } from '@/lib/renders/feedback';
+import { createStudioOrganization, createStudioProject } from '@/lib/brands/workspace/service';
+import { createProductionContract, createProductionTemplate } from '@/lib/brands/production/service';
+import { configureCampaignProduction } from '@/lib/campaigns/production';
 import { FIXTURE_USERS } from '@/scripts/fixtures';
 import { viewerOf } from '@/tests/helpers/admin';
 import { promptHarness, type PromptHarness } from '@/tests/helpers/prompts';
@@ -338,5 +344,268 @@ describe('admin render media gateway and summary', () => {
     expect(adminRenderMediaHref(id, { kind: 'slot', slot: 'partner' })).toBe(
       `/api/admin/renders/${id}/media?kind=slot&slot=partner`,
     );
+    expect(adminRenderMediaHref(id, { kind: 'reference', pos: 2 })).toBe(
+      `/api/admin/renders/${id}/media?kind=reference&pos=2`,
+    );
+    expect(adminRenderMediaHref(id, { kind: 'recipe_asset', ref: 'ast_11111111111111111111111111111111' })).toBe(
+      `/api/admin/renders/${id}/media?kind=recipe_asset&ref=ast_11111111111111111111111111111111`,
+    );
+  });
+
+  it('serves attached fixed, recipe creator, campaign, and subscription references to admins only (404 to non-admins) and inspects compiled & reconstructed prompts', async () => {
+    const id = randomUUID();
+    const inputKey = `${id}/input.png`;
+    await store.put(inputKey, PNG_BYTES, 'image/png');
+    await insertRenderJob(h.sql, {
+      id,
+      userId: FIXTURE_USERS.free.id,
+      templateId,
+      templateSlug: TEMPLATE,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspect: '9:16',
+      resolution: '720p',
+      locale: 'ko',
+      inputKey,
+      inputMime: 'image/png',
+    });
+
+    // 1. Fixed reference stored directly via storeStudioReferenceBytes -> render_job_references snapshot
+    const realPng = await (await import('sharp')).default({
+      create: { width: 64, height: 64, channels: 3, background: { r: 220, g: 190, b: 200 } },
+    }).png().toBuffer();
+    const storedRef = await storeStudioReferenceBytes(h.sql, store, {
+      bytes: new Uint8Array(realPng),
+      role: 'product',
+      label: 'Test Product Ref',
+      containsPerson: false,
+      reusable: true,
+      createdBy: ADMIN_VIEWER_UUID,
+    });
+    if (!storedRef.ok) throw new Error('expected studio ref save');
+    await replacePromptReferences(h.sql, templateId, [
+      { assetId: storedRef.asset.id, role: 'product', mode: 'reference', usageNote: '@image2 product' },
+    ]);
+    await h.sql.query(
+      `insert into render_job_references (render_id, position, asset_id, kind, role, label, storage_key, mime, mode)
+       values ($1, 1, $2, 'image', 'product', 'Test Product Ref', $3, $4, 'reference')`,
+      [id, storedRef.asset.id, storedRef.asset.storageKey, storedRef.asset.mime],
+    );
+
+    // 2. Compiled prompt snapshot persistence + summary inspection
+    await saveRenderCompiledPrompt(h.sql, id, {
+      v: 1,
+      mode: 'single',
+      provider: 'sunra',
+      engine: 'seedance-2.5',
+      capturedAt: '2026-12-10T12:00:00.000Z',
+      prompt: '@Image1 holds @Image2 in soft studio light.',
+    });
+
+    // 3. Campaign & subscription refs
+    const campKey = `${id}/producta.jpg`;
+    const subKey = `${id}/referencea.jpg`;
+    await store.put(campKey, JPG_BYTES, 'image/jpeg');
+    await store.put(subKey, FRAME2_BYTES, 'image/jpeg');
+    const adminViewer = viewerOf('admin');
+    const prodNow = new Date('2026-10-14T01:00:00Z');
+    const orgRes = await createStudioOrganization({ sql: h.sql }, adminViewer, {
+      name: 'RefOrg',
+      requestId: randomUUID(),
+    });
+    if (!orgRes.ok) throw new Error(`org create failed: ${orgRes.code}`);
+    const projRes = await createStudioProject({ sql: h.sql }, adminViewer, {
+      organizationId: orgRes.id,
+      title: 'RefProject',
+      objective: 'Fixture campaign production project',
+      productionMode: 'creator',
+      budgetKrw: null,
+      requestId: randomUUID(),
+    });
+    if (!projRes.ok) throw new Error(`project create failed: ${projRes.code}`);
+    await h.sql.query(`update brand_projects set status='active', client_visible=true where id=$1`, [projRes.id]);
+    const contractRes = await createProductionContract({ sql: h.sql, now: prodNow }, adminViewer, {
+      organizationId: orgRes.id,
+      projectId: projRes.id,
+      title: 'RefContract',
+      startsAt: '2026-10-13T00:00:00Z',
+      endsAt: '2026-11-01T00:00:00Z',
+      limit: 10,
+      requestId: randomUUID(),
+    });
+    if (!contractRes.ok) throw new Error(`contract create failed: ${contractRes.code}`);
+    const prodTplRes = await createProductionTemplate({ sql: h.sql, now: prodNow }, adminViewer, {
+      contractId: contractRes.id,
+      title: 'RefTemplate',
+      titleKo: '참조 템플릿',
+      promptText: '@Image1 in soft light',
+      seconds: 5,
+      aspect: '9:16',
+      requestId: randomUUID(),
+    });
+    if (!prodTplRes.ok) throw new Error(`prod tpl failed: ${prodTplRes.code}`);
+    const campId = randomUUID();
+    const appId = randomUUID();
+    await h.sql.query(
+      `insert into campaigns (id, slug, status, title, summary, host_name, platforms, slots, applications_close_at, post_deadline_at, payout, published_at, media)
+       values ($1, $2, 'selecting', $3::jsonb, $3::jsonb, 'RefBrand', array['instagram'], 10, '2026-10-13', '2026-10-30', $4::jsonb, now(), '{"poster":{"bucket":"public-content","published_key":"camp-ref.jpg"}}')`,
+      [campId, `camp-${id.slice(0, 8)}`, JSON.stringify({ en: 'Camp', ko: '캠페인' }), JSON.stringify({ model: 'flat', flatCents: 30000, currency: 'KRW', holdDays: 7 })],
+    );
+    await h.sql.query(
+      `insert into campaign_applications (id, campaign_id, creator_id, status, pitch, sns_url, follower_count, selected_at)
+       values ($1, $2, $3, 'selected', 'Selected creator', 'https://instagram.com/test', 100, now())`,
+      [appId, campId, FIXTURE_USERS.free.id],
+    );
+    const cfgRes = await configureCampaignProduction({ sql: h.sql }, adminViewer, {
+      campaignId: campId,
+      contractId: contractRes.id,
+      templateId: prodTplRes.id,
+      enabled: true,
+      expectedRevision: -1,
+      referenceAttachmentIds: [],
+    });
+    if (!cfgRes.ok) throw new Error(`configureCampaignProduction failed: ${cfgRes.code}`);
+    await h.sql.query(
+      `insert into brand_production_reservations (render_id, contract_id, template_id, user_id, request_id, fingerprint)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [id, contractRes.id, prodTplRes.id, FIXTURE_USERS.free.id, randomUUID(), 'camp-fp-1'],
+    );
+    await h.sql.query(
+      `insert into campaign_render_jobs (render_id, application_id, campaign_id, contract_id, template_id, creator_id, reference_keys)
+       values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [id, appId, campId, contractRes.id, prodTplRes.id, FIXTURE_USERS.free.id, JSON.stringify([campKey])],
+    );
+    await h.sql.query(
+      `insert into creator_subscription_renders (render_ref, user_id, environment, request_id, fingerprint, base_prompt, runtime_seconds, edit_text, allowed_scopes, reference_keys, guide_version, edit_status, prepared_plan, references_expire_at)
+       values ($1, $2, 'test', $3, $4, 'Base prompt', 5, 'Make warm', array['lighting_mood']::text[], $5::jsonb, 'v1', 'prepared', $6::jsonb, now() + interval '1 day')`,
+      [
+        id,
+        FIXTURE_USERS.free.id,
+        randomUUID(),
+        'a'.repeat(64),
+        JSON.stringify([subKey]),
+        JSON.stringify({ approved: true, refusal: 'none', changes: [{ scope: 'lighting_mood', value: 'warm' }] }),
+      ],
+    );
+
+    // Non-admin blocked cleanly (404 + private no-store)
+    gateway.viewer = viewerOf('pro');
+    for (const query of ['kind=reference&pos=1', 'kind=campaign_ref&pos=1', 'kind=sub_ref&pos=1']) {
+      const blocked = await hit(id, query);
+      expect(blocked.status).toBe(404);
+      expect(blocked.headers.get('cache-control')).toBe('private, no-store');
+    }
+
+    // Admin allowed cleanly
+    gateway.viewer = viewerOf('admin');
+    const refRes = await hit(id, 'kind=reference&pos=1');
+    expect(refRes.status).toBe(200);
+    const campRes = await hit(id, 'kind=campaign_ref&pos=1');
+    expect(campRes.status).toBe(200);
+    expect(new Uint8Array(await campRes.arrayBuffer())).toEqual(JPG_BYTES);
+    const subRes = await hit(id, 'kind=sub_ref&pos=1');
+    expect(subRes.status).toBe(200);
+    expect(new Uint8Array(await subRes.arrayBuffer())).toEqual(FRAME2_BYTES);
+    expect((await hit(id, 'kind=reference&pos=99')).status).toBe(404);
+
+    const summary = await loadAdminRenderMediaSummary(h.sql, id);
+    expect(summary).not.toBeNull();
+    expect(summary!.references.map((item) => item.source)).toEqual([
+      'fixed_snapshot',
+      'campaign_product',
+      'subscription_reference',
+    ]);
+    expect(summary!.promptInspection).toMatchObject({
+      source: 'compiled_snapshot',
+      mode: 'single',
+      promptText: '@Image1 holds @Image2 in soft studio light.',
+    });
+    const serialized = JSON.stringify(summary);
+    expect(serialized).not.toContain(storedRef.asset.storageKey);
+    expect(serialized).not.toContain(campKey);
+    expect(serialized).not.toContain(subKey);
+
+    // 4. Multi-step recipe snapshot + recipe_asset serving
+    const recipeJobId = randomUUID();
+    const formatId = randomUUID();
+    await h.sql.query(
+      `insert into platform_formats (id, user_id, title, recipe, medium, status, template_id, royalty_krw)
+       values ($1, $2, 'Recipe Asset Test', '{{selfie}} beside sunset light.', 'video', 'accepted', $3, 0)`,
+      [formatId, ADMIN_VIEWER_UUID, templateId],
+    );
+    const makerFile = await storeMakerFile(h.sql, store, {
+      formatId,
+      userId: ADMIN_VIEWER_UUID,
+      role: 'reference',
+      bytes: new Uint8Array(realPng),
+    });
+    if (!makerFile.ok) throw new Error(`expected maker asset save: ${makerFile.code}`);
+    const checkedRecipe = parseRecipe(
+      {
+        version: 2,
+        slots: {
+          selfie: { kind: 'image', source: 'user', required: true },
+          backdrop: { kind: 'image', source: 'creator', asset: makerFile.asset.id },
+        },
+        steps: [
+          {
+            id: 'clip_1',
+            kind: 'video',
+            engine: 'seedance-2.5',
+            inputs: ['selfie', 'backdrop'],
+            params: { aspect: '9:16', duration: 5, resolution: '720p' },
+            prompt: 'The person from {{selfie}} stands beside {{backdrop}}.',
+          },
+        ],
+        output: { from: 'clip_1' },
+      },
+      { studio: true },
+    );
+    if (!checkedRecipe.ok) {
+      throw new Error(`expected valid test recipe: ${JSON.stringify(checkedRecipe.issues)}`);
+    }
+    await insertRenderJob(h.sql, {
+      id: recipeJobId,
+      userId: FIXTURE_USERS.free.id,
+      templateId,
+      templateSlug: TEMPLATE,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspect: '9:16',
+      resolution: '720p',
+      locale: 'ko',
+      inputKey: `${recipeJobId}/in.png`,
+      inputMime: 'image/png',
+    });
+    await insertJobRecipe(h.sql, {
+      renderId: recipeJobId,
+      purpose: 'customer',
+      formatId: null,
+      recipe: checkedRecipe.recipe,
+    });
+    await mergeRenderCompiledPromptStep(
+      h.sql,
+      recipeJobId,
+      { provider: 'sunra', engine: 'seedance-2.5', capturedAt: '2026-12-10T12:05:00.000Z' },
+      {
+        stepId: 'clip_1',
+        kind: 'video',
+        engine: 'seedance-2.5',
+        prompt: '@Image1 beside @Image2. Keep identity.',
+        inputs: [
+          { handle: '@Image1', name: 'selfie', kind: 'image' },
+          { handle: '@Image2', name: 'backdrop', kind: 'image' },
+        ],
+      },
+    );
+    const recipeAssetRes = await hit(recipeJobId, `kind=recipe_asset&ref=${makerFile.asset.id}`);
+    expect(recipeAssetRes.status).toBe(200);
+    const recipeSummary = await loadAdminRenderMediaSummary(h.sql, recipeJobId);
+    expect(recipeSummary!.promptInspection.source).toBe('compiled_snapshot');
+    expect(recipeSummary!.promptInspection.mode).toBe('recipe');
+    expect(recipeSummary!.promptInspection.steps[0]!.prompt).toContain('@Image1 beside @Image2');
+    expect(recipeSummary!.references.some((r) => r.source === 'recipe_asset')).toBe(true);
   });
 });
+
+const ADMIN_VIEWER_UUID = viewerOf('admin').userId!;

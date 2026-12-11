@@ -7,6 +7,7 @@ import { ADMIN_PROMPTS_QC_PATH } from '@/lib/prompts/links';
 import {
   QC_BOARD_LIVE_FILTERS,
   QC_BOARD_MEDIUM_FILTERS,
+  QC_BOARD_ORIGIN_FILTERS,
   QC_BOARD_RESOLUTION_FILTERS,
   QC_BOARD_SORT_OPTIONS,
   QC_BOARD_VERDICT_FILTERS,
@@ -14,23 +15,28 @@ import {
   type QcBoardFilter,
   type QcBoardLiveFilter,
   type QcBoardMediumFilter,
+  type QcBoardOriginFilter,
   type QcBoardResolutionFilter,
   type QcBoardSortOption,
 } from '@/lib/prompts/qc-types';
 
 export interface QcFilterBarProps {
   filter: QcBoardFilter & {
+    origin: QcBoardOriginFilter;
     medium: QcBoardMediumFilter;
     live: QcBoardLiveFilter;
     sort: QcBoardSortOption;
     includeFailed: boolean;
   };
+  originCounts: { all: number; internal: number; maker: number };
   mediumTemplateCounts: { all: number; video: number; image: number };
   liveCounts: { all: number; live: number; unlisted: number };
   failedCount: number;
   failedRenderIds: string[];
   hasActiveFilters: boolean;
   copy: {
+    originFilter: string;
+    originFilters: Record<QcBoardOriginFilter, string>;
     mediumFilter: string;
     mediumFilters: Record<QcBoardMediumFilter, string>;
     liveFilter: string;
@@ -56,12 +62,14 @@ export interface QcFilterBarProps {
 }
 
 /**
- * Structured two-row toolbar for `/admin/prompts/qc`:
- * - Top row: Medium tabs (`전체 | 영상 | 이미지`), Live split (`전체 | 라이브 | 미게시`), and failed-run toggle
+ * Clean SOTA filter bar for `/admin/prompts/qc`:
+ * - Top row: Origin tabs (`전체 | 사내 템플릿 | 메이커 템플릿`), Medium tabs (`전체 | 영상 | 이미지`),
+ *   Live split (`전체 | 라이브 | 미게시`), and failed-run toggle.
  * - Second row: Progressive-enhancement GET form for Verdict, Video Quality (hidden on image), Sort, and Search.
  */
 export function QcFilterBar({
   filter,
+  originCounts,
   mediumTemplateCounts,
   liveCounts,
   failedCount,
@@ -83,6 +91,23 @@ export function QcFilterBar({
     >
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
+          <nav className="admin-filters" data-qc-origin-tabs aria-label={copy.originFilter}>
+            <ul>
+              {QC_BOARD_ORIGIN_FILTERS.map((key) => (
+                <li key={key}>
+                  <a
+                    href={qcBoardHref(filter, { origin: key })}
+                    data-filter={`origin-${key}`}
+                    aria-current={filter.origin === key ? 'true' : undefined}
+                  >
+                    {copy.originFilters[key]}
+                    <span className="admin-filter-count">{originCounts[key]}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
           <nav className="admin-filters" data-qc-medium-tabs aria-label={copy.mediumFilter}>
             <ul>
               {QC_BOARD_MEDIUM_FILTERS.map((key) => (
@@ -158,6 +183,7 @@ export function QcFilterBar({
         role="search"
         className="flex flex-wrap items-center gap-2 border-t border-[var(--admin-line)] pt-2.5"
       >
+        {filter.origin !== 'all' ? <input type="hidden" name="origin" value={filter.origin} /> : null}
         {filter.medium !== 'all' ? <input type="hidden" name="medium" value={filter.medium} /> : null}
         {filter.live !== 'all' ? <input type="hidden" name="live" value={filter.live} /> : null}
         {filter.includeFailed ? <input type="hidden" name="failed" value="1" /> : null}

@@ -1,4 +1,4 @@
-import type { PromptStatus, TemplateCast, TemplateMedium } from '@/lib/prompts/schemas';
+import type { PromptSource, PromptStatus, TemplateCast, TemplateMedium } from '@/lib/prompts/schemas';
 import type { PublicTemplateTextInputSpec } from '@/lib/prompts/text-inputs';
 import type { PublicTemplateLocks } from '@/lib/template-director/locks';
 import type { TemplatePartRow } from '@/lib/template-director/parts-view';
@@ -11,6 +11,21 @@ import type { PublicTemplateStyling } from '@/lib/template-director/styling';
  */
 export const QC_VERDICTS = ['pass', 'fail', 'hold'] as const;
 export type QcVerdict = (typeof QC_VERDICTS)[number];
+
+export type QcReviewAuthorType = 'human' | 'ai';
+
+export interface QcReviewNoteEntry {
+  id: string;
+  verdict: QcVerdict;
+  note: string;
+  authorType: QcReviewAuthorType;
+  authorId: string | null;
+  authorLabel: string | null;
+  createdAt: string;
+}
+
+export const QC_BOARD_ORIGIN_FILTERS = ['all', 'internal', 'maker'] as const;
+export type QcBoardOriginFilter = (typeof QC_BOARD_ORIGIN_FILTERS)[number];
 
 export interface QcRunOutputFrame {
   position: number;
@@ -47,6 +62,7 @@ export const QC_BOARD_RESOLUTION_FILTERS = ['all', '480p', '720p', '1080p'] as c
 export type QcBoardResolutionFilter = (typeof QC_BOARD_RESOLUTION_FILTERS)[number];
 
 export interface QcBoardFilter {
+  origin?: QcBoardOriginFilter;
   medium?: QcBoardMediumFilter;
   live?: QcBoardLiveFilter;
   verdict: QcBoardVerdictFilter;
@@ -64,11 +80,16 @@ function oneParam(params: Record<string, string | string[] | undefined>, key: st
 export function qcBoardFilter(
   params: Record<string, string | string[] | undefined>,
 ): QcBoardFilter & {
+  origin: QcBoardOriginFilter;
   medium: QcBoardMediumFilter;
   live: QcBoardLiveFilter;
   sort: QcBoardSortOption;
   includeFailed: boolean;
 } {
+  const rawOrigin = oneParam(params, 'origin').trim();
+  const origin: QcBoardOriginFilter = (QC_BOARD_ORIGIN_FILTERS as readonly string[]).includes(rawOrigin)
+    ? (rawOrigin as QcBoardOriginFilter)
+    : 'all';
   const rawMedium = oneParam(params, 'medium').trim();
   const rawResolution = oneParam(params, 'resolution').trim();
   const medium: QcBoardMediumFilter = (QC_BOARD_MEDIUM_FILTERS as readonly string[]).includes(rawMedium)
@@ -95,7 +116,7 @@ export function qcBoardFilter(
   const rawFailed = oneParam(params, 'failed').trim();
   const includeFailed = rawFailed === '1' || rawFailed === 'true';
   const query = oneParam(params, 'q').trim().slice(0, 120);
-  return { medium, live, verdict, resolution, sort, includeFailed, query };
+  return { origin, medium, live, verdict, resolution, sort, includeFailed, query };
 }
 
 export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>): string {
@@ -104,6 +125,7 @@ export function qcBoardHref(filter: QcBoardFilter, patch: Partial<QcBoardFilter>
     next.resolution = 'all';
   }
   const qs = new URLSearchParams();
+  if (next.origin && next.origin !== 'all') qs.set('origin', next.origin);
   if (next.medium && next.medium !== 'all') qs.set('medium', next.medium);
   if (next.live && next.live !== 'all') qs.set('live', next.live);
   if (next.verdict !== 'all') qs.set('verdict', next.verdict);
@@ -120,6 +142,8 @@ export interface QcTestableTemplate {
   slug: string;
   title: string;
   titleKo: string | null;
+  source: PromptSource;
+  authorHandle: string | null;
   status: PromptStatus;
   medium: TemplateMedium;
   engine: string | null;

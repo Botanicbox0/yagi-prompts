@@ -9,6 +9,12 @@ import {
   parseCustomTextInputsPayload,
   type CustomTextInputValues,
 } from '@/lib/prompts/text-inputs';
+import {
+  mergeCompiledPromptStep,
+  parseCompiledPrompt,
+  type CompiledPromptSnapshot,
+  type CompiledPromptStepSnapshot,
+} from './compiled-prompt';
 
 /**
  * Every `render_jobs` statement, in one driver-agnostic module (the same seam as
@@ -59,6 +65,7 @@ export interface RenderJob {
   selectedFrames: number[] | null;
   directorSpec: PersonalDirectorSpec | null;
   customTextInputs?: CustomTextInputValues | null;
+  compiledPrompt?: CompiledPromptSnapshot | null;
   isInternalTest: boolean;
   templateVersion?: number | null;
 }
@@ -99,6 +106,7 @@ interface RawRow {
   selected_frames?: number[] | null;
   director_spec?: unknown;
   custom_text_inputs?: unknown;
+  compiled_prompt?: unknown;
   is_internal_test?: boolean | null;
   template_version?: number | null;
 }
@@ -111,9 +119,9 @@ const COLUMN_NAMES = [
   'claimed_at', 'started_at', 'finished_at', 'created_at', 'updated_at',
   'selected_frames', 'director_spec',
 ] as const;
-const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version, to_jsonb(render_jobs.*)->'custom_text_inputs' as custom_text_inputs`;
+const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version, to_jsonb(render_jobs.*)->'custom_text_inputs' as custom_text_inputs, to_jsonb(render_jobs.*)->'compiled_prompt' as compiled_prompt`;
 /** The same list qualified for the claim's UPDATE … FROM, where the CTE also carries an `id`. */
-const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version, to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs`;
+const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version, to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs, to_jsonb(j.*)->'compiled_prompt' as compiled_prompt`;
 
 function iso(value: Date | string | null): string | null {
   if (value === null) return null;
@@ -183,6 +191,7 @@ function toJob(raw: RawRow): RenderJob {
     selectedFrames: parseSelectedFramesRow(raw.selected_frames),
     directorSpec: parseDirectorSpecRow(raw.director_spec),
     customTextInputs: parseCustomTextInputsPayload(raw.custom_text_inputs),
+    compiledPrompt: parseCompiledPrompt(raw.compiled_prompt),
     isInternalTest: raw.is_internal_test === true,
     templateVersion: typeof raw.template_version === 'number' && Number.isInteger(raw.template_version) && raw.template_version >= 1 ? raw.template_version : null,
   };
@@ -195,6 +204,7 @@ function toJob(raw: RawRow): RenderJob {
 const internalTestColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 const templateVersionColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 const customTextInputsColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+const compiledPromptColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 
 /** True once migration 0218 (`render_jobs.is_internal_test`) is present. Fail-safe false for minimal test DBs. */
 export function hasInternalTestColumn(sql: SqlRunner): Promise<boolean> {
@@ -248,6 +258,56 @@ export function hasCustomTextInputsColumn(sql: SqlRunner): Promise<boolean> {
     customTextInputsColCache.set(sql, cached);
   }
   return cached;
+}
+
+/** True once migration 0238 (`render_jobs.compiled_prompt`) is present. Fail-safe false for minimal test DBs. */
+export function hasCompiledPromptColumn(sql: SqlRunner): Promise<boolean> {
+  let cached = compiledPromptColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'compiled_prompt'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    compiledPromptColCache.set(sql, cached);
+  }
+  return cached;
+}
+
+/** Records the final dispatched prompt snapshot on `render_jobs.compiled_prompt` (0238). No-op pre-0238. */
+export async function saveRenderCompiledPrompt(
+  sql: SqlRunner,
+  renderId: string,
+  snapshot: CompiledPromptSnapshot,
+): Promise<void> {
+  if (!(await hasCompiledPromptColumn(sql))) return;
+  await sql.query(
+    `update render_jobs set compiled_prompt = $2::jsonb where id = $1`,
+    [renderId, JSON.stringify(snapshot)],
+  );
+}
+
+/** Merges or updates a single recipe step prompt snapshot inside `render_jobs.compiled_prompt` (0238). */
+export async function mergeRenderCompiledPromptStep(
+  sql: SqlRunner,
+  renderId: string,
+  meta: { provider: string | null; engine: string | null; capturedAt: string },
+  step: CompiledPromptStepSnapshot,
+): Promise<void> {
+  if (!(await hasCompiledPromptColumn(sql))) return;
+  const { rows } = await sql.query<{ compiled_prompt: unknown }>(
+    `select compiled_prompt from render_jobs where id = $1`,
+    [renderId],
+  );
+  const next = mergeCompiledPromptStep(rows[0]?.compiled_prompt ?? null, meta, step);
+  await sql.query(
+    `update render_jobs set compiled_prompt = $2::jsonb where id = $1`,
+    [renderId, JSON.stringify(next)],
+  );
 }
 
 export interface InsertRenderJobArgs {

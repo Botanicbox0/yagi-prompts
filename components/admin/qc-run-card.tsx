@@ -16,6 +16,7 @@ import {
 } from '@/lib/prompts/qc-types';
 import type { TemplateQcRun } from '@/lib/prompts/qc-versions';
 import type { PromptStatus } from '@/lib/prompts/schemas';
+import { formatDirectorSpecSummaryLines } from '@/lib/template-director/summary-lines';
 
 export interface QcRunCardProps {
   run: TemplateQcRun;
@@ -46,52 +47,17 @@ function versionStateTone(state: QcVersionState): AdminTone {
   return 'action';
 }
 
-function directorSummaryLines(
-  run: TemplateQcRun,
-  dict: Dictionary,
-  qc: Dictionary['adminConsole']['promptsQc'],
-): string[] {
-  const spec = run.directorSpec;
-  if (!spec) return [];
-  const lines: string[] = [];
-  if (spec.userMessage && spec.userMessage.trim()) {
-    lines.push(spec.userMessage.trim());
-  }
-  if (spec.sheet) {
-    for (const item of spec.sheet.change) {
-      const slotLabel = dict.editSheet.slots[item.slot] ?? item.slot;
-      const range = item.shots
-        ? ` (${
-            item.shots.from === item.shots.to
-              ? interpolate(dict.editSheet.shotOne, { n: item.shots.from })
-              : interpolate(dict.editSheet.shotRange, { from: item.shots.from, to: item.shots.to })
-          })`
-        : '';
-      lines.push(`[${dict.editSheet.changeHeading} · ${slotLabel}] ${item.text}${range}`);
-    }
-    for (const kept of spec.sheet.keep) {
-      lines.push(`[${dict.editSheet.keepHeading}] ${kept}`);
-    }
-    for (const excl of spec.sheet.exclude) {
-      lines.push(`[${dict.editSheet.excludeHeading}] ${excl}`);
-    }
-  } else if (spec.summaryChips && spec.summaryChips.length > 0) {
-    for (const chip of spec.summaryChips) {
-      lines.push(`[${chip.labelKo}] ${chip.summaryKo}`);
-    }
-  }
-  if (spec.own?.includes('hair')) lines.push(qc.ownHairLabel);
-  if (spec.own?.includes('makeup')) lines.push(qc.ownMakeupLabel);
-  if (spec.audioMode === 'bgm') {
-    lines.push(interpolate(qc.bgmLabel, { mood: spec.bgmMood ?? 'cinematic' }));
-  }
-  return lines;
+function formatActorDisplay(name: string | null | undefined, email: string | null | undefined, fallback: string): string {
+  const cleanName = name?.trim() ?? '';
+  const cleanEmail = email?.trim() ?? '';
+  if (cleanName && cleanEmail && cleanName !== cleanEmail) return `${cleanName} (${cleanEmail})`;
+  return cleanName || cleanEmail || fallback;
 }
 
 /**
  * Shared QC run card rendered across `/admin/prompts/qc`, `/admin/prompts/[id]`, and
- * `/admin/prompts/[id]/inspect` so staff review input face photos, extra reference slots,
- * prompt variations, multi-shot lightbox / side-by-side comparison, and inline verdict controls.
+ * `/admin/prompts/[id]/inspect` with compact metadata, media compare + fullscreen lightbox,
+ * inline verdict submission, and cumulative author-attributed review comment history.
  */
 export function QcRunCard({
   run,
@@ -129,7 +95,12 @@ export function QcRunCard({
       : run.resolution === '480p' || run.resolution === '720p' || run.resolution === '1080p'
         ? qc.resolutions[run.resolution]
         : (run.resolution ?? qc.resolutions['720p']);
-  const promptLines = directorSummaryLines(run, dict, qc);
+  const promptLines = formatDirectorSpecSummaryLines(run.directorSpec, dict);
+  const testerDisplay = formatActorDisplay(run.testerName, run.testerEmail, shortId(run.testerId));
+  const latestReviewerDisplay =
+    run.reviewerName || run.reviewerEmail
+      ? formatActorDisplay(run.reviewerName, run.reviewerEmail, '')
+      : null;
 
   const inputHref = run.hasInput ? adminRenderMediaHref(run.renderId, { kind: 'input' }) : null;
   const primaryResultHref = run.hasResult
@@ -192,7 +163,7 @@ export function QcRunCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[var(--admin-muted)] tabular-nums">
-          <span>{run.testerEmail ?? shortId(run.testerId)}</span>
+          <span>{testerDisplay}</span>
           <span aria-hidden="true">·</span>
           <span>{formatUsd(run.costUsd)}</span>
           <span aria-hidden="true">·</span>
@@ -201,6 +172,7 @@ export function QcRunCard({
           <a
             href={`/admin/renders/${run.renderId}`}
             className="font-medium text-[var(--admin-ink)] underline underline-offset-2"
+            title={qc.openRenderPrompt}
           >
             {qc.openRender}
           </a>
@@ -326,11 +298,11 @@ export function QcRunCard({
             </div>
           ) : null}
 
-          <div data-qc-director-spec className="border-t border-[var(--admin-line)] pt-2.5">
-            <p className="mb-1 text-[11px] font-medium text-[var(--admin-muted)]">
-              {qc.promptEditsHeading}
-            </p>
-            {promptLines.length > 0 ? (
+          {promptLines.length > 0 ? (
+            <div data-qc-director-spec className="border-t border-[var(--admin-line)] pt-2.5">
+              <p className="mb-1 text-[11px] font-medium text-[var(--admin-muted)]">
+                {qc.promptEditsHeading}
+              </p>
               <ul className="space-y-1 text-[11.5px] leading-snug">
                 {promptLines.map((line, index) => (
                   <li
@@ -341,10 +313,8 @@ export function QcRunCard({
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="text-[11.5px] text-[var(--admin-muted)]">{qc.promptEditsDefault}</p>
-            )}
-          </div>
+            </div>
+          ) : null}
         </div>
 
         <QcVideoCompare
@@ -432,7 +402,9 @@ export function QcRunCard({
                 {interpolate(qc.lastReviewed, {
                   date: formatAdminTime(run.reviewedAt, locale),
                 })}
-                {run.reviewerEmail ? ` · ${run.reviewerEmail}` : ''}
+                {latestReviewerDisplay
+                  ? ` · ${interpolate(qc.reviewedBy, { author: latestReviewerDisplay })}`
+                  : ''}
               </span>
             ) : null}
             <button
@@ -461,9 +433,46 @@ export function QcRunCard({
               {interpolate(qc.lastReviewed, {
                 date: formatAdminTime(run.reviewedAt, locale),
               })}
-              {run.reviewerEmail ? ` · ${run.reviewerEmail}` : ''}
+              {latestReviewerDisplay
+                ? ` · ${interpolate(qc.reviewedBy, { author: latestReviewerDisplay })}`
+                : ''}
             </span>
           ) : null}
+        </div>
+      ) : null}
+
+      {run.reviewNotes.length > 0 ? (
+        <div
+          data-qc-review-history={run.renderId}
+          className="mt-2.5 rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] px-3.5 py-2.5"
+        >
+          <p className="mb-1.5 text-[11px] font-semibold text-[var(--admin-muted)]">
+            {interpolate(qc.reviewHistoryHeading, { count: String(run.reviewNotes.length) })}
+          </p>
+          <ul className="space-y-1.5">
+            {run.reviewNotes.map((entry) => (
+              <li
+                key={entry.id}
+                data-qc-review-note={entry.id}
+                data-author-type={entry.authorType}
+                className="flex flex-wrap items-baseline justify-between gap-2 text-[12px] leading-snug text-[var(--admin-ink)]"
+              >
+                <div className="min-w-0 flex-1 space-x-1.5">
+                  <span className="inline-flex rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[var(--admin-body)] ring-1 ring-[var(--admin-line)]">
+                    {qc.authorTypeLabels[entry.authorType]}
+                  </span>
+                  {entry.authorLabel ? (
+                    <span className="font-medium text-[var(--admin-ink)]">{entry.authorLabel}</span>
+                  ) : null}
+                  <StatusPill tone={verdictTone(entry.verdict)}>{qc.verdicts[entry.verdict]}</StatusPill>
+                  {entry.note ? <span className="break-words text-[var(--admin-body)]">{entry.note}</span> : null}
+                </div>
+                <span className="shrink-0 text-[11px] text-[var(--admin-muted)] tabular-nums">
+                  {formatAdminTime(entry.createdAt, locale)}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
     </div>

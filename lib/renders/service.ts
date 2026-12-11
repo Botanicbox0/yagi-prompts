@@ -17,7 +17,7 @@ import { ASSET_WAIT_HOURS, assetLibraryMode, ensureIdentityAsset, ensureVirtualG
 import { purchaseOpenFor } from '@/lib/auth/purchase-gate';
 import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen, type RenderPipelineMode } from '@/lib/flags';
 import { sunraConfigFromEnv } from '@/lib/sunra/client';
-import { isPublicHttpsUrl } from '@/lib/sunra/seedance';
+import { isPublicHttpsUrl, toSunraReferenceSyntax } from '@/lib/sunra/seedance';
 import { publicContentUrl } from '@/lib/content/asset-url';
 import { parsePromptMedia } from '@/lib/prompts/schemas';
 import {
@@ -68,6 +68,11 @@ import {
   type MotionRenderClipInput,
 } from './media-renderer-client';
 import type { RenderNotifier } from './notify';
+import {
+  mergeCompiledPromptStep,
+  type CompiledPromptSnapshot,
+  type CompiledPromptStepSnapshot,
+} from './compiled-prompt';
 import { buildRenderPrompt } from './prompt';
 import {
   ASSET_TASK_PREFIX,
@@ -93,6 +98,7 @@ import {
   recoverStaleRenderJobs,
   releaseHeldRenderJobs,
   requeueRenderJob,
+  saveRenderCompiledPrompt,
   yieldRenderJob,
   type RenderJob,
   type RenderProvider,
@@ -1042,6 +1048,14 @@ async function renderNow(
       hasExtra || (sunraImage && primaryImageRef.length > 0)
         ? [...primaryImageRef, ...fixedImageRefs, ...customImageRefs]
         : undefined;
+    await saveRenderCompiledPrompt(deps.sql, job.id, {
+      v: 1,
+      mode: 'single',
+      provider: sunraImage ? 'sunra' : (job.provider ?? null),
+      engine: job.engine,
+      capturedAt: now.toISOString(),
+      prompt: finalPromptText,
+    }).catch(() => {});
     const output = await runImageRender(
       { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, photo, assetId, ...(imageReferences ? { references: imageReferences } : {}) },
       engineDepsForJob(deps, job, now),
@@ -1136,6 +1150,22 @@ async function renderNow(
     }
     sunraDirectRefs = refs;
   }
+  const videoPromptSnapshotText =
+    sunraDirectRefs && job.engine !== 'magi-2'
+      ? toSunraReferenceSyntax(finalPromptText, {
+          images: sunraDirectRefs.filter((ref) => ref.type === 'image').length,
+          videos: sunraDirectRefs.filter((ref) => ref.type === 'video').length,
+          audios: sunraDirectRefs.filter((ref) => ref.type === 'audio').length,
+        })
+      : finalPromptText;
+  await saveRenderCompiledPrompt(deps.sql, job.id, {
+    v: 1,
+    mode: 'single',
+    provider: useSunra ? 'sunra' : (job.provider ?? null),
+    engine: job.engine,
+    capturedAt: now.toISOString(),
+    prompt: videoPromptSnapshotText,
+  }).catch(() => {});
   try {
   const started = await startVideoRender(
     { engine: job.engine, prompt: finalPromptText, aspect: job.aspect, seconds: prepared?.seconds ?? template.runtimeSeconds ?? 5,
@@ -1567,6 +1597,8 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
   const effectiveRecipe = recipeAtExecutionResolution(sliceCarouselRecipe(recipe.recipe!, job.selectedFrames), job.resolution);
   const hasSunraImageStep = effectiveRecipe.steps.some((step) => step.kind === 'image' && isSunraImageEngine(step.engine));
   const userSlots = await loadSlotPhotos(deps.sql, deps.store, job.id);
+  let promptSnapshot: CompiledPromptSnapshot | null = job.compiledPrompt ?? null;
+  let promptSaveChain = Promise.resolve();
   const run = await runRecipe({
     jobId: job.id,
     recipe: effectiveRecipe,
@@ -1581,6 +1613,25 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
     audioMode: job.directorSpec?.audioMode,
     textInputs: template.textInputs,
     customTextInputs: job.customTextInputs,
+    onStepPrompt: (stepSnap: CompiledPromptStepSnapshot) => {
+      promptSaveChain = promptSaveChain
+        .then(async () => {
+          const base = promptSnapshot ?? (await loadRenderJob(deps.sql, job.id))?.compiledPrompt ?? null;
+          const next = mergeCompiledPromptStep(
+            base,
+            {
+              provider: useSunra ? 'sunra' : (job.provider ?? null),
+              engine: job.engine,
+              capturedAt: now.toISOString(),
+            },
+            stepSnap,
+          );
+          promptSnapshot = next;
+          await saveRenderCompiledPrompt(deps.sql, job.id, next);
+        })
+        .catch(() => {});
+      return promptSaveChain;
+    },
     stepPromptOverride: job.directorSpec || CUSTOM_REF_SLOTS.some((slot) => Boolean(userSlots[slot]))
       ? ({ step, prompt, isOutput, customSlots }) => {
           if (!isOutput && customSlots.length === 0) return prompt;

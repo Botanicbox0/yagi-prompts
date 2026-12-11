@@ -21,6 +21,7 @@ import {
   qcBoardHref,
   qcVersionState,
   templateQcVersionsSchemaReady,
+  upsertTemplateQcReview,
 } from '@/lib/prompts/qc-versions';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { deleteSpentSlotPhotos, storeSlotPhotos } from '@/lib/renders/cast-inputs';
@@ -949,5 +950,131 @@ describe('0234/0235 schema, staff 480p Draft, automatic versioning & QC review',
     expect(await loadRenderJob(sql(), failImageOnlyId)).toBeNull();
     expect(await loadRenderJob(sql(), failReferencedId)).not.toBeNull();
     expect(await loadRenderJob(sql(), okId)).not.toBeNull();
+  });
+
+  it('0238/0239 — accumulates review notes with human/ai author attribution and splits internal vs maker origins', async () => {
+    await sql().query(
+      `update profiles set display_name = 'Byeongsam Yun' where id = $1`,
+      [ADMIN_VIEWER.userId],
+    );
+
+    const internalPromptId = randomUUID();
+    await insertPrompt(sql(), {
+      id: internalPromptId,
+      slug: 'qc-origin-internal',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'published',
+      publishedAt: 'now',
+      models: ['seedance-2.5'],
+      title: 'Internal Studio Look',
+      titleKo: '사내 스튜디오 룩',
+      promptText: `@Image1 stands in studio light.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 0,
+      priceKrw: 0,
+    });
+
+    const makerPromptId = randomUUID();
+    await insertPrompt(sql(), {
+      id: makerPromptId,
+      slug: 'qc-origin-maker',
+      source: 'community',
+      authorId: STAFF_NON_ADMIN.userId,
+      authorHandle: 'dana-maker',
+      status: 'pending',
+      publishedAt: null,
+      models: ['seedance-2.5'],
+      title: 'Maker Neon Editorial',
+      titleKo: '외부 네온 에디토리얼',
+      promptText: `@Image1 walks down a neon street.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'public',
+      media: null,
+      useCase: ['brand-ad'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 0,
+      priceKrw: 0,
+    });
+
+    const internalRunId = randomUUID();
+    const makerRunId = randomUUID();
+    await sql().query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version
+       )
+       values
+         ($1, $2, $3, 'qc-origin-internal', 'video', 'seedance-2.5', '9:16', '720p', 'ko',
+          'succeeded', 'r-int/input.jpg', 'image/jpeg', 'r-int/result.mp4', 'video/mp4', 1024, 'tok-int-1',
+          now() + interval '7 days', now() - interval '2 minutes', now() - interval '1 minute', true, 1),
+         ($4, $5, $6, 'qc-origin-maker', 'video', 'seedance-2.5', '9:16', '720p', 'ko',
+          'succeeded', 'r-mak/input.jpg', 'image/jpeg', 'r-mak/result.mp4', 'video/mp4', 1024, 'tok-mak-1',
+          now() + interval '7 days', now() - interval '1 minute', now(), true, 1)`,
+      [internalRunId, ADMIN_VIEWER.userId, internalPromptId, makerRunId, STAFF_NON_ADMIN.userId, makerPromptId],
+    );
+
+    const aiRes = await upsertTemplateQcReview(sql(), {
+      renderId: internalRunId,
+      verdict: 'hold',
+      note: '720p face angle drifts slightly in shot 2',
+      reviewerId: null,
+      authorType: 'ai',
+      authorLabel: 'Hydrogen Reviewer (high)',
+    });
+    expect(aiRes).toMatchObject({ ok: true });
+
+    const humanRes = await upsertTemplateQcReview(sql(), {
+      renderId: internalRunId,
+      verdict: 'pass',
+      note: 'Identity holds across full 5s cut',
+      reviewerId: ADMIN_VIEWER.userId!,
+    });
+    expect(humanRes).toMatchObject({
+      ok: true,
+      reviewerName: 'Byeongsam Yun',
+      reviewerEmail: ADMIN_VIEWER.email,
+    });
+
+    const allBoard = await loadTemplateQcBoard(sql(), qcBoardFilter({}));
+    expect(allBoard.originCounts).toEqual({ all: 2, internal: 1, maker: 1 });
+
+    const internalRun = allBoard.groups
+      .find((g) => g.promptId === internalPromptId)
+      ?.runs.find((r) => r.renderId === internalRunId);
+    expect(internalRun?.testerName).toBe('Byeongsam Yun');
+    expect(internalRun?.reviewerName).toBe('Byeongsam Yun');
+    expect(internalRun?.verdict).toBe('pass');
+    expect(internalRun?.reviewNotes).toHaveLength(2);
+    expect(internalRun?.reviewNotes.map((n) => [n.authorType, n.authorLabel, n.verdict, n.note])).toEqual([
+      ['human', 'Byeongsam Yun', 'pass', 'Identity holds across full 5s cut'],
+      ['ai', 'Hydrogen Reviewer (high)', 'hold', '720p face angle drifts slightly in shot 2'],
+    ]);
+
+    const makerRun = allBoard.groups
+      .find((g) => g.promptId === makerPromptId)
+      ?.runs.find((r) => r.renderId === makerRunId);
+    expect(makerRun?.testerName).toBeNull();
+    expect(makerRun?.testerEmail).toBe(STAFF_NON_ADMIN.email);
+
+    const internalOnly = await loadTemplateQcBoard(sql(), qcBoardFilter({ origin: 'internal' }));
+    expect(internalOnly.groups.map((g) => g.promptId)).toEqual([internalPromptId]);
+    expect(internalOnly.groups[0]).toMatchObject({ source: 'yagi', authorHandle: null });
+
+    const makerOnly = await loadTemplateQcBoard(sql(), qcBoardFilter({ origin: 'maker' }));
+    expect(makerOnly.groups.map((g) => g.promptId)).toEqual([makerPromptId]);
+    expect(makerOnly.groups[0]).toMatchObject({ source: 'community', authorHandle: 'dana-maker' });
   });
 });

@@ -4,6 +4,8 @@ import { RenderFailure, runImageRender, startVideoRender, type EngineOutput, typ
 import { CUSTOM_REF_SLOTS, type CustomRefSlot } from '@/lib/renders/cast-inputs';
 import type { PersonalAudioMode } from '@/lib/template-director/schema';
 import { applyCustomTextInputs, type CustomTextInputValues, type TemplateTextInputSpec } from '@/lib/prompts/text-inputs';
+import type { CompiledPromptInputHandle, CompiledPromptStepSnapshot } from '@/lib/renders/compiled-prompt';
+import { toSunraReferenceSyntax } from '@/lib/sunra/seedance';
 import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import { assetReference } from '@/lib/identity/service';
 import { engineStepPrompt, identityPath, isMakerEngine, isStudioRecipeEngine, outputSteps, partnerInputs, personInputs, recipeOutputAudioSlot, SELFIE_SLOT, type Recipe, type RecipeStep, type VideoRecipeStep } from './schema';
@@ -55,6 +57,8 @@ export interface RecipeRunContext {
   audioMode?: PersonalAudioMode;
   /** Optional director hook to compile per-step prompts from `director_spec` + customization refs. */
   stepPromptOverride?: (args: StepPromptOverrideArgs) => Promise<string> | string;
+  /** Optional persistence hook capturing the exact final prompt dispatched for each recipe step. */
+  onStepPrompt?: (step: CompiledPromptStepSnapshot) => Promise<void>;
   /** Per-template custom text input specs & sanitized customer values (0236). */
   textInputs?: readonly TemplateTextInputSpec[];
   customTextInputs?: CustomTextInputValues | null;
@@ -264,7 +268,16 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
         }
         const aspect: ImageAspect = shown.has(step.id) && isImageAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
         const lead = (isOpenAiEngine(step.engine) || isGoogleEngine(step.engine)) && references.length > 1 ? 'The reference images are numbered in the order given: Image 1 is the first.\n\n' : '';
-        const output: EngineOutput = await runImageRender({ engine: step.engine, prompt: `${lead}${prompt}`, aspect, photo: null, assetId: null, references }, ctx.engines);
+        const sentPrompt = `${lead}${prompt}`;
+        await ctx.onStepPrompt?.({
+          stepId: step.id,
+          kind: step.kind,
+          engine: step.engine,
+          prompt: sentPrompt,
+          inputs: summarizeRecipeStepInputs(inputs),
+          aspect,
+        }).catch(() => {});
+        const output: EngineOutput = await runImageRender({ engine: step.engine, prompt: sentPrompt, aspect, photo: null, assetId: null, references }, ctx.engines);
         const key = `${ctx.jobId}/step-${step.id.replace(/_/g, '-')}.${extensionFor(output.mime)}`;
         await ctx.store.put(key, output.bytes, output.mime);
         const record: StepRecord = { key, mime: output.mime, bytes: output.bytes.byteLength, usd: output.costUsd };
@@ -280,6 +293,17 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
       const aspect: VideoAspect = shown.has(step.id) && isVideoAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
       const referenceVideoSeconds = stepReferenceVideoSeconds(recipe, step);
       const generateAudio = recipeOutputAudioSlot(recipe) === null;
+      const sentPrompt = dispatchedVideoStepPrompt(prompt, inputs, useSunraVideoStep, step.engine);
+      await ctx.onStepPrompt?.({
+        stepId: step.id,
+        kind: step.kind,
+        engine: step.engine,
+        prompt: sentPrompt,
+        inputs: summarizeRecipeStepInputs(inputs),
+        aspect,
+        resolution: step.params.resolution,
+        seconds: step.params.duration,
+      }).catch(() => {});
       const started = await startVideoRender({
         engine: step.engine, prompt, aspect, seconds: step.params.duration, photo: null, assetId: null,
         references: refResult.references, resolution: step.params.resolution,
@@ -317,6 +341,16 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
           if ('waitAssetId' in refResult) return { kind: 'wait', assetId: refResult.waitAssetId };
           const aspect: VideoAspect = shown.has(step.id) && isVideoAspect(ctx.outputAspect) ? ctx.outputAspect : step.params.aspect;
           const referenceVideoSeconds = stepReferenceVideoSeconds(recipe, step);
+          await ctx.onStepPrompt?.({
+            stepId: step.id,
+            kind: step.kind,
+            engine: step.engine,
+            prompt: dispatchedVideoStepPrompt(prompt, inputs, useSunraVideoStep, step.engine),
+            inputs: summarizeRecipeStepInputs(inputs),
+            aspect,
+            resolution: step.params.resolution,
+            seconds: step.params.duration,
+          }).catch(() => {});
           prepared.push({
             step,
             prompt,
@@ -406,6 +440,40 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
 }
 
 interface GatheredInput { name: string; key: string; mime: string; kind: 'image' | 'video' | 'audio'; bytes: Uint8Array }
+
+function summarizeRecipeStepInputs(inputs: readonly GatheredInput[]): CompiledPromptInputHandle[] {
+  let images = 0;
+  let videos = 0;
+  let audios = 0;
+  return inputs.map((input) => ({
+    handle:
+      input.kind === 'video'
+        ? `@Video${++videos}`
+        : input.kind === 'audio'
+          ? `@Audio${++audios}`
+          : `@Image${++images}`,
+    name: input.name,
+    kind: input.kind,
+  }));
+}
+
+function dispatchedVideoStepPrompt(
+  prompt: string,
+  inputs: readonly GatheredInput[],
+  useSunraVideoStep: boolean,
+  engine: string,
+): string {
+  if (!useSunraVideoStep || engine === 'magi-2') return prompt;
+  let images = 0;
+  let videos = 0;
+  let audios = 0;
+  for (const input of inputs) {
+    if (input.kind === 'video') videos += 1;
+    else if (input.kind === 'audio') audios += 1;
+    else images += 1;
+  }
+  return toSunraReferenceSyntax(prompt, { images, videos, audios });
+}
 
 async function gather(ctx: RecipeRunContext, step: RecipeStep, records: Record<string, StepRecord>): Promise<GatheredInput[]> {
   const inputs: GatheredInput[] = [];
