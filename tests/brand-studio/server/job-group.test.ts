@@ -196,7 +196,7 @@ describe('all or nothing', () => {
 
 describe('each run on its own', () => {
   it('designs each run with its own model profile and records it', async () => {
-    const result = await createGroup(group({ runs: [{ model: 'seedream-5.5' }, { model: 'nano-banana-2.1' }, { model: 'gpt-image-2.6-flare' }] }));
+    const result = await createGroup(group({ runs: [{ model: 'seedream-5.5' }, { model: 'nano-banana-3' }, { model: 'gpt-image-2.6-flare' }] }));
     await advanceStudioJobsWith(deps, { jobIds: result.jobs.map((job) => job.id) });
     const done = await view(result.jobs.map((job) => job.id));
     expect(done.map((job) => job.status)).toEqual(['succeeded', 'succeeded', 'succeeded']);

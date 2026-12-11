@@ -50,6 +50,33 @@ export async function fakeImagePng(width: number, height: number): Promise<Uint8
   return new Uint8Array(await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer());
 }
 
+/** An RGBA transparent sprite PNG with one opaque object block at quadrant `slot` (`1..N`). */
+export async function fakeObjectLayerPng(width: number, height: number, slot: number): Promise<Uint8Array> {
+  const raw = Buffer.alloc(width * height * 4, 0);
+  const colors: ReadonlyArray<readonly [number, number, number]> = [
+    [0x38, 0x75, 0xc5],
+    [0x1f, 0x29, 0x37],
+    [0xc5, 0x62, 0x38],
+    [0x2b, 0x7a, 0x5c],
+    [0x6b, 0x46, 0xc1],
+  ];
+  const color = colors[(Math.max(1, slot) - 1) % colors.length]!;
+  const bw = Math.max(16, Math.floor(width * 0.28));
+  const bh = Math.max(16, Math.floor(height * 0.28));
+  const cx = Math.floor(((slot % 3) * 0.25 + 0.15) * width);
+  const cy = Math.floor(((Math.floor(slot / 3) % 2) * 0.3 + 0.15) * height);
+  for (let y = cy; y < Math.min(height, cy + bh); y++) {
+    for (let x = cx; x < Math.min(width, cx + bw); x++) {
+      const off = (y * width + x) * 4;
+      raw[off] = color[0];
+      raw[off + 1] = color[1];
+      raw[off + 2] = color[2];
+      raw[off + 3] = 255;
+    }
+  }
+  return new Uint8Array(await sharp(raw, { raw: { width, height, channels: 4 } }).png().toBuffer());
+}
+
 export function fakeClipBytes(): Uint8Array {
   return new Uint8Array(Buffer.from(FAKE_CLIP_MP4_BASE64, 'base64'));
 }
@@ -62,6 +89,9 @@ interface FakeTask {
   outcome: 'ok' | 'reject' | 'fail' | 'none';
   /** Music with `max_mode`: twice the charge. */
   careful?: boolean;
+  /** Object Studio multi-layer outputs (`layer-decomposition` or `segment`). */
+  layerKind?: 'decompose' | 'extract';
+  layerCount?: number;
   polls: number;
 }
 
@@ -74,12 +104,24 @@ export function createFakeStudioProvider(options: { pollsBeforeDone?: number } =
     async submit(request: StudioProviderRequest) {
       const video = /-to-video$/.test(request.endpoint);
       const music = request.endpoint.startsWith('suno/');
+      const isDecompose = request.endpoint.endsWith('/layer-decomposition');
+      const isExtract = request.endpoint.endsWith('/segment');
       const prompt = ['prompt', 'style', 'lyrics', 'title'].map((k) => (typeof request.body[k] === 'string' ? request.body[k] : '')).join(' ');
-      const size = fakeImageSize(request.body.aspect_ratio);
+      const size = fakeImageSize(request.body.aspect_ratio === 'auto' ? '1:1' : request.body.aspect_ratio);
+      const layerCount = isDecompose
+        ? Array.isArray(request.body.layers)
+          ? Math.max(3, request.body.layers.length)
+          : typeof request.body.num_layers === 'number'
+            ? request.body.num_layers
+            : 4
+        : isExtract && Array.isArray(request.body.objects)
+          ? Math.max(1, request.body.objects.length)
+          : undefined;
       const id = `fake_${randomBytes(9).toString('hex')}`;
       tasks.set(id, {
         medium: music ? 'audio' : video ? 'video' : 'image',
         careful: music && request.body.max_mode === true,
+        ...(isDecompose ? { layerKind: 'decompose' as const, layerCount } : isExtract ? { layerKind: 'extract' as const, layerCount } : {}),
         ...size,
         draft: request.body.draft === true,
         outcome: prompt.includes('[[fake:reject]]') ? 'reject' : prompt.includes('[[fake:fail]]') ? 'fail' : music && prompt.includes('[[fake:none]]') ? 'none' : 'ok',
@@ -113,12 +155,25 @@ export function createFakeStudioProvider(options: { pollsBeforeDone?: number } =
           ...(task.draft ? { draftTaskId: `fake-draft-${taskId}` } : {}),
         };
       }
+      if (task.layerKind && task.layerCount) {
+        return {
+          state: 'succeeded',
+          outputs: Array.from({ length: task.layerCount }, (_, i) => ({
+            url: task.layerKind === 'decompose' && i === 0
+              ? `fake://image/${task.width}x${task.height}/${taskId}`
+              : `fake://layer/${i + 1}/${task.width}x${task.height}/${taskId}`,
+            mime: 'image/png',
+          })),
+        };
+      }
       return { state: 'succeeded', outputs: [{ url: `fake://image/${task.width}x${task.height}/${taskId}`, mime: 'image/png' }] };
     },
     async cancel(taskId) {
       tasks.delete(taskId);
     },
     async download(url) {
+      const layer = /^fake:\/\/layer\/(\d{1,2})\/(\d{1,4})x(\d{1,4})\//.exec(url);
+      if (layer) return { bytes: await fakeObjectLayerPng(Number(layer[2]), Number(layer[3]), Number(layer[1])), mime: 'image/png' };
       const image = /^fake:\/\/image\/(\d{1,4})x(\d{1,4})\//.exec(url);
       if (image) return { bytes: await fakeImagePng(Number(image[1]), Number(image[2])), mime: 'image/png' };
       if (url.startsWith('fake://video/')) return { bytes: fakeClipBytes(), mime: 'video/mp4' };

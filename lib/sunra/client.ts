@@ -212,6 +212,7 @@ export function parseSunraQueueResult(raw: unknown): SunraQueueResult {
     }
   };
   if (Array.isArray(result.images)) result.images.forEach((f) => push(f));
+  if (Array.isArray(result.layers)) result.layers.forEach((f) => push(f, 'image/png'));
   if (Array.isArray(result.audios)) result.audios.forEach((f) => push(f, 'audio/mpeg'));
   if (result.video) push(result.video);
   if (result.audio) push(result.audio, 'audio/mpeg');

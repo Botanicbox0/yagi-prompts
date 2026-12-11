@@ -26,8 +26,8 @@ describe('Nano Banana 2.1 in the registry', () => {
   const nb = studioModel('nano-banana-2.1') as StudioImageModel;
 
   it('is offered next to Pro, with the catalogue facts of both lanes', () => {
-    expect(selectableModels('image').map((m) => m.id)).toEqual(['seedream-5.5', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'nano-banana-pro', 'nano-banana-2.1']);
-    expect(nb).toMatchObject({ availability: 'live', promptProfile: 'nano-banana', api: { alias: 'google/gemini-nano-banana-2.1' }, mcp: { model: 'nano-banana-2.1' }, maxReferences: 14, resolutions: ['1K', '2K', '4K'], defaultResolution: '2K' });
+    expect(selectableModels('image').map((m) => m.id)).toEqual(['seedream-5.5', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'nano-banana-pro', 'nano-banana-3']);
+    expect(nb).toMatchObject({ availability: 'live', listed: false, promptProfile: 'nano-banana', api: { alias: 'google/gemini-nano-banana-2.1' }, mcp: { model: 'nano-banana-2.1' }, maxReferences: 14, resolutions: ['1K', '2K', '4K'], defaultResolution: '2K' });
     for (const a of nb.aspects) expect(NB21_ASPECTS).toContain(a);
     // Partial edits stay on Seedream 5.5 (founder 2026-11-17).
     expect(regionEditModels().map((m) => m.id)).not.toContain('nano-banana-2.1');

@@ -145,6 +145,51 @@
   PRICE text-to-image: $0.134-$0.24 per image — $0.134 per image (1K/2K), $0.24 per image (4K); Google list price
   PRICE image-editing: $0.134-$0.24 per image — $0.134 per image (1K/2K), $0.24 per image (4K); Google list price
 
+### google/gemini-nano-banana-3 (2026-12-11 verified)
+  POST /requests/{request_id}/cancel
+    ?
+  POST /google/gemini-nano-banana-3/text-to-image
+    *prompt: string  // The prompt for the image
+     aspect_ratio: string enum[1:1,4:5,3:4,2:3,9:16,5:4,4:3,3:2,16:9,21:9] def="1:1"  // The aspect ratio of the generated image
+     resolution: string enum[1K,2K,4K] def="2K"  // The resolution of the generated image (capped at 4K)
+     background: string enum[auto,opaque,transparent] def="auto"  // Background transparency mode
+     enable_web_search: boolean def=false  // Enable web search for the image generation task
+     thinking_level: string|null  // When set, controls how much the model thinks before generating
+  POST /google/gemini-nano-banana-3/image-editing
+    *prompt: string  // The prompt for the image
+    *images: array<obj>(max 14)  // The images to edit
+     aspect_ratio: string enum[1:1,4:5,3:4,2:3,9:16,5:4,4:3,3:2,16:9,21:9] def="1:1"  // The aspect ratio of the generated image
+     resolution: string enum[1K,2K,4K] def="2K"  // The resolution of the generated image (capped at 4K)
+     background: string enum[auto,opaque,transparent] def="auto"  // Background transparency mode
+     enable_web_search: boolean def=false  // Enable web search for the image generation task
+     thinking_level: string|null  // When set, controls how much the model thinks before generating
+  POST /google/gemini-nano-banana-3/layer-decomposition
+    *image_url: string  // Source image URL
+     num_layers: integer def=4  // Target layer count (3..6)
+     layers: array<string>  // Explicit layer descriptions (3..6)
+     prompt: string  // Optional guidance prompt
+     aspect_ratio: string def="auto"  // Aspect ratio
+     resolution: string enum[1K,2K] def="1K"  // Layer resolution
+     thinking_level: string|null  // Reasoning depth
+  POST /google/gemini-nano-banana-3/segment
+    *image_url: string  // Source image URL
+    *objects: array<string>  // Target object labels (1..6)
+     placement: string enum[original,centered] def="original"  // Placement mode
+     prompt: string  // Optional guidance prompt
+     aspect_ratio: string def="auto"  // Aspect ratio
+     resolution: string enum[1K,2K] def="1K"  // Output resolution
+     thinking_level: string|null  // Reasoning depth
+  POST /google/gemini-nano-banana-3/masked-editing
+    *image_urls: array<string>(max 14)  // Base image followed by reference images
+    *mask_url: string  // Binary PNG mask URL (#FFFFFF edit / #000000 keep)
+    *prompt: string  // Edit instruction
+     aspect_ratio: string def="auto"  // Aspect ratio
+     resolution: string enum[1K,2K] def="2K"  // Output resolution
+     output_format: string enum[jpeg,png,webp] def="png"  // Output image format
+     thinking_level: string|null  // Reasoning depth
+  PRICE text-to-image: $0.034-$0.113 per image — $0.034 per image (1K), $0.050 (2K), $0.113 (4K)
+  PRICE image-editing: $0.034-$0.113 per image — $0.034 per image (1K), $0.050 (2K), $0.113 (4K)
+
 ### google/gemini-nano-banana-2.1 (model_a5ffbf74212d)
   POST /requests/{request_id}/cancel
     ?

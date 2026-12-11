@@ -53,6 +53,7 @@ export function requestInputOf(deps: Pick<StudioDeps, 'media' | 'env'>, job: Job
     videos: inputs.filter((i) => i.kind === 'video').map((i) => ({ url: i.url })),
     audios: inputs.filter((i) => i.kind === 'audio').map((i) => ({ url: i.url })),
     regionCrop: region ? { url: providerUrl(deps, deps.media.url(region.cropKey)), aspect: region.plan.aspect } : null,
+    objectMedia: job.work.objectMedia ?? null,
     draftTaskId: job.work.draftTaskId ?? null,
     ...(job.kind === 'music' && job.work.enhancer && 'title' in job.work.enhancer ? { designedTitle: job.work.enhancer.title ?? null } : {}),
   };
@@ -76,6 +77,8 @@ async function failover(deps: StudioDeps, job: JobRow, token: string, detail: st
   const now = nowOf(deps);
   await closeLane(deps.sql, 'sunra_api', now);
   deps.log?.('studio_lane_closed', { lane: 'sunra_api', jobId: job.id });
+  // API-only jobs (Nano Banana 3 Object Studio) must never fail over to `sunra_mcp`.
+  if (job.work.stickLane === 'sunra_api') return failJob(deps, job, token, 'provider_unavailable', detail);
   const model = laneModelOf(job.model);
   const next = model
     ? await failoverLane(deps.sql, {
@@ -107,7 +110,7 @@ async function route(deps: StudioDeps, job: JobRow, token: string): Promise<JobR
     caps: deps.env.caps,
     apiUp: deps.env.apiConfigured && deps.provider !== null,
     now: nowOf(deps),
-    stick: job.kind === 'video_final' ? (job.work.stickLane ?? 'sunra_api') : null,
+    stick: job.work.stickLane ?? (job.kind === 'video_final' ? 'sunra_api' : null),
     place: { createdAt: job.created_at instanceof Date ? job.created_at.toISOString() : String(job.created_at), id: job.id },
     exclude: job.work.triedLanes ?? [],
   });
@@ -176,8 +179,9 @@ async function poll(deps: StudioDeps, job: JobRow, token: string): Promise<JobRo
     else {
       const first = status.outputs[0]!;
       results[key] = { url: first.url, mime: first.mime, seconds: first.seconds ?? null, costUsd: status.costUsd ?? null, draftTaskId: status.draftTaskId ?? null };
-      // One music request answers with one or more versions: keep them all (finishing gives each a row).
-      if (job.kind === 'music') {
+      // One music request or multi-layer Object Studio request (`decompose` / `extract`) answers with one or more versions.
+      const multiOutputOp = job.params?.objectOp?.op === 'decompose' || job.params?.objectOp?.op === 'extract';
+      if (job.kind === 'music' || multiOutputOp) {
         if (first.meta) results[key]!.meta = first.meta;
         results[key]!.versions = status.outputs.map((o) => ({ url: o.url, mime: o.mime, seconds: o.seconds ?? null, ...(o.meta ? { meta: o.meta } : {}) }));
       }

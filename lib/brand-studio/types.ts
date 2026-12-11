@@ -21,6 +21,7 @@ import type {
   StudioJobKind,
   StudioJobStatus,
   StudioKeepKey,
+  StudioObjectOp,
   StudioReference,
   StudioRemixMethod,
 } from './contracts';
@@ -190,8 +191,18 @@ export interface StudioJobParams {
   change?: string;
   box?: RegionBox;
   source?: { assetId?: string; outputId?: string };
-  /** Region edit: `fill` marks an internal "빈 곳 채우기" strip, left out of every list of runs and results. */
+  /** Region edit: `fill` marks an internal editor run (outpaint or object studio), left out of wall lists. */
   purpose?: 'fill';
+  /** Nano Banana 3 Object Studio operation parameters (stored on `image` jobs with `purpose: 'fill'`). */
+  objectOp?: {
+    op: StudioObjectOp;
+    source: { assetId?: string; outputId?: string };
+    numLayers?: number;
+    layers?: string[];
+    objects?: string[];
+    placement?: 'original' | 'centered';
+    maskAssetId?: string;
+  };
   /**
    * Region edit v2 (`BRAND_STUDIO_REGION_V2` was on when it was planned): the window plan
    * (lib/brand-studio/region-edit/window.ts) and the change-only paste. Absent: the crop plan.
@@ -276,6 +287,8 @@ export interface StudioJobWork {
   sheet?: FilmSheet | null;
   /** Failed as `reference_unreadable` (a blueprint with nothing to make it from); the column keeps `failed`. */
   referenceUnreadable?: boolean;
+  /** Resolved asset URLs for Nano Banana 3 Object Studio operations (`decompose`, `extract`, `masked_edit`, `relight`). */
+  objectMedia?: { sourceUrl: string; maskUrl?: string };
   enhanceNotes?: string;
   /** Which rules wrote the sent prompt (lib/brand-studio/enhancer `EnhanceMeta`). Internal; never shown. */
   /** How the prompt was designed: the image/video Architect's record, or the music Architect's (sound/architect.ts). */

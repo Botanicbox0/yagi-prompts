@@ -495,6 +495,37 @@ export async function prepareJob(deps: StudioDeps, job: JobRow): Promise<{ final
     return { finalPrompt: sendPrompt(draft) || null, work: { ...work, draftTaskId: draft.draft_task_id, prepared: true } };
   }
 
+  if (job.kind === 'image' && job.params?.objectOp) {
+    const objectOp = job.params.objectOp;
+    const srcRow = objectOp.source.assetId
+      ? (await deps.sql.query<{ storage_key: string }>("select storage_key from brand_studio_assets where id = $1 and organization_id = $2 and status = 'ready' and deleted_at is null", [objectOp.source.assetId, job.organization_id])).rows[0]
+      : (await deps.sql.query<{ storage_key: string }>("select storage_key from brand_studio_outputs where id = $1 and organization_id = $2 and status = 'ready' and deleted_at is null", [objectOp.source.outputId, job.organization_id])).rows[0];
+    if (!srcRow?.storage_key) throw new PrepareFailure('reference_missing', 'the picture for object edit is gone');
+    const sourceUrl = providerUrl(deps, deps.media.url(srcRow.storage_key));
+    let maskUrl: string | undefined;
+    if (objectOp.maskAssetId) {
+      const maskRow = (
+        await deps.sql.query<{ storage_key: string }>(
+          "select storage_key from brand_studio_assets where id = $1 and organization_id = $2 and status = 'ready' and deleted_at is null",
+          [objectOp.maskAssetId, job.organization_id],
+        )
+      ).rows[0];
+      if (!maskRow?.storage_key) throw new PrepareFailure('reference_missing', 'the object mask is gone');
+      maskUrl = providerUrl(deps, deps.media.url(maskRow.storage_key));
+    }
+    work.objectMedia = { sourceUrl, ...(maskUrl ? { maskUrl } : {}) };
+    const userNote = job.prompt.trim();
+    const finalPrompt =
+      objectOp.op === 'relight'
+        ? [
+            'Harmonize only the lighting, cast contact shadows, ambient occlusion, color cast, and edge reflections on this composite image so placed elements blend naturally into the scene.',
+            'Keep every object, face, logo, typography, exact position, scale, rotation, and background architecture completely unchanged.',
+            ...(userNote ? [`Additional lighting direction: ${userNote}`] : []),
+          ].join(' ')
+        : userNote || null;
+    return { finalPrompt, work: { ...work, prepared: true } };
+  }
+
   let editCropThumb: EnhanceInput['editCropThumb'] = null;
   let regionWindow: EnhanceInput['regionWindow'] = null;
   if (job.kind === 'region_edit') {

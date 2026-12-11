@@ -7,7 +7,7 @@ const GOOGLE_GUIDE = 'https://cloud.google.com/blog/products/ai-machine-learning
 export const NANO_BANANA_HEADER: ProfileHeader = {
   id: 'nano-banana',
   version: '2026-11-19.1',
-  models: ['nano-banana-pro', 'nano-banana-2.1'],
+  models: ['nano-banana-pro', 'nano-banana-2.1', 'nano-banana-3'],
   sources: [
     { url: GOOGLE_DOCS, seen: '2026-11-19', claim: 'be hyper-specific; give context and intent; step-by-step for complex scenes; "semantic negative prompts" (say what is there, positively); edit template "Using the provided image, change only … Keep everything else … exactly the same" [official]' },
     { url: GOOGLE_GUIDE, seen: '2026-11-19', claim: 'narrative description, not keyword lists; quote exact text and name its style; assign each reference its role in the instruction (guide dated 2026-03-06) [official]' },
@@ -73,4 +73,19 @@ export const NANO_BANANA_21_BLOCK: ModelBlock = {
     lastVerified: '2026-11-19',
   },
   text: `This model: renders dense text and small type well and keeps up to four people and up to ten objects consistent. With more than four person images, name the four that matter most for the faces; a picture used only for its mood is described as setting, light and palette for this model, since it has no separate style input.`,
+};
+
+/** Nano Banana 3 (`gemini-nano-banana-3`). */
+export const NANO_BANANA_3_BLOCK: ModelBlock = {
+  header: {
+    id: 'nano-banana-3',
+    version: '2026-12-11.1',
+    models: ['nano-banana-3'],
+    sources: [
+      { url: GOOGLE_DOCS, seen: '2026-12-11', claim: 'Nano Banana 3 supports up to 14 references, native alpha transparency, sharp text rendering, and spatially consistent object editing [official]' },
+      { url: 'https://api.sunra.ai/v1/models?limit=300', seen: '2026-12-11', claim: 'Sunra lists google/gemini-nano-banana-3 with text-to-image, image-editing, transparent background, 14 references, 1K-4K+ [aggregator]' },
+    ],
+    lastVerified: '2026-12-11',
+  },
+  text: `This model: preserves object spatial relationships, surface shadows and fine typography across edits while keeping up to four people and up to ten objects consistent across 14 reference images. When cutting out an isolated subject on a plain background, state the lighting edge and clean silhouette explicitly; otherwise describe the complete scene light and materials.`,
 };

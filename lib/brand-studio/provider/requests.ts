@@ -31,6 +31,8 @@ export interface StudioRequestInput {
   audios?: ReadonlyArray<{ url: string }>;
   /** region_edit: the enlarged crop; it is image 1, the references follow. */
   regionCrop?: { url: string; aspect: string } | null;
+  /** object_edit: resolved HTTPS URLs for the source image and optional binary mask PNG. */
+  objectMedia?: { sourceUrl: string; maskUrl?: string } | null;
   /** video_final: the draft to finish. */
   draftTaskId?: string | null;
   /** Music in custom mode: the title the Prompt Architect designed (else the list name). */
@@ -90,6 +92,71 @@ function reasoning(model: StudioImageModel, kind: StudioJobKind, prompt: string,
 function imageRequest(input: StudioRequestInput): StudioProviderRequest {
   const model = imageModel(input.model);
   const urls = input.images.map((i) => i.url);
+  if (input.params.objectOp) {
+    const op = input.params.objectOp;
+    const sourceUrl = input.objectMedia?.sourceUrl?.trim();
+    if (!sourceUrl) throw new StudioRequestError('object edit without source URL');
+    const resolution = pick(input.params.resolution, ['1K', '2K'], '2K');
+    switch (op.op) {
+      case 'decompose': {
+        const layers = op.layers?.filter(Boolean);
+        return {
+          endpoint: `${model.api.alias}/layer-decomposition`,
+          body: {
+            image_url: sourceUrl,
+            ...(layers?.length ? { layers } : { num_layers: Math.min(6, Math.max(3, op.numLayers ?? 4)) }),
+            ...(input.prompt.trim() ? { prompt: input.prompt.trim() } : {}),
+            aspect_ratio: 'auto',
+            resolution,
+            thinking_level: 'high',
+          },
+        };
+      }
+      case 'extract': {
+        const objects = op.objects?.filter(Boolean) ?? [];
+        if (objects.length === 0) throw new StudioRequestError('extract requires target objects');
+        return {
+          endpoint: `${model.api.alias}/segment`,
+          body: {
+            image_url: sourceUrl,
+            objects,
+            placement: op.placement ?? 'original',
+            ...(input.prompt.trim() ? { prompt: input.prompt.trim() } : {}),
+            aspect_ratio: 'auto',
+            resolution,
+            thinking_level: 'high',
+          },
+        };
+      }
+      case 'masked_edit': {
+        const maskUrl = input.objectMedia?.maskUrl?.trim();
+        if (!maskUrl) throw new StudioRequestError('masked_edit without mask URL');
+        if (1 + urls.length > model.maxReferences) throw new StudioRequestError('too many reference images');
+        return {
+          endpoint: `${model.api.alias}/masked-editing`,
+          body: {
+            image_urls: [sourceUrl, ...urls],
+            mask_url: maskUrl,
+            prompt: input.prompt,
+            aspect_ratio: 'auto',
+            resolution,
+            output_format: 'png',
+            thinking_level: 'medium',
+          },
+        };
+      }
+      case 'relight':
+        return {
+          endpoint: `${model.api.alias}/${model.endpoints.edit}`,
+          body: {
+            prompt: input.prompt,
+            images: [sourceUrl],
+            aspect_ratio: pick(input.params.aspect, model.aspects, '1:1'),
+            resolution,
+          },
+        };
+    }
+  }
   if (urls.length > model.maxReferences) throw new StudioRequestError('too many reference images');
   if (model.pixels) {
     const body = {
@@ -106,7 +173,7 @@ function imageRequest(input: StudioRequestInput): StudioProviderRequest {
     aspect_ratio: pick(input.params.aspect, model.aspects, model.aspects[0]!),
     resolution: pick(input.params.resolution, model.resolutions, model.defaultResolution),
     ...(background ? { background } : {}),
-    ...(background === 'transparent' ? { output_format: 'png' } : {}),
+    ...(background === 'transparent' && model.supportsOutputFormat ? { output_format: 'png' } : {}),
     ...safety(model),
   };
   if (urls.length === 0) return { endpoint: `${model.api.alias}/${model.endpoints.textToImage}`, body: common };

@@ -52,6 +52,10 @@ export type StudioAssetSource = (typeof STUDIO_ASSET_SOURCES)[number];
 export const STUDIO_JOB_KINDS = ['image', 'region_edit', 'video', 'video_remix', 'video_final', 'music', 'sound_effect'] as const;
 export type StudioJobKind = (typeof STUDIO_JOB_KINDS)[number];
 
+/** Nano Banana 3 Object Studio operations (layer decomposition, object extraction, mask editing, and post-transform relight). */
+export const STUDIO_OBJECT_OPS = ['decompose', 'extract', 'masked_edit', 'relight'] as const;
+export type StudioObjectOp = (typeof STUDIO_OBJECT_OPS)[number];
+
 /**
  * `held`      accepted, waiting for a free slot on a lane
  * `queued`    has a lane, not sent to the provider yet (enhancing, or waiting for the lane worker)
@@ -247,6 +251,48 @@ export const RegionEditJobSchema = z.object({
    */
   purpose: z.literal('fill').optional(),
 });
+
+/**
+ * Nano Banana 3 Object Studio (`kind: 'object_edit'`): stored internally in `brand_studio_jobs` as
+ * `kind = 'image'` with `params.purpose = 'fill'` and `params.objectOp` (API lane only, never breaks
+ * existing wall list queries or migrations).
+ */
+export const ObjectEditJobSchema = z
+  .object({
+    kind: z.literal('object_edit'),
+    op: z.enum(STUDIO_OBJECT_OPS),
+    organizationId: Id,
+    requestId: RequestId,
+    source: z
+      .object({ assetId: Id.optional(), outputId: Id.optional() })
+      .refine((s) => (s.assetId === undefined) !== (s.outputId === undefined), { error: 'assetId or outputId' }),
+    prompt: z.string().trim().max(STUDIO_LIMITS.promptMax).default(''),
+    resolution: z.enum(['1K', '2K']).default('2K'),
+    numLayers: z.number().int().min(3).max(6).optional(),
+    layers: z.array(z.string().trim().min(1).max(160)).min(3).max(6).optional(),
+    objects: z.array(z.string().trim().min(1).max(120)).min(1).max(6).optional(),
+    placement: z.enum(['original', 'centered']).optional(),
+    maskAssetId: Id.optional(),
+    references: z.array(StudioReferenceSchema).max(STUDIO_LIMITS.referencesMax).default([]),
+    aspect: z.string().max(8).optional(),
+    projectId: Id.optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.op === 'extract' && (!v.objects || v.objects.length === 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'extract requires at least one object name', path: ['objects'] });
+    }
+    if (v.op === 'masked_edit') {
+      if (!v.maskAssetId) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'masked_edit requires maskAssetId', path: ['maskAssetId'] });
+      }
+      if (v.prompt.trim().length < 3) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'masked_edit prompt must be at least 3 characters', path: ['prompt'] });
+      }
+    }
+    if (v.op === 'relight' && !v.aspect?.trim()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'relight requires aspect', path: ['aspect'] });
+    }
+  });
 
 const VideoBase = {
   ...JobBase,
@@ -463,6 +509,7 @@ export type StudioJobGroupCreate = z.infer<typeof ImageJobGroupSchema>;
 export const StudioJobCreateSchema = z.discriminatedUnion('kind', [
   ImageJobSchema,
   RegionEditJobSchema,
+  ObjectEditJobSchema,
   VideoJobSchema,
   VideoRemixJobSchema,
   VideoFinalJobSchema,
@@ -1094,8 +1141,10 @@ export interface StudioJobView {
   parentAssetId: string | null;
   /** Region edit only: the box that was changed, so the same edit can be set up again. */
   box: RegionBox | null;
-  /** `fill`: an internal "빈 곳 채우기" strip. Screens that list runs or results skip it. */
+  /** `fill`: an internal "빈 곳 채우기" / object-studio job. Screens that list runs or results skip it. */
   purpose?: 'fill';
+  /** Nano Banana 3 Object Studio operation when `purpose === 'fill'`. */
+  objectOp?: StudioObjectOp;
   /** Music only (docs/BRAND-SOUND-STUDIO.md §7.2): the list name and what the customer chose. */
   music?: { title: string; vocal: boolean; mode: 'describe' | 'custom'; careful: boolean; lyrics: string | null; targetSeconds?: number | null };
   /** Remix only: how the reference video was used, what was kept and what was changed. */

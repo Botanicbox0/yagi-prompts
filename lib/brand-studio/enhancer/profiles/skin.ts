@@ -31,6 +31,7 @@ export const SKIN_VARIANT_DEFAULT: Readonly<Record<string, SkinVariant>> = {
   'seedream-5.5': 'short',
   'nano-banana-pro': 'short',
   'nano-banana-2.1': 'short',
+  'nano-banana-3': 'short',
   'gpt-image-2.6-flare': 'short',
   'gpt-image-2.6-sunburst': 'short',
 };

@@ -12,6 +12,7 @@ import type {
   StudioErrorCode,
   StudioFailure,
   StudioJobView,
+  StudioObjectOp,
   StudioOutputView,
 } from "@/lib/brand-studio/contracts";
 import type { StudioImageModel } from "@/lib/brand-studio/models";
@@ -182,6 +183,29 @@ export interface LayerEditorRegionSupport {
   }): Promise<{ ok: true; finalPrompt: string } | { ok: false; message: string }>;
 }
 
+/** Nano Banana 3 Object Studio bridge from StudioApp into LayerEditor. */
+export interface LayerEditorObjectSupport {
+  sourceRef: RefSource;
+  previewUrl: string;
+  baseWidth: number;
+  baseHeight: number;
+  jobs: readonly StudioJobView[];
+  errorText(code: StudioErrorCode | null): string;
+  submitObjectOp(request: {
+    op: StudioObjectOp;
+    source: RefSource;
+    resolution: "1K" | "2K";
+    prompt?: string;
+    numLayers?: number;
+    layers?: string[];
+    objects?: string[];
+    placement?: "original" | "centered";
+    maskAssetId?: string;
+    references?: TrayItem[];
+    aspect?: string;
+  }): Promise<{ ok: true; job: StudioJobView } | { ok: false; message: string }>;
+}
+
 /** What `StudioApp` (B1) hands the layer editor (E). The editor reads its own copy from `copy.layers`. */
 export interface LayerEditorProps {
   organizationId: string;
@@ -195,6 +219,7 @@ export interface LayerEditorProps {
   initialPatch?: LayerEditorInitialPatch | null;
   initialRegionPreset?: LayerEditorRegionPreset | null;
   region?: LayerEditorRegionSupport | null;
+  objectEdit?: LayerEditorObjectSupport | null;
   /** The base is a generated white picture ("새로 꾸미기"): its size is the canvas, so no canvas resizing. */
   blankCanvas?: boolean;
   /** The server allows "빈 곳 채우기" (`StudioState.canFillEmpty`, flag `BRAND_STUDIO_OUTPAINT`). Off when absent. */

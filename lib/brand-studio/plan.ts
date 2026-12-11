@@ -20,7 +20,7 @@ import {
 import { blueprintFit, followsReferenceLength, isDraftRun, normalizeShots, referenceVideoFit, remakeSeconds } from './reference-video';
 import { readyAsset, readyOutput } from './repo';
 import type { JobRow, StudioJobParams } from './types';
-import { billedResolution, imageRunKrw, imageRunUsd, regionEditRun, remixRunUsd, usageKrw, videoRunUsd } from './usage-rate';
+import { billedResolution, imageRunKrw, imageRunUsd, objectOpKrw, objectOpUsd, regionEditRun, remixRunUsd, usageKrw, videoRunUsd } from './usage-rate';
 
 export interface ResolvedRef {
   /** Position in the tray (1-based, across kinds). */
@@ -122,8 +122,9 @@ export interface JobPlan {
   stickLane: StudioLane | null;
 }
 
-/** A final is planned by `planFinal`, a new version of a clip by `planRevision` (./revision/plan.ts). */
-type JobInput = Exclude<StudioJobCreate, { kind: 'video_final' } | { kind: 'video_revise' }>;
+/** A final is planned by `planFinal`, a new version of a clip by `planRevision` (./revision/plan.ts), and an Object Studio run by `planObjectEdit`. */
+type JobInput = Exclude<StudioJobCreate, { kind: 'video_final' } | { kind: 'video_revise' } | { kind: 'object_edit' }>;
+type ObjectEditInput = Extract<StudioJobCreate, { kind: 'object_edit' }>;
 
 function liveModel(id: string, medium: 'image' | 'video'): StudioModel {
   const model = studioModel(id);
@@ -356,5 +357,76 @@ export async function planFinal(
     estimateKrw: krw,
     outputs: { count: 1, kind: 'video', isDraft: false },
     stickLane: job.lane,
+  };
+}
+
+/**
+ * Plan a Nano Banana 3 Object Studio operation (`decompose`, `extract`, `masked_edit`, `relight`).
+ * Runs exclusively on `sunra_api` and stores cleanly as `kind: 'image'` with `params.purpose = 'fill'`
+ * so it stays excluded from the image wall without any database schema changes.
+ */
+export async function planObjectEdit(
+  sql: SqlRunner,
+  organizationId: string,
+  input: ObjectEditInput,
+  media: StudioMediaStore,
+  locale: 'ko' | 'en',
+): Promise<JobPlan> {
+  const model = liveModel('nano-banana-3', 'image') as StudioImageModel;
+  const source = input.source.assetId
+    ? await readyAsset(sql, organizationId, input.source.assetId)
+    : await readyOutput(sql, organizationId, input.source.outputId!);
+  if (!source || source.kind !== 'image' || !source.width || !source.height) throw new StudioDenied('reference_missing');
+
+  let resolved: ResolvedRef[] = [];
+  if (input.op === 'masked_edit') {
+    if (!input.maskAssetId) throw new StudioDenied('invalid');
+    const mask = await readyAsset(sql, organizationId, input.maskAssetId);
+    if (!mask || mask.kind !== 'image' || !mask.width || !mask.height) throw new StudioDenied('reference_missing');
+    resolved = await resolveReferences(sql, organizationId, input.references, media, locale);
+    if (resolved.some((r) => r.kind !== 'image' || r.frame) || resolved.length > model.maxReferences - 1) throw new StudioDenied('invalid');
+    if (mentionsMissing(input.prompt, resolved, 1)) throw new StudioDenied('reference_missing');
+  } else if (input.op === 'relight') {
+    if (!input.aspect || !(model.aspects as readonly string[]).includes(input.aspect)) throw new StudioDenied('invalid');
+  }
+
+  const count =
+    input.op === 'decompose'
+      ? input.layers?.length ?? input.numLayers ?? 4
+      : input.op === 'extract'
+        ? input.objects?.length ?? 1
+        : 1;
+  const usd = objectOpUsd({ op: input.op, resolution: input.resolution, count });
+  const krw = objectOpKrw({ op: input.op, resolution: input.resolution, count });
+  return {
+    kind: 'image',
+    model,
+    prompt: input.prompt,
+    enhance: false,
+    params: {
+      aspect: input.op === 'relight' ? input.aspect! : null,
+      resolution: input.resolution,
+      seconds: null,
+      audio: null,
+      count: 1,
+      locale,
+      purpose: 'fill',
+      objectOp: {
+        op: input.op,
+        source: { ...input.source },
+        ...(input.numLayers !== undefined ? { numLayers: input.numLayers } : {}),
+        ...(input.layers?.length ? { layers: input.layers } : {}),
+        ...(input.objects?.length ? { objects: input.objects } : {}),
+        ...(input.placement ? { placement: input.placement } : {}),
+        ...(input.maskAssetId ? { maskAssetId: input.maskAssetId } : {}),
+      },
+    },
+    refs: input.op === 'masked_edit' ? input.references : [],
+    resolved,
+    parentOutputId: input.source.outputId ?? null,
+    estimateUsd: usd,
+    estimateKrw: krw,
+    outputs: { count: 1, kind: 'image', isDraft: false },
+    stickLane: 'sunra_api',
   };
 }

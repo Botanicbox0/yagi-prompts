@@ -93,7 +93,7 @@ describe("the pick", () => {
     expect(two.model).toBe("nano-banana-pro");
     expect(pickedModels(two)).toEqual(["nano-banana-pro", "seedream-5.5"]);
     expect(isGroupDraft(two)).toBe(true);
-    const four = withModels(image(), ["seedream-5.5", "nano-banana-pro", "nano-banana-2.1", "gpt-image-2.6-flare"]).draft;
+    const four = withModels(image(), ["seedream-5.5", "nano-banana-pro", "nano-banana-3", "gpt-image-2.6-flare"]).draft;
     expect(pickedModels(four)).toHaveLength(3);
     // A model no screen offers never joins the pick.
     expect(pickedModels(withModels(image(), ["seedream-5.5", "seedream-5-flash"]).draft)).toEqual(["seedream-5.5"]);
@@ -105,9 +105,9 @@ describe("the pick", () => {
     const two = pick(["seedream-5.5", "nano-banana-pro"]);
     expect(toggledPick(two, [], "gpt-image-2.6-flare")).toEqual(["seedream-5.5", "nano-banana-pro", "gpt-image-2.6-flare"]);
     expect(toggledPick(two, [], "seedream-5.5")).toEqual(["nano-banana-pro"]);
-    const three = pick(["seedream-5.5", "nano-banana-pro", "nano-banana-2.1"]);
+    const three = pick(["seedream-5.5", "nano-banana-pro", "nano-banana-3"]);
     expect(checkBlock(three, [], "gpt-image-2.6-flare")).toEqual({ kind: "full", max: 3 });
-    expect(toggledPick(three, [], "gpt-image-2.6-flare")).toEqual(["seedream-5.5", "nano-banana-pro", "nano-banana-2.1"]);
+    expect(toggledPick(three, [], "gpt-image-2.6-flare")).toEqual(["seedream-5.5", "nano-banana-pro", "nano-banana-3"]);
     expect(checkBlock(three, [], "seedream-5.5")).toBeNull();
   });
 
@@ -119,8 +119,8 @@ describe("the pick", () => {
     const over = refs(lowest + 1);
     expect(checkBlock(pick(["gpt-image-2.6-flare"]), over, fewer.id)).toEqual({ kind: "references", max: lowest, have: lowest + 1 });
     expect(toggledPick(pick(["gpt-image-2.6-flare"]), over, fewer.id)).toEqual(["gpt-image-2.6-flare"]);
-    expect(groupControls(["gpt-image-2.6-flare", "nano-banana-2.1"]).maxReferences).toBe(14);
-    expect(groupControls(["gpt-image-2.6-flare", "seedream-5.5", "nano-banana-2.1"]).maxReferences).toBe(10);
+    expect(groupControls(["gpt-image-2.6-flare", "nano-banana-3"]).maxReferences).toBe(14);
+    expect(groupControls(["gpt-image-2.6-flare", "seedream-5.5", "nano-banana-3"]).maxReferences).toBe(10);
   });
 });
 
@@ -160,7 +160,7 @@ describe("shared options", () => {
     expect(movedLine([], ko)).toBeNull();
     // Taking a model out only widens the choice: nothing moves.
     expect(withModels(draft, ["nano-banana-pro"]).moved).toEqual([]);
-    expect(withModels(pick(["seedream-5.5", "nano-banana-pro"]), ["seedream-5.5", "nano-banana-pro", "nano-banana-2.1"]).moved).toEqual([]);
+    expect(withModels(pick(["seedream-5.5", "nano-banana-pro"]), ["seedream-5.5", "nano-banana-pro", "nano-banana-3"]).moved).toEqual([]);
   });
 
   it("keeps the GPT Image quality for the models that have one and drops it for the others", () => {
@@ -178,7 +178,7 @@ describe("credits", () => {
     const cases: Array<{ ids: string[]; patch: Partial<DockDraft>; tray: number }> = [
       { ids: ["seedream-5.5", "nano-banana-pro"], patch: { aspect: "4:3", resolution: "2K", count: 2 }, tray: 1 },
       { ids: ["gpt-image-2.6-flare", "seedream-5.5"], patch: { aspect: "16:9", resolution: "1K", count: 1, quality: "high" }, tray: 3 },
-      { ids: ["nano-banana-2.1", "gpt-image-2.6-sunburst", "seedream-5.5"], patch: { aspect: "1:1", resolution: "2K", count: 3, quality: "low" }, tray: 2 },
+      { ids: ["nano-banana-3", "gpt-image-2.6-sunburst", "seedream-5.5"], patch: { aspect: "1:1", resolution: "2K", count: 3, quality: "low" }, tray: 2 },
     ];
     for (const { ids, patch, tray } of cases) {
       const draft = pick(ids, patch);
@@ -219,17 +219,17 @@ describe("what a press sends", () => {
   });
 
   it("sends a designed tab as that model's reviewed sentence; a tab left as typed follows the switch", () => {
-    const draft = pick(["seedream-5.5", "nano-banana-pro", "nano-banana-2.1"]);
+    const draft = pick(["seedream-5.5", "nano-banana-pro", "nano-banana-3"]);
     const tabs: DesignTabs = {
       "seedream-5.5": { status: "ready", text: "Image 1 bottle on white marble, Seedream wording" },
       "nano-banana-pro": { status: "failed", text: draft.prompt },
-      "nano-banana-2.1": { status: "pending", text: draft.prompt },
+      "nano-banana-3": { status: "pending", text: draft.prompt },
     };
     const built = buildGroupJob(draft, refs(1), ids, tabs);
     expect(built.ok && built.input.runs).toEqual([
       { model: "seedream-5.5", reviewedPrompt: "Image 1 bottle on white marble, Seedream wording" },
       { model: "nano-banana-pro" },
-      { model: "nano-banana-2.1" },
+      { model: "nano-banana-3" },
     ]);
     expect(built.ok && built.input.enhance).toBe(true);
   });
@@ -442,8 +442,8 @@ describe("results", () => {
     const lone = planReuse({ ...pressed, group: { id: "g", models: ["seedream-5-flash", "seedream-5.5"] } }, { current: pick(["seedream-5.5", "nano-banana-pro"]), lookup: { asset: () => null, output: () => null }, outputName: "결과" });
     expect(lone.to === "dock" && lone.draft.models).toBeUndefined();
     // A single run reused over a bar with several models brings back that one model.
-    const single = planReuse(job(7, { model: "nano-banana-2.1" }), { current: pick(["seedream-5.5", "nano-banana-pro"]), lookup: { asset: () => null, output: () => null }, outputName: "결과" });
-    expect(single.to === "dock" && pickedModels(single.draft)).toEqual(["nano-banana-2.1"]);
+    const single = planReuse(job(7, { model: "nano-banana-3" }), { current: pick(["seedream-5.5", "nano-banana-pro"]), lookup: { asset: () => null, output: () => null }, outputName: "결과" });
+    expect(single.to === "dock" && pickedModels(single.draft)).toEqual(["nano-banana-3"]);
   });
 });
 
@@ -556,7 +556,7 @@ describe("the bar", () => {
     const two = render({ draft: pick(["nano-banana-pro", "seedream-5.5"]) });
     expect(two).toMatch(/aria-label="모델: Nano Banana Pro, Seedream 5.5"/);
     expect(two).toMatch(/<span class="bs-chip-value">Nano Banana Pro<\/span><span class="bs-chip-more bs-num" data-studio-model-more="true" aria-hidden="true">\+1<\/span>/);
-    const three = render({ draft: pick(["nano-banana-pro", "seedream-5.5", "nano-banana-2.1"]), initialModelMenu: true });
+    const three = render({ draft: pick(["nano-banana-pro", "seedream-5.5", "nano-banana-3"]), initialModelMenu: true });
     expect(three).toContain("+2");
     expect(three).toContain(`data-studio-model-limit="true">${ko.dock.modelLimit.replace("{n}", "3")}`);
     expect(three).toMatch(/data-model-check="gpt-image-2.6-flare" data-closed=""/);
@@ -587,26 +587,26 @@ describe("the bar", () => {
   });
 
   it("shows one tab per model after designing, with the field and its reference marks on the active tab", () => {
-    const draft = pick(["seedream-5.5", "nano-banana-pro", "nano-banana-2.1"]);
+    const draft = pick(["seedream-5.5", "nano-banana-pro", "nano-banana-3"]);
     const tray = refs(2);
     const tabs: DesignTabs = {
       "seedream-5.5": { status: "ready", text: "The bottle from Image 1 on the stone from Image 2" },
       "nano-banana-pro": { status: "ready", text: "Place the bottle from image 1 on image 2" },
-      "nano-banana-2.1": { status: "pending", text: draft.prompt },
+      "nano-banana-3": { status: "pending", text: draft.prompt },
     };
     const html = render({ draft, tray, tabs: { tabs, active: "nano-banana-pro" }, enhanced: true });
-    expect([...html.matchAll(/role="tab"[^>]*data-tab="([^"]+)"/g)].map((m) => m[1])).toEqual(["seedream-5.5", "nano-banana-pro", "nano-banana-2.1"]);
+    expect([...html.matchAll(/role="tab"[^>]*data-tab="([^"]+)"/g)].map((m) => m[1])).toEqual(["seedream-5.5", "nano-banana-pro", "nano-banana-3"]);
     expect(html).toMatch(/aria-selected="true"[^>]*data-tab="nano-banana-pro"/);
-    expect(html).toMatch(/data-tab="nano-banana-2.1" data-status="pending"/);
+    expect(html).toMatch(/data-tab="nano-banana-3" data-status="pending"/);
     // The field and the painted layer both hold the active tab's sentence, and its mentions bind to the tray.
     expect(html).toContain(">Place the bottle from image 1 on image 2</textarea>");
     expect(html).toMatch(/<mark[^>]*data-mention-bound="true"[^>]*data-mention-keys="a:[^"]+"[^>]*>image 1<\/mark>/);
     expect(html).toMatch(/<mark[^>]*data-mention-bound="true"[^>]*>image 2<\/mark>/);
     expect(html).toContain("Nano Banana Pro 프롬프트");
     // A tab not designed yet says so and offers to design just that model.
-    const pending = render({ draft, tray, tabs: { tabs, active: "nano-banana-2.1" }, enhanced: true });
+    const pending = render({ draft, tray, tabs: { tabs, active: "nano-banana-3" }, enhanced: true });
     expect(pending).toContain(`data-studio-tab-state="pending"><span>${ko.dock.tabPending}</span>`);
-    expect(pending).toContain(`data-studio-design-one="nano-banana-2.1"`);
+    expect(pending).toContain(`data-studio-design-one="nano-banana-3"`);
     expect(pending).toContain(`>${draft.prompt}</textarea>`);
     const failed = render({ draft, tray, tabs: { tabs: { ...tabs, "seedream-5.5": { status: "failed", text: draft.prompt } }, active: "seedream-5.5" }, enhanced: true });
     expect(failed).toContain(`data-studio-tab-state="failed"><span>${ko.dock.enhanceFailed}</span>`);

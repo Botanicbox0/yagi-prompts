@@ -67,6 +67,8 @@ export interface StudioImageModel extends StudioModelBase {
   defaultQuality?: StudioImageQuality;
   /** True when `background: 'auto' | 'transparent' | 'opaque'` is supported (PNG on transparent). */
   supportsTransparentBackground?: boolean;
+  /** True when transparent cutout endpoints also require explicit `output_format: 'png'` (Seedream 5.5). */
+  supportsOutputFormat?: boolean;
   /**
    * GPT Image 2.6: `reasoning_effort` (low | medium | high; OpenAI calls it complexity) on both lanes, same price
    * at every level (provider/complexity.ts). Absent for models without it.
@@ -192,6 +194,7 @@ export const STUDIO_MODELS = [
     maxReferences: 10,
     regionEdit: false,
     supportsTransparentBackground: true,
+    supportsOutputFormat: true,
     endpoints: { textToImage: 'text-to-image', edit: 'image-editing' },
   },
   // GPT Image 2.6. API lane (catalogue, 2026-11-11): `openai/gpt-image-2.6-{flare,sunburst}`, endpoints
@@ -257,18 +260,36 @@ export const STUDIO_MODELS = [
     regionEdit: true,
     endpoints: { textToImage: 'text-to-image', edit: 'image-editing' },
   },
-  // Nano Banana 2.1 (founder 2026-11-19: "nano banana2.1을 그럼 공개하자"). API lane: public OpenAPI document
-  // (oapi.sunra.ai, read 2026-11-19): `google/gemini-nano-banana-2.1` text-to-image / image-editing, images up to
-  // 14, resolution 1K|2K|4K, 14 aspects (the 10 the studio's Gemini aspects already show are offered; 1:4, 4:1, 1:8
-  // and 8:1 are left out), `thinking_level` minimal|medium|high (left at the upstream default, medium) and
-  // `enable_web_search` (never sent). Account lane (`get_model_schema`, 2026-11-19): id `nano-banana-2.1`, the same
-  // aspects and tiers, 14 references, web search off by default. Google: up to 10 object and 4 character images.
+  // Nano Banana 3 (founder 2026-12-11: replace 2.1 with 3, capped at 4K — no 8K on dock).
+  // API lane: `google/gemini-nano-banana-3` text-to-image / image-editing (no `output_format` field),
+  // up to 14 references, 1K|2K|4K (8K intentionally withheld), `background` auto|opaque|transparent.
+  // Account lane (`list_models`): `nano-banana-3`, 14 references, transparent-background supported.
+  {
+    id: 'nano-banana-3',
+    medium: 'image',
+    label: 'Nano Banana 3',
+    hintKey: 'nanoBanana3',
+    availability: 'live',
+    promptProfile: 'nano-banana',
+    api: { alias: 'google/gemini-nano-banana-3' },
+    mcp: { model: 'nano-banana-3' },
+    aspects: GEMINI_PRO_ASPECTS,
+    resolutions: ['1K', '2K', '4K'],
+    defaultResolution: '2K',
+    maxReferences: 14,
+    regionEdit: false,
+    supportsTransparentBackground: true,
+    endpoints: { textToImage: 'text-to-image', edit: 'image-editing' },
+  },
+  // Nano Banana 2.1 (superseded by Nano Banana 3 on 2026-12-11): stays `live` + `listed: false` so
+  // historical runs, reruns, credits and library tile labels still resolve cleanly.
   {
     id: 'nano-banana-2.1',
     medium: 'image',
     label: 'Nano Banana 2.1',
     hintKey: 'nanoBanana21',
     availability: 'live',
+    listed: false,
     promptProfile: 'nano-banana',
     api: { alias: 'google/gemini-nano-banana-2.1' },
     mcp: { model: 'nano-banana-2.1' },
@@ -436,10 +457,10 @@ export function estimateImageUsd(input: {
       return 0.027;
     case 'nano-banana-pro':
       return billedUsd(input.resolution === '4K' ? 0.24 : 0.134);
+    case 'nano-banana-3':
     case 'nano-banana-2.1':
-      // Sunra price card (2026-11-19): $0.034 at 1K, $0.050 at 2K, $0.113 at 4K, whatever the references (web
-      // search, +$0.015, is never sent). The account lane's `estimate_cost` gave 4 / 5 / 12 credits with 0, 1 and
-      // 3 references (2026-11-19): the same figures rounded up to the cent.
+      // Sunra price card (Nano Banana 2.1 & Nano Banana 3): $0.034 at 1K, $0.050 at 2K, $0.113 at 4K,
+      // regardless of reference count.
       return billedUsd(input.resolution === '4K' ? 0.113 : input.resolution === '2K' ? 0.05 : 0.034);
     case 'gpt-image-2.6-flare':
     case 'gpt-image-2.6-sunburst': {

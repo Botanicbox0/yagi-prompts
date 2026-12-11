@@ -170,7 +170,8 @@ export function jobView(row: JobRow, outputs: OutputRow[], media: StudioMediaSto
     // Never `brandProjectId` here: it is opt-in, added only to members' answers (./brand-projects.ts withBrandProjects).
     parentAssetId: row.kind === 'region_edit' ? (p.source?.assetId ?? null) : null,
     box: row.kind === 'region_edit' ? (p.box ?? null) : null,
-    ...(row.kind === 'region_edit' && p.purpose === 'fill' ? { purpose: 'fill' as const } : {}),
+    ...(p.purpose === 'fill' ? { purpose: 'fill' as const } : {}),
+    ...(p.objectOp?.op ? { objectOp: p.objectOp.op } : {}),
     method: remix ? (p.method ?? null) : null,
     keep: remix && Array.isArray(p.keep) ? [...p.keep] : [],
     change: remix ? (p.change ?? '') : null,

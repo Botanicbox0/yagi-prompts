@@ -37,6 +37,9 @@ const PATHS = {
   restore: "M18.4 5.6a2.2 2.2 0 010 3.1L10 17.1l-4.5 1.4 1.4-4.5 8.4-8.4a2.2 2.2 0 013.1 0zM4 20h6",
   mergeDown: "M12 4v10M8 10l4 4 4-4M4 17l8 3 8-3",
   info: "M12 12m-9 0a9 9 0 1018 0 9 9 0 10-18 0M12 8v4.5M12 16v.01",
+  object: "M4 8l8-4 8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4",
+  mask: "M4 6h16v12H4zM12 9a3 3 0 100 6 3 3 0 100-6z",
+  sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z",
 } as const;
 
 export type LayerIconName = keyof typeof PATHS;
