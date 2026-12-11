@@ -108,6 +108,7 @@ export const APPROVED_VIRAL_RESET_MEDIA_FILES: readonly string[] = [
   '/reel/viral/someones-x-02-ref.jpg',
   '/reel/viral/someones-x-03.mp4',
   '/reel/viral/someones-x-03.jpg',
+  '/reel/viral/someones-x-03-ref.jpg',
   '/reel/viral/interview-90s-01.mp4',
   '/reel/viral/interview-90s-01.jpg',
   '/reel/viral/interview-90s-01-ref.jpg',

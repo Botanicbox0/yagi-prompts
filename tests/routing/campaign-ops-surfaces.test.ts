@@ -1,5 +1,8 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
+import { APPROVED_VIRAL_RESET_MEDIA_FILES } from '@/lib/brands/workspace/ops-home-model';
 import { adminRouteAllowed, authReturnPath, brandRouteAllowed, isBrandPath } from '@/lib/routing/surfaces';
 
 vi.mock('@/lib/supabase/middleware', () => ({
@@ -69,5 +72,59 @@ describe('campaign ops routes in brand surface allow-list (W2)', () => {
       expect(destination.pathname).toBe('/auth/choose');
       expect(destination.searchParams.get('next')).toBe(path);
     }
+  });
+});
+
+describe('brand host allowlist for viral reset media & A2UI director', () => {
+  it('allows GET and HEAD on every curated viral reset asset and APPROVED_VIRAL_RESET_MEDIA_FILES on brand.twings.app', async () => {
+    const diskPaths = readdirSync(join(process.cwd(), 'public', 'reel', 'viral'))
+      .sort()
+      .map((name) => `/reel/viral/${name}`);
+    const checkedPaths = Array.from(new Set([...diskPaths, ...APPROVED_VIRAL_RESET_MEDIA_FILES]));
+
+    for (const path of checkedPaths) {
+      expect(brandRouteAllowed(path, 'GET'), `GET ${path}`).toBe(true);
+      expect(brandRouteAllowed(path, 'HEAD'), `HEAD ${path}`).toBe(true);
+      expect(brandRouteAllowed(path, 'POST'), `POST ${path}`).toBe(false);
+      const res = await middleware(req('brand.twings.app', path));
+      expect(res.status, `middleware GET ${path}`).toBe(200);
+    }
+
+    expect(brandRouteAllowed('/reel/viral/nonexistent.mp4', 'GET')).toBe(false);
+    expect((await middleware(req('brand.twings.app', '/reel/viral/nonexistent.mp4'))).status).toBe(404);
+  });
+
+  it('allows same-origin POST on /api/brand-workspace/campaign-director and refuses reads, admin host, or cross-origin mutations', async () => {
+    const endpoint = '/api/brand-workspace/campaign-director';
+    expect(brandRouteAllowed(endpoint, 'POST')).toBe(true);
+    expect(brandRouteAllowed(endpoint, 'GET')).toBe(false);
+    expect(brandRouteAllowed(endpoint, 'DELETE')).toBe(false);
+    expect(adminRouteAllowed(endpoint, 'POST')).toBe(false);
+
+    const sameOriginPost = await middleware(
+      new NextRequest(`https://brand.twings.app${endpoint}`, {
+        method: 'POST',
+        headers: {
+          host: 'brand.twings.app',
+          origin: 'https://brand.twings.app',
+          'sec-fetch-site': 'same-origin',
+        },
+      }),
+    );
+    expect(sameOriginPost.status).not.toBe(404);
+
+    const crossOriginPost = await middleware(
+      new NextRequest(`https://brand.twings.app${endpoint}`, {
+        method: 'POST',
+        headers: {
+          host: 'brand.twings.app',
+          origin: 'https://evil.example',
+          'sec-fetch-site': 'cross-site',
+        },
+      }),
+    );
+    expect(crossOriginPost.status).toBe(404);
+
+    expect((await middleware(req('brand.twings.app', endpoint, 'GET'))).status).toBe(404);
   });
 });
