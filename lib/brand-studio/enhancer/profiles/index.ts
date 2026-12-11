@@ -10,7 +10,7 @@ import type { EnhanceInput } from '../types';
 import { CORE_HEADER, coreBlock } from './core';
 import { GPT_IMAGE_26_BLOCK, GPT_IMAGE_HEADER, GPT_IMAGE_MARKUP_RULE, GPT_IMAGE_PROFILE, gptImageAllowPhrases } from './gpt-image';
 import type { ModelBlock, ProfileHeader } from './meta';
-import { NANO_BANANA_21_BLOCK, NANO_BANANA_HEADER, NANO_BANANA_PRO_BLOCK, NANO_BANANA_PROFILE, nanoBananaAllowPhrases } from './nano-banana';
+import { NANO_BANANA_21_BLOCK, NANO_BANANA_3_BLOCK, NANO_BANANA_HEADER, NANO_BANANA_PRO_BLOCK, NANO_BANANA_PROFILE, nanoBananaAllowPhrases } from './nano-banana';
 import { SEEDANCE_HEADER, seedanceHeader, SEEDANCE_PROFILE, seedanceAllowPhrases, seedanceProfile } from './seedance';
 import { SEEDREAM_HEADER, SEEDREAM_PROFILE, seedreamAllowPhrases } from './seedream';
 import { planSkin, skinAllowPhrases, skinRules, type SkinPlan, type SkinVariant } from './skin';
@@ -43,6 +43,7 @@ export const PROFILE_HEADERS: Record<StudioPromptProfile, ProfileHeader> = {
 export const MODEL_BLOCKS: Readonly<Record<string, ModelBlock>> = {
   'nano-banana-pro': NANO_BANANA_PRO_BLOCK,
   'nano-banana-2.1': NANO_BANANA_21_BLOCK,
+  'nano-banana-3': NANO_BANANA_3_BLOCK,
   'gpt-image-2.6-flare': GPT_IMAGE_26_BLOCK,
   'gpt-image-2.6-sunburst': GPT_IMAGE_26_BLOCK,
 };

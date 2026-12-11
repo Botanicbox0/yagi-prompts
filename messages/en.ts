@@ -2698,6 +2698,7 @@ export const en = {
       seedreamPro: 'Product and people photos',
       nanoBananaPro: 'Keeps text and logos accurate',
       nanoBanana21: 'Maintains consistency with reference images',
+      nanoBanana3: 'Transparent cutouts, crisp detail and up to 14 references',
       seedreamFlash: 'Quick drafts',
       seedream55: 'Product and people photos',
       gptImageFlare: 'Fast, and takes up to 16 reference images',

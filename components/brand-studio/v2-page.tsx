@@ -23,6 +23,7 @@ import { studioStage } from "@/lib/brands/production/stage";
 import { scopedHref, type BrandWorkspaceChoice } from "@/lib/brands/workspace/selection";
 import { scopeOfOpenProject } from "@/lib/brand-studio/open-project";
 import { loadStudioSpine } from "@/lib/brand-studio/open-project-server";
+import { studioEnv } from "@/lib/brand-studio/env";
 import { studioRuntimeDeps } from "@/lib/brand-studio/runtime";
 import { loadStudioState } from "@/lib/brand-studio/service";
 import { getDictionary } from "@/lib/i18n/dictionaries";
@@ -134,6 +135,7 @@ export async function brandStudioV2(input: StudioV2Input): Promise<ReactElement>
         libraryCopy={dict.studioLibrary}
         {...(!spine && brandStudioProjectsOpen() ? { projectsCopy: dict.studioVideo.workspace.projects } : {})}
         layersCopy={dict.studioLayers}
+        canObjectEdit={studioEnv().apiConfigured}
         {...(spine ? { initialState, spine } : {})}
         {...(send ? { send } : {})}
       />

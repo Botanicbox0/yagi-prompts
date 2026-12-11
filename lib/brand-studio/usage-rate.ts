@@ -18,6 +18,7 @@
 import {
   DEFAULT_REGION_EDIT_MODEL,
   REGION_V2_MODEL,
+  billedUsd,
   estimateImageUsd,
   estimateVideoUsd,
   studioModel,
@@ -26,7 +27,7 @@ import {
   type StudioVideoModel,
   type StudioVideoResolution,
 } from './models';
-import type { StudioRemixMethod } from './contracts';
+import type { StudioObjectOp, StudioRemixMethod } from './contracts';
 import { STUDIO_CREDIT_KRW } from './credits';
 
 export const STUDIO_USAGE_FACTORS = {
@@ -106,14 +107,37 @@ export function regionEditModel(id: string, v2 = false): StudioImageModel {
   return (picked && picked.medium === 'image' && picked.availability === 'live' && picked.regionEdit ? picked : studioModel(DEFAULT_REGION_EDIT_MODEL)) as StudioImageModel;
 }
 
-/**
- * A partial edit is one edit call at 2K (or the model's default), the picture itself counting as a
+/** A partial edit is one edit call at 2K (or the model's default), the picture itself counting as a
  * reference. `v2`: on `REGION_V2_MODEL`, which has no quality choice (a `quality` passed is ignored).
  */
 export function regionEditRun(id: string, references: number, quality?: string | null, v2 = false): { model: StudioImageModel; resolution: string; usd: number } {
   const model = regionEditModel(id, v2);
   const resolution = (model.resolutions as readonly string[]).includes('2K') ? '2K' : model.defaultResolution;
   return { model, resolution, usd: estimateImageUsd({ model: model.id, resolution, references: references + 1, quality: quality ?? null }) };
+}
+
+/** Estimated provider cost (USD) for one Nano Banana 3 Object Studio operation. */
+export function objectOpUsd(input: { op: StudioObjectOp; resolution?: '1K' | '2K'; count?: number }): number {
+  const tier = input.resolution === '1K' ? '1K' : '2K';
+  switch (input.op) {
+    case 'decompose': {
+      const layers = Math.min(6, Math.max(3, input.count ?? 4));
+      return billedUsd((tier === '1K' ? 0.04 : 0.06) * layers);
+    }
+    case 'extract': {
+      const objects = Math.min(6, Math.max(1, input.count ?? 1));
+      return billedUsd((tier === '1K' ? 0.04 : 0.06) * objects);
+    }
+    case 'masked_edit':
+      return billedUsd(tier === '1K' ? 0.05 : 0.08);
+    case 'relight':
+      return estimateImageUsd({ model: 'nano-banana-3', resolution: tier, references: 1 });
+  }
+}
+
+/** Quoted monthly allowance usage (KRW, whole credits) for one Object Studio operation. */
+export function objectOpKrw(input: { op: StudioObjectOp; resolution?: '1K' | '2K'; count?: number }): number {
+  return usageKrw(objectOpUsd(input), 'image');
 }
 
 /** `draft` is billed as the 480p pass it is. */

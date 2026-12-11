@@ -139,15 +139,20 @@ function hostOf(url: string): string {
  * first gets its own pending result row and its own entry in `results`, so storing, retries and the list treat
  * every version alike. Safe to run again: a row already there is kept (`brand_studio_outputs_slot`).
  */
-async function spreadVersions(deps: StudioDeps, job: JobRow, work: JobRow['work'] & { results: NonNullable<JobRow['work']['results']> }): Promise<void> {
+async function spreadVersions(
+  deps: StudioDeps,
+  job: JobRow,
+  work: JobRow['work'] & { results: NonNullable<JobRow['work']['results']> },
+  kind: 'audio' | 'image',
+): Promise<void> {
   const first = work.results['0'];
   const versions = first?.versions ?? [];
   for (let i = 1; i < Math.min(versions.length, MAX_VERSIONS); i += 1) {
     const v = versions[i]!;
     await deps.sql.query(
-      `insert into brand_studio_outputs (job_id, organization_id, idx, kind) values ($1, $2, $3, 'audio')
+      `insert into brand_studio_outputs (job_id, organization_id, idx, kind) values ($1, $2, $3, $4)
         on conflict on constraint brand_studio_outputs_slot do nothing`,
-      [job.id, job.organization_id, i],
+      [job.id, job.organization_id, i, kind],
     );
     if (!work.results[String(i)] && !work.failures?.[String(i)]) {
       work.results[String(i)] = { url: v.url, mime: v.mime, seconds: v.seconds ?? null, costUsd: null, ...(v.meta ? { meta: v.meta } : {}) };
@@ -161,7 +166,9 @@ const MAX_VERSIONS = 16;
 /** Store every pending output that has a result; returns the job after settling, or null when it lost the lease. */
 export async function finishJob(deps: StudioDeps, job: JobRow, token: string): Promise<JobRow | null> {
   const work = { ...job.work, results: { ...(job.work.results ?? {}) }, failures: { ...(job.work.failures ?? {}) } };
-  if (job.kind === 'music') await spreadVersions(deps, job, work);
+  const multiImageOp = job.params?.objectOp?.op === 'decompose' || job.params?.objectOp?.op === 'extract';
+  if (job.kind === 'music') await spreadVersions(deps, job, work, 'audio');
+  else if (multiImageOp) await spreadVersions(deps, job, work, 'image');
   const outputs = (await deps.sql.query<OutputRow>('select * from brand_studio_outputs where job_id = $1 order by idx', [job.id])).rows;
   let retry = false;
   let requeueForAlign = false;
@@ -243,8 +250,8 @@ async function settleJob(deps: StudioDeps, job: JobRow, token: string, work: Job
     if (failedRow) noteEngineRefusal(deps, job, dbCode, detail ?? '');
     return failedRow;
   }
-  // Music is charged per request (docs/BRAND-SOUND-STUDIO.md §3.4): one version or several, the quote once.
-  if (job.kind === 'music') {
+  // Music & Object Studio ops are charged per request: one or more output rows count once against the quote.
+  if (job.kind === 'music' || Boolean(job.params?.objectOp)) {
     const reported = work.results?.['0']?.costUsd;
     return saveJob(deps.sql, job, token, {
       status: 'succeeded',

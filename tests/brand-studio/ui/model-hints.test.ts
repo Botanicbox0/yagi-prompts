@@ -13,7 +13,7 @@ describe('image model hints', () => {
     const offered = selectableModels('image');
 
     it(`${locale}: every offered image model has its own non-empty hint`, () => {
-      expect(offered.map((m) => m.id)).toEqual(['seedream-5.5', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'nano-banana-pro', 'nano-banana-2.1']);
+      expect(offered.map((m) => m.id)).toEqual(['seedream-5.5', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'nano-banana-pro', 'nano-banana-3']);
       for (const model of offered) expect(models[model.hintKey]?.trim(), model.id).toBeTruthy();
       expect(new Set(offered.map((m) => models[m.hintKey])).size).toBe(offered.length);
     });

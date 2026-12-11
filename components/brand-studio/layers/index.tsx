@@ -29,7 +29,7 @@ import {
   writePngBlobToClipboard,
   type ClipboardDataLike,
 } from "@/lib/brand-studio/clipboard-image";
-import { STUDIO_UPLOAD_MIMES, type RegionBox, type StudioAssetView } from "@/lib/brand-studio/contracts";
+import { STUDIO_UPLOAD_MIMES, type RegionBox, type StudioAssetView, type StudioObjectOp } from "@/lib/brand-studio/contracts";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
 import { useModal } from "../modal";
 import { newRequestId } from "../copy";
@@ -87,6 +87,7 @@ import {
   topVisibleImageLayerId,
   updateLayer,
   withPlate,
+  type Box,
   type Frame,
   type Layer,
   type LayerDoc,
@@ -94,6 +95,14 @@ import {
   type LayerTool,
   type TextLayer,
 } from "./model";
+import { ObjectStudioPanel } from "./object-panel";
+import {
+  nearestGeminiAspect,
+  objectLayerName,
+  renderBinaryMaskBlob,
+  trimTransparentLayer,
+  type OffscreenCanvasLike,
+} from "./object-studio";
 import { AddPanel, IconButton, LayersPanel, PropsPanel, fill, type PickItem } from "./panels";
 import { browserStorage, clearDraft, loadDraft, loadRecentColors, saveDraft, saveRecentColors } from "./persist";
 import { RegionEditPanel } from "./region-panel";
@@ -119,8 +128,16 @@ import { Stage } from "./stage";
 import { layoutText, type TextLayout } from "./text-layout";
 import "./layers.css";
 
-type Sheet = "add" | "region" | "layers" | "props";
+type Sheet = "add" | "region" | "object" | "layers" | "props";
 const NOTICE_MS = 4600;
+const OBJECT_MASK_MAX_SIDE = 2048;
+
+interface TrackedObjectJob {
+  jobId: string;
+  op: StudioObjectOp;
+  targetRect: Box;
+  customLabels?: readonly string[];
+}
 const ROLE_ORDER: Record<string, number> = { logo: 0, product: 1 };
 
 const fromAsset = (asset: StudioAssetView): PickItem => ({
@@ -276,6 +293,15 @@ export default function LayerEditor(
   const saveAttemptRef = useRef<{ doc: LayerDoc; requestId: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [sheet, setSheet] = useState<Sheet | null>(props.initialTool === "marquee" && props.region ? "region" : null);
+  const [objectOpen, setObjectOpen] = useState(false);
+  const [objectTab, setObjectTab] = useState<"decompose" | "edit">("decompose");
+  const [pendingObjectJobs, setPendingObjectJobs] = useState<TrackedObjectJob[]>([]);
+  const [objectBusyOp, setObjectBusyOp] = useState<StudioObjectOp | null>(null);
+  const [objectError, setObjectError] = useState<string | null>(null);
+  const [objectMaskRev, setObjectMaskRev] = useState(0);
+  const [hasObjectMask, setHasObjectMask] = useState(false);
+  const objectMaskCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const activeObjectBusyOp = objectBusyOp ?? pendingObjectJobs[0]?.op ?? null;
   // The size panel; while it is open the stage shows canvas handles. Never on a blank canvas.
   const canResizeCanvas = !props.blankCanvas;
   const [canvasOpen, setCanvasOpen] = useState(Boolean(props.initialCanvasOpen) && canResizeCanvas);
@@ -442,6 +468,12 @@ export default function LayerEditor(
     (nextTool: LayerTool) => {
       if (editingId && nextTool !== "move") stopEdit();
       setToolState(nextTool);
+      if (nextTool === "marquee") setObjectOpen(false);
+      if (nextTool === "objectMask") {
+        setObjectOpen(true);
+        setObjectTab("edit");
+        setRegionBox(null);
+      }
       if (nextTool === "eraser" || nextTool === "restore") {
         const cur = findLayer(historyRef.current.present, selectedId);
         if (!cur || cur.kind !== "image" || cur.hidden) {
@@ -486,6 +518,531 @@ export default function LayerEditor(
   };
   const doRedo = () => {
     if (!comparingRef.current) moveHistory(redo);
+  };
+
+  const safeCreateCanvas = useCallback((width: number, height: number): OffscreenCanvasLike => {
+    const canvas = createCanvas(width, height);
+    if (!canvas) throw new Error("canvas unavailable");
+    return canvas as unknown as OffscreenCanvasLike;
+  }, []);
+
+  const ensureObjectMaskCanvas = useCallback((): HTMLCanvasElement | null => {
+    if (typeof document === "undefined") return null;
+    const scale = Math.min(1, OBJECT_MASK_MAX_SIDE / Math.max(1, base.width, base.height));
+    const mw = Math.max(1, Math.round(base.width * scale));
+    const mh = Math.max(1, Math.round(base.height * scale));
+    const existing = objectMaskCanvasRef.current;
+    if (existing && existing.width === mw && existing.height === mh) return existing;
+    const next = document.createElement("canvas");
+    next.width = mw;
+    next.height = mh;
+    if (existing) {
+      const ctx = next.getContext("2d");
+      ctx?.drawImage(existing, 0, 0, mw, mh);
+    }
+    objectMaskCanvasRef.current = next;
+    return next;
+  }, [base.width, base.height]);
+
+  const onObjectMaskStroke = useCallback(
+    (from: Point, to: Point) => {
+      const canvas = ensureObjectMaskCanvas();
+      const ctx = canvas?.getContext("2d");
+      if (!canvas || !ctx) return;
+      const pic = baseRect(historyRef.current.present);
+      const sx = canvas.width / Math.max(1, pic.w);
+      const sy = canvas.height / Math.max(1, pic.h);
+      const avgScale = (sx + sy) * 0.5;
+      ctx.save();
+      ctx.strokeStyle = "#3875C5";
+      ctx.fillStyle = "#3875C5";
+      if (Math.hypot(to.x - from.x, to.y - from.y) * avgScale < 0.5) {
+        ctx.beginPath();
+        ctx.arc(to.x * sx, to.y * sy, Math.max(1, (brushSize * avgScale) / 2), 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(2, brushSize * avgScale);
+        ctx.beginPath();
+        ctx.moveTo(from.x * sx, from.y * sy);
+        ctx.lineTo(to.x * sx, to.y * sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+      setHasObjectMask(true);
+      setObjectMaskRev((v) => v + 1);
+      setObjectError(null);
+    },
+    [brushSize, ensureObjectMaskCanvas],
+  );
+
+  const clearObjectMask = useCallback(() => {
+    const canvas = objectMaskCanvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    setHasObjectMask(false);
+    setObjectMaskRev((v) => v + 1);
+  }, []);
+
+  const maskFromSelectedLayer = useCallback(async () => {
+    const current = historyRef.current.present;
+    const layer = findLayer(current, selectedId);
+    if (!layer || layer.kind !== "image" || layer.hidden) {
+      say(copy.object.status.maskFromLayerNeedImage);
+      return;
+    }
+    const maskCanvas = ensureObjectMaskCanvas();
+    if (!maskCanvas) {
+      say(copy.object.status.prepareFailed);
+      return;
+    }
+    const srcImg = await loadImage(layer.src.url).catch(() => null);
+    if (!srcImg) {
+      say(copy.object.status.prepareFailed);
+      return;
+    }
+    const layerMaskImg = layer.maskDataUrl ? await loadImage(layer.maskDataUrl).catch(() => null) : null;
+    const pic = baseRect(current);
+    const sx = maskCanvas.width / Math.max(1, pic.w);
+    const sy = maskCanvas.height / Math.max(1, pic.h);
+
+    const work = document.createElement("canvas");
+    work.width = maskCanvas.width;
+    work.height = maskCanvas.height;
+    const wctx = work.getContext("2d");
+    if (!wctx) return;
+
+    let layerSource: CanvasImageSource = srcImg;
+    if (layerMaskImg) {
+      const mw = Math.max(1, Math.round(layer.w * sx));
+      const mh = Math.max(1, Math.round(layer.h * sy));
+      const scratch = document.createElement("canvas");
+      scratch.width = mw;
+      scratch.height = mh;
+      const sctx = scratch.getContext("2d");
+      if (sctx) {
+        sctx.drawImage(srcImg, 0, 0, mw, mh);
+        sctx.globalCompositeOperation = "destination-in";
+        sctx.drawImage(layerMaskImg, 0, 0, mw, mh);
+        layerSource = scratch;
+      }
+    }
+
+    const cx = (layer.x - pic.x + layer.w / 2) * sx;
+    const cy = (layer.y - pic.y + layer.h / 2) * sy;
+    wctx.save();
+    wctx.translate(cx, cy);
+    if (layer.rotation) wctx.rotate((layer.rotation * Math.PI) / 180);
+    wctx.drawImage(layerSource, (-layer.w * sx) / 2, (-layer.h * sy) / 2, layer.w * sx, layer.h * sy);
+    wctx.restore();
+
+    const rgba = wctx.getImageData(0, 0, work.width, work.height).data;
+    let hasPixel = false;
+    for (let i = 3; i < rgba.length; i += 4) {
+      if (rgba[i]! > 16) {
+        hasPixel = true;
+        break;
+      }
+    }
+    if (!hasPixel) {
+      say(copy.object.status.maskFromLayerEmpty);
+      return;
+    }
+
+    wctx.globalCompositeOperation = "source-in";
+    wctx.fillStyle = "#3875C5";
+    wctx.fillRect(0, 0, work.width, work.height);
+
+    const mctx = maskCanvas.getContext("2d");
+    if (!mctx) return;
+    mctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    mctx.drawImage(work, 0, 0);
+
+    setHasObjectMask(true);
+    setObjectMaskRev((v) => v + 1);
+    setObjectOpen(true);
+    setObjectTab("edit");
+    setObjectError(null);
+    say(fill(copy.object.status.maskFromLayerDone, { name: layer.name }));
+  }, [selectedId, ensureObjectMaskCanvas, copy.object.status, say]);
+
+  useEffect(() => {
+    if (!pendingObjectJobs.length || !props.objectEdit) return;
+    const liveJobs = props.objectEdit.jobs;
+    const settledEntries = pendingObjectJobs.filter((entry) => {
+      const hit = liveJobs.find((j) => j.id === entry.jobId);
+      return hit && (hit.status === "succeeded" || hit.status === "failed" || hit.status === "canceled");
+    });
+    if (!settledEntries.length) return;
+
+    const settledIds = new Set(settledEntries.map((e) => e.jobId));
+    setPendingObjectJobs((cur) => cur.filter((e) => !settledIds.has(e.jobId)));
+
+    const objectNames = {
+      plate: copy.names.objectPlate,
+      object: copy.names.objectCutout,
+      maskEdit: copy.names.objectMaskEdit,
+      relight: copy.names.objectRelight,
+    };
+
+    for (const entry of settledEntries) {
+      if (handledJobsRef.current.has(entry.jobId)) continue;
+      handledJobsRef.current.add(entry.jobId);
+      const job = liveJobs.find((j) => j.id === entry.jobId);
+      if (!job) continue;
+
+      if (job.status === "failed") {
+        const msg = props.objectEdit.errorText(job.errorCode) || copy.object.status.failed;
+        setObjectError(msg);
+        say(msg);
+        continue;
+      }
+      if (job.status !== "succeeded") continue;
+
+      const outputs = job.outputs.filter((o) => o.kind === "image");
+      if (!outputs.length) {
+        say(copy.object.status.failed);
+        continue;
+      }
+
+      const seq = entry.op === "masked_edit" || entry.op === "relight" ? (landedSeqRef.current += 1) : 0;
+      void (async () => {
+        if (entry.op === "decompose") {
+          const loaded = await Promise.all(
+            outputs.map(async (out, idx) => ({
+              out,
+              idx,
+              img: idx === 0 ? null : await loadImage(out.url).catch(() => null),
+            })),
+          );
+          const specs: Array<{ url: string; ref: RefSource; box: Box; name: string }> = [];
+          for (const item of loaded) {
+            const name = objectLayerName("decompose", item.idx, objectNames, entry.customLabels);
+            if (item.idx === 0) {
+              specs.push({ url: item.out.url, ref: { outputId: item.out.id }, box: entry.targetRect, name });
+              continue;
+            }
+            if (!item.img) continue;
+            const trimmed = await trimTransparentLayer(item.img, entry.targetRect, safeCreateCanvas);
+            if (!trimmed) continue;
+            specs.push({ url: trimmed.url, ref: { outputId: item.out.id }, box: trimmed.box, name });
+          }
+          if (!specs.length) {
+            say(copy.object.status.failed);
+            return;
+          }
+          let firstForegroundId: string | null = null;
+          let firstPlateId: string | null = null;
+          let addedCount = 0;
+          edit((d) => {
+            let next = setBaseHidden(d, true);
+            for (let i = 0; i < specs.length; i++) {
+              if (next.layers.length >= MAX_LAYERS) break;
+              const s = specs[i]!;
+              const layer = createPatchLayer(next, {
+                url: s.url,
+                ref: s.ref,
+                box: s.box,
+                name: nextName(next, s.name),
+              });
+              next = addLayer(next, layer);
+              addedCount += 1;
+              if (i === 0) firstPlateId = layer.id;
+              else if (!firstForegroundId) firstForegroundId = layer.id;
+            }
+            return next;
+          });
+          setSelectedId(firstForegroundId ?? firstPlateId);
+          setToolState("move");
+          say(fill(copy.object.status.decomposeDone, { n: addedCount }));
+          return;
+        }
+
+        if (entry.op === "extract") {
+          const loaded = await Promise.all(
+            outputs.map(async (out, idx) => ({
+              out,
+              idx,
+              img: await loadImage(out.url).catch(() => null),
+            })),
+          );
+          const specs: Array<{ url: string; ref: RefSource; box: Box; name: string }> = [];
+          for (const item of loaded) {
+            if (!item.img) continue;
+            const trimmed = await trimTransparentLayer(item.img, entry.targetRect, safeCreateCanvas);
+            if (!trimmed) continue;
+            const name = objectLayerName("extract", item.idx, objectNames, entry.customLabels);
+            specs.push({ url: trimmed.url, ref: { outputId: item.out.id }, box: trimmed.box, name });
+          }
+          if (!specs.length) {
+            say(copy.object.status.failed);
+            return;
+          }
+          let lastId: string | null = null;
+          let addedCount = 0;
+          edit((d) => {
+            let next = d;
+            for (const s of specs) {
+              if (next.layers.length >= MAX_LAYERS) break;
+              const layer = createPatchLayer(next, {
+                url: s.url,
+                ref: s.ref,
+                box: s.box,
+                name: nextName(next, s.name),
+              });
+              next = addLayer(next, layer);
+              addedCount += 1;
+              lastId = layer.id;
+            }
+            return next;
+          });
+          if (lastId) setSelectedId(lastId);
+          setToolState("move");
+          say(fill(copy.object.status.extractDone, { n: addedCount }));
+          return;
+        }
+
+        const out = outputs[0]!;
+        const newId = newLayerId();
+        const label = objectLayerName(entry.op, 0, objectNames);
+        edit((d) => {
+          if (d.layers.length >= MAX_LAYERS) return d;
+          const layer = createPatchLayer(d, {
+            id: newId,
+            url: out.url,
+            ref: { outputId: out.id },
+            box: entry.targetRect,
+            name: nextName(d, label),
+          });
+          return addLayer(d, layer);
+        });
+        if (entry.op === "masked_edit") clearObjectMask();
+        const next = focusAfterPatch({ tool: "move", selectedId: null, regionBox: null }, newId);
+        setToolState(next.tool);
+        setSelectedId(next.selectedId);
+        dispatchResult({ type: "applied", layerId: newId, jobId: entry.jobId, seq, tool: next.tool });
+        say(entry.op === "masked_edit" ? copy.object.status.maskedEditDone : copy.object.status.relightDone);
+      })();
+    }
+  }, [pendingObjectJobs, props.objectEdit, copy, edit, say, safeCreateCanvas, clearObjectMask]);
+
+  const prepareObjectSource = async (
+    current: LayerDoc,
+  ): Promise<
+    | { ok: true; source: RefSource; targetRect: Box; hasComposition: boolean; tempAssetIds: string[] }
+    | { ok: false; message: string; tempAssetIds: string[] }
+  > => {
+    if (!props.objectEdit) return { ok: false, message: copy.object.unavailable, tempAssetIds: [] };
+    const hasComposition = current.layers.length > 0 || Boolean(current.baseHidden) || isCanvasResized(current);
+    if (!hasComposition) {
+      return { ok: true, source: props.objectEdit.sourceRef, targetRect: baseRect(current), hasComposition: false, tempAssetIds: [] };
+    }
+    await waitForLayerFonts(current.layers.filter((l): l is TextLayer => l.kind === "text" && !l.hidden));
+    const plan = planExport(current, { url: base.url, width: base.width, height: base.height, name: copy.names.base }, measurerFor);
+    const rendered = await renderPlan(plan, browserRenderDeps(() => {}));
+    if (!rendered.ok) {
+      return { ok: false, message: copy.object.status.prepareFailed, tempAssetIds: [] };
+    }
+    const file = new File([rendered.blob], exportFileName(base.name ?? copy.export.fallbackName, "object-src", rendered.mime), {
+      type: rendered.mime,
+    });
+    const uploaded = await props.upload(file, { transient: true });
+    if (!uploaded.ok) {
+      return { ok: false, message: props.errorText ? props.errorText(uploaded) : copy.export.failUpload, tempAssetIds: [] };
+    }
+    return {
+      ok: true,
+      source: { assetId: uploaded.asset.id },
+      targetRect: { x: 0, y: 0, w: current.width, h: current.height },
+      hasComposition: true,
+      tempAssetIds: [uploaded.asset.id],
+    };
+  };
+
+  const releaseTempAssets = (tempAssetIds: readonly string[], jobId?: string) => {
+    for (const tempId of tempAssetIds) {
+      props.onFillSource?.(tempId, jobId ? [jobId] : []);
+    }
+  };
+
+  const runDecompose = async (numLayers: number) => {
+    if (!props.objectEdit || activeObjectBusyOp) return;
+    const current = historyRef.current.present;
+    setObjectError(null);
+    setObjectBusyOp("decompose");
+    const tempAssetIds: string[] = [];
+    try {
+      const prep = await prepareObjectSource(current);
+      tempAssetIds.push(...prep.tempAssetIds);
+      if (!prep.ok) {
+        releaseTempAssets(tempAssetIds);
+        setObjectError(prep.message);
+        return;
+      }
+      const res = await props.objectEdit.submitObjectOp({
+        op: "decompose",
+        source: prep.source,
+        resolution: "1K",
+        numLayers,
+      });
+      releaseTempAssets(tempAssetIds, res.ok ? res.job.id : undefined);
+      if (!res.ok) {
+        if (res.message) setObjectError(res.message);
+        return;
+      }
+      setPendingObjectJobs((cur) => [...cur, { jobId: res.job.id, op: "decompose", targetRect: prep.targetRect }]);
+      setSheet(null);
+    } catch {
+      releaseTempAssets(tempAssetIds);
+      setObjectError(copy.object.status.failed);
+    } finally {
+      setObjectBusyOp(null);
+    }
+  };
+
+  const runExtract = async (objects: string[]) => {
+    if (!props.objectEdit || activeObjectBusyOp || !objects.length) return;
+    const current = historyRef.current.present;
+    setObjectError(null);
+    setObjectBusyOp("extract");
+    const tempAssetIds: string[] = [];
+    try {
+      const prep = await prepareObjectSource(current);
+      tempAssetIds.push(...prep.tempAssetIds);
+      if (!prep.ok) {
+        releaseTempAssets(tempAssetIds);
+        setObjectError(prep.message);
+        return;
+      }
+      const res = await props.objectEdit.submitObjectOp({
+        op: "extract",
+        source: prep.source,
+        resolution: "1K",
+        objects,
+        placement: "original",
+      });
+      releaseTempAssets(tempAssetIds, res.ok ? res.job.id : undefined);
+      if (!res.ok) {
+        if (res.message) setObjectError(res.message);
+        return;
+      }
+      setPendingObjectJobs((cur) => [...cur, { jobId: res.job.id, op: "extract", targetRect: prep.targetRect, customLabels: objects }]);
+      setSheet(null);
+    } catch {
+      releaseTempAssets(tempAssetIds);
+      setObjectError(copy.object.status.failed);
+    } finally {
+      setObjectBusyOp(null);
+    }
+  };
+
+  const runRelight = async (resolution: "1K" | "2K") => {
+    if (!props.objectEdit || activeObjectBusyOp) return;
+    const current = historyRef.current.present;
+    setObjectError(null);
+    setObjectBusyOp("relight");
+    const tempAssetIds: string[] = [];
+    try {
+      const prep = await prepareObjectSource(current);
+      tempAssetIds.push(...prep.tempAssetIds);
+      if (!prep.ok) {
+        releaseTempAssets(tempAssetIds);
+        setObjectError(prep.message);
+        return;
+      }
+      const res = await props.objectEdit.submitObjectOp({
+        op: "relight",
+        source: prep.source,
+        resolution,
+        aspect: nearestGeminiAspect(prep.targetRect.w, prep.targetRect.h),
+      });
+      releaseTempAssets(tempAssetIds, res.ok ? res.job.id : undefined);
+      if (!res.ok) {
+        if (res.message) setObjectError(res.message);
+        return;
+      }
+      setPendingObjectJobs((cur) => [...cur, { jobId: res.job.id, op: "relight", targetRect: prep.targetRect }]);
+      setSheet(null);
+    } catch {
+      releaseTempAssets(tempAssetIds);
+      setObjectError(copy.object.status.failed);
+    } finally {
+      setObjectBusyOp(null);
+    }
+  };
+
+  const runMaskedEdit = async (input: { prompt: string; resolution: "1K" | "2K"; references: TrayItem[] }) => {
+    if (!props.objectEdit || activeObjectBusyOp || !hasObjectMask) return;
+    const maskCanvas = objectMaskCanvasRef.current;
+    if (!maskCanvas) return;
+    const current = historyRef.current.present;
+    setObjectError(null);
+    setObjectBusyOp("masked_edit");
+    const tempAssetIds: string[] = [];
+    try {
+      const prep = await prepareObjectSource(current);
+      tempAssetIds.push(...prep.tempAssetIds);
+      if (!prep.ok) {
+        releaseTempAssets(tempAssetIds);
+        setObjectError(prep.message);
+        return;
+      }
+
+      let maskSourceForBlob: OffscreenCanvasLike = maskCanvas as unknown as OffscreenCanvasLike;
+      if (prep.hasComposition) {
+        const pic = baseRect(current);
+        const aligned = safeCreateCanvas(prep.targetRect.w, prep.targetRect.h);
+        const actx = aligned.getContext("2d");
+        if (!actx) {
+          releaseTempAssets(tempAssetIds);
+          setObjectError(copy.object.status.prepareFailed);
+          return;
+        }
+        actx.clearRect(0, 0, prep.targetRect.w, prep.targetRect.h);
+        actx.drawImage(maskCanvas, pic.x, pic.y, pic.w, pic.h);
+        maskSourceForBlob = aligned;
+      }
+
+      const maskBlob = await renderBinaryMaskBlob(maskSourceForBlob, prep.targetRect.w, prep.targetRect.h, safeCreateCanvas);
+      if (!maskBlob) {
+        releaseTempAssets(tempAssetIds);
+        setObjectError(copy.object.maskedEdit.maskEmpty);
+        return;
+      }
+      const maskFile = new File([maskBlob], "object-mask.png", { type: "image/png" });
+      const maskUp = await props.upload(maskFile, { transient: true });
+      if (!maskUp.ok) {
+        releaseTempAssets(tempAssetIds);
+        setObjectError(props.errorText ? props.errorText(maskUp) : copy.export.failUpload);
+        return;
+      }
+      tempAssetIds.push(maskUp.asset.id);
+
+      const res = await props.objectEdit.submitObjectOp({
+        op: "masked_edit",
+        source: prep.source,
+        resolution: input.resolution,
+        prompt: input.prompt,
+        maskAssetId: maskUp.asset.id,
+        references: input.references,
+        aspect: nearestGeminiAspect(prep.targetRect.w, prep.targetRect.h),
+      });
+      releaseTempAssets(tempAssetIds, res.ok ? res.job.id : undefined);
+      if (!res.ok) {
+        if (res.message) setObjectError(res.message);
+        return;
+      }
+      setPendingObjectJobs((cur) => [...cur, { jobId: res.job.id, op: "masked_edit", targetRect: prep.targetRect }]);
+      setSheet(null);
+    } catch {
+      releaseTempAssets(tempAssetIds);
+      setObjectError(copy.object.status.failed);
+    } finally {
+      setObjectBusyOp(null);
+    }
   };
 
   /* --------------------------------------------------- non-blocking region jobs */
@@ -1152,12 +1709,13 @@ export default function LayerEditor(
 
     if (key === "v") return act(() => selectTool("move"));
     if (key === "m" && props.region) return act(() => selectTool("marquee"));
+    if (key === "k" && props.objectEdit) return act(() => selectTool("objectMask"));
     if (key === "e") return act(() => selectTool("eraser"));
     if (key === "b" || key === "r") return act(() => selectTool("restore"));
-    if ((tool === "eraser" || tool === "restore") && event.key === "[") {
+    if ((tool === "eraser" || tool === "restore" || tool === "objectMask") && event.key === "[") {
       return act(() => setBrushSize((s) => clamp(s - 8, BRUSH_SIZE_MIN, BRUSH_SIZE_MAX)));
     }
-    if ((tool === "eraser" || tool === "restore") && event.key === "]") {
+    if ((tool === "eraser" || tool === "restore" || tool === "objectMask") && event.key === "]") {
       return act(() => setBrushSize((s) => clamp(s + 8, BRUSH_SIZE_MIN, BRUSH_SIZE_MAX)));
     }
 
@@ -1186,16 +1744,24 @@ export default function LayerEditor(
   const zoomPercent = `${Math.round(view.zoom * 100)}%`;
   const frameHeight = selected ? (frames.get(selected.id)?.h ?? selected.h) : 0;
   const showRegionSection = Boolean(props.region && (tool === "marquee" || regionBox !== null));
-  const brushActive = tool === "eraser" || tool === "restore";
+  const showObjectSection = Boolean(props.objectEdit && (objectOpen || tool === "objectMask" || sheet === "object"));
+  const brushActive = tool === "eraser" || tool === "restore" || tool === "objectMask";
 
   const toolButtons: Array<{ id: LayerTool; icon: LayerIconName; label: string; show: boolean }> = [
     { id: "move", icon: "move", label: copy.tools.move, show: true },
     { id: "marquee", icon: "marquee", label: copy.tools.marquee, show: Boolean(props.region) },
+    { id: "objectMask", icon: "mask", label: copy.tools.objectMask, show: Boolean(props.objectEdit) },
     { id: "eraser", icon: "eraser", label: copy.tools.eraser, show: true },
     { id: "restore", icon: "restore", label: copy.tools.restore, show: true },
   ];
 
-  const barSheets: Sheet[] = props.region ? ["add", "region", "layers", "props"] : ["add", "layers", "props"];
+  const barSheets: Sheet[] = [
+    "add",
+    ...(props.region ? (["region"] as const) : []),
+    ...(props.objectEdit ? (["object"] as const) : []),
+    "layers",
+    "props",
+  ];
 
   return (
     <dialog
@@ -1245,6 +1811,10 @@ export default function LayerEditor(
           brushHardness={brushHardness}
           regionBox={regionBox}
           onRegionBox={setRegionBox}
+          objectMaskCanvas={objectMaskCanvasRef.current}
+          objectMaskRevision={objectMaskRev}
+          objectMaskHasContent={hasObjectMask}
+          onObjectMaskStroke={onObjectMaskStroke}
           baseImgRef={baseImgRef}
           selectedId={selectedId}
           editingId={editingId}
@@ -1366,8 +1936,35 @@ export default function LayerEditor(
                   <span>{t.label}</span>
                 </button>
               ))}
+            {props.objectEdit && (
+              <>
+                <span className="bsl-island-sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="bsl-tool-btn"
+                  aria-pressed={showObjectSection}
+                  title={copy.object.title}
+                  data-layers-object-toggle
+                  onClick={() => {
+                    const next = !objectOpen;
+                    setObjectOpen(next);
+                    if (next) {
+                      setRegionBox(null);
+                      if (tool === "marquee") setToolState("move");
+                      if (typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches) setSheet("object");
+                    } else {
+                      if (tool === "objectMask") setToolState("move");
+                      if (sheet === "object") setSheet(null);
+                    }
+                  }}
+                >
+                  <LayerIcon name="object" />
+                  <span>{copy.object.title}</span>
+                </button>
+              </>
+            )}
           </div>
-          <div className="bsl-island-brush" aria-hidden={!brushActive}>
+          <div className="bsl-island-brush" data-single={tool === "objectMask" || undefined} aria-hidden={!brushActive}>
             <label className="bsl-brush-slider">
               <span className="bsl-label">{copy.tools.brushSize}</span>
               <input
@@ -1382,20 +1979,22 @@ export default function LayerEditor(
               />
               <span className="bsl-brush-val bsl-num">{`${brushSize}px`}</span>
             </label>
-            <label className="bsl-brush-slider">
-              <span className="bsl-label">{copy.tools.brushHardness}</span>
-              <input
-                type="range"
-                className="bsl-range"
-                min={BRUSH_HARDNESS_MIN}
-                max={BRUSH_HARDNESS_MAX}
-                value={brushHardness}
-                tabIndex={brushActive ? 0 : -1}
-                aria-label={copy.tools.brushHardness}
-                onChange={(event) => setBrushHardness(clamp(Number(event.target.value), BRUSH_HARDNESS_MIN, BRUSH_HARDNESS_MAX))}
-              />
-              <span className="bsl-brush-val bsl-num">{`${brushHardness}%`}</span>
-            </label>
+            {tool !== "objectMask" && (
+              <label className="bsl-brush-slider">
+                <span className="bsl-label">{copy.tools.brushHardness}</span>
+                <input
+                  type="range"
+                  className="bsl-range"
+                  min={BRUSH_HARDNESS_MIN}
+                  max={BRUSH_HARDNESS_MAX}
+                  value={brushHardness}
+                  tabIndex={brushActive ? 0 : -1}
+                  aria-label={copy.tools.brushHardness}
+                  onChange={(event) => setBrushHardness(clamp(Number(event.target.value), BRUSH_HARDNESS_MIN, BRUSH_HARDNESS_MAX))}
+                />
+                <span className="bsl-brush-val bsl-num">{`${brushHardness}%`}</span>
+              </label>
+            )}
           </div>
         </div>
 
@@ -1474,19 +2073,51 @@ export default function LayerEditor(
               />
             </section>
           )}
+          {props.objectEdit && showObjectSection && (
+            <section data-section="object">
+              <ObjectStudioPanel
+                copy={copy}
+                locale={props.locale}
+                tab={objectTab}
+                onTab={setObjectTab}
+                tool={tool}
+                onTool={selectTool}
+                hasMask={hasObjectMask}
+                canMaskFromLayer={Boolean(selected && selected.kind === "image" && !selected.hidden)}
+                onMaskFromLayer={() => void maskFromSelectedLayer()}
+                onClearMask={clearObjectMask}
+                onUploadRefs={uploadRegionRefFiles}
+                resolveRef={(ref) => {
+                  const hit = resolveRef(ref);
+                  return hit ? pickToTray(hit) : null;
+                }}
+                pickableItems={quickTrayItems}
+                layerCount={doc.layers.length}
+                baseHidden={Boolean(doc.baseHidden)}
+                busyOp={activeObjectBusyOp}
+                errorNote={objectError}
+                onClearError={() => setObjectError(null)}
+                onNotice={say}
+                onRunDecompose={(n) => void runDecompose(n)}
+                onRunExtract={(objs) => void runExtract(objs)}
+                onRunRelight={(res) => void runRelight(res)}
+                onRunMaskedEdit={(input) => void runMaskedEdit(input)}
+              />
+            </section>
+          )}
           <section data-section="layers">
             <LayersPanel
               copy={copy}
               doc={doc}
               baseThumb={base.url}
               selectedId={selectedId}
-              runningCount={pendingRegionJobs.length}
+              runningCount={pendingRegionJobs.length + pendingObjectJobs.length}
               onSelect={setSelectedId}
               onPatch={(id, p) => patch(id, p)}
               onToggleBase={toggleBase}
             />
           </section>
-          {(!showRegionSection || selected !== null) && (
+          {((!showRegionSection && !showObjectSection) || selected !== null) && (
             <section data-section="props">
               <PropsPanel
                 copy={copy}
@@ -1518,10 +2149,27 @@ export default function LayerEditor(
               disabled={value === "props" && !selected}
               onClick={() => {
                 if (value === "region" && tool !== "marquee") selectTool("marquee");
+                if (value === "object") {
+                  setObjectOpen(true);
+                  setRegionBox(null);
+                  if (tool === "marquee") setToolState("move");
+                }
                 setSheet((s) => (s === value ? null : value));
               }}
             >
-              <LayerIcon name={value === "add" ? "plus" : value === "region" ? "marquee" : value === "layers" ? "layers" : "sliders"} />
+              <LayerIcon
+                name={
+                  value === "add"
+                    ? "plus"
+                    : value === "region"
+                      ? "marquee"
+                      : value === "object"
+                        ? "object"
+                        : value === "layers"
+                          ? "layers"
+                          : "sliders"
+                }
+              />
               <span>{copy.sheet[value]}</span>
             </button>
           ))}

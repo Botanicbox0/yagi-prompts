@@ -34,6 +34,8 @@ export interface LaneJob {
     resolution: string | null;
     /** Image / region edit on a model with qualities (GPT Image): `create_image`'s `quality`. */
     quality: string | null;
+    /** Transparent cutout setting (`auto` | `transparent` | `opaque`) on models that support it. */
+    background?: string | null;
     /**
      * GPT Image 2.6: `create_image`'s `reasoning_effort` (provider/complexity.ts), the same value the API lane
      * sends. Null for other models. A worker installed before 2026-11-19 ignores it (the provider default, high).
@@ -110,6 +112,7 @@ function laneJob(deps: Pick<StudioDeps, 'media' | 'env'>, job: JobRow, outputs: 
       aspect: request.regionCrop?.aspect ?? p.aspect ?? null,
       resolution: p.resolution === 'draft' ? '480p' : (p.resolution ?? null),
       quality: p.quality ?? null,
+      ...(p.background ? { background: p.background } : {}),
       reasoningEffort: reasoningEffortOf(job, request),
       seconds: p.seconds ?? null,
       audio: p.audio ?? null,

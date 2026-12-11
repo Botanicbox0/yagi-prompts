@@ -57,7 +57,7 @@ export function filterJobsForScope(
   open: OpenProject | null | undefined,
 ): StudioJobView[] {
   if (!open) return jobs as StudioJobView[];
-  return jobs.filter((job) => belongsToOpenProject(job.brandProjectId, open));
+  return jobs.filter((job) => job.purpose === "fill" || belongsToOpenProject(job.brandProjectId, open));
 }
 
 /**
@@ -71,7 +71,7 @@ export function applyScopedStudioAction(
 ): StudioStore {
   if (!open) return studioReducer(store, action);
   if (action.type === "jobAdded") {
-    return belongsToOpenProject(action.job.brandProjectId, open) ? studioReducer(store, action) : store;
+    return action.job.purpose === "fill" || belongsToOpenProject(action.job.brandProjectId, open) ? studioReducer(store, action) : store;
   }
   if (action.type === "polled") {
     const filtered = filterJobsForScope(action.poll.jobs, open);

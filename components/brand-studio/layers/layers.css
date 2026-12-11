@@ -51,7 +51,7 @@
 }
 .bsl-dialog .bsl-stage:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ys-accent-line); }
 .bsl-stage[data-tool="marquee"] { cursor: crosshair; }
-.bsl-stage[data-tool="eraser"], .bsl-stage[data-tool="restore"] { cursor: none; }
+.bsl-stage[data-tool="eraser"], .bsl-stage[data-tool="restore"], .bsl-stage[data-tool="objectMask"] { cursor: none; }
 .bsl-stage[data-panning] { cursor: grab; }
 .bsl-stage[data-dragging="pan"] { cursor: grabbing; }
 .bsl-world {
@@ -68,7 +68,8 @@
 .bsl-layer { position: absolute; transform-origin: 50% 50%; cursor: move; touch-action: none; }
 .bsl-stage[data-tool="marquee"] .bsl-layer,
 .bsl-stage[data-tool="eraser"] .bsl-layer,
-.bsl-stage[data-tool="restore"] .bsl-layer { cursor: inherit; }
+.bsl-stage[data-tool="restore"] .bsl-layer,
+.bsl-stage[data-tool="objectMask"] .bsl-layer { cursor: inherit; }
 .bsl-layer[data-locked] { cursor: default; }
 .bsl-layer > img, .bsl-layer > svg, .bsl-brush-canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 .bsl-brush-canvas { position: absolute; inset: 0; }
@@ -278,6 +279,7 @@
 }
 .bsl-tool-btn:hover { background: var(--ys-hover); color: var(--ys-ink); }
 .bsl-tool-btn[aria-pressed="true"] { background: var(--ys-active-bg); color: var(--ys-active-fg); box-shadow: none; }
+.bsl-island-sep { width: 1px; height: 22px; margin: 0 2px; background: var(--ys-hairline); flex: none; }
 .bsl-island-brush {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -293,6 +295,7 @@
     opacity 240ms var(--ys-ease, cubic-bezier(0.22, 1, 0.36, 1)),
     padding 340ms var(--ys-ease, cubic-bezier(0.22, 1, 0.36, 1));
 }
+.bsl-island-brush[data-single] { grid-template-columns: 1fr; }
 .bsl-island[data-expanded] .bsl-island-brush {
   max-height: 54px;
   opacity: 1;
@@ -379,6 +382,8 @@
 }
 .bsl-left { left: 12px; width: 272px; }
 .bsl-right { right: 12px; width: 316px; }
+.bsl-right section[data-section="object"]:not(:first-of-type),
+.bsl-right section[data-section="region"]:not(:first-of-type),
 .bsl-right section[data-section="layers"]:not(:first-of-type),
 .bsl-right section[data-section="props"] { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ys-hairline); }
 .bsl-panel-body { display: grid; gap: 10px; padding: 4px; }
@@ -896,7 +901,8 @@ select.bsl-input { padding-right: 6px; }
   .bsl-island { top: 62px; max-width: calc(100vw - 16px); }
   .bsl-tool-btn { padding: 0 9px; font-size: 12px; }
   .bsl-island-brush { grid-template-columns: 1fr; gap: 6px; }
-  .bsl-island[data-expanded] .bsl-island-brush { max-height: 86px; }
+  .bsl-island-brush[data-single] { grid-template-columns: 1fr; }
+.bsl-island[data-expanded] .bsl-island-brush { max-height: 86px; }
   .bsl-zoom, .bsl-reset span { display: none; }
   .bsl-reset { padding: 0 10px; }
   .bsl-top .bsl-btn[data-variant="solid"] { min-height: 38px; padding: 0 14px; }
@@ -914,14 +920,22 @@ select.bsl-input { padding-right: 6px; }
   }
   .bsl-root[data-sheet="add"] .bsl-left,
   .bsl-root[data-sheet="region"] .bsl-right,
+  .bsl-root[data-sheet="object"] .bsl-right,
   .bsl-root[data-sheet="layers"] .bsl-right,
   .bsl-root[data-sheet="props"] .bsl-right { transform: none; visibility: visible; transition: transform 420ms var(--ys-ease, cubic-bezier(0.22, 1, 0.36, 1)); }
+  .bsl-root[data-sheet="region"] .bsl-right section[data-section="object"],
   .bsl-root[data-sheet="region"] .bsl-right section[data-section="layers"],
   .bsl-root[data-sheet="region"] .bsl-right section[data-section="props"],
+  .bsl-root[data-sheet="object"] .bsl-right section[data-section="region"],
+  .bsl-root[data-sheet="object"] .bsl-right section[data-section="layers"],
+  .bsl-root[data-sheet="object"] .bsl-right section[data-section="props"],
   .bsl-root[data-sheet="layers"] .bsl-right section[data-section="region"],
+  .bsl-root[data-sheet="layers"] .bsl-right section[data-section="object"],
   .bsl-root[data-sheet="layers"] .bsl-right section[data-section="props"],
   .bsl-root[data-sheet="props"] .bsl-right section[data-section="region"],
+  .bsl-root[data-sheet="props"] .bsl-right section[data-section="object"],
   .bsl-root[data-sheet="props"] .bsl-right section[data-section="layers"] { display: none; }
+  .bsl-root[data-sheet="object"] .bsl-right section[data-section="object"],
   .bsl-root[data-sheet="layers"] .bsl-right section[data-section="layers"],
   .bsl-root[data-sheet="props"] .bsl-right section[data-section="props"] { margin: 0; padding: 0; border: 0; }
   .bsl-sheet-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: center; min-height: 30px; }
@@ -972,3 +986,45 @@ select.bsl-input { padding-right: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .bsl-dialog *, .bsl-dialog *::before, .bsl-dialog *::after { transition: none !important; animation: none !important; }
 }
+
+/* ----------------------------------------------------- nano banana 3 object studio */
+
+.bsl-object-mask {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.48;
+}
+.bsl-brush-cursor[data-mode="objectMask"] {
+  border-color: var(--ys-accent);
+  background: color-mix(in srgb, var(--ys-accent) 16%, transparent);
+}
+.bsl-object-panel[data-drop-active] {
+  outline: 1.5px dashed var(--ys-accent);
+  outline-offset: -4px;
+  border-radius: 14px;
+}
+.bsl-object-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bsl-object-stack { display: grid; gap: 12px; }
+.bsl-object-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--ys-raised);
+}
+.bsl-object-cta { width: 100%; }
+.bsl-object-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.bsl-object-mask-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bsl-object-ref-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bsl-object-quick-refs { display: flex; flex-wrap: wrap; gap: 6px; }
+.bsl-object-quick-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ys-surface);
+  cursor: pointer;
+}
+.bsl-object-quick-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }

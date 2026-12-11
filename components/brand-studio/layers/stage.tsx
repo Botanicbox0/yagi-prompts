@@ -67,6 +67,7 @@ export type DragMode =
   | "marqueeMove"
   | "marqueeResize"
   | "brush"
+  | "objectMask"
   | "canvas";
 
 interface BrushSession {
@@ -91,6 +92,7 @@ interface Drag {
   targets: SnapTargets | null;
   startClient: Point;
   startWorld: Point;
+  lastWorld?: Point;
   startView: View;
   startRegionBox: RegionBox | null;
   moved: boolean;
@@ -114,6 +116,11 @@ export interface StageProps {
   brushHardness?: number;
   regionBox?: RegionBox | null;
   onRegionBox?(box: RegionBox | null): void;
+  objectMaskCanvas?: HTMLCanvasElement | null;
+  objectMaskRevision?: number;
+  objectMaskHasContent?: boolean;
+  onObjectMaskStroke?(from: Point, to: Point, first: boolean): void;
+  onObjectMaskEnd?(): void;
   baseImgRef?: RefObject<HTMLImageElement | null>;
   selectedId: string | null;
   editingId: string | null;
@@ -180,6 +187,7 @@ export function Stage(props: StageProps) {
   const dragRef = useRef<Drag | null>(null);
   const brushSessionRef = useRef<BrushSession | null>(null);
   const liveBrushCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const objectMaskDisplayRef = useRef<HTMLCanvasElement | null>(null);
   const maskCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const [dragging, setDragging] = useState<DragMode | null>(null);
   const [brushingLayerId, setBrushingLayerId] = useState<string | null>(null);
@@ -200,6 +208,19 @@ export function Stage(props: StageProps) {
       cache.set(layer.maskDataUrl, im);
     }
   }, [doc.layers]);
+
+  const maskPicture = baseRect(doc);
+  useEffect(() => {
+    const src = props.objectMaskCanvas;
+    const display = objectMaskDisplayRef.current;
+    if (!src || !display) return;
+    if (display.width !== src.width) display.width = src.width;
+    if (display.height !== src.height) display.height = src.height;
+    const ctx = display.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, display.width, display.height);
+    ctx.drawImage(src, 0, 0);
+  }, [props.objectMaskCanvas, props.objectMaskRevision, props.objectMaskHasContent, tool, maskPicture.w, maskPicture.h, props.inputLocked]);
 
   // Wheel: Ctrl/⌘ (and trackpad pinch) zooms around the pointer, plain wheel pans. Needs a non-passive listener.
   useEffect(() => {
@@ -390,6 +411,12 @@ export function Stage(props: StageProps) {
       const mode: MaskBrushMode = tool === "eraser" ? "erase" : "restore";
       if (!startBrushSession(candidate, frame, world, mode)) return;
       drag = { ...base, mode: "brush", layer: candidate, frame, moved: true };
+    } else if (tool === "objectMask" && props.onObjectMaskStroke) {
+      if (editingId) props.onEditText(null);
+      const pic = baseRect(doc);
+      const pt = { x: world.x - pic.x, y: world.y - pic.y };
+      props.onObjectMaskStroke(pt, pt, true);
+      drag = { ...base, mode: "objectMask", lastWorld: world, moved: true };
     } else {
       const handleEl = target.closest<HTMLElement>("[data-handle]");
       const layerEl = target.closest<HTMLElement>("[data-layer-id]");
@@ -436,9 +463,22 @@ export function Stage(props: StageProps) {
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const loc = local(event.clientX, event.clientY);
-    if (tool === "eraser" || tool === "restore") setCursor(loc);
+    if (tool === "eraser" || tool === "restore" || tool === "objectMask") setCursor(loc);
     const drag = dragRef.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
+
+    if (drag.mode === "objectMask" && props.onObjectMaskStroke) {
+      const world = toWorld(view, loc);
+      const pic = baseRect(doc);
+      const prev = drag.lastWorld ?? drag.startWorld;
+      props.onObjectMaskStroke(
+        { x: prev.x - pic.x, y: prev.y - pic.y },
+        { x: world.x - pic.x, y: world.y - pic.y },
+        false,
+      );
+      drag.lastWorld = world;
+      return;
+    }
 
     if (drag.mode === "brush") {
       const session = brushSessionRef.current;
@@ -534,6 +574,10 @@ export function Stage(props: StageProps) {
     } catch {
       /* already released */
     }
+    if (drag.mode === "objectMask") {
+      props.onObjectMaskEnd?.();
+      return;
+    }
     if (drag.mode === "brush") {
       const session = brushSessionRef.current;
       brushSessionRef.current = null;
@@ -616,7 +660,7 @@ export function Stage(props: StageProps) {
   const editing = Boolean(editingId && editingId === selectedId);
   const canvasMode = Boolean(props.canvasMode);
   const picture = baseRect(doc);
-  const showBrushCursor = !canvasMode && (tool === "eraser" || tool === "restore") && !props.spaceDown && dragging !== "pan" && cursor !== null;
+  const showBrushCursor = !canvasMode && (tool === "eraser" || tool === "restore" || tool === "objectMask") && !props.spaceDown && dragging !== "pan" && cursor !== null;
 
   return (
     <div
@@ -710,6 +754,14 @@ export function Stage(props: StageProps) {
             </div>
           );
         })}
+        {!props.inputLocked && (tool === "objectMask" || props.objectMaskHasContent) && props.objectMaskCanvas && (
+          <canvas
+            ref={objectMaskDisplayRef}
+            className="bsl-object-mask"
+            aria-hidden="true"
+            style={{ left: picture.x, top: picture.y, width: picture.w, height: picture.h }}
+          />
+        )}
       </div>
 
       {guides && (

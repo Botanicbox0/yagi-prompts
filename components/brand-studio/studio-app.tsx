@@ -31,7 +31,7 @@ import { HandoffDialog, handoffInput } from "./handoff-dialog";
 import { naturalSize } from "./layers/browser";
 import { LibraryRail } from "./rail";
 import { useStudioLibrary } from "./rail/use-library";
-import { trayItemFromAsset, trayItemFromOutput, trayLabels, withRecognisedRoles, withStartFrame, type RefSource, type TrayItem } from "./refs";
+import { toReferences, trayItemFromAsset, trayItemFromOutput, trayLabels, withRecognisedRoles, withStartFrame, type RefSource, type TrayItem } from "./refs";
 import { ShareReviewDialog, useShareReviewEvent, type ShareReviewTarget } from "./share-review-dialog";
 import { libraryKey, type LayerEditorProps, type LayerEditorRegionPreset } from "./seams";
 import { fillSourcesToDelete, findOutput, listedJobs } from "./store";
@@ -76,6 +76,8 @@ export interface StudioAppProps {
   spine?: StudioSpineProps | null;
   /** Server-gated 보내기 prop (`BRAND_SEND` open for an active member; null/omitted otherwise). */
   send?: ViewerSendProp | null;
+  /** Passed by Server Component (`studioEnv().apiConfigured`): enables Object Studio in LayerEditor. */
+  canObjectEdit?: boolean;
   /** Tests inject a client; the screen otherwise talks to `/api/brand-studio`. */
   api?: StudioApi;
 }
@@ -215,7 +217,7 @@ export function recentPictures(jobs: readonly StudioJobView[], assets: readonly 
   return out;
 }
 
-export function StudioApp({ organizationId, organizationName, locale, copy, billingCopy, planCatalogue, mode, libraryCopy, layersCopy, videoCopy, projectsCopy, initialState = null, spine = null, send = null, api }: StudioAppProps) {
+export function StudioApp({ organizationId, organizationName, locale, copy, billingCopy, planCatalogue, mode, libraryCopy, layersCopy, videoCopy, projectsCopy, initialState = null, spine = null, send = null, canObjectEdit = false, api }: StudioAppProps) {
   const spineCtx = useProjectSpine();
   const spineOpen = spineCtx?.open ?? spine?.open ?? undefined;
   const spineActive = Boolean(spineOpen);
@@ -1202,6 +1204,69 @@ export function StudioApp({ organizationId, organizationName, locale, copy, bill
                       return { ok: false, message: copy.dock.enhanceFailed };
                     }
                     return { ok: true, finalPrompt: result.prompt.trim() };
+                  },
+                }
+              : null
+          }
+          objectEdit={
+            dockOpen && mode === "image" && canObjectEdit && state?.canCreate
+              ? {
+                  sourceRef: editorState.base.ref,
+                  previewUrl: editorState.base.url,
+                  baseWidth: editorState.base.width,
+                  baseHeight: editorState.base.height,
+                  jobs: rawJobs,
+                  errorText: (code) => errorLine(copy, code ?? "failed", state?.allowance.window, state?.allowance.refill),
+                  submitObjectOp: async (req) => {
+                    let effectiveSource = req.source;
+                    if (
+                      editorState.isBlankCanvas &&
+                      "assetId" in effectiveSource &&
+                      "assetId" in editorState.base.ref &&
+                      effectiveSource.assetId === editorState.base.ref.assetId
+                    ) {
+                      const cachedId = blankUploadedAssetRef.current[effectiveSource.assetId];
+                      if (cachedId) {
+                        effectiveSource = { assetId: cachedId };
+                      } else {
+                        const file = await dataUrlToPngFile(editorState.base.url, "blank-canvas.png");
+                        const uploaded = await studio.upload(file);
+                        if (isFailure(uploaded)) {
+                          if ((uploaded as { projectGone?: boolean }).projectGone) {
+                            return { ok: false, message: "" };
+                          }
+                          return { ok: false, message: studioUploadErrorLine(copy, uploaded.code, uploaded.reason) };
+                        }
+                        blankUploadedAssetRef.current[effectiveSource.assetId] = uploaded.asset.id;
+                        effectiveSource = { assetId: uploaded.asset.id };
+                      }
+                    }
+                    const result = await studio.createJob({
+                      kind: "object_edit",
+                      op: req.op,
+                      organizationId,
+                      requestId: newRequestId(),
+                      source: effectiveSource,
+                      prompt: req.prompt ?? "",
+                      resolution: req.resolution,
+                      references: req.references?.length ? toReferences(req.references, "image") : [],
+                      ...(req.numLayers ? { numLayers: req.numLayers } : {}),
+                      ...(req.layers?.length ? { layers: req.layers } : {}),
+                      ...(req.objects?.length ? { objects: req.objects } : {}),
+                      ...(req.placement ? { placement: req.placement } : {}),
+                      ...(req.maskAssetId ? { maskAssetId: req.maskAssetId } : {}),
+                      ...(req.aspect ? { aspect: req.aspect } : {}),
+                    });
+                    if (isFailure(result)) {
+                      const projectGone = Boolean((result as { projectGone?: boolean }).projectGone);
+                      return {
+                        ok: false,
+                        message: projectGone
+                          ? ""
+                          : errorLine(copy, result.code, state?.allowance.window, state?.allowance.refill),
+                      };
+                    }
+                    return { ok: true, job: result.job };
                   },
                 }
               : null

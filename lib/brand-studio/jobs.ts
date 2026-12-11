@@ -26,7 +26,7 @@ import { imageInfo } from './files';
 import { dropWorkingFiles, LEASE_SECONDS } from './job-store';
 import { routeJob } from './lanes';
 import type { StudioImageModel } from './models';
-import { planFinal, planJob, type JobPlan } from './plan';
+import { planFinal, planJob, planObjectEdit, type JobPlan } from './plan';
 import { planRevision } from './revision/plan';
 import { ReviseDialogueRecordSchema } from './revision/sheet';
 import { brandSummary, enhanceInputOf, enhanceReferences, keepSheet, readSheet, regionEditPlan, remixContext, runEnhancer } from './prepare';
@@ -111,7 +111,7 @@ export async function insertJob(
     caps: deps.env.caps,
     apiUp: deps.env.apiConfigured && deps.provider !== null,
     now,
-    stick: plan.kind === 'video_final' ? (plan.stickLane ?? 'sunra_api') : null,
+    stick: plan.stickLane ?? (plan.kind === 'video_final' ? 'sunra_api' : null),
     place: null,
   });
   const job = (
@@ -181,6 +181,8 @@ export async function createStudioJob(deps: StudioDeps, viewer: Viewer, raw: unk
   const locale = localeOf(viewer);
   // "빈 곳 채우기" runs exist only while its flag is on.
   if (v.kind === 'region_edit' && v.purpose && !deps.env.outpaint) return failure('feature_unavailable');
+  // Nano Banana 3 Object Studio requires the live API lane (`sunra_api`).
+  if (v.kind === 'object_edit' && (!deps.env.apiConfigured || deps.provider === null)) return failure('provider_unavailable');
   // The brand project spine: closed for the organization, `brandProjectId` is not even read; open, its value is
   // judged only after the seat, inside the transaction (`brandProjectForNew`).
   const filing = await brandProjectFiling(deps.sql, v.organizationId, raw);
@@ -195,9 +197,12 @@ export async function createStudioJob(deps: StudioDeps, viewer: Viewer, raw: unk
       ).rows[0];
       if (prior) {
         // A new version is stored as the kind it runs as (`video_revise` is a request shape only).
+        // Likewise `object_edit` is stored as `kind: 'image'` with `params.purpose = 'fill'` + `params.objectOp`.
         const same = v.kind === 'video_revise'
           ? Boolean(prior.params?.revision) && (prior.kind === 'video' || prior.kind === 'video_remix')
-          : prior.kind === v.kind;
+          : v.kind === 'object_edit'
+            ? Boolean(prior.params?.objectOp) && prior.kind === 'image'
+            : prior.kind === v.kind;
         if (!same) throw new StudioDenied('conflict');
         const outputs = (await sql.query<OutputRow>('select * from brand_studio_outputs where job_id = $1', [prior.id])).rows;
         return { ok: true as const, job: jobView(prior, outputs, deps.media) };
@@ -212,7 +217,9 @@ export async function createStudioJob(deps: StudioDeps, viewer: Viewer, raw: unk
         ? await planFinal(sql, input.organizationId, input.draftOutputId, locale)
         : input.kind === 'video_revise'
           ? await planRevision(sql, input.organizationId, reviseInput(input, deps.env.reviseV2 === true), deps.media, locale)
-          : await planJob(sql, input.organizationId, input, deps.media, locale, { regionV2: deps.env.regionV2 });
+          : input.kind === 'object_edit'
+            ? await planObjectEdit(sql, input.organizationId, input, deps.media, locale)
+            : await planJob(sql, input.organizationId, input, deps.media, locale, { regionV2: deps.env.regionV2 });
       // A preset run: its text is assembled at prepare time from the server-only original, never by the enhancer.
       if (preset) Object.assign(plan, { enhance: false, params: { ...plan.params, preset: { id: preset.id, vars: { ...preset.vars } } } });
       if ((await openJobCount(sql, v.organizationId)) >= STUDIO_LIMITS.openJobsPerOrganization) throw new StudioDenied('too_many_running');

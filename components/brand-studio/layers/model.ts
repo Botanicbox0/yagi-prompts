@@ -18,7 +18,7 @@ export const NAME_MAX = 60;
 export const MIN_SIDE = 4;
 
 export type LayerKind = "image" | "text" | "shape";
-export type LayerTool = "move" | "marquee" | "eraser" | "restore";
+export type LayerTool = "move" | "marquee" | "objectMask" | "eraser" | "restore";
 export type TextAlign = "left" | "center" | "right";
 export type ShapeKind = "rect" | "ellipse";
 
