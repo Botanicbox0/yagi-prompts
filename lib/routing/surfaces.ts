@@ -242,6 +242,25 @@ const STUDIO_DEMO_FILES = new Set([
     'v7/rx-runway-outfit.jpg',
     'v7/rx-runway-set.jpg',
   ].map((f) => `/reel/landing/${f}`),
+  ...[
+    'interview-90s-01.jpg',
+    'interview-90s-01.mp4',
+    'interview-90s-01-ref.jpg',
+    'interview-90s-02.jpg',
+    'interview-90s-02.mp4',
+    'interview-90s-02-ref.jpg',
+    'sakuranbo-clean-01.jpg',
+    'sakuranbo-clean-01.mp4',
+    'someones-x-01.jpg',
+    'someones-x-01.mp4',
+    'someones-x-01-ref.jpg',
+    'someones-x-02.jpg',
+    'someones-x-02.mp4',
+    'someones-x-02-ref.jpg',
+    'someones-x-03.jpg',
+    'someones-x-03.mp4',
+    'someones-x-03-ref.jpg',
+  ].map((f) => `/reel/viral/${f}`),
 ]);
 
 export function brandRouteAllowed(pathname: string, method: string): boolean {
@@ -262,6 +281,8 @@ export function brandRouteAllowed(pathname: string, method: string): boolean {
   if (/^\/api\/campaign-collaboration\/files\/[a-f0-9-]+$/.test(pathname)) return read;
   if (/^\/api\/brand-production\/[a-f0-9-]+(?:\/media)?$/.test(pathname)) return read;
   if (pathname === '/api/brand-workspace') return read || method === 'POST';
+  // Campaign Ops A2UI v0.9 brief director (POST only; same-origin + org auth checked in handler).
+  if (pathname === '/api/brand-workspace/campaign-director') return method === 'POST';
   // The studio's campaign preparation (docs/BRAND-STAFF-ACCESS.md): the handler is admin-only and allowlisted.
   if (pathname === '/api/brand-workspace/studio') return method === 'POST';
   // Secondary-usage payment (docs/SECONDARY-USAGE.md): create/confirm by POST, status by GET.
