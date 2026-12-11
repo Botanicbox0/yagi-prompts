@@ -16,6 +16,49 @@ function ratioLabel(copy: IntakeBriefCopy, ratio: IntakeBrief['deliverables']['a
   }
 }
 
+function campaignModeLabel(
+  mode: NonNullable<IntakeBrief['campaign']>['campaignMode'],
+  locale: string,
+): string {
+  const isEn = locale === 'en';
+  switch (mode) {
+    case 'locked_format':
+      return isEn ? 'Locked format' : '고정 포맷 확산';
+    case 'freestyle':
+      return isEn ? 'Freestyle' : '자유 구성';
+    case 'contest':
+      return isEn ? 'Contest' : '콘테스트';
+  }
+}
+
+function payoutModelLabel(
+  model: NonNullable<NonNullable<IntakeBrief['campaign']>['payoutModel']>,
+  locale: string,
+): string {
+  const isEn = locale === 'en';
+  switch (model) {
+    case 'flat':
+      return isEn ? 'Flat fee' : '고정 단가';
+    case 'hybrid':
+      return isEn ? 'Hybrid' : '기본 + 성과';
+    case 'per_view':
+      return isEn ? 'Per view' : '조회수 비례';
+  }
+}
+
+function reviewTimingLabel(
+  timing: NonNullable<NonNullable<IntakeBrief['campaign']>['reviewTiming']>,
+  locale: string,
+): string {
+  const isEn = locale === 'en';
+  switch (timing) {
+    case 'pre_publish':
+      return isEn ? 'Pre-publish review' : '게시 전 검수';
+    case 'post_publish':
+      return isEn ? 'Post-publish check' : '게시 후 확인';
+  }
+}
+
 export function IntakeBriefSummary({
   brief,
   locale = 'ko',
@@ -54,7 +97,7 @@ export function IntakeBriefSummary({
           {brief.campaign.campaignMode ? (
             <div>
               <dt>{locale === 'en' ? 'Campaign mode' : '캠페인 운영 방식'}</dt>
-              <dd>{brief.campaign.campaignMode}</dd>
+              <dd>{campaignModeLabel(brief.campaign.campaignMode, locale)}</dd>
             </div>
           ) : null}
           <div>
@@ -78,12 +121,17 @@ export function IntakeBriefSummary({
             <dt>{s.participantScale}</dt>
             <dd>{copy.campaignOptions.participantScale[brief.campaign.participantScale]}</dd>
           </div>
-          {brief.campaign.settlementWindowDays ? (
+          {brief.campaign.settlementWindowDays || brief.campaign.payoutModel || brief.campaign.reviewTiming ? (
             <div>
               <dt>{locale === 'en' ? 'Measurement & review' : '정산 · 검수 방식'}</dt>
               <dd>
-                D+{brief.campaign.settlementWindowDays} · {brief.campaign.payoutModel ?? 'flat'} ·{' '}
-                {brief.campaign.reviewTiming ?? 'post_publish'}
+                {[
+                  brief.campaign.settlementWindowDays ? `D+${brief.campaign.settlementWindowDays}` : null,
+                  brief.campaign.payoutModel ? payoutModelLabel(brief.campaign.payoutModel, locale) : null,
+                  brief.campaign.reviewTiming ? reviewTimingLabel(brief.campaign.reviewTiming, locale) : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </dd>
             </div>
           ) : null}

@@ -164,11 +164,11 @@ export const IntakeBriefSchema = z
         participantCap: z.number().int().min(1).max(5000).nullable().optional(),
         formatStyle: z.enum(INTAKE_FORMAT_STYLES).default('wearable_look'),
         participantScale: z.enum(INTAKE_PARTICIPANT_SCALES).default('undecided'),
-        payoutModel: z.enum(INTAKE_PAYOUT_MODELS).default('flat'),
+        payoutModel: z.enum(INTAKE_PAYOUT_MODELS).optional(),
         baseFeeHintKrw: z.number().int().min(0).max(100_000_000).nullable().optional(),
         viewBonusCapKrw: z.number().int().min(0).max(100_000_000).nullable().optional(),
-        settlementWindowDays: z.number().int().min(7).max(14).default(7),
-        reviewTiming: z.enum(INTAKE_REVIEW_TIMINGS).default('post_publish'),
+        settlementWindowDays: z.number().int().min(7).max(14).optional(),
+        reviewTiming: z.enum(INTAKE_REVIEW_TIMINGS).optional(),
         freestyleGuidelines: z.array(cleanText(1, 160)).max(12).optional(),
       })
       .optional(),
@@ -247,7 +247,7 @@ function normalizeCalendarDay(yearRaw: string, monthRaw: string, dayRaw: string)
  * Only populates fields explicitly found in `raw`; unknown fields remain `undefined` so the
  * customer sees honest blanks rather than guessed dates or budgets.
  */
-export function extractIntakeSuggestions(raw: string): IntakeSuggestions {
+export function extractIntakeSuggestions(raw: string, now: Date = new Date()): IntakeSuggestions {
   const text = raw.replace(/\r\n?/g, '\n').trim();
   if (!text) return { matchedFields: [] };
 
@@ -299,10 +299,16 @@ export function extractIntakeSuggestions(raw: string): IntakeSuggestions {
     }
   }
 
-  // Deliverable quantity (e.g. 총 3편, 영상 5본, 4종).
+  // Deliverable quantity (e.g. 총 3편, 영상 5본, 100편, 수량을 50편으로).
+  const qtyTail =
+    '(?=$|[\\s,.;:!?~)·]|으로|로|을|를|이|가|은|는|도|만|씩|까지|부터|정도|가량|이상|이하|미만|초과|남짓|여|쯤)';
   const qtyMatch =
-    text.match(/(?:수량|편수|총|영상)\s*[:：]?\s*(\d{1,3})\s*(?:편|본|개|건|종)/) ??
-    text.match(/(?:^|[^\d])(\d{1,2})\s*(?:편|본)(?![가-힣A-Za-z0-9])/);
+    text.match(
+      new RegExp(
+        `(?:수량|편수|총|영상)(?:은|는|이|가|을|를)?\\s*[:：]?\\s*(\\d{1,3})\\s*(?:편|본|개|건|종)${qtyTail}`,
+      ),
+    ) ??
+    text.match(new RegExp(`(?:^|[^\\d])(\\d{1,3})\\s*(?:편|본)${qtyTail}`));
   if (qtyMatch?.[1]) {
     const qty = Number(qtyMatch[1]);
     if (qty >= 1 && qty <= 500) {
@@ -324,7 +330,7 @@ export function extractIntakeSuggestions(raw: string): IntakeSuggestions {
     out.matchedFields.push('channels');
   }
 
-  // Dates (YYYY-MM-DD, YYYY.MM.DD, YYYY/MM/DD, YYYY년 M월 D일).
+  // Dates (YYYY-MM-DD, YYYY.MM.DD, YYYY/MM/DD, YYYY년 M월 D일, plus single deadline M월 D일까지).
   const dateRegex = /(20\d{2})\s*(?:[-./]|년\s*)\s*(\d{1,2})\s*(?:[-./]|월\s*)\s*(\d{1,2})\s*일?/g;
   const foundDates: string[] = [];
   let dm: RegExpExecArray | null;
@@ -332,34 +338,71 @@ export function extractIntakeSuggestions(raw: string): IntakeSuggestions {
     const iso = normalizeCalendarDay(dm[1]!, dm[2]!, dm[3]!);
     if (iso && !foundDates.includes(iso)) foundDates.push(iso);
   }
-  foundDates.sort();
-  if (foundDates[0]) {
-    out.startsOn = foundDates[0];
-    out.matchedFields.push('startsOn');
+  const deadlineCueRegex = /까지|마감|종료|완료|배포|전까지|\b(?:by|before|due|deadline)\b/i;
+  if (foundDates.length === 0) {
+    const kstNow = new Date(now.getTime() + 9 * 3_600_000);
+    const todayYear = Number(kstNow.toISOString().slice(0, 4));
+    const todayIso = kstNow.toISOString().slice(0, 10);
+    // Numeric M/D, M.D, M-D without `월` must bind directly to a deadline suffix so ranges/ratios like `2-3주` or `1.5배속` never match.
+    const shortPatterns: RegExp[] = [
+      ...(deadlineCueRegex.test(text)
+        ? [/(?:^|[^\d])(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*(?:까지|마감|종료|전까지|내외))?/g]
+        : []),
+      /(?:^|[^\d])(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*일?\s*(?:까지|마감|종료|전까지)/g,
+    ];
+    for (const pattern of shortPatterns) {
+      let sm: RegExpExecArray | null;
+      while ((sm = pattern.exec(text)) !== null) {
+        const m = Number(sm[1]);
+        const d = Number(sm[2]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          let candidate = normalizeCalendarDay(String(todayYear), String(m), String(d));
+          if (candidate && candidate < todayIso) {
+            candidate = normalizeCalendarDay(String(todayYear + 1), String(m), String(d));
+          }
+          if (candidate && !foundDates.includes(candidate)) foundDates.push(candidate);
+        }
+      }
+    }
   }
-  if (foundDates[1] && foundDates[1] >= foundDates[0]!) {
-    out.dueOn = foundDates[1];
+  foundDates.sort();
+  if (foundDates.length === 1 && deadlineCueRegex.test(text)) {
+    out.dueOn = foundDates[0]!;
     out.matchedFields.push('dueOn');
+  } else {
+    if (foundDates[0]) {
+      out.startsOn = foundDates[0];
+      out.matchedFields.push('startsOn');
+    }
+    if (foundDates[1] && foundDates[1] >= foundDates[0]!) {
+      out.dueOn = foundDates[1];
+      out.matchedFields.push('dueOn');
+    }
   }
 
-  // Budget band (만 원 / 천만 원 / KRW).
-  const manMatch = text.match(/(\d[\d,]*)\s*만\s*원/);
-  const cheonManMatch = text.match(/(\d+(?:\.\d+)?)\s*천만\s*원/);
+  // Budget band (만 원 / 천만 원 / KRW, honoring 이상/초과/미만 qualifiers).
+  const manMatch = text.match(/(\d[\d,]*)\s*만\s*원(?:\s*(이상|초과|미만|이하|\+))?/);
+  const cheonManMatch = text.match(/(\d+(?:\.\d+)?)\s*천만\s*원(?:\s*(이상|초과|미만|이하|\+))?/);
   let manWon: number | null = null;
+  let qualifier = '';
   if (cheonManMatch?.[1]) {
     manWon = Math.round(Number(cheonManMatch[1]) * 1000);
+    qualifier = cheonManMatch[2] ?? '';
   } else if (manMatch?.[1]) {
     manWon = Number(manMatch[1].replace(/,/g, ''));
+    qualifier = manMatch[2] ?? '';
   }
   if (manWon !== null && Number.isFinite(manWon) && manWon > 0) {
+    const hasUpperQual = /^(?:이상|초과|\+)$/.test(qualifier);
+    const hasLowerQual = /^(?:미만|이하)$/.test(qualifier);
     out.budgetBand =
-      manWon < 300
+      manWon < 300 || (manWon === 300 && qualifier === '미만')
         ? 'under_300'
-        : manWon < 500
+        : manWon < 500 || (manWon === 500 && hasLowerQual)
           ? '300_500'
-          : manWon <= 1000
+          : manWon < 1000 || (manWon === 1000 && !hasUpperQual)
             ? '500_1000'
-            : manWon <= 3000
+            : manWon < 3000 || (manWon === 3000 && !hasUpperQual)
               ? '1000_3000'
               : 'over_3000';
     out.matchedFields.push('budgetBand');
@@ -465,7 +508,16 @@ function extractPdfLiteralText(bytes: Uint8Array): string {
 export async function extractTextFromBriefFile(name: string, mime: string, bytes: Uint8Array): Promise<string> {
   const lower = name.toLowerCase();
   if (mime.startsWith('text/') || /\.(?:txt|md|csv)$/i.test(lower)) {
-    return new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 64_000)).trim().slice(0, 16_000);
+    const slice = bytes.subarray(0, 64_000);
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(slice).trim().slice(0, 16_000);
+    } catch {
+      try {
+        return new TextDecoder('euc-kr', { fatal: false }).decode(slice).trim().slice(0, 16_000);
+      } catch {
+        return new TextDecoder('utf-8', { fatal: false }).decode(slice).trim().slice(0, 16_000);
+      }
+    }
   }
   if (
     /\.(?:docx|pptx|hwpx)$/i.test(lower) ||

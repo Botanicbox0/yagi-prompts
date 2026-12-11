@@ -1,7 +1,24 @@
 import { TWINGS_CAMPAIGN_CATALOG_ID, getByPointer, setByPointer, type A2uiMessage } from './protocol';
 import { TwingsA2uiComponentSchema, type TwingsA2uiComponent } from './catalog';
 
-export type A2uiUpdateSource = 'server' | 'user' | 'director';
+export type A2uiUpdateSource = 'server' | 'user' | 'director' | 'chat_director';
+
+/**
+ * Campaign term pointers that an explicit chat-turn reply may adjust even after
+ * the customer previously tapped an option in Steps 1–3. Personal contact fields
+ * and manually typed titles/notes stay locked once touched.
+ */
+const CHAT_OVERRIDABLE_PATHS = new Set<string>([
+  '/brief/intent',
+  '/brief/templateRoute',
+  '/brief/formatId',
+  '/brief/channels',
+  '/brief/quantity',
+  '/brief/budgetBand',
+  '/brief/dueOn',
+  '/brief/selectionMode',
+  '/brief/assistantNote',
+]);
 
 export interface A2uiSurfaceState {
   surfaceId: string;
@@ -107,19 +124,18 @@ export function applyA2uiMessages(
     if (msg.type === 'updateDataModel') {
       const normPath = normalizePointerPath(msg.path);
 
-      if (source === 'director') {
+      if (source === 'director' || source === 'chat_director') {
+        const canOverwrite = (p: string) =>
+          !current.touchedPaths.has(p) || (source === 'chat_director' && CHAT_OVERRIDABLE_PATHS.has(p));
+
         if (normPath === '/' && msg.value && typeof msg.value === 'object' && !Array.isArray(msg.value)) {
           let nextModel = { ...current.dataModel };
           for (const [k, v] of Object.entries(msg.value as Record<string, unknown>)) {
             const p = `/${k}`;
-            if (current.touchedPaths.has(p)) continue;
+            if (!canOverwrite(p)) continue;
             nextModel = setByPointer(nextModel, p, v);
           }
           nextSurfaces[msg.surfaceId] = { ...current, dataModel: nextModel };
-          continue;
-        }
-
-        if (current.touchedPaths.has(normPath)) {
           continue;
         }
 
@@ -127,10 +143,14 @@ export function applyA2uiMessages(
           let nextModel = { ...current.dataModel };
           for (const [k, v] of Object.entries(msg.value as Record<string, unknown>)) {
             const leafPath = `/brief/${k}`;
-            if (current.touchedPaths.has(leafPath)) continue;
+            if (!canOverwrite(leafPath)) continue;
             nextModel = setByPointer(nextModel, leafPath, v);
           }
           nextSurfaces[msg.surfaceId] = { ...current, dataModel: nextModel };
+          continue;
+        }
+
+        if (!canOverwrite(normPath)) {
           continue;
         }
       }

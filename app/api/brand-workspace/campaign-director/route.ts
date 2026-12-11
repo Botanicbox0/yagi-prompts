@@ -8,10 +8,12 @@ import { campaignOpsOpenForViewer } from '@/lib/brands/workspace/campaign-ops';
 import { getSqlRunner } from '@/lib/db/connect';
 import { resolveRequestUrl, sameOriginMutation } from '@/lib/routing/surfaces';
 import { enrichCampaignWithDirector } from '@/lib/a2ui/director/provider';
+import { allowDirectorRequest } from '@/lib/a2ui/director/rate-limit';
 import { CampaignBriefDataSchema } from '@/lib/a2ui/catalog';
 import { CAMPAIGN_DIRECTOR_SURFACE_ID } from '@/lib/a2ui/surfaces/campaign-intake';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 const MAX_DIRECTOR_BODY_BYTES = 2_600_000;
 
@@ -97,6 +99,17 @@ export async function POST(request: NextRequest) {
       return json({ ok: false, code: 'not_found' }, 404);
     }
 
+    if (choice.role !== 'owner' && choice.role !== 'editor') {
+      return json({ ok: false, code: 'forbidden' }, 403);
+    }
+
+    if (!allowDirectorRequest(viewer.userId)) {
+      return NextResponse.json(
+        { ok: false, code: 'rate_limited' },
+        { status: 429, headers: { ...HEADERS, 'Retry-After': '60' } },
+      );
+    }
+
     const result = await enrichCampaignWithDirector({
       promptText: parsed.data.promptText,
       locale: parsed.data.locale,
@@ -104,6 +117,7 @@ export async function POST(request: NextRequest) {
       history: parsed.data.history,
       currentBrief: parsed.data.currentBrief,
       attachments: parsed.data.attachments,
+      allowBrandOwned: !featureDenied(choice.denied, 'self_studio'),
     });
 
     return json({

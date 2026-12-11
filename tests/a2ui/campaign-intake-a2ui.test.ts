@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { A2UI_PROTOCOL_VERSION, A2uiMessageSchema, getByPointer } from '@/lib/a2ui/protocol';
 import { applyA2uiMessages, createInitialA2uiState } from '@/lib/a2ui/reducer';
@@ -7,12 +9,28 @@ import {
   CAMPAIGN_CURATED_FORMATS,
   CAMPAIGN_DIRECTOR_SURFACE_ID,
   buildCampaignIntakeSurface,
+  buildNextQuickReplies,
   compileProjectCreatePayloadFromA2ui,
   extractCampaignPatchFromText,
 } from '@/lib/a2ui/surfaces/campaign-intake';
-import { buildDirectorTurnPayload, formatFileExtBadge } from '@/components/a2ui/campaign-intake-flow';
+import {
+  clearIntakeDraft,
+  readIntakeDraft,
+  writeIntakeDraft,
+} from '@/lib/a2ui/intake-draft';
+import { allowDirectorRequest, resetDirectorRateLimitForTest } from '@/lib/a2ui/director/rate-limit';
+import {
+  buildDirectorTurnPayload,
+  formatFileExtBadge,
+  sanitizePolicyMessages,
+} from '@/components/a2ui/campaign-intake-flow';
+import { IntakeBriefSummary } from '@/components/brand-workspace/intake-brief-summary';
 import { enrichCampaignWithDirector } from '@/lib/a2ui/director/provider';
-import { extractTextFromBriefFile } from '@/lib/brands/workspace/intake-brief';
+import {
+  IntakeBriefSchema,
+  extractIntakeSuggestions,
+  extractTextFromBriefFile,
+} from '@/lib/brands/workspace/intake-brief';
 import { APPROVED_VIRAL_RESET_MEDIA_FILES } from '@/lib/brands/workspace/ops-home-model';
 import { campaignIntakeV2En, campaignIntakeV2Ko } from '@/messages/campaign-intake-v2';
 
@@ -223,6 +241,9 @@ describe('Native A2UI v0.9 Campaign Intake Protocol & Director', () => {
   });
 
   it('handles multi-turn chat history, currentBrief, multimodal attachments, and emits ChatQuickReplies component', async () => {
+    const particlePatch = extractCampaignPatchFromText('수량을 50편으로 늘려주세요');
+    expect(particlePatch.quantity).toBe(50);
+
     vi.stubEnv('A2UI_DIRECTOR_MODE', 'deterministic');
 
     const result = await enrichCampaignWithDirector({
@@ -487,5 +508,428 @@ describe('Native A2UI v0.9 Campaign Intake Protocol & Director', () => {
     });
 
     expect(capturedBodyText).toContain(`Latest client message: ${marker}`);
+  });
+
+  it('handles 601+ char hero prompts safely without throwing ZodError', () => {
+    const hugePrompt = '가'.repeat(750);
+    const msgs = buildCampaignIntakeSurface({
+      locale: 'ko',
+      promptText: hugePrompt,
+      organizationName: '테스트 브랜드',
+      defaultContactValue: 'lead@brand.co.kr',
+    });
+    const state = applyA2uiMessages(createInitialA2uiState(), msgs, 'server');
+    const surf = state.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!;
+    expect(String(getByPointer(surf.dataModel, '/brief/promptText')).length).toBe(600);
+    expect(String(getByPointer(surf.dataModel, '/brief/briefText')).length).toBeLessThanOrEqual(4000);
+  });
+
+  it('allows chat_director to update touched Step 1-3 campaign terms while locking contact and touched title', () => {
+    const base = buildCampaignIntakeSurface({
+      locale: 'ko',
+      intent: 'viral_launch',
+      organizationName: '브랜드A',
+      defaultContactValue: 'ops@brand.co.kr',
+    });
+    let state = applyA2uiMessages(createInitialA2uiState(), base, 'server');
+    state = applyA2uiMessages(
+      state,
+      [
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/quantity', value: 30 },
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/title', value: '사용자가 직접 정한 제목' },
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/contactValue', value: 'user@brand.co.kr' },
+      ],
+      'user',
+    );
+
+    // Ambient 'director' still respects user-touched paths
+    state = applyA2uiMessages(
+      state,
+      [{ version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/quantity', value: 20 }],
+      'director',
+    );
+    expect(getByPointer(state.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!.dataModel, '/brief/quantity')).toBe(30);
+
+    // Explicit 'chat_director' updates quantity while keeping touched title & contact locked
+    state = applyA2uiMessages(
+      state,
+      [
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/quantity', value: 50 },
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/budgetBand', value: '1000_3000' },
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/title', value: '덮어쓰기 금지 제목' },
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/contactValue', value: 'evil@other.example' },
+      ],
+      'chat_director',
+    );
+    const model = state.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!.dataModel;
+    expect(getByPointer(model, '/brief/quantity')).toBe(50);
+    expect(getByPointer(model, '/brief/budgetBand')).toBe('1000_3000');
+    expect(getByPointer(model, '/brief/title')).toBe('사용자가 직접 정한 제목');
+    expect(getByPointer(model, '/brief/contactValue')).toBe('user@brand.co.kr');
+  });
+
+  it('prevents follow-up deterministic turns from corrupting title and fixes regex false positives', async () => {
+    const fixedNow = new Date('2026-12-01T00:00:00Z');
+    const edgePatch = extractCampaignPatchFromText(
+      '숏폼 클립 100편, 3,000만 원 이상, 12월 24일까지 마감, 컷 구성은 추천에 맡길게요',
+      fixedNow,
+    );
+    expect(edgePatch.quantity).toBe(100);
+    expect(edgePatch.budgetBand).toBe('over_3000');
+    expect(edgePatch.dueOn).toBe('2026-12-24');
+    expect(edgePatch.formatId).not.toBe('product_closeup');
+    expect(edgePatch.selectionMode).not.toBe('studio_picks');
+    expect(edgePatch.templateRoute).not.toBe('twings_curated');
+
+    const particlePatch = extractCampaignPatchFromText('수량을 50편으로 늘려주세요');
+    expect(particlePatch.quantity).toBe(50);
+
+    vi.stubEnv('A2UI_DIRECTOR_MODE', 'deterministic');
+    const followUp = await enrichCampaignWithDirector({
+      promptText: '첨부 파일 2건을 전달해요.',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '안녕하세요.' }],
+      currentBrief: { title: '원래 캠페인 제목', intent: 'viral_launch' },
+    });
+    expect(followUp.patch.title).toBeUndefined();
+    expect(followUp.patch.summary).toBeUndefined();
+
+    const quickReplies = buildNextQuickReplies(
+      { dueOn: '2026-12-24', budgetBand: '500_1000', selectionMode: 'brand_picks', briefText: '' },
+      'ko',
+      fixedNow,
+    );
+    expect(quickReplies.some((q) => q.id === 'due_2w')).toBe(false);
+    expect(quickReplies.some((q) => q.id === 'budget_500_1000')).toBe(false);
+    expect(quickReplies.some((q) => q.id === 'selection_studio_picks')).toBe(true);
+  });
+
+  it('preserves valid fields via per-field safeParse when Gemini assistantNote or dueOn slightly misses bounds', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    vi.stubEnv('A2UI_DIRECTOR_MODE', '');
+    const mockedFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      quantity: 50,
+                      budgetBand: '1000_3000',
+                      dueOn: '',
+                      assistantNote: '길'.repeat(300),
+                      reply: '50편과 예산 구간을 반영했어요.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const result = await enrichCampaignWithDirector({
+      promptText: '50편으로 늘리고 예산 1000만원대로 맞춰주세요.',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '초기 안내' }],
+      currentBrief: { title: '겨울 캠페인', quantity: 30 },
+      fetchImpl: mockedFetch,
+    });
+    expect(result.source).toBe('gemini');
+    expect(result.patch.quantity).toBe(50);
+    expect(result.patch.budgetBand).toBe('1000_3000');
+  });
+
+  it('compiles brand_owned route as creator_campaign preserving selectionMode, localized labels, null targetValue, and no unchosen settlement defaults', () => {
+    const base = buildCampaignIntakeSurface({
+      locale: 'en',
+      intent: 'own_template',
+      organizationName: 'Studio Brand',
+      defaultContactValue: 'lead@studiobrand.com',
+    });
+    const state = applyA2uiMessages(
+      applyA2uiMessages(createInitialA2uiState(), base, 'server'),
+      [
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/templateRoute', value: 'brand_owned' },
+        { version: '0.9', type: 'updateDataModel', surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID, path: '/brief/selectionMode', value: 'studio_picks' },
+      ],
+      'user',
+    );
+    const compiled = compileProjectCreatePayloadFromA2ui({
+      organizationId: ORG,
+      requestId: REQ,
+      dataModel: state.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!.dataModel,
+      locale: 'en',
+      attachedFileNames: ['deck.pdf'],
+      pendingChatInput: 'Please prioritize 20s lifestyle feeds.',
+    });
+    expect(compiled.ok).toBe(true);
+    if (compiled.ok) {
+      expect(compiled.payload.productionMode).toBe('creator');
+      expect((compiled.payload.criteria as { targetValue: unknown }).targetValue).toBeNull();
+      const brief = IntakeBriefSchema.parse(compiled.payload.intakeBrief);
+      expect(brief.track).toBe('creator_campaign');
+      expect(brief.deliverables.kind).toBe('Brand-owned template creator campaign');
+      expect(brief.deliverables.duration).toBe('15s');
+      expect(brief.deliverables.aspectRatios).toEqual(['9:16']);
+      expect(brief.briefFileNames).toEqual(['deck.pdf']);
+      expect(brief.briefText).toContain('20s lifestyle feeds');
+      expect(brief.campaign?.selectionMode).toBe('studio_picks');
+      expect(brief.campaign?.payoutModel).toBeUndefined();
+      expect(brief.campaign?.settlementWindowDays).toBeUndefined();
+      expect(brief.campaign?.reviewTiming).toBeUndefined();
+
+      const html = renderToStaticMarkup(React.createElement(IntakeBriefSummary, { brief, locale: 'ko' }));
+      expect(html).not.toContain('locked_format');
+      expect(html).not.toContain('pre_publish');
+      expect(html).not.toContain('D+7');
+      expect(html).toContain('고정 포맷 확산');
+    }
+
+    const badContact = compileProjectCreatePayloadFromA2ui({
+      organizationId: ORG,
+      requestId: REQ,
+      dataModel: {
+        brief: {
+          ...(state.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!.dataModel.brief as Record<string, unknown>),
+          contactValue: 'ab',
+        },
+      },
+      locale: 'ko',
+    });
+    expect(badContact.ok).toBe(false);
+    if (!badContact.ok) expect(badContact.field).toBe('contactValue');
+  });
+
+  it('decodes EUC-KR CSV files cleanly, persists/expires intake drafts, and enforces director rate limit', async () => {
+    const eucKrBytes = Uint8Array.from([
+      196, 183, 198, 228, 192, 206, 44, 188, 246, 183, 174, 10, 186, 228, 198, 188, 44, 53, 48, 198, 237,
+    ]);
+    const extracted = await extractTextFromBriefFile('plan.csv', 'text/csv', eucKrBytes);
+    expect(extracted).toContain('캠페인,수량');
+    expect(extracted).toContain('뷰티,50편');
+    expect(extracted).not.toContain('\uFFFD');
+
+    const map = new Map<string, string>();
+    const storage: Storage = {
+      length: 0,
+      clear: () => map.clear(),
+      getItem: (k) => map.get(k) ?? null,
+      key: () => null,
+      removeItem: (k) => void map.delete(k),
+      setItem: (k, v) => void map.set(k, v),
+    };
+    const now = 1_700_000_000_000;
+    writeIntakeDraft(
+      storage,
+      ORG,
+      {
+        v: 1,
+        step: 'chat',
+        brief: {
+          intent: 'viral_launch',
+          promptText: '',
+          title: '드래프트 테스트',
+          summary: '테스트 목표입니다.',
+          briefText: '',
+          attachedFileNames: ['lost-file.pdf'],
+          templateRoute: 'twings_curated',
+          formatId: 'someones_x',
+          channels: ['instagram_reels'],
+          quantity: 50,
+          budgetBand: '500_1000',
+          dueOn: null,
+          selectionMode: 'brand_picks',
+          contactName: '담당자',
+          contactValue: 'a@b.co',
+          assistantNote: '',
+        },
+        touchedPaths: ['/brief/quantity'],
+        chatMessages: [{ id: 'intro', role: 'assistant', text: '안내' }],
+        pendingAttachmentNames: ['lost-file.pdf'],
+        savedAt: now,
+      },
+    );
+    const restored = readIntakeDraft(storage, ORG, now + 1000);
+    expect(restored?.brief.quantity).toBe(50);
+    expect(restored?.brief.attachedFileNames).toEqual([]);
+    expect(restored?.pendingAttachmentNames).toEqual(['lost-file.pdf']);
+    expect(readIntakeDraft(storage, ORG, now + 25 * 3600 * 1000)).toBeNull();
+    clearIntakeDraft(storage, ORG);
+
+    resetDirectorRateLimitForTest();
+    for (let i = 0; i < 20; i++) {
+      expect(allowDirectorRequest('user-1', now + i)).toBe(true);
+    }
+    expect(allowDirectorRequest('user-1', now + 500)).toBe(false);
+    expect(allowDirectorRequest('user-1', now + 61_000)).toBe(true);
+  });
+
+  it('prevents follow-up keyword hijacking, numeric range false dates, and self_studio-denied brand_owned bypass', async () => {
+    const fixedNow = new Date('2026-12-01T00:00:00Z');
+    const baseMsgs = buildCampaignIntakeSurface({
+      locale: 'ko',
+      intent: 'viral_launch',
+      initialFormat: 'someones_x',
+      organizationName: '테스트 패션 브랜드',
+      defaultContactValue: 'ops@fashion.example',
+    });
+    const baseState = applyA2uiMessages(createInitialA2uiState(), baseMsgs, 'server');
+
+    vi.stubEnv('A2UI_DIRECTOR_MODE', 'deterministic');
+
+    // 1. Follow-up industry context mentioning fashion must not replace selected formatId/intent
+    const fashionTurn = await enrichCampaignWithDirector({
+      promptText: '패션 브랜드라 톤앤매너가 중요해요',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '원하시는 조건을 알려주세요.' }],
+      currentBrief: {
+        title: '테스트 패션 브랜드 캠페인',
+        intent: 'viral_launch',
+        formatId: 'someones_x',
+      },
+    });
+    expect(fashionTurn.patch.formatId).toBeUndefined();
+    expect(fashionTurn.patch.intent).toBeUndefined();
+    const afterFashion = applyA2uiMessages(baseState, fashionTurn.messages, 'chat_director');
+    expect(getByPointer(afterFashion.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!.dataModel, '/brief/formatId')).toBe(
+      'someones_x',
+    );
+
+    // 2. Follow-up industry context mentioning beauty must not replace selected formatId/intent
+    const beautyTurn = await enrichCampaignWithDirector({
+      promptText: '뷰티 브랜드예요. 영상 톤은 밝게 부탁드려요',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '원하시는 조건을 알려주세요.' }],
+      currentBrief: {
+        title: '테스트 뷰티 브랜드 캠페인',
+        intent: 'viral_launch',
+        formatId: 'someones_x',
+      },
+    });
+    expect(beautyTurn.patch.formatId).toBeUndefined();
+    expect(beautyTurn.patch.intent).toBeUndefined();
+
+    // 3 & 4. Numeric ranges/decimals like "2-3주" or "1.5배속 ... 연말까지" must never parse as dueOn dates
+    expect(extractIntakeSuggestions('2-3주 안에 완료해 주세요', fixedNow).dueOn).toBeUndefined();
+    expect(extractIntakeSuggestions('영상은 1.5배속 느낌으로, 연말까지 배포 원해요', fixedNow).dueOn).toBeUndefined();
+    const rangeTurn = await enrichCampaignWithDirector({
+      promptText: '2-3주 안에 완료해 주세요',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '일정을 알려주세요.' }],
+      currentBrief: { title: '일정 테스트 캠페인' },
+    });
+    expect(rangeTurn.patch.dueOn).toBeUndefined();
+    const speedTurn = await enrichCampaignWithDirector({
+      promptText: '영상은 1.5배속 느낌으로, 연말까지 배포 원해요',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '톤앤매너를 알려주세요.' }],
+      currentBrief: { title: '배속 테스트 캠페인' },
+    });
+    expect(speedTurn.patch.dueOn).toBeUndefined();
+
+    // Valid short dates with explicit deadline wording still parse cleanly
+    expect(extractIntakeSuggestions('12월 24일까지 마감', fixedNow).dueOn).toBe('2026-12-24');
+    expect(extractIntakeSuggestions('12/24까지 제작 부탁드려요', fixedNow).dueOn).toBe('2026-12-24');
+
+    // 5a. allowBrandOwned: false blocks brand_owned in deterministic mode
+    const detBlocked = await enrichCampaignWithDirector({
+      promptText: '우리 템플릿으로 진행하고 싶어요',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '조건을 말씀해 주세요.' }],
+      currentBrief: { title: '템플릿 제한 테스트', templateRoute: 'twings_curated' },
+      allowBrandOwned: false,
+    });
+    expect(detBlocked.patch.templateRoute).not.toBe('brand_owned');
+    expect(detBlocked.patch.intent).not.toBe('own_template');
+
+    // 5b. allowBrandOwned: false blocks brand_owned even when mocked Gemini returns brand_owned
+    vi.stubEnv('A2UI_DIRECTOR_MODE', '');
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    const mockedGemini: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: 'own_template',
+                      templateRoute: 'brand_owned',
+                      reply: '보유하신 템플릿 기준으로 확인했어요.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    const geminiBlocked = await enrichCampaignWithDirector({
+      promptText: '우리 템플릿으로 진행하고 싶어요',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '조건을 말씀해 주세요.' }],
+      currentBrief: { title: '제미나이 제한 테스트', templateRoute: 'twings_curated' },
+      allowBrandOwned: false,
+      fetchImpl: mockedGemini,
+    });
+    expect(geminiBlocked.source).toBe('gemini');
+    expect(geminiBlocked.patch.templateRoute).toBe('twings_curated');
+    expect(geminiBlocked.patch.intent).toBeUndefined();
+
+    // 5c. Client policy sanitizer & compile safeguard also prevent brand_owned when selfStudioClosed is true
+    const sanitized = sanitizePolicyMessages(
+      [
+        {
+          version: '0.9',
+          type: 'updateDataModel',
+          surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID,
+          path: '/brief/templateRoute',
+          value: 'brand_owned',
+        },
+        {
+          version: '0.9',
+          type: 'updateDataModel',
+          surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID,
+          path: '/brief/intent',
+          value: 'own_template',
+        },
+      ],
+      true,
+    );
+    expect((sanitized[0] as { value: unknown }).value).toBe('twings_curated');
+    expect((sanitized[1] as { value: unknown }).value).toBe('viral_launch');
+
+    const ownedState = applyA2uiMessages(
+      baseState,
+      [
+        {
+          version: '0.9',
+          type: 'updateDataModel',
+          surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID,
+          path: '/brief/templateRoute',
+          value: 'brand_owned',
+        },
+      ],
+      'user',
+    );
+    const compiledClosed = compileProjectCreatePayloadFromA2ui({
+      organizationId: ORG,
+      requestId: REQ,
+      dataModel: ownedState.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID]!.dataModel,
+      locale: 'ko',
+      selfStudioClosed: true,
+    });
+    expect(compiledClosed.ok).toBe(true);
+    if (compiledClosed.ok) {
+      const brief = IntakeBriefSchema.parse(compiledClosed.payload.intakeBrief);
+      expect(brief.campaign?.formatStyle).not.toBe('custom');
+      expect(brief.templatePass).toBeUndefined();
+    }
   });
 });

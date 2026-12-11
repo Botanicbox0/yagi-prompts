@@ -104,29 +104,68 @@ function sanitizeDirectorOutput(
   raw: unknown,
   todayIso: string,
 ): { patch: DirectorPatchFields; reply?: string; quickReplies?: ChatQuickReply[] } | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  const parsed = DirectorPatchFieldsSchema.safeParse(obj);
-  if (!parsed.success) return null;
-  const clean: DirectorPatchFields = { ...parsed.data };
-  if (clean.dueOn && clean.dueOn < todayIso) {
-    delete clean.dueOn;
+  const clean: DirectorPatchFields = {};
+
+  const parseField = <K extends keyof DirectorPatchFields>(
+    key: K,
+    schema: { safeParse: (v: unknown) => { success: boolean; data?: DirectorPatchFields[K] } },
+    value: unknown,
+  ) => {
+    if (value === undefined) return;
+    const res = schema.safeParse(value);
+    if (res.success && res.data !== undefined) {
+      clean[key] = res.data;
+    }
+  };
+
+  parseField('intent', DirectorPatchFieldsSchema.shape.intent.unwrap(), obj.intent);
+  if (typeof obj.title === 'string') {
+    const trimmed = obj.title.trim().slice(0, 120);
+    if (trimmed && !FORBIDDEN_DIRECTOR_OUTPUT.test(trimmed)) {
+      parseField('title', DirectorPatchFieldsSchema.shape.title.unwrap(), trimmed);
+    }
   }
-  const cleanNote =
-    clean.assistantNote && !FORBIDDEN_DIRECTOR_OUTPUT.test(clean.assistantNote)
-      ? clean.assistantNote
-      : undefined;
-  const sanitizedPatch: DirectorPatchFields = { ...clean };
-  if (!cleanNote) delete sanitizedPatch.assistantNote;
+  if (typeof obj.summary === 'string') {
+    const trimmed = obj.summary.trim().slice(0, 400);
+    if (trimmed && !FORBIDDEN_DIRECTOR_OUTPUT.test(trimmed)) {
+      parseField('summary', DirectorPatchFieldsSchema.shape.summary.unwrap(), trimmed);
+    }
+  }
+  if (typeof obj.briefText === 'string') {
+    const trimmed = obj.briefText.trim().slice(0, 4000);
+    if (trimmed && !FORBIDDEN_DIRECTOR_OUTPUT.test(trimmed)) {
+      parseField('briefText', DirectorPatchFieldsSchema.shape.briefText.unwrap(), trimmed);
+    }
+  }
+  parseField('templateRoute', DirectorPatchFieldsSchema.shape.templateRoute.unwrap(), obj.templateRoute);
+  parseField('formatId', DirectorPatchFieldsSchema.shape.formatId.unwrap(), obj.formatId);
+  parseField('channels', DirectorPatchFieldsSchema.shape.channels.unwrap(), obj.channels);
+  parseField('quantity', DirectorPatchFieldsSchema.shape.quantity.unwrap(), obj.quantity);
+  parseField('budgetBand', DirectorPatchFieldsSchema.shape.budgetBand.unwrap(), obj.budgetBand);
+  if (typeof obj.dueOn === 'string' && obj.dueOn.trim()) {
+    const candidateDue = obj.dueOn.trim();
+    if (candidateDue >= todayIso) {
+      parseField('dueOn', DirectorPatchFieldsSchema.shape.dueOn.unwrap().unwrap(), candidateDue);
+    }
+  }
+  parseField('selectionMode', DirectorPatchFieldsSchema.shape.selectionMode.unwrap(), obj.selectionMode);
+  if (typeof obj.assistantNote === 'string') {
+    const trimmed = obj.assistantNote.trim().slice(0, 240);
+    if (trimmed && !FORBIDDEN_DIRECTOR_OUTPUT.test(trimmed)) {
+      parseField('assistantNote', DirectorPatchFieldsSchema.shape.assistantNote.unwrap(), trimmed);
+    }
+  }
 
   const candidateReply =
     typeof obj.reply === 'string' && obj.reply.trim().length > 0
       ? obj.reply.trim().slice(0, 320)
-      : cleanNote;
+      : clean.assistantNote;
   const reply =
     candidateReply && !FORBIDDEN_DIRECTOR_OUTPUT.test(candidateReply)
       ? candidateReply
-      : cleanNote;
+      : clean.assistantNote;
 
   let quickReplies: ChatQuickReply[] | undefined;
   if (Array.isArray(obj.quickReplies)) {
@@ -139,7 +178,8 @@ function sanitizeDirectorOutput(
     if (valid.length > 0) quickReplies = valid;
   }
 
-  return { patch: sanitizedPatch, reply, quickReplies };
+  const hasContent = Object.keys(clean).length > 0 || Boolean(reply) || Boolean(quickReplies?.length);
+  return hasContent ? { patch: clean, reply, quickReplies } : null;
 }
 
 function isInlineMediaEligible(att: DirectorAttachmentInput, index: number): boolean {
@@ -236,7 +276,7 @@ async function callLocalOllamaJson(
         format: 'json',
         messages: [
           { role: 'system', content: systemPrompt(locale, todayIso) },
-          { role: 'user', content: contextText },
+          { role: 'user', content: contextText.slice(0, 10_000) },
         ],
       }),
       signal: controller.signal,
@@ -260,22 +300,38 @@ export async function enrichCampaignWithDirector(input: {
   history?: DirectorHistoryItem[];
   currentBrief?: Partial<CampaignBriefData>;
   attachments?: DirectorAttachmentInput[];
+  allowBrandOwned?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<DirectorResult> {
   const surfaceId = input.surfaceId ?? CAMPAIGN_DIRECTOR_SURFACE_ID;
   const fetchImpl = input.fetchImpl ?? globalThis.fetch;
-  const timeoutMs = input.timeoutMs ?? 5500;
+  const hasInlineMedia = (input.attachments ?? []).some((a, idx) => isInlineMediaEligible(a, idx));
+  const timeoutMs = input.timeoutMs ?? (hasInlineMedia ? 15_000 : 12_000);
   const todayIso = kstTodayIso();
-  const deterministicPatch = extractCampaignPatchFromText(input.promptText);
+  const isFirstTurn = (!input.history || input.history.length === 0) && !input.currentBrief?.title?.trim();
+  const deterministicPatch = extractCampaignPatchFromText(input.promptText, new Date(), {
+    includeTitleAndSummary: isFirstTurn,
+    includeFormatAndIntent: isFirstTurn,
+    allowBrandOwned: input.allowBrandOwned ?? true,
+  });
   const turnId = `t${Date.now().toString(36)}`;
 
   const finalize = (
     source: DirectorSource,
-    patch: DirectorPatchFields,
+    rawPatch: DirectorPatchFields,
     rawReply?: string,
     rawQuickReplies?: ChatQuickReply[],
   ): DirectorResult => {
+    const patch: DirectorPatchFields = { ...rawPatch };
+    if (input.allowBrandOwned === false) {
+      if (patch.templateRoute === 'brand_owned') {
+        patch.templateRoute = 'twings_curated';
+      }
+      if (patch.intent === 'own_template') {
+        delete patch.intent;
+      }
+    }
     const mergedBrief: Partial<CampaignBriefData> = {
       ...(input.currentBrief ?? {}),
       ...patch,
@@ -303,14 +359,19 @@ export async function enrichCampaignWithDirector(input: {
               ? `첨부해 주신 ${totalAtt}건 중 읽을 수 있는 ${inspectedCount}건의 내용을 반영하고 모두 브리프에 첨부했어요. `
               : `첨부해 주신 자료 ${totalAtt}건(${input.attachments.map((a) => a.name).join(', ')})을 브리프에 첨부했어요. `
         : '';
+    const changedKeys = Object.keys(patch).filter((k) => k !== 'assistantNote');
     const reply =
       rawReply?.trim() ||
-      (input.locale === 'en'
-        ? `${attachmentHint}Updated your campaign brief options. Add any extra notes or submit right away.`
-        : `${attachmentHint}말씀해 주신 내용을 브리프에 반영했어요. 추가로 맞추실 부분이 있다면 편하게 말씀해 주세요.`);
+      (changedKeys.length === 0 && totalAtt === 0
+        ? input.locale === 'en'
+          ? 'Noted in your campaign brief. Let me know if you want to adjust any format, volume, or budget details.'
+          : '남겨주신 내용을 브리프 메모에 담았어요. 수량·예산·일정 등 바꾸실 조건이 있다면 편하게 말씀해 주세요.'
+        : input.locale === 'en'
+          ? `${attachmentHint}Updated your campaign brief options. Add any extra notes or submit right away.`
+          : `${attachmentHint}말씀해 주신 내용을 브리프 조건에 반영했어요. 추가로 맞추실 부분이 있다면 편하게 말씀해 주세요.`);
     const cleanPatch: DirectorPatchFields = {
       ...patch,
-      assistantNote: patch.assistantNote ?? reply.slice(0, 220),
+      assistantNote: (patch.assistantNote ?? reply).slice(0, 240),
     };
     const quickReplies =
       rawQuickReplies && rawQuickReplies.length > 0

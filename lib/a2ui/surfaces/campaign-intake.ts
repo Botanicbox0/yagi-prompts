@@ -184,22 +184,43 @@ export function kstDaysAheadIso(days: number, now: Date = new Date()): string {
 }
 
 /** Deterministic intent + parameter detector from free-form Korean/English campaign prompts. */
-export function extractCampaignPatchFromText(raw: string, baseNow: Date = new Date()): DirectorPatchFields {
+export function extractCampaignPatchFromText(
+  raw: string,
+  baseNow: Date = new Date(),
+  options: {
+    includeTitleAndSummary?: boolean;
+    includeFormatAndIntent?: boolean;
+    allowBrandOwned?: boolean;
+  } = {},
+): DirectorPatchFields {
   const text = raw.trim();
   if (!text) return {};
 
-  const patch: DirectorPatchFields = {};
-  const suggestions = extractIntakeSuggestions(text);
+  const includeTitleAndSummary = options.includeTitleAndSummary ?? true;
+  const includeFormatAndIntent = options.includeFormatAndIntent ?? true;
+  const allowBrandOwned = options.allowBrandOwned ?? true;
+  const isUtilityUtterance =
+    /^(?:첨부\s*파일\s*\d+|Uploaded\s+\d+|\d[\d,~]*\s*만\s*원|2주\s*뒤\s*종료|<?\s*\d+M\s*KRW|Target\s+finish)/i.test(
+      text,
+    );
 
-  if (suggestions.title) {
-    const firstClause = text.split(/[—–\n·,]/)[0]?.trim() ?? '';
-    const candidateTitle = firstClause.length >= 2 && firstClause.length <= 34 ? firstClause : suggestions.title.slice(0, 32).trim();
-    patch.title = candidateTitle;
-  }
-  if (suggestions.summary) {
-    const cleanSummary = suggestions.summary.trim();
-    if (!patch.title || cleanSummary !== patch.title) {
-      patch.summary = cleanSummary;
+  const patch: DirectorPatchFields = {};
+  const suggestions = extractIntakeSuggestions(text, baseNow);
+
+  if (includeTitleAndSummary && !isUtilityUtterance) {
+    if (suggestions.title) {
+      const firstClause = text.split(/[—–\n·,]/)[0]?.trim() ?? '';
+      const candidateTitle =
+        firstClause.length >= 2 && firstClause.length <= 34
+          ? firstClause
+          : suggestions.title.slice(0, 32).trim();
+      patch.title = candidateTitle;
+    }
+    if (suggestions.summary) {
+      const cleanSummary = suggestions.summary.trim();
+      if (!patch.title || cleanSummary !== patch.title) {
+        patch.summary = cleanSummary;
+      }
     }
   }
   if (suggestions.quantity) patch.quantity = suggestions.quantity;
@@ -208,26 +229,37 @@ export function extractCampaignPatchFromText(raw: string, baseNow: Date = new Da
     patch.dueOn = suggestions.dueOn;
   }
 
-  // Format cues
-  if (/누군가의\s*x|연애|소개팅|dating/i.test(text)) {
-    patch.formatId = 'someones_x';
-  } else if (/90년|인터뷰|interview|레트로/i.test(text)) {
-    patch.formatId = 'interview_90s';
-  } else if (/사쿠란보|sakuranbo|댄스|챌린지/i.test(text)) {
-    patch.formatId = 'sakuranbo';
-  } else if (/룩북|패션|착장|의류|컬렉션|런웨이|lookbook|fashion/i.test(text)) {
-    patch.formatId = 'wearable_look';
-    patch.intent = 'lookbook_seeding';
-  } else if (/뷰티|화장품|스킨케어|코스메틱|향수|립|세럼|beauty|cosmetic/i.test(text)) {
-    patch.formatId = 'product_closeup';
-    patch.intent = 'lookbook_seeding';
+  // Format cues (applied only on first-turn seed interpretation so follow-up context never overrides user picks)
+  if (includeFormatAndIntent) {
+    if (/누군가의\s*x|연애|소개팅|dating/i.test(text)) {
+      patch.formatId = 'someones_x';
+    } else if (/90년|인터뷰|interview|레트로/i.test(text)) {
+      patch.formatId = 'interview_90s';
+    } else if (/사쿠란보|sakuranbo|댄스|챌린지/i.test(text)) {
+      patch.formatId = 'sakuranbo';
+    } else if (/룩북|패션|착장|의류|컬렉션|런웨이|lookbook|fashion/i.test(text)) {
+      patch.formatId = 'wearable_look';
+      patch.intent = 'lookbook_seeding';
+    } else if (
+      /(?:뷰티|화장품|스킨케어|코스메틱|향수|세럼|크림|메이크업|beauty|cosmetic)|(?:^|[\s,(·-])립(?![가-힣])|립스틱|립글로스|립틴트|립밤/i.test(
+        text,
+      )
+    ) {
+      patch.formatId = 'product_closeup';
+      patch.intent = 'lookbook_seeding';
+    }
   }
 
   // Template route cues
-  if (/직접\s*만든|자체\s*템플릿|우리\s*템플릿|스튜디오에서\s*만든|own\s*template|custom\s*template/i.test(text)) {
+  if (
+    allowBrandOwned &&
+    /직접\s*만든|자체\s*템플릿|우리\s*템플릿|스튜디오에서\s*만든|own\s*template|custom\s*template/i.test(text)
+  ) {
     patch.templateRoute = 'brand_owned';
-    patch.intent = 'own_template';
-  } else if (/추천|만들어|twings/i.test(text)) {
+    if (includeFormatAndIntent) {
+      patch.intent = 'own_template';
+    }
+  } else if (/(?:포맷|템플릿)\s*(?:추천|기획|제작)|twings\s*(?:포맷|추천)|검증\s*포맷/i.test(text)) {
     patch.templateRoute = 'twings_curated';
   }
 
@@ -242,7 +274,11 @@ export function extractCampaignPatchFromText(raw: string, baseNow: Date = new Da
   }
 
   // Selection / approval mode cues
-  if (/알아서\s*승인|일임|맡길|자동\s*선정|트윙스\s*추천\s*선정|studio\s*picks/i.test(text)) {
+  if (
+    /알아서\s*(?:승인|선정)|팀\s*일임|일임\s*(?:승인|할)|(?:승인|선정|모집|크리에이터).{0,12}(?:맡길|맡겨|일임)|자동\s*선정|트윙스\s*추천\s*선정|studio\s*picks/i.test(
+      text,
+    )
+  ) {
     patch.selectionMode = 'studio_picks';
   } else if (/직접\s*승인|직접\s*선정|검수\s*후|고르겠|brand\s*picks/i.test(text)) {
     patch.selectionMode = 'brand_picks';
@@ -283,43 +319,64 @@ export function buildCampaignIntakeSurface(options: {
 
   const isEn = locale === 'en';
   const preset = CAMPAIGN_STARTER_PRESETS.find((p) => p.id === intent) ?? CAMPAIGN_STARTER_PRESETS[0]!;
-  const trimmedPrompt = promptText.trim();
+  const trimmedPrompt = promptText.trim().slice(0, 600);
   const isPresetSeed = CAMPAIGN_STARTER_PRESETS.some((p) => p[locale].promptSeed === trimmedPrompt);
   const extracted = trimmedPrompt && !isPresetSeed ? extractCampaignPatchFromText(trimmedPrompt) : {};
   const finalIntent = extracted.intent ?? preset.id;
   const resolvedPreset = CAMPAIGN_STARTER_PRESETS.find((p) => p.id === finalIntent) ?? preset;
 
-  const baseTitle =
+  const baseTitle = (
     extracted.title && extracted.title !== resolvedPreset[locale].summary
       ? extracted.title
       : organizationName
-        ? `${organizationName} · ${resolvedPreset[locale].title}`.slice(0, 120)
-        : resolvedPreset[locale].title;
+        ? `${organizationName} · ${resolvedPreset[locale].title}`
+        : resolvedPreset[locale].title
+  ).slice(0, 120);
 
-  const baseSummary =
+  const baseSummary = (
     extracted.summary && extracted.summary !== baseTitle && extracted.summary !== trimmedPrompt
       ? extracted.summary
       : trimmedPrompt && !isPresetSeed && trimmedPrompt !== baseTitle
         ? trimmedPrompt.slice(0, 260)
-        : resolvedPreset[locale].summary;
+        : resolvedPreset[locale].summary
+  ).slice(0, 500);
 
-  const initialData: CampaignBriefData = CampaignBriefDataSchema.parse({
+  const fallbackBrief: CampaignBriefData = {
     intent: finalIntent,
-    promptText: trimmedPrompt,
+    promptText: trimmedPrompt.slice(0, 600),
     title: baseTitle,
     summary: baseSummary,
-    briefText: trimmedPrompt && !isPresetSeed ? trimmedPrompt : '',
+    briefText: (trimmedPrompt && !isPresetSeed ? trimmedPrompt : '').slice(0, 4000),
+    attachedFileNames: [],
     templateRoute: extracted.templateRoute ?? resolvedPreset.templateRoute,
     formatId: initialFormat ?? extracted.formatId ?? resolvedPreset.formatId,
-    channels: extracted.channels ?? resolvedPreset.channels,
+    channels:
+      extracted.channels && extracted.channels.length > 0 ? extracted.channels : [...resolvedPreset.channels],
     quantity: extracted.quantity ?? resolvedPreset.quantity,
     budgetBand: extracted.budgetBand ?? 'undecided',
     dueOn: extracted.dueOn ?? null,
     selectionMode: extracted.selectionMode ?? resolvedPreset.selectionMode,
-    contactName: organizationName ? `${organizationName} 담당자` : isEn ? 'Brand Lead' : '브랜드 담당자',
-    contactValue: defaultContactValue,
+    contactName: organizationName
+      ? isEn
+        ? `${organizationName} Lead`.slice(0, 80)
+        : `${organizationName} 담당자`.slice(0, 80)
+      : isEn
+        ? 'Brand Lead'
+        : '브랜드 담당자',
+    contactValue: defaultContactValue.trim().slice(0, 160),
     assistantNote: '',
-  });
+  };
+
+  const parsedInitial = CampaignBriefDataSchema.safeParse(fallbackBrief);
+  const initialData: CampaignBriefData = parsedInitial.success
+    ? parsedInitial.data
+    : CampaignBriefDataSchema.parse({
+        ...fallbackBrief,
+        channels: ['instagram_reels', 'tiktok'],
+        quantity: 30,
+        budgetBand: 'undecided',
+        dueOn: null,
+      });
 
   const components = [
     {
@@ -526,16 +583,30 @@ export function buildNextQuickReplies(
     });
   }
 
-  replies.push({
-    id: 'selection_recommend',
-    label: isEn ? 'Let TWINGS recommend formats & pacing' : '구체적인 컷 구성은 TWINGS 추천에 맡길게요',
-    patch: {
-      selectionMode: brief.selectionMode ?? 'studio_picks',
-      assistantNote: isEn
-        ? 'Your core selections are locked. Submit whenever you are ready.'
-        : '선택하신 조건이 정리되었어요. 준비되시면 오른쪽 버튼으로 바로 접수하실 수 있어요.',
-    },
-  });
+  if (brief.selectionMode !== 'studio_picks') {
+    replies.push({
+      id: 'selection_studio_picks',
+      label: isEn ? 'Let TWINGS team approve creators' : '크리에이터 승인은 TWINGS 팀에 일임할게요',
+      patch: {
+        selectionMode: 'studio_picks',
+        assistantNote: isEn
+          ? 'Updated approval mode to TWINGS team curation.'
+          : '크리에이터 승인 방식을 TWINGS 팀 일임 승인으로 바꿨어요.',
+      },
+    });
+  }
+
+  if (replies.length < 3) {
+    replies.push({
+      id: 'audience_target',
+      label: isEn ? 'Focus on 20s–30s lifestyle creators' : '2030 라이프스타일 크리에이터 위주로 원해요',
+      patch: {
+        briefText: isEn
+          ? 'Prioritize 20s–30s lifestyle creators whose feeds match the brand mood.'
+          : '2030 라이프스타일 무드가 잘 맞는 크리에이터 위주로 선별을 원해요.',
+      },
+    });
+  }
 
   return replies.slice(0, 4);
 }
@@ -586,7 +657,7 @@ export function buildCampaignChatTurnMessages(input: {
   const isEn = input.locale === 'en';
   const patchMessages = buildDirectorUpdateMessages(input.surfaceId, {
     ...input.patch,
-    assistantNote: input.reply,
+    assistantNote: input.reply.slice(0, 240),
   });
   const formatMeta =
     CAMPAIGN_CURATED_FORMATS.find((f) => f.id === (input.patch.formatId ?? input.briefSnapshot.formatId)) ??
@@ -646,11 +717,21 @@ export function buildCampaignChatTurnMessages(input: {
   ];
 }
 
+function isValidIntakeContact(value: string): boolean {
+  const v = value.trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return true;
+  if (v.replace(/\D/g, '').length >= 8) return true;
+  return v.length >= 3 && /[@:/]|카카오|kakao|telegram|line|insta/i.test(v);
+}
+
 export function compileProjectCreatePayloadFromA2ui(input: {
   organizationId: string;
   requestId: string;
   dataModel: Record<string, unknown>;
   locale: 'ko' | 'en';
+  selfStudioClosed?: boolean;
+  attachedFileNames?: string[];
+  pendingChatInput?: string;
 }):
   | { ok: true; payload: Record<string, unknown> }
   | { ok: false; field: 'title' | 'summary' | 'contactValue' | 'channels'; message: string } {
@@ -685,32 +766,53 @@ export function compileProjectCreatePayloadFromA2ui(input: {
   }
 
   const contactValue = d.contactValue.trim();
-  if (contactValue.length < 2) {
+  if (!isValidIntakeContact(contactValue)) {
     return {
       ok: false,
       field: 'contactValue',
-      message: isEn ? 'Enter an email or phone for room notifications.' : '회신받으실 이메일 또는 연락처를 입력해 주세요.',
+      message: isEn
+        ? 'Enter a valid email, phone number, or messenger handle.'
+        : '올바른 이메일, 연락처, 또는 메신저 ID를 입력해 주세요.',
     };
   }
 
   const formatMeta = CAMPAIGN_CURATED_FORMATS.find((f) => f.id === d.formatId) ?? CAMPAIGN_CURATED_FORMATS[0]!;
-  const track = d.templateRoute === 'brand_owned' ? 'template_build' : 'creator_campaign';
-  const contactChannel = contactValue.includes('@') ? 'email' : 'phone';
+  const isBrandOwned = !input.selfStudioClosed && d.templateRoute === 'brand_owned';
+  const track = 'creator_campaign' as const;
+  const contactChannel = contactValue.includes('@')
+    ? contactValue.includes('.')
+      ? 'email'
+      : 'messenger'
+    : contactValue.replace(/\D/g, '').length >= 8
+      ? 'phone'
+      : 'messenger';
   const today = kstTodayIso();
   const validDueOn = d.dueOn && d.dueOn >= today ? d.dueOn : null;
+  const pendingNote = input.pendingChatInput?.trim() ?? '';
+  const combinedBriefText = pendingNote
+    ? (d.briefText.trim() ? `${d.briefText.trim()}\n${pendingNote}` : pendingNote).slice(-4000)
+    : d.briefText.trim();
+  const finalFileNames = (input.attachedFileNames ?? d.attachedFileNames)
+    .map((n) => n.trim().slice(0, 160))
+    .filter(Boolean)
+    .slice(0, 10);
 
   const intakeBriefResult = IntakeBriefSchema.safeParse({
     version: 1,
     track,
     summary,
-    briefText: d.briefText.trim(),
-    briefFileNames: d.attachedFileNames,
+    briefText: combinedBriefText,
+    briefFileNames: finalFileNames,
     briefAttachmentIds: [],
     studioAssetIds: [],
     deliverables: {
-      kind: d.templateRoute === 'brand_owned' ? '브랜드 자체 템플릿 확산 캠페인' : formatMeta[input.locale].title,
-      duration: '15초',
-      aspectRatios: [formatMeta.defaultRatio],
+      kind: isBrandOwned
+        ? isEn
+          ? 'Brand-owned template creator campaign'
+          : '브랜드 자체 템플릿 확산 캠페인'
+        : formatMeta[input.locale].title,
+      duration: isEn ? '15s' : '15초',
+      aspectRatios: isBrandOwned ? ['9:16'] : [formatMeta.defaultRatio],
       quantity: d.quantity,
       channels: d.channels,
     },
@@ -725,27 +827,22 @@ export function compileProjectCreatePayloadFromA2ui(input: {
       value: contactValue,
       approver: '',
     },
-    campaign:
-      track === 'creator_campaign'
-        ? {
-            campaignMode: 'locked_format',
-            participantMix: 'mixed',
-            selectionMode: d.selectionMode,
-            participantCap: d.quantity,
-            formatStyle: formatMeta.intakeStyle,
-            participantScale: d.quantity <= 15 ? 'small' : d.quantity <= 40 ? 'medium' : 'large',
-            payoutModel: 'flat',
-            settlementWindowDays: 7,
-            reviewTiming: 'pre_publish',
-          }
-        : undefined,
-    templatePass:
-      track === 'template_build'
-        ? {
-            expectedCreators: d.quantity,
-            usageScope: isEn ? 'Instagram Reels & TikTok organic distribution' : '인스타그램 릴스·틱톡 크리에이터 확산',
-          }
-        : undefined,
+    campaign: {
+      campaignMode: 'locked_format',
+      participantMix: 'mixed',
+      selectionMode: d.selectionMode,
+      participantCap: d.quantity,
+      formatStyle: isBrandOwned ? 'custom' : formatMeta.intakeStyle,
+      participantScale: d.quantity <= 15 ? 'small' : d.quantity <= 40 ? 'medium' : 'large',
+    },
+    templatePass: isBrandOwned
+      ? {
+          expectedCreators: d.quantity,
+          usageScope: isEn
+            ? 'Brand-owned template rollout on Instagram Reels & TikTok'
+            : '브랜드 자체 템플릿 기반 인스타그램 릴스·틱톡 확산',
+        }
+      : undefined,
   });
 
   if (!intakeBriefResult.success) {
@@ -771,14 +868,14 @@ export function compileProjectCreatePayloadFromA2ui(input: {
       budgetTaxBasis: 'unspecified',
       startsOn: intakeBrief.schedule.startsOn,
       endsOn: intakeBrief.schedule.dueOn,
-      productionMode: track === 'creator_campaign' ? 'creator' : 'studio',
+      productionMode: 'creator',
       referenceLinks: [],
       criteria: {
         platforms: [...new Set(criteriaPlatforms)],
         minFollowers: null,
         maxFollowers: null,
         primaryMetric: 'views',
-        targetValue: d.quantity,
+        targetValue: null,
       },
       intakeBrief,
     },
