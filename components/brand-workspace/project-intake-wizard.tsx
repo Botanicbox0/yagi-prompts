@@ -149,7 +149,7 @@ function initialDraft(
     duration: '',
     aspectRatios: ['9:16'],
     quantity: '',
-    channels: initialPreset ? ['instagram_reels'] : [],
+    channels: initialPreset ? ['instagram_reels', 'tiktok'] : defaultTrack === 'creator_campaign' ? ['instagram_reels', 'tiktok'] : [],
     startsOn: '',
     dueOn: '',
     budgetBand: 'undecided',

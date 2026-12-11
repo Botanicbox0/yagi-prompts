@@ -193,12 +193,14 @@ describe('Campaign ops overhaul — WorkspaceTeamHome visual hub', () => {
         copy={homeCopy}
       />,
     );
-    expect(opsHtml).toContain('data-home-campaign-doors');
-    expect(opsHtml).toContain('data-home-door="campaigns"');
-    expect(opsHtml).toContain('data-home-door="production"');
+    expect(opsHtml).toContain('data-campaign-ops-home-v2="true"');
+    expect(opsHtml).toContain('data-home-state="active"');
+    expect(opsHtml).toContain('data-home-walkthrough-toggle="true"');
+    expect(opsHtml).toContain('data-home-action="commission"');
+    expect(opsHtml).not.toContain('data-home-campaign-doors');
     expect(opsHtml).toContain(`data-home-campaign-detail="${PROJ}"`);
     expect(opsHtml).not.toContain(`data-home-campaign-detail="${PROD}"`);
-    // Single primary Magnific Pink solid CTA across the viewport in ops mode (on campaigns door).
+    // Single primary Magnific Pink solid CTA across the viewport in ops mode.
     expect((opsHtml.match(/data-variant="solid"/g) ?? []).length).toBe(1);
   });
 });

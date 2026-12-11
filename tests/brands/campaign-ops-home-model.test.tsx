@@ -348,17 +348,22 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
       />,
     );
 
-  it('orders fresh brands tracks-first with sample showcase and 0 fake numbers', () => {
+  it('renders State A Krea floating stage, native A2UI director, Viral Moat Proof, and 5-step walkthrough with 0 KPI tiles', () => {
     const html = renderHome();
     expect(html).toContain('data-home-state="fresh"');
-    expect(html).toContain('data-ops-showcase-sample="true"');
-    expect(html).toContain(ko.campaignOpsV2.home.performanceWall.sampleLabel);
-    expect(html.indexOf('data-home-campaign-doors')).toBeLessThan(html.indexOf('data-ops-showcase-sample="true"'));
+    expect(html).toContain('data-home-hero-stage="true"');
+    expect(html).toContain('data-a2ui-surface="twings-campaign-intake-v1"');
+    expect(html).toContain('data-home-moat-proof="true"');
+    expect(html).toContain('data-home-walkthrough="true"');
+    expect(html).not.toContain('data-ops-kpi-strip');
+    expect(html).not.toContain('data-home-campaign-doors');
+    expect(html).toContain('영상 9편 · 200만 뷰+ · 파생 오가닉 콘텐츠 300건+');
     expect(html.match(/data-variant="solid"/g) ?? []).toHaveLength(1);
+    expect(html).not.toMatch(/A2UI|Gemini|AI 디렉터|Slack|Meta API|크롤링|Frame\.io|Morphic|브랜더진/);
     assertNoNestedAnchors(html);
   });
 
-  it('renders unified cockpit queue, KPI strip, unified stages, and strictly 1 pink CTA when active', () => {
+  it('renders active cockpit queue, live 5-stage campaign rows, A2UI launch trigger, and strictly 1 solid CTA without KPI boxes', () => {
     const reviews: RoomAlertItem[] = [
       {
         id: 'rev-1',
@@ -427,16 +432,18 @@ describe('Campaign Ops Home — state matrix UI invariants', () => {
 
     const editorHtml = renderHome({ projects, totalProjects: 2, campaignIds: ['proj-camp'], reviews, posts, canRequest: true });
     expect(editorHtml).toContain('data-home-state="active"');
-    expect(editorHtml).toContain('data-ops-kpi-strip=""');
+    expect(editorHtml).not.toContain('data-ops-kpi-strip');
+    expect(editorHtml).not.toContain('data-home-campaign-doors');
+    expect(editorHtml).toContain('data-home-walkthrough-toggle="true"');
     expect(editorHtml).toContain('data-home-primary-review');
     expect(editorHtml.match(/data-variant="solid"/g) ?? []).toHaveLength(1);
     expect(editorHtml).toContain('data-home-action="commission"');
-    expect(editorHtml.indexOf('data-home-team-waiting')).toBeLessThan(editorHtml.indexOf('data-home-campaign-doors'));
+    expect(editorHtml.indexOf('data-home-team-waiting')).toBeLessThan(editorHtml.indexOf('data-home-projects'));
     expect(editorHtml).toContain('1일째 대기');
     expect(editorHtml).toContain('오늘 요청');
     expect(editorHtml).toContain('data-ops-badge="live"');
     expect(editorHtml).toContain('게시 중');
-    expect(editorHtml).toContain('3 / 4');
+    expect(editorHtml).toContain('4 / 5 · 제작·게시');
     expect(editorHtml).not.toContain('>접수<');
     expect(editorHtml).toContain('12.12 · D-5 · 300만원');
     expect(editorHtml).toContain('#shortlist');

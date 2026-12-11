@@ -39,6 +39,7 @@ export interface TeamHomeCampaignOps {
   upcomingMeetings?: readonly HomeUpcomingMeeting[];
   selfStudioClosed?: boolean;
   nowIso?: string;
+  defaultContactValue?: string;
   meetingFormats?: CampaignOpsV2Copy['meetings']['formats'];
   meetingStatuses?: CampaignOpsV2Copy['meetings']['statuses'];
 }
@@ -141,6 +142,7 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
         canRequest={props.canRequest}
         selfStudioClosed={campaignOps.selfStudioClosed}
         nowIso={campaignOps.nowIso}
+        defaultContactValue={campaignOps.defaultContactValue}
         viewerNote={props.viewerNote}
         notice={props.notice}
         news={props.news}

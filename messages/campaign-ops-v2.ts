@@ -165,6 +165,102 @@ export const campaignOpsV2En = {
         rain_editorial: 'Mood film contest',
       },
     },
+    resetOnboarding: {
+      heroAriaLabel: 'Brand campaign launch builder and viral format showcase',
+      eyebrow: 'BRAND CAMPAIGN STUDIO',
+      title: 'Viral AI campaigns\nfrom one format',
+      subtitle: 'Pick a verified viral format or bring your own template—then run creator seeding across Instagram Reels and TikTok.',
+      moatSection: {
+        eyebrow: 'Proven structure',
+        title: 'One portrait to multiple creator feeds',
+        subtitle: 'Each creator joins a format with a single portrait so brands roll out recognizable reels without studio shoots.',
+        selfieBadge: 'Source selfie',
+        resultBadge: 'Creator output',
+        compareNote: 'Natural skin, expression, and motion stay faithful to every creator.',
+        statsPill: '9 flagship films · 2M+ views · 300+ organic cutdowns',
+        useFormatCta: 'Launch with this format',
+        examples: {
+          someones_x: {
+            tag: 'Interactive viral format',
+            title: 'Reality-style character cut',
+            summary: 'Format that drove rapid comment threads and organic creator remixes.',
+          },
+          interview_90s: {
+            tag: 'Retro street frame',
+            title: '90s street interview',
+            summary: 'Handheld nostalgia angle built for high shares and organic saves.',
+          },
+          sakuranbo: {
+            tag: 'Choreography loop',
+            title: 'Rhythmic beat challenge',
+            summary: 'Beat-locked camera timing that keeps brand recall crisp across TikTok and Reels.',
+          },
+          wearable_look: {
+            tag: 'Runway lookbook',
+            title: 'Couture garment rollout',
+            summary: 'Preserves seasonal silhouettes across matched fashion creators in 9:16.',
+          },
+        },
+      },
+      walkthroughSection: {
+        eyebrow: 'Operating flow',
+        title: 'Five steps from brief to live report',
+        subtitle: 'Everything happens inside your workspace: brief alignment, template setup, creator approval, dual-channel rollout, and metrics.',
+        steps: [
+          {
+            badge: '01 · Brief',
+            title: 'Lock campaign goal & target scale',
+            desc: 'Share your launch timing, reel count, and budget band via quick presets or one prompt.',
+            highlightLabel: 'Typical intake',
+            highlightValue: 'Goal · Volume · Budget band',
+          },
+          {
+            badge: '02 · Format',
+            title: 'TWINGS format or brand-built template',
+            desc: 'Start with a verified viral format or import a template your brand team created in Studio.',
+            highlightLabel: 'Template options',
+            highlightValue: 'Recommended format / Brand template',
+          },
+          {
+            badge: '03 · Selection',
+            title: 'Brand picks or studio-managed casting',
+            desc: 'Approve every applicant shortlist yourself or delegate full creator casting to the TWINGS team.',
+            highlightLabel: 'Approval control',
+            highlightValue: 'Brand approval / Managed selection',
+          },
+          {
+            badge: '04 · Channels',
+            title: 'Roll out across Instagram Reels & TikTok',
+            desc: 'Creators publish reviewed 9:16 reels to their Instagram Reels and TikTok feeds on schedule.',
+            highlightLabel: 'Supported feeds',
+            highlightValue: 'Instagram Reels · TikTok',
+          },
+          {
+            badge: '05 · Report',
+            title: 'Track views and request secondary rights',
+            desc: 'Inspect post-by-post performance and clear secondary ad usage inside your campaign room.',
+            highlightLabel: 'Measured loop',
+            highlightValue: 'Post metrics · Secondary usage',
+          },
+        ],
+      },
+    },
+    activeCockpit: {
+      walkthroughToggleLabel: 'How it works',
+      walkthroughHideLabel: 'Hide guide',
+      launchNewCta: 'Start new campaign',
+      emptyWallHint: 'Creator reels and post metrics appear here once published.',
+      modalTitle: 'Start a new campaign',
+      modalSubtitle: 'Configure format route, Instagram/TikTok channels, volume, and approval mode.',
+      closeModalLabel: 'Close',
+      stageLabels: {
+        briefing: 'Brief',
+        format: 'Format',
+        casting: 'Casting',
+        production: 'Reels Live',
+        complete: 'Reported',
+      },
+    },
   },
   intake: {
     campaignModesTitle: 'Campaign structure',
@@ -570,6 +666,55 @@ export type CampaignOpsV2Copy = {
       useFormat: string;
       showcaseNames: Record<'wearable_look' | 'editorial_blue' | 'rain_editorial', string>;
     };
+    resetOnboarding: {
+      heroAriaLabel: string;
+      eyebrow: string;
+      title: string;
+      subtitle: string;
+      moatSection: {
+        eyebrow: string;
+        title: string;
+        subtitle: string;
+        selfieBadge: string;
+        resultBadge: string;
+        compareNote: string;
+        statsPill: string;
+        useFormatCta: string;
+        examples: Record<'someones_x' | 'interview_90s' | 'sakuranbo' | 'wearable_look', {
+          tag: string;
+          title: string;
+          summary: string;
+        }>;
+      };
+      walkthroughSection: {
+        eyebrow: string;
+        title: string;
+        subtitle: string;
+        steps: readonly {
+          badge: string;
+          title: string;
+          desc: string;
+          highlightLabel: string;
+          highlightValue: string;
+        }[];
+      };
+    };
+    activeCockpit: {
+      walkthroughToggleLabel: string;
+      walkthroughHideLabel: string;
+      launchNewCta: string;
+      emptyWallHint: string;
+      modalTitle: string;
+      modalSubtitle: string;
+      closeModalLabel: 'Close' | string;
+      stageLabels: {
+        briefing: string;
+        format: string;
+        casting: string;
+        production: string;
+        complete: string;
+      };
+    };
   };
   intake: {
     campaignModesTitle: string;
@@ -758,7 +903,7 @@ export type CampaignOpsV2Copy = {
 
 export const campaignOpsV2Ko: CampaignOpsV2Copy = {
   home: {
-    eyebrow: '야기 팀과 협업',
+    eyebrow: 'TWINGS 팀과 협업',
     workspaceTitle: '{name} · 캠페인 운영',
     activeSubtitle: '진행 {projects}건 · 확인 대기 {waiting}건 · 누적 조회 {views}',
     freshLead: '원하는 결과물에 맞는 방식을 고르면 바로 의뢰할 수 있어요.',
@@ -910,6 +1055,102 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
         wearable_look: '런웨이 고정 포맷',
         editorial_blue: '에디토리얼 자유 제작',
         rain_editorial: '무드 필름 공모전',
+      },
+    },
+    resetOnboarding: {
+      heroAriaLabel: '브랜드 캠페인 의뢰 빌더와 바이럴 포맷 쇼케이스',
+      eyebrow: '브랜드 캠페인 스튜디오',
+      title: '셀카 한 장으로 넓히는\n바이럴 AI 캠페인',
+      subtitle: '브랜드 무드에 맞는 포맷을 고르거나 직접 만든 템플릿을 연결해 인스타그램 릴스와 틱톡으로 확장하세요.',
+      moatSection: {
+        eyebrow: '실제 확산 구조',
+        title: '인물 사진 한 장에서 여러 크리에이터 피드로',
+        subtitle: '크리에이터가 본인 사진 한 장으로 포맷에 참여하므로 브랜드는 별도 대규모 촬영 없이도 일관된 숏폼 캠페인을 열 수 있습니다.',
+        selfieBadge: '참여 인물 원본',
+        resultBadge: '생성 결과',
+        compareNote: '원본 인물의 이목구비와 표정 결을 흐트러짐 없이 살립니다.',
+        statsPill: '영상 9편 · 200만 뷰+ · 파생 오가닉 콘텐츠 300건+',
+        useFormatCta: '이 포맷으로 캠페인 열기',
+        examples: {
+          someones_x: {
+            tag: '댓글 확산형 포맷',
+            title: '연애 예능 톤 바이럴 포맷',
+            summary: '참여자가 주인공이 되어 자발적인 댓글 반응과 패러디가 붙는 숏폼 구도입니다.',
+          },
+          interview_90s: {
+            tag: '레트로 거리 인터뷰',
+            title: '90년대 거리 인터뷰 포맷',
+            summary: '아날로그 질감의 프레임으로 저장과 공유 전환이 높게 나오는 인터뷰 포맷입니다.',
+          },
+          sakuranbo: {
+            tag: '비트 리듬 챌린지',
+            title: '사쿠란보 비트 챌린지',
+            summary: '음악 박자에 맞춘 반복 구도로 브랜드 인지와 챌린지 참여를 끌어냅니다.',
+          },
+          wearable_look: {
+            tag: '패션·뷰티 룩북',
+            title: '하이패션 런웨이 룩북',
+            summary: '의상 실루엣과 피부 톤을 유지한 채 여러 크리에이터 피드로 확장합니다.',
+          },
+        },
+      },
+      walkthroughSection: {
+        eyebrow: '캠페인 운영 흐름',
+        title: '브리프부터 성과 리포트까지 5단계',
+        subtitle: '목적과 규모만 남겨주시면 포맷 준비, 크리에이터 모집·승인, 인스타그램 릴스·틱톡 게시와 수치 집계까지 한 흐름으로 진행됩니다.',
+        steps: [
+          {
+            badge: '01 · 브리프',
+            title: '목적·수량·예산 범위 설정',
+            desc: '목적에 맞는 예시를 선택하거나 원하는 조건을 한 문장으로 적어 바로 구성을 맞춥니다.',
+            highlightLabel: '입력 항목',
+            highlightValue: '목적 · 콘텐츠 수량 · 예산 범위',
+          },
+          {
+            badge: '02 · 포맷',
+            title: '맞춤 포맷 또는 브랜드 직접 제작 템플릿',
+            desc: 'TWINGS가 제안하는 바이럴 포맷을 쓰거나, 브랜드가 직접 제작한 템플릿으로 시작합니다.',
+            highlightLabel: '템플릿 선택',
+            highlightValue: '추천 맞춤 포맷 / 직접 제작 템플릿',
+          },
+          {
+            badge: '03 · 모집·승인',
+            title: '직접 선별 또는 TWINGS 팀 일임',
+            desc: '모집된 인원을 브랜드가 직접 검토·승인하거나 조건에 맞춰 일임 승인으로 출발할 수 있습니다.',
+            highlightLabel: '승인 방식',
+            highlightValue: '브랜드 직접 승인 / TWINGS 팀 일임',
+          },
+          {
+            badge: '04 · 확산 채널',
+            title: '인스타그램 릴스·틱톡 동시 게시',
+            desc: '사전 검수를 마친 9:16 숏폼 영상이 참여 크리에이터의 인스타그램 릴스와 틱톡에 올라갑니다.',
+            highlightLabel: '지원 채널',
+            highlightValue: '인스타그램 릴스 · 틱톡',
+          },
+          {
+            badge: '05 · 성과·활용',
+            title: '게시물 조회수 집계와 2차 활용',
+            desc: '참여자별 조회수와 반응을 한 화면에서 보고, 성과가 좋은 영상은 광고용 2차 활용으로 이어갑니다.',
+            highlightLabel: '리포트',
+            highlightValue: '실시간 조회수 · 2차 활용 승인',
+          },
+        ],
+      },
+    },
+    activeCockpit: {
+      walkthroughToggleLabel: '진행 방식 보기',
+      walkthroughHideLabel: '안내 닫기',
+      launchNewCta: '새 캠페인 시작',
+      emptyWallHint: '크리에이터가 영상을 게시하면 이곳에서 조회수와 함께 바로 볼 수 있습니다.',
+      modalTitle: '새 캠페인 시작',
+      modalSubtitle: '목적, 템플릿 방식, 인스타그램 릴스·틱톡, 승인 방식을 한 번에 설정해 의뢰하세요.',
+      closeModalLabel: '닫기',
+      stageLabels: {
+        briefing: '접수',
+        format: '포맷',
+        casting: '모집',
+        production: '제작·게시',
+        complete: '완료',
       },
     },
   },

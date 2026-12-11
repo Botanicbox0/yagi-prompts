@@ -1,6 +1,7 @@
 :global(.bw-main):has(.opsHome) {
   padding-top: 24px;
   padding-bottom: 120px;
+  --ds-text-muted: var(--ys-muted);
 }
 
 .opsHome {
@@ -24,7 +25,7 @@
 .topBar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 16px 24px;
   padding: 18px 20px;
@@ -435,6 +436,7 @@
 
 .projectCard {
   display: grid;
+  grid-template-rows: 1fr auto auto;
   gap: 14px;
   padding: 16px;
   border-radius: var(--ys-r-card);
@@ -503,6 +505,7 @@
 
 .projectTitle {
   margin: 0;
+  min-height: 2.7em;
   font-size: 17px;
   font-weight: 650;
   color: var(--ys-ink);
@@ -519,6 +522,11 @@
   font-weight: 500;
   color: var(--ys-ink-2);
   line-height: 1.4;
+}
+
+.overdueInline {
+  color: var(--ys-gold);
+  font-weight: 650;
 }
 
 .stageProgress {
@@ -607,6 +615,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  min-height: 36px;
   padding-top: 2px;
 }
 
