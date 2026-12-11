@@ -95,7 +95,7 @@ export default async function NewBrandProject({
   const useUnifiedCampaignFlow = Boolean(
     useIntakeBrief &&
       opsOpen &&
-      (validatedTrack === "creator_campaign" || (!track && rawClassic !== "1")) &&
+      validatedTrack === "creator_campaign" &&
       rawClassic !== "1" &&
       selectedOrg &&
       !studioPrep &&

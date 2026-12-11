@@ -13,6 +13,7 @@ import { CampaignBriefDataSchema } from '@/lib/a2ui/catalog';
 import { CAMPAIGN_DIRECTOR_SURFACE_ID } from '@/lib/a2ui/surfaces/campaign-intake';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
 
 const MAX_DIRECTOR_BODY_BYTES = 2_600_000;
 
@@ -116,6 +117,7 @@ export async function POST(request: NextRequest) {
       history: parsed.data.history,
       currentBrief: parsed.data.currentBrief,
       attachments: parsed.data.attachments,
+      allowBrandOwned: !featureDenied(choice.denied, 'self_studio'),
     });
 
     return json({

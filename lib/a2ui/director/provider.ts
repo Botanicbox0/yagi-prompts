@@ -300,6 +300,7 @@ export async function enrichCampaignWithDirector(input: {
   history?: DirectorHistoryItem[];
   currentBrief?: Partial<CampaignBriefData>;
   attachments?: DirectorAttachmentInput[];
+  allowBrandOwned?: boolean;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<DirectorResult> {
@@ -311,15 +312,26 @@ export async function enrichCampaignWithDirector(input: {
   const isFirstTurn = (!input.history || input.history.length === 0) && !input.currentBrief?.title?.trim();
   const deterministicPatch = extractCampaignPatchFromText(input.promptText, new Date(), {
     includeTitleAndSummary: isFirstTurn,
+    includeFormatAndIntent: isFirstTurn,
+    allowBrandOwned: input.allowBrandOwned ?? true,
   });
   const turnId = `t${Date.now().toString(36)}`;
 
   const finalize = (
     source: DirectorSource,
-    patch: DirectorPatchFields,
+    rawPatch: DirectorPatchFields,
     rawReply?: string,
     rawQuickReplies?: ChatQuickReply[],
   ): DirectorResult => {
+    const patch: DirectorPatchFields = { ...rawPatch };
+    if (input.allowBrandOwned === false) {
+      if (patch.templateRoute === 'brand_owned') {
+        patch.templateRoute = 'twings_curated';
+      }
+      if (patch.intent === 'own_template') {
+        delete patch.intent;
+      }
+    }
     const mergedBrief: Partial<CampaignBriefData> = {
       ...(input.currentBrief ?? {}),
       ...patch,

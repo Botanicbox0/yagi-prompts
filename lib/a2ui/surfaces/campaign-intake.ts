@@ -187,12 +187,18 @@ export function kstDaysAheadIso(days: number, now: Date = new Date()): string {
 export function extractCampaignPatchFromText(
   raw: string,
   baseNow: Date = new Date(),
-  options: { includeTitleAndSummary?: boolean } = {},
+  options: {
+    includeTitleAndSummary?: boolean;
+    includeFormatAndIntent?: boolean;
+    allowBrandOwned?: boolean;
+  } = {},
 ): DirectorPatchFields {
   const text = raw.trim();
   if (!text) return {};
 
   const includeTitleAndSummary = options.includeTitleAndSummary ?? true;
+  const includeFormatAndIntent = options.includeFormatAndIntent ?? true;
+  const allowBrandOwned = options.allowBrandOwned ?? true;
   const isUtilityUtterance =
     /^(?:첨부\s*파일\s*\d+|Uploaded\s+\d+|\d[\d,~]*\s*만\s*원|2주\s*뒤\s*종료|<?\s*\d+M\s*KRW|Target\s+finish)/i.test(
       text,
@@ -223,29 +229,36 @@ export function extractCampaignPatchFromText(
     patch.dueOn = suggestions.dueOn;
   }
 
-  // Format cues
-  if (/누군가의\s*x|연애|소개팅|dating/i.test(text)) {
-    patch.formatId = 'someones_x';
-  } else if (/90년|인터뷰|interview|레트로/i.test(text)) {
-    patch.formatId = 'interview_90s';
-  } else if (/사쿠란보|sakuranbo|댄스|챌린지/i.test(text)) {
-    patch.formatId = 'sakuranbo';
-  } else if (/룩북|패션|착장|의류|컬렉션|런웨이|lookbook|fashion/i.test(text)) {
-    patch.formatId = 'wearable_look';
-    patch.intent = 'lookbook_seeding';
-  } else if (
-    /(?:뷰티|화장품|스킨케어|코스메틱|향수|세럼|크림|메이크업|beauty|cosmetic)|(?:^|[\s,(·-])립(?![가-힣])|립스틱|립글로스|립틴트|립밤/i.test(
-      text,
-    )
-  ) {
-    patch.formatId = 'product_closeup';
-    patch.intent = 'lookbook_seeding';
+  // Format cues (applied only on first-turn seed interpretation so follow-up context never overrides user picks)
+  if (includeFormatAndIntent) {
+    if (/누군가의\s*x|연애|소개팅|dating/i.test(text)) {
+      patch.formatId = 'someones_x';
+    } else if (/90년|인터뷰|interview|레트로/i.test(text)) {
+      patch.formatId = 'interview_90s';
+    } else if (/사쿠란보|sakuranbo|댄스|챌린지/i.test(text)) {
+      patch.formatId = 'sakuranbo';
+    } else if (/룩북|패션|착장|의류|컬렉션|런웨이|lookbook|fashion/i.test(text)) {
+      patch.formatId = 'wearable_look';
+      patch.intent = 'lookbook_seeding';
+    } else if (
+      /(?:뷰티|화장품|스킨케어|코스메틱|향수|세럼|크림|메이크업|beauty|cosmetic)|(?:^|[\s,(·-])립(?![가-힣])|립스틱|립글로스|립틴트|립밤/i.test(
+        text,
+      )
+    ) {
+      patch.formatId = 'product_closeup';
+      patch.intent = 'lookbook_seeding';
+    }
   }
 
   // Template route cues
-  if (/직접\s*만든|자체\s*템플릿|우리\s*템플릿|스튜디오에서\s*만든|own\s*template|custom\s*template/i.test(text)) {
+  if (
+    allowBrandOwned &&
+    /직접\s*만든|자체\s*템플릿|우리\s*템플릿|스튜디오에서\s*만든|own\s*template|custom\s*template/i.test(text)
+  ) {
     patch.templateRoute = 'brand_owned';
-    patch.intent = 'own_template';
+    if (includeFormatAndIntent) {
+      patch.intent = 'own_template';
+    }
   } else if (/(?:포맷|템플릿)\s*(?:추천|기획|제작)|twings\s*(?:포맷|추천)|검증\s*포맷/i.test(text)) {
     patch.templateRoute = 'twings_curated';
   }
@@ -716,6 +729,7 @@ export function compileProjectCreatePayloadFromA2ui(input: {
   requestId: string;
   dataModel: Record<string, unknown>;
   locale: 'ko' | 'en';
+  selfStudioClosed?: boolean;
   attachedFileNames?: string[];
   pendingChatInput?: string;
 }):
@@ -763,7 +777,7 @@ export function compileProjectCreatePayloadFromA2ui(input: {
   }
 
   const formatMeta = CAMPAIGN_CURATED_FORMATS.find((f) => f.id === d.formatId) ?? CAMPAIGN_CURATED_FORMATS[0]!;
-  const isBrandOwned = d.templateRoute === 'brand_owned';
+  const isBrandOwned = !input.selfStudioClosed && d.templateRoute === 'brand_owned';
   const track = 'creator_campaign' as const;
   const contactChannel = contactValue.includes('@')
     ? contactValue.includes('.')

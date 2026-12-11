@@ -343,18 +343,25 @@ export function extractIntakeSuggestions(raw: string, now: Date = new Date()): I
     const kstNow = new Date(now.getTime() + 9 * 3_600_000);
     const todayYear = Number(kstNow.toISOString().slice(0, 4));
     const todayIso = kstNow.toISOString().slice(0, 10);
-    const shortMonthDay =
-      /(?:^|[^\d])(\d{1,2})\s*(?:월\s*|[/.-])\s*(\d{1,2})\s*일?\s*(?:까지|마감|종료|전까지|내외)?/g;
-    let sm: RegExpExecArray | null;
-    while ((sm = shortMonthDay.exec(text)) !== null) {
-      const m = Number(sm[1]);
-      const d = Number(sm[2]);
-      if (m >= 1 && m <= 12 && d >= 1 && d <= 31 && deadlineCueRegex.test(text)) {
-        let candidate = normalizeCalendarDay(String(todayYear), String(m), String(d));
-        if (candidate && candidate < todayIso) {
-          candidate = normalizeCalendarDay(String(todayYear + 1), String(m), String(d));
+    // Numeric M/D, M.D, M-D without `월` must bind directly to a deadline suffix so ranges/ratios like `2-3주` or `1.5배속` never match.
+    const shortPatterns: RegExp[] = [
+      ...(deadlineCueRegex.test(text)
+        ? [/(?:^|[^\d])(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*(?:까지|마감|종료|전까지|내외))?/g]
+        : []),
+      /(?:^|[^\d])(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*일?\s*(?:까지|마감|종료|전까지)/g,
+    ];
+    for (const pattern of shortPatterns) {
+      let sm: RegExpExecArray | null;
+      while ((sm = pattern.exec(text)) !== null) {
+        const m = Number(sm[1]);
+        const d = Number(sm[2]);
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          let candidate = normalizeCalendarDay(String(todayYear), String(m), String(d));
+          if (candidate && candidate < todayIso) {
+            candidate = normalizeCalendarDay(String(todayYear + 1), String(m), String(d));
+          }
+          if (candidate && !foundDates.includes(candidate)) foundDates.push(candidate);
         }
-        if (candidate && !foundDates.includes(candidate)) foundDates.push(candidate);
       }
     }
   }

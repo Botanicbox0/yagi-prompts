@@ -362,11 +362,17 @@ const DIFFABLE_BRIEF_FIELDS = [
 ] as const;
 
 function buildBaseSurfaceState(props: CampaignA2uiIntakeFlowProps): A2uiEngineState {
+  const safeInitialGoal =
+    props.selfStudioClosed && props.initialGoal === 'own_template' ? 'viral_launch' : (props.initialGoal ?? 'viral_launch');
+  const safeInitialRoute =
+    props.selfStudioClosed && props.initialTemplateRoute === 'brand_owned'
+      ? 'twings_curated'
+      : props.initialTemplateRoute;
   const baseState = applyA2uiMessages(
     createInitialA2uiState(),
     buildCampaignIntakeSurface({
       locale: props.locale,
-      intent: props.initialGoal ?? 'viral_launch',
+      intent: safeInitialGoal,
       promptText: props.initialPrompt ?? '',
       initialFormat: props.initialFormatId,
       organizationName: props.organizationName,
@@ -374,7 +380,7 @@ function buildBaseSurfaceState(props: CampaignA2uiIntakeFlowProps): A2uiEngineSt
     }),
     'server',
   );
-  if (!props.initialTemplateRoute) return baseState;
+  if (!safeInitialRoute) return baseState;
   return applyA2uiMessages(
     baseState,
     [
@@ -383,20 +389,59 @@ function buildBaseSurfaceState(props: CampaignA2uiIntakeFlowProps): A2uiEngineSt
         type: 'updateDataModel',
         surfaceId: CAMPAIGN_DIRECTOR_SURFACE_ID,
         path: '/brief/templateRoute',
-        value: props.initialTemplateRoute,
+        value: safeInitialRoute,
       },
     ],
     'server',
   );
 }
 
+export function sanitizePolicyMessages(
+  messages: Parameters<typeof applyA2uiMessages>[1],
+  selfStudioClosed?: boolean,
+): Parameters<typeof applyA2uiMessages>[1] {
+  if (!selfStudioClosed) return messages;
+  return messages.map((msg) => {
+    if (msg.type !== 'updateDataModel') return msg;
+    if (msg.path === '/brief/templateRoute' && msg.value === 'brand_owned') {
+      return { ...msg, value: 'twings_curated' };
+    }
+    if (msg.path === '/brief/intent' && msg.value === 'own_template') {
+      return { ...msg, value: 'viral_launch' };
+    }
+    if (msg.path === '/brief' && msg.value && typeof msg.value === 'object' && !Array.isArray(msg.value)) {
+      const obj = msg.value as Record<string, unknown>;
+      if (obj.templateRoute === 'brand_owned' || obj.intent === 'own_template') {
+        return {
+          ...msg,
+          value: {
+            ...obj,
+            ...(obj.templateRoute === 'brand_owned' ? { templateRoute: 'twings_curated' } : {}),
+            ...(obj.intent === 'own_template' ? { intent: 'viral_launch' } : {}),
+          },
+        };
+      }
+    }
+    return msg;
+  });
+}
+
 function restoreSurfaceStateFromDraft(
   baseState: A2uiEngineState,
   draft: StoredIntakeDraft,
   defaultContactValue: string | undefined,
+  selfStudioClosed?: boolean,
 ): A2uiEngineState {
   const mergedBrief: CampaignBriefData = {
     ...draft.brief,
+    templateRoute:
+      selfStudioClosed && draft.brief.templateRoute === 'brand_owned'
+        ? 'twings_curated'
+        : draft.brief.templateRoute,
+    intent:
+      selfStudioClosed && draft.brief.intent === 'own_template'
+        ? 'viral_launch'
+        : draft.brief.intent,
     contactValue: draft.brief.contactValue || (defaultContactValue ?? ''),
     attachedFileNames: [],
   };
@@ -497,6 +542,8 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [failedAttachments, setFailedAttachments] = useState<AttachedBriefFile[]>([]);
 
+  const a2uiStateRef = useRef(a2uiState);
+  a2uiStateRef.current = a2uiState;
   attachedFilesRef.current = attachedFiles;
   submittingRef.current = submitting;
 
@@ -540,9 +587,9 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
     });
   }, [attachedFiles.length, createdProjectId, isDirty, submitting]);
 
-  // Warn before page unload when work or files are queued on full-page mode
+  // Warn before page/tab unload when work or files are queued in either modal or full-page mode
   useEffect(() => {
-    if (props.mode !== 'page' || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (redirectingRef.current) return;
       if (submittingRef.current || attachedFilesRef.current.length > 0 || (isDirty && !createdProjectIdRef.current)) {
@@ -552,7 +599,7 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty, props.mode]);
+  }, [isDirty]);
 
   // Hydrate saved draft strictly on client mount to keep SSR hydration deterministic
   useEffect(() => {
@@ -568,7 +615,9 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
     const saved = readIntakeDraft(window.localStorage, props.organizationId);
     if (saved) {
       setStep(saved.step);
-      setA2uiState((prev) => restoreSurfaceStateFromDraft(prev, saved, props.defaultContactValue));
+      setA2uiState((prev) =>
+        restoreSurfaceStateFromDraft(prev, saved, props.defaultContactValue, props.selfStudioClosed),
+      );
       if (saved.chatMessages.length > 0) {
         userHasChattedRef.current = saved.chatMessages.some((m) => m.role === 'user');
         setChatMessages(
@@ -712,6 +761,7 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
     initialPromptRanRef.current = true;
     const prompt = props.initialPrompt.trim();
     const controller = new AbortController();
+    let settled = false;
     setIntroAnalyzing(true);
     void (async () => {
       try {
@@ -746,7 +796,8 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
         };
         if (controller.signal.aborted) return;
         if (json.ok && Array.isArray(json.messages)) {
-          setA2uiState((prev) => applyA2uiMessages(prev, json.messages ?? [], 'director'));
+          const safeMessages = sanitizePolicyMessages(json.messages ?? [], props.selfStudioClosed);
+          setA2uiState((prev) => applyA2uiMessages(prev, safeMessages, 'director'));
           if (json.reply || json.quickReplies?.length) {
             setChatMessages((prev) =>
               prev.map((m) =>
@@ -765,14 +816,21 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
         // Fallback already applied locally
       } finally {
         if (!controller.signal.aborted) {
+          settled = true;
           setIntroAnalyzing(false);
         }
       }
     })();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (!settled) {
+        initialPromptRanRef.current = false;
+        setIntroAnalyzing(false);
+      }
+    };
     // Intentionally run once for initialPrompt launch
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftHydrated, restoredFromDraft, props.initialPrompt, props.locale, props.organizationId]);
+  }, [draftHydrated, restoredFromDraft, props.initialPrompt, props.locale, props.organizationId, props.selfStudioClosed]);
 
   const activeFormatMeta = useMemo(
     () => CAMPAIGN_CURATED_FORMATS.find((f) => f.id === formatId) ?? CAMPAIGN_CURATED_FORMATS[0]!,
@@ -1113,9 +1171,9 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
           for (const f of unsentFiles.slice(0, 5)) {
             analyzedFileIdsRef.current.add(f.id);
           }
-          const incomingMsgs = json.messages;
+          const incomingMsgs = sanitizePolicyMessages(json.messages, props.selfStudioClosed);
           const changedFields: string[] = [];
-          const candidateAfter = applyA2uiMessages(a2uiState, incomingMsgs, 'chat_director');
+          const candidateAfter = applyA2uiMessages(a2uiStateRef.current, incomingMsgs, 'chat_director');
           const afterSurf = candidateAfter.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID];
           for (const fieldKey of DIFFABLE_BRIEF_FIELDS) {
             const beforeVal = JSON.stringify(prevBriefSnapshot[fieldKey]);
@@ -1174,7 +1232,6 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
       }
     },
     [
-      a2uiState,
       attachedFiles,
       briefText,
       budgetBand,
@@ -1187,6 +1244,7 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
       intent,
       props.locale,
       props.organizationId,
+      props.selfStudioClosed,
       quantity,
       selectionMode,
       setUserPointer,
@@ -1260,6 +1318,7 @@ export function CampaignA2uiIntakeFlow(props: CampaignA2uiIntakeFlowProps) {
       requestId: requestIdRef.current,
       dataModel: surface.dataModel,
       locale: props.locale,
+      selfStudioClosed: props.selfStudioClosed,
       attachedFileNames: attachedFiles.map((f) => f.name),
       pendingChatInput,
     });

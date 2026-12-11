@@ -8,6 +8,7 @@ const USER = 'f0000000-0000-4000-8000-0000000000c2';
 
 const state = {
   role: 'owner' as 'owner' | 'editor' | 'viewer' | 'guest' | 'studio',
+  denied: [] as string[],
 };
 
 vi.mock('@/lib/auth/viewer', () => ({
@@ -44,7 +45,7 @@ vi.mock('@/components/brand-workspace/scope', () => ({
       id: ORG,
       name: 'Test Org',
       role: state.role,
-      denied: [],
+      denied: state.denied,
       isSandboxed: false,
     },
     choices: [],
@@ -81,6 +82,7 @@ describe('POST /api/brand-workspace/campaign-director authorization & rate limit
     vi.stubEnv('A2UI_DIRECTOR_MODE', 'deterministic');
     resetDirectorRateLimitForTest();
     state.role = 'owner';
+    state.denied = [];
   });
 
   afterEach(() => {
@@ -105,5 +107,15 @@ describe('POST /api/brand-workspace/campaign-director authorization & rate limit
     expect(blocked.headers.get('Retry-After')).toBe('60');
     const json = (await blocked.json()) as { ok: boolean; code: string };
     expect(json).toEqual({ ok: false, code: 'rate_limited' });
+  });
+
+  it('blocks brand_owned escalation via campaign-director when self_studio is denied', async () => {
+    state.denied = ['self_studio'];
+    const res = await POST(makeDirectorRequest('우리 템플릿으로 진행하고 싶어요'));
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { ok: boolean; patch: { templateRoute?: string; intent?: string } };
+    expect(json.ok).toBe(true);
+    expect(json.patch.templateRoute).not.toBe('brand_owned');
+    expect(json.patch.intent).not.toBe('own_template');
   });
 });
