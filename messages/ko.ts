@@ -3396,6 +3396,7 @@ export const ko: Dictionary = {
       allPlatforms: '전체 플랫폼', search: '콘텐츠 검색', searchHint: '계정 핸들, 제목 또는 게시물 링크', sort: '정렬', latest: '최근 게시순',
       allPosts: '전체 게시물', noMatch: '조건에 맞는 콘텐츠가 없습니다.', download: '집계표 내려받기', print: '인쇄 / PDF 저장',
       reportLink: '리포트 열기', reportTitle: '캠페인 결과 리포트', reportFrozen: '발행 후 수치는 바뀌지 않습니다. 최신 결과는 새 버전으로 발행합니다.',
+      detailsToggle: '집계 기준 · 상세 분석 · 정산 정보', viewsComparisonChart: '게시물별 조회수 비교',
       target: '목표 대비 현황', targetNote: '현재 확인한 수치 기준이며 성과를 보장하지 않습니다.',
       nextAction: '다음 할 일', reviewAction: '확인이 필요한 제작물 {count}개가 있어요.', trackingAction: '게시물의 집계 현황과 결과를 확인해 주세요.',
       metricAction: '조회수가 아직 없는 게시물 {count}개', studioActions: '운영 작업으로 이동',
@@ -3803,7 +3804,7 @@ export const ko: Dictionary = {
       cancelled: '취소된 캠페인이에요.',
       terms: '요청한 조건',
     },
-    tabs: { overview: '개요', brief: '브리프', shortlist: '크리에이터 후보', applicants: '지원자', payments: '결제', filesConversation: '파일·대화', contractsUsage: '계약·2차 활용' },
+    tabs: { overview: '개요', campaignResults: '캠페인 결과', brief: '브리프', shortlist: '크리에이터 후보', applicants: '지원자', payments: '결제', filesConversation: '파일·대화', contractsUsage: '계약·2차 활용' },
     shortlist: {
       title: '크리에이터 후보',
       intro: 'TWINGS가 이 캠페인에 맞춰 정리한 크리에이터예요. 지원자 중에서 보류할 크리에이터는 검토, 함께할 크리에이터는 선정, 아닌 크리에이터는 제외로 분류해 보세요. TWINGS가 일정을 확정한 크리에이터는 선정 탭에 "섭외 확정"으로 표시돼요.',

@@ -273,7 +273,7 @@ export function CampaignOpsList({
                       <div className={s.opsRowLinks}>
                         {kind === 'campaigns' && project.clientVisible !== false && detailLabel ? (
                           <a
-                            href={scopedHref(`/brand/projects/${project.id}`, { id: organizationId })}
+                            href={`${scopedHref(`/brand/projects/${project.id}`, { id: organizationId })}#performance`}
                             className={s.howLink}
                           >
                             {detailLabel}
@@ -304,7 +304,7 @@ export function CampaignOpsList({
               detailLink={
                 kind === 'campaigns' && project.clientVisible !== false && detailLabel
                   ? {
-                      href: scopedHref(`/brand/projects/${project.id}`, { id: organizationId }),
+                      href: `${scopedHref(`/brand/projects/${project.id}`, { id: organizationId })}#performance`,
                       label: detailLabel,
                     }
                   : undefined

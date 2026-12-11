@@ -12,10 +12,12 @@ describe('private campaign performance UI',()=>{
   expect(html).toContain(b.performance.topViews);expect(html).toContain(b.performance.topEngagement);expect(html).toContain(b.performance.noRanking);
   expect(html).toContain('src="/api/brand-workspace/attachments/image"');expect(html).not.toContain('src="https://www.instagram');expect(html).not.toContain('<script>unsafe');
   expect(html).toContain('1,200');expect(html).toContain(b.performance.unknownNote);expect(html).toContain(b.sourceLabels.creator_evidence);
+  expect(html).toContain('data-perf-details="true"');expect(html).not.toMatch(/<details[^>]*open[^>]*data-perf-details|<details[^>]*data-perf-details[^>]*open/);
  });
  it('renders the frozen report figures, never the subsequently updated live figures or target',()=>{
   const report:BrandReport={id:'r',version:1,summary:'An earlier report',periodStart:'2026-09-01',periodEnd:'2026-09-02',createdAt:'2026-09-02',snapshot:{totalPosts:1,measuredPosts:1,viewsTotal:1200,viewsTotalApproximate:false,metricDefinition:'sum_of_latest_post_views',posts:[post]}};
   const b=getDictionary('en').brandWorkspace;const html=renderToStaticMarkup(<ReportResult project={{...project,posts:[{...post,views:987654}]}} report={report} b={b} locale="en"/>);
   expect(html).toContain('1,200');expect(html).not.toContain('987,654');expect(html).not.toContain(b.performance.target);expect(html).toContain(b.performance.reportFrozen);
+  expect(html).toMatch(/<details[^>]*open=""[^>]*data-perf-details="true"|<details[^>]*data-perf-details="true"[^>]*open=""/);
  });
 });

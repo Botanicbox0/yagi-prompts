@@ -1038,7 +1038,25 @@ html[data-workspace-admin] {
 .bw-report-summary { font-size:17px; padding:24px 0; border-bottom:1px solid var(--ys-line); margin-bottom:32px; }
 .bw-table { font-variant-numeric:tabular-nums; }
 .bw-performance :focus-visible { outline:2px solid var(--ys-focus, var(--ys-red)); outline-offset:3px; }
+.bw-perf-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin:14px 0 18px; }
+.bw-perf-pills { display:inline-flex; flex-wrap:wrap; gap:6px; padding:4px; border-radius:999px; border:1px solid var(--ys-line); background:var(--ys-subtle-bg); }
+.bw-perf-pill { min-height:36px; padding:6px 13px; border:0; border-radius:999px; background:transparent; color:var(--ys-ink-secondary); font:inherit; font-size:12.5px; font-weight:500; cursor:pointer; transition:background-color var(--ys-dur,.18s) ease,color var(--ys-dur,.18s) ease; }
+.bw-perf-pill:hover { color:var(--ys-ink); }
+.bw-perf-pill[aria-pressed=true] { background:var(--ys-surface); color:var(--ys-ink); font-weight:600; box-shadow:var(--ys-rim); }
+.bw-perf-search { flex:1; min-width:190px; min-height:44px; border:1px solid var(--ys-line-strong); border-radius:8px; padding:8px 12px; background:var(--ys-input-bg); color:var(--ys-ink); font:inherit; font-size:13px; }
+.bw-perf-empty { padding:26px 20px; border:1px solid var(--ys-line); border-radius:12px; background:var(--ys-subtle-bg); text-align:center; }
+.bw-perf-empty p { margin:0; color:var(--ys-ink-secondary); font-size:14px; }
+.bw-perf-details { margin-top:24px; border:1px solid var(--ys-line); border-radius:12px; background:var(--ys-subtle-bg); padding:14px 18px; }
+.bw-perf-details summary { cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; min-height:36px; font-size:13.5px; font-weight:600; color:var(--ys-ink); }
+.bw-perf-details summary::-webkit-details-marker { display:none; }
+.bw-perf-details summary::after { content:"+"; font-size:18px; font-weight:400; color:var(--ys-ink-secondary); }
+.bw-perf-details[open] summary::after { content:"−"; }
+.bw-perf-details-body { display:grid; gap:12px; padding-top:14px; }
+.bw-perf-details-body > * { margin:0; }
 @media(max-width:700px) {
+ .bw-perf-toolbar { flex-direction:column; align-items:stretch; }
+ .bw-perf-pills { width:100%; justify-content:flex-start; border-radius:12px; }
+ .bw-perf-search { width:100%; min-width:0; }
  .bw-performance-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .bw-performance-stats>div { padding:16px; border-bottom:1px solid var(--ys-line); }
  .bw-highlights { grid-template-columns:1fr; gap:0; }
@@ -1081,6 +1099,7 @@ html[data-workspace-admin] {
  .bw-table { font-size:9px; min-width:0; width:100%; table-layout:fixed; }
  .bw-table th,.bw-table td { padding:6px; white-space:normal; overflow-wrap:anywhere; }
  .bw-report a { color:inherit; }
+ .bw-perf-details-body { display:grid !important; }
 }
 
 /* Managed workspace: restrained surfaces, content-led hierarchy, consistent control sizes. */

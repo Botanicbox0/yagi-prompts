@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CampaignDirectorSurface,
+  type CampaignUnifiedFlowLaunch,
   InstagramReelsBrandIcon,
   TikTokBrandIcon,
 } from '@/components/a2ui/campaign-director-surface';
+import { CampaignA2uiIntakeFlow } from '@/components/a2ui/campaign-intake-flow';
 import type { A2uiCuratedFormatId } from '@/lib/a2ui/catalog';
-import { APPROVED_VIRAL_RESET_MEDIA } from '@/lib/brands/workspace/ops-home-model';
+import { VIRAL_MULTI_FACE_TEMPLATES } from '@/lib/brands/workspace/ops-home-model';
 import type { CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
 import s from './viral-moat-stage.module.css';
 
@@ -70,8 +72,10 @@ export function ViralMoatShowcase(props: {
   onSelectFormat?: (formatId: A2uiCuratedFormatId) => void;
 }) {
   const [selectedIdx, setSelectedIdx] = useState(0);
-  const activeSpec = APPROVED_VIRAL_RESET_MEDIA[selectedIdx] ?? APPROVED_VIRAL_RESET_MEDIA[0]!;
+  const activeSpec = VIRAL_MULTI_FACE_TEMPLATES[selectedIdx] ?? VIRAL_MULTI_FACE_TEMPLATES[0]!;
   const activeCopy = props.copy.examples[activeSpec.titleKey];
+  const shortLabel = props.copy.shortNames[activeSpec.titleKey];
+  const aspectCss = activeSpec.aspect === '4/3' ? '4 / 3' : '16 / 9';
 
   return (
     <section
@@ -90,39 +94,57 @@ export function ViralMoatShowcase(props: {
         <span className={s.milestonePill}>{props.copy.statsPill}</span>
       </div>
 
-      <div className={s.moatGrid}>
-        <div className={s.moatPrimaryCol}>
-          <div className={s.moatCinema}>
+      <div
+        className={s.templateTabs}
+        role="tablist"
+        aria-label={props.copy.eyebrow}
+        data-viral-template-tabs="true"
+      >
+        {VIRAL_MULTI_FACE_TEMPLATES.map((tpl, idx) => {
+          const tplCopy = props.copy.examples[tpl.titleKey];
+          const isSelected = idx === selectedIdx;
+          return (
+            <button
+              key={tpl.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              className={s.templateTabBtn}
+              data-selected={isSelected ? 'true' : 'false'}
+              data-moat-format={tpl.formatId}
+              onClick={() => setSelectedIdx(idx)}
+            >
+              <span className={s.templateTabThumb}>
+                <img
+                  src={tpl.master.poster}
+                  alt={tplCopy.title}
+                  loading="eager"
+                  className={s.templateTabImg}
+                />
+              </span>
+              <span className={s.templateTabMeta}>
+                <span className={s.templateTabTag}>{tplCopy.tag}</span>
+                <span className={s.templateTabTitle}>{props.copy.shortNames[tpl.titleKey]}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className={s.expansionGrid} data-active-template={activeSpec.id}>
+        <div className={s.masterCol}>
+          <div className={s.masterMediaBox} style={{ aspectRatio: aspectCss }}>
             <video
-              key={activeSpec.id}
-              src={activeSpec.video}
-              poster={activeSpec.poster}
+              key={`master-${activeSpec.id}`}
+              src={activeSpec.master.video}
+              poster={activeSpec.master.poster}
               muted
               loop
               playsInline
               autoPlay
               className={s.moatVideo}
             />
-
-            <div className={s.moatProofPair}>
-              {activeSpec.refImage ? (
-                <figure className={s.selfieInset}>
-                  <div className={s.selfieFrame}>
-                    <img
-                      src={activeSpec.refImage}
-                      alt={props.copy.selfieBadge}
-                      loading="eager"
-                      className={s.selfieImg}
-                    />
-                  </div>
-                  <figcaption className={s.selfieCaption}>{props.copy.selfieBadge}</figcaption>
-                </figure>
-              ) : null}
-
-              <span className={s.moatResultBadge}>
-                {activeSpec.refImage ? `→ ${props.copy.resultBadge}` : props.copy.resultBadge}
-              </span>
-            </div>
+            <span className={s.masterPill}>{props.copy.masterBadge}</span>
           </div>
 
           <div className={s.moatDetailBox}>
@@ -138,42 +160,52 @@ export function ViralMoatShowcase(props: {
                   data-moat-launch={activeSpec.formatId}
                   onClick={() => props.onSelectFormat?.(activeSpec.formatId)}
                 >
-                  {props.copy.useFormatCta}
+                  {props.copy.useFormatCta} →
                 </button>
               </div>
             ) : null}
           </div>
         </div>
 
-        <div className={s.moatSidebar}>
-          <div className={s.switcherGrid} role="tablist" aria-label={props.copy.eyebrow}>
-            {APPROVED_VIRAL_RESET_MEDIA.map((item, idx) => {
-              const exCopy = props.copy.examples[item.titleKey];
-              const isSelected = idx === selectedIdx;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={s.switcherTile}
-                  data-selected={isSelected ? 'true' : 'false'}
-                  data-moat-format={item.formatId}
-                  onClick={() => setSelectedIdx(idx)}
-                >
-                  <div className={s.switcherThumb}>
-                    <img
-                      src={item.poster}
-                      alt={exCopy.title}
-                      loading="eager"
-                      className={s.switcherImg}
-                    />
-                  </div>
-                  <span className={s.switcherTag}>{exCopy.tag}</span>
-                  <span className={s.switcherTitle}>{exCopy.title}</span>
-                </button>
-              );
-            })}
+        <div className={s.expansionBridge} aria-hidden="true">
+          <span className={s.bridgeBadge}>{props.copy.expansionArrowLabel}</span>
+          <span className={s.bridgeArrow}>→</span>
+        </div>
+
+        <div className={s.variantsCol}>
+          <div className={s.variantsHeader}>
+            <span className={s.variantsHeading}>{props.copy.variantsHeading}</span>
+          </div>
+
+          <div className={s.variantsGrid} data-viral-variants-grid={activeSpec.id}>
+            {activeSpec.variants.map((variant) => (
+              <figure
+                key={variant.id}
+                className={s.variantCard}
+                style={{ aspectRatio: aspectCss }}
+                data-viral-variant={variant.id}
+              >
+                <video
+                  src={variant.video}
+                  poster={variant.poster}
+                  muted
+                  loop
+                  playsInline
+                  autoPlay
+                  className={s.variantVideo}
+                />
+                <span className={s.variantTemplateTag}>{shortLabel}</span>
+                <div className={s.variantSelfiePip}>
+                  <span className={s.variantSelfieLabel}>{props.copy.selfieBadge}</span>
+                  <img
+                    src={variant.refImage}
+                    alt={`${shortLabel} ${props.copy.selfieBadge}`}
+                    loading="eager"
+                    className={s.variantSelfieImg}
+                  />
+                </div>
+              </figure>
+            ))}
           </div>
         </div>
       </div>
@@ -384,14 +416,36 @@ export function BrandCampaignOnboardingClient(props: {
 }) {
   const heroRef = useRef<HTMLDivElement | null>(null);
   const [heroExpanded, setHeroExpanded] = useState(false);
-  const [selectedFormat, setSelectedFormat] = useState<A2uiCuratedFormatId | null>(null);
-  const [selectionSeq, setSelectionSeq] = useState(0);
+  const [modalLaunch, setModalLaunch] = useState<
+    (CampaignUnifiedFlowLaunch & { initialFormatId?: A2uiCuratedFormatId; seq: number }) | null
+  >(null);
+
+  useEffect(() => {
+    if (!modalLaunch) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModalLaunch(null);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [modalLaunch]);
+
+  const handleOpenFromHero = useCallback((launch: CampaignUnifiedFlowLaunch) => {
+    setHeroExpanded(false);
+    setModalLaunch((prev) => ({
+      ...launch,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }, []);
 
   const handleSelectFormatFromProof = useCallback((formatId: A2uiCuratedFormatId) => {
-    setSelectedFormat(formatId);
-    setSelectionSeq((n) => n + 1);
-    setHeroExpanded(true);
-    heroRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setHeroExpanded(false);
+    setModalLaunch((prev) => ({
+      initialStep: 'terms',
+      initialGoal: 'viral_launch',
+      initialTemplateRoute: 'twings_curated',
+      initialFormatId: formatId,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
   }, []);
 
   return (
@@ -443,9 +497,8 @@ export function BrandCampaignOnboardingClient(props: {
           heroEyebrow={props.copy.eyebrow}
           heroTitle={props.copy.title}
           heroSubtitle={props.copy.subtitle}
-          initialFormatId={selectedFormat}
-          selectionSeq={selectionSeq}
           onExpandChange={setHeroExpanded}
+          onOpenUnifiedFlow={handleOpenFromHero}
         />
       </section>
 
@@ -459,6 +512,38 @@ export function BrandCampaignOnboardingClient(props: {
         copy={props.copy.walkthroughSection}
         locale={props.locale}
       />
+
+      {modalLaunch ? (
+        <div
+          className={s.modalBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-label={props.locale === 'en' ? 'New campaign brief' : '새 캠페인 의뢰'}
+          data-a2ui-launch-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalLaunch(null);
+          }}
+        >
+          <div className={s.modalDialog}>
+            <CampaignA2uiIntakeFlow
+              key={modalLaunch.seq}
+              organizationId={props.organizationId}
+              organizationName={props.organizationName}
+              locale={props.locale}
+              canRequest={props.canRequest}
+              defaultContactValue={props.defaultContactValue}
+              initialStep={modalLaunch.initialStep}
+              initialGoal={modalLaunch.initialGoal}
+              initialFormatId={modalLaunch.initialFormatId}
+              initialTemplateRoute={modalLaunch.initialTemplateRoute}
+              initialPrompt={modalLaunch.initialPrompt}
+              mode="modal"
+              onClose={() => setModalLaunch(null)}
+              onCreated={() => setModalLaunch(null)}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -566,14 +651,14 @@ export function ActiveCampaignHeaderShell(props: {
               </button>
             </div>
 
-            <CampaignDirectorSurface
+            <CampaignA2uiIntakeFlow
               organizationId={props.organizationId}
               organizationName={props.organizationName}
               locale={props.locale}
-              mode="modal"
               canRequest={props.canRequest}
               defaultContactValue={props.defaultContactValue}
-              autoExpand
+              initialStep="goal"
+              mode="modal"
               onCreated={() => setModalOpen(false)}
             />
           </div>

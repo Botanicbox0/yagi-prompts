@@ -62,6 +62,7 @@ export function ProjectTabs({
   usage = false,
   campaign = false,
   shortlist = 0,
+  performanceLabel,
 }: {
   b: BrandCopy;
   children: ReactNode;
@@ -74,6 +75,8 @@ export function ProjectTabs({
   campaign?: boolean;
   /** Shared shortlist candidates (docs/BRAND-SHORTLIST.md); the tab exists only when there is at least one. */
   shortlist?: number;
+  /** Optional override for the first tab label (e.g. 캠페인 결과). */
+  performanceLabel?: string;
 }) {
   const navigation = useRef<HTMLElement>(null);
   const [active, setActive] = useState<string>("performance");
@@ -107,7 +110,7 @@ export function ProjectTabs({
     return () => window.removeEventListener("hashchange", change);
   }, [usage, campaign, shortlist]);
   const labels: Record<ProjectTab, string> = {
-    performance: b.tabs.overview,
+    performance: performanceLabel ?? b.tabs.overview,
     brief: b.tabs.brief,
     shortlist: b.tabs.shortlist,
     review: b.review,

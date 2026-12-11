@@ -28,7 +28,7 @@ const project: BrandProjectDetail = {
   startsOn: null, endsOn: null, productionMode: "creator", status: "active", revision: 3, createdAt: "2026-09-20", updatedAt: "2026-09-20",
   coverUrl: COVER, role: "viewer", canComment: false, referenceLinks: [], contents: [], decisions: [], messages: [], attachments: [], posts: [base, bare], reports: [],
 };
-const cards = (html: string) => html.split('data-post-card="').slice(1);
+const cards = (html: string) => html.split('data-post-card="').slice(1).map((c) => c.split('</li>')[0]!);
 
 describe.each(["ko", "en"] as const)("post cards in %s", locale => {
   const b = getDictionary(locale).brandWorkspace, c = b.performance;
@@ -103,7 +103,7 @@ describe.each(["ko", "en"] as const)("post cards in %s", locale => {
 
   it("still filters and sorts, and finds posts by handle", () => {
     expect(html).toContain(c.searchHint);
-    expect(html).toContain(`<option value="latest">${c.latest}</option>`);
+    expect(html).toContain(`data-perf-sort="latest">${c.latest}</button>`);
   });
 });
 

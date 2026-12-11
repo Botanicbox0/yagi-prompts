@@ -10,8 +10,11 @@ import {
   compileProjectCreatePayloadFromA2ui,
   extractCampaignPatchFromText,
 } from '@/lib/a2ui/surfaces/campaign-intake';
+import { buildDirectorTurnPayload, formatFileExtBadge } from '@/components/a2ui/campaign-intake-flow';
 import { enrichCampaignWithDirector } from '@/lib/a2ui/director/provider';
+import { extractTextFromBriefFile } from '@/lib/brands/workspace/intake-brief';
 import { APPROVED_VIRAL_RESET_MEDIA_FILES } from '@/lib/brands/workspace/ops-home-model';
+import { campaignIntakeV2En, campaignIntakeV2Ko } from '@/messages/campaign-intake-v2';
 
 const ORG = 'a0000000-0000-4000-8000-0000000000b1';
 const REQ = 'b0000000-0000-4000-8000-0000000000b2';
@@ -198,7 +201,12 @@ describe('Native A2UI v0.9 Campaign Intake Protocol & Director', () => {
     expect(result.patch.channels).toEqual(['tiktok']);
     expect(result.patch.quantity).toBe(40);
     expect(result.patch.selectionMode).toBe('studio_picks');
-    expect(result.messages.every((m) => m.type === 'updateDataModel')).toBe(true);
+    expect(result.messages.some((m) => m.type === 'updateDataModel')).toBe(true);
+    expect(result.messages.some((m) => m.type === 'updateComponents')).toBe(true);
+    expect(typeof result.reply).toBe('string');
+    expect(result.reply.length).toBeGreaterThan(0);
+    expect(Array.isArray(result.quickReplies)).toBe(true);
+    expect(result.quickReplies.length).toBeGreaterThan(0);
 
     // Ensure zero Morphic branding in curated format URLs/titles
     for (const fmt of CAMPAIGN_CURATED_FORMATS) {
@@ -212,5 +220,272 @@ describe('Native A2UI v0.9 Campaign Intake Protocol & Director', () => {
       const fullPath = path.join(process.cwd(), 'public', relPath.replace(/^\//, ''));
       expect(fs.existsSync(fullPath), `Missing public media file: ${relPath}`).toBe(true);
     }
+  });
+
+  it('handles multi-turn chat history, currentBrief, multimodal attachments, and emits ChatQuickReplies component', async () => {
+    vi.stubEnv('A2UI_DIRECTOR_MODE', 'deterministic');
+
+    const result = await enrichCampaignWithDirector({
+      promptText: '릴스 위주로 예산은 500만~1,000만 원 사이로 맞추고 싶어요.',
+      locale: 'ko',
+      history: [{ role: 'assistant', text: '포맷을 선택해 주세요.' }],
+      currentBrief: {
+        intent: 'viral_launch',
+        templateRoute: 'twings_curated',
+        formatId: 'interview_90s',
+        channels: ['instagram_reels', 'tiktok'],
+        quantity: 20,
+      },
+      attachments: [
+        {
+          name: 'brand-guide.pdf',
+          mime: 'application/pdf',
+          sizeBytes: 18400,
+          extractedText: '가을 수분 세럼 론칭 브리프',
+        },
+        {
+          name: 'bgm-sample.mp3',
+          mime: 'audio/mpeg',
+          sizeBytes: 420000,
+        },
+      ],
+    });
+
+    expect(result.source).toBe('deterministic');
+    expect(result.reply).toContain('brand-guide.pdf');
+    expect(result.reply).toContain('bgm-sample.mp3');
+    expect(result.patch.formatId).toBeUndefined();
+    expect(result.patch.budgetBand).toBe('500_1000');
+
+    const baseMessages = buildCampaignIntakeSurface({
+      locale: 'ko',
+      intent: 'viral_launch',
+      initialFormat: 'interview_90s',
+      organizationName: '테스트 브랜드',
+    });
+    const state = applyA2uiMessages(
+      applyA2uiMessages(createInitialA2uiState(), baseMessages, 'server'),
+      result.messages,
+      'director',
+    );
+    const surface = state.surfaces[CAMPAIGN_DIRECTOR_SURFACE_ID];
+    expect(surface?.rejectedComponents).toEqual([]);
+    expect(getByPointer(surface!.dataModel, '/brief/formatId')).toBe('interview_90s');
+    expect(getByPointer(surface!.dataModel, '/brief/budgetBand')).toBe('500_1000');
+    const quickRepliesComp = Object.values(surface?.components ?? {}).find((c) => c.component === 'ChatQuickReplies');
+    expect(quickRepliesComp).toBeDefined();
+  });
+
+  it('strips internal/forbidden terms and view guarantees from model reply and quickReplies', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-key');
+    vi.stubEnv('A2UI_DIRECTOR_MODE', '');
+    const mockedFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: 'viral_launch',
+                      templateRoute: 'twings_curated',
+                      formatId: 'someones_x',
+                      channels: ['instagram_reels'],
+                      quantity: 20,
+                      budgetBand: '300_500',
+                      assistantNote: '인스타그램 릴스 20편 기준으로 정리했습니다.',
+                      reply: 'Gemini와 A2UI를 연결해 조회수 보장으로 맞춰드리겠습니다.',
+                      quickReplies: [
+                        { id: 'bad', label: 'Morphic 로고 유지' },
+                        { id: 'good', label: '브랜드 직접 승인' },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+
+    const result = await enrichCampaignWithDirector({
+      promptText: '인스타그램 릴스 20편 원합니다.',
+      locale: 'ko',
+      fetchImpl: mockedFetch,
+    });
+
+    expect(result.source).toBe('gemini');
+    expect(result.reply).not.toMatch(/Gemini|A2UI|조회수\s*보장|Morphic/i);
+    expect(result.quickReplies.some((q) => /Morphic/i.test(q.label))).toBe(false);
+    expect(result.quickReplies.some((q) => q.label === '브랜드 직접 승인')).toBe(true);
+  });
+
+  it('keeps campaign-intake-v2 dictionary aligned with zero hardcoded Hangul in campaign-intake-flow.tsx', () => {
+    const collectLeaves = (obj: Record<string, unknown>, prefix = ''): Array<[string, string]> => {
+      const entries: Array<[string, string]> = [];
+      for (const [k, v] of Object.entries(obj)) {
+        const keyPath = prefix ? `${prefix}.${k}` : k;
+        if (typeof v === 'string') {
+          entries.push([keyPath, v]);
+        } else if (v && typeof v === 'object') {
+          entries.push(...collectLeaves(v as Record<string, unknown>, keyPath));
+        }
+      }
+      return entries;
+    };
+
+    const koLeaves = collectLeaves(campaignIntakeV2Ko as unknown as Record<string, unknown>);
+    const enLeaves = collectLeaves(campaignIntakeV2En as unknown as Record<string, unknown>);
+    expect(koLeaves.map(([k]) => k)).toEqual(enLeaves.map(([k]) => k));
+
+    const placeholders = (text: string) =>
+      [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+    for (let i = 0; i < koLeaves.length; i++) {
+      const [keyPath, koVal] = koLeaves[i]!;
+      const [, enVal] = enLeaves[i]!;
+      expect(koVal.trim().length, `${keyPath} ko non-empty`).toBeGreaterThan(0);
+      expect(enVal.trim().length, `${keyPath} en non-empty`).toBeGreaterThan(0);
+      expect(placeholders(koVal), `${keyPath} placeholders`).toEqual(placeholders(enVal));
+      expect(koVal, `${keyPath} ko forbidden`).not.toMatch(/gemini|a2ui|slack|morphic|브랜더진|조회수\s*보장/i);
+      expect(enVal, `${keyPath} en forbidden`).not.toMatch(/gemini|a2ui|slack|morphic|bottleneck/i);
+      expect(koVal, `${keyPath} ko 어요체`).not.toMatch(/(?:합니다|습니다|입니다)[.!?…]?$/);
+    }
+
+    const flowSrc = fs.readFileSync(path.join(process.cwd(), 'components/a2ui/campaign-intake-flow.tsx'), 'utf8');
+    expect(flowSrc).not.toMatch(/[\uac00-\ud7a3]/);
+  });
+
+  it('marks only up to 3 inline <=1.4MB attachments as model-inspected and labels overflow as metadata only', async () => {
+    vi.stubEnv('A2UI_DIRECTOR_MODE', '');
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+    let capturedBodyText = '';
+    let capturedPartsCount = 0;
+    const mockedFetch: typeof fetch = async (_input, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        contents?: Array<{ parts?: Array<{ text?: string; inlineData?: unknown }> }>;
+      };
+      const parts = parsed.contents?.[0]?.parts ?? [];
+      capturedPartsCount = parts.filter((p) => Boolean(p.inlineData)).length;
+      capturedBodyText = parts.find((p) => typeof p.text === 'string')?.text ?? '';
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intent: 'viral_launch',
+                      reply: '',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const smallPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=';
+    const result = await enrichCampaignWithDirector({
+      promptText: '이미지 4장 전달해요',
+      locale: 'ko',
+      attachments: [
+        { name: 'img-1.png', mime: 'image/png', sizeBytes: 1024, inlineDataBase64: smallPng },
+        { name: 'img-2.png', mime: 'image/png', sizeBytes: 1024, inlineDataBase64: smallPng },
+        { name: 'img-3.png', mime: 'image/png', sizeBytes: 1024, inlineDataBase64: smallPng },
+        { name: 'img-4.png', mime: 'image/png', sizeBytes: 1024, inlineDataBase64: smallPng },
+      ],
+      fetchImpl: mockedFetch,
+    });
+
+    expect(capturedPartsCount).toBe(3);
+    expect(capturedBodyText).toContain('img-3.png (image/png, 1 KB, media provided inline)');
+    expect(capturedBodyText).toContain('img-4.png (image/png, 1 KB, filename metadata only — content not readable in chat)');
+    expect(result.reply).toContain('4건 중 읽을 수 있는 3건');
+  });
+
+  it('clamps >4,000-char extracted docs, >1,200-char history items, >1,600-char prompts, and oversized inline buffers before hitting /api/brand-workspace/campaign-director', async () => {
+    const longHangulText = '가나다라마바사아자차카타파하 '.repeat(600); // > 8,400 chars, ~25KB UTF-8
+    const bytes = new TextEncoder().encode(longHangulText);
+    expect(bytes.byteLength).toBeGreaterThan(24_000);
+    const extracted = await extractTextFromBriefFile('long-brief.txt', 'text/plain', bytes);
+    expect(extracted.length).toBeGreaterThan(4000);
+
+    const payload = buildDirectorTurnPayload({
+      organizationId: '11111111-1111-4111-8111-111111111111',
+      locale: 'ko',
+      promptText: '가'.repeat(1700),
+      surfaceId: 'twings_campaign_director',
+      history: [{ role: 'user', text: '나'.repeat(1500) }],
+      currentBrief: { intent: 'viral_launch' },
+      unsentFiles: [
+        {
+          name: 'long-brief.txt',
+          mime: 'text/plain',
+          sizeBytes: bytes.byteLength,
+          extractedText: extracted,
+        },
+        {
+          name: 'huge.pdf',
+          mime: 'application/pdf',
+          sizeBytes: 1_200_000,
+          inlineDataBase64: 'A'.repeat(1_450_000),
+        },
+      ],
+    });
+
+    expect(payload.promptText.length).toBe(1600);
+    expect(payload.history[0]?.text.length).toBe(1200);
+    expect(payload.attachments[0]?.extractedText?.length).toBe(4000);
+    expect(payload.attachments[1]?.inlineDataBase64).toBeUndefined();
+    expect(formatFileExtBadge('brand-deck.pdf', 'document')).toBe('PDF');
+    expect(formatFileExtBadge('shot.mov', 'video')).toBe('MOV');
+    expect(formatFileExtBadge('bgm.mp3', 'audio')).toBe('MP3');
+    expect(formatFileExtBadge('guide.docx', 'document')).toBe('DOCX');
+  });
+
+  it('preserves Latest client message verbatim even when 4 large 4,000-char documents are attached', async () => {
+    vi.stubEnv('A2UI_DIRECTOR_MODE', '');
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key');
+    let capturedBodyText = '';
+    const mockedFetch: typeof fetch = async (_input, init) => {
+      const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+        contents?: Array<{ parts?: Array<{ text?: string }> }>;
+      };
+      capturedBodyText = parsed.contents?.[0]?.parts?.[0]?.text ?? '';
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ intent: 'viral_launch', reply: '확인했어요.' }) }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const marker = '브랜드 핵심 포인트 꼭 반영해 주세요';
+    await enrichCampaignWithDirector({
+      promptText: marker,
+      locale: 'ko',
+      attachments: [1, 2, 3, 4].map((n) => ({
+        name: `brief-${n}.txt`,
+        mime: 'text/plain',
+        sizeBytes: 8000,
+        extractedText: `doc-${n}: ` + '본문 '.repeat(1300),
+      })),
+      fetchImpl: mockedFetch,
+    });
+
+    expect(capturedBodyText).toContain(`Latest client message: ${marker}`);
   });
 });

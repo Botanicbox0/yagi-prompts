@@ -21,9 +21,22 @@ export const BRAND_ATTACHMENT_DISPLAY_LIMITS = {
   'image/jpeg': 15 * 1024 * 1024,
   'image/png': 15 * 1024 * 1024,
   'image/webp': 15 * 1024 * 1024,
+  'image/gif': 15 * 1024 * 1024,
   'video/mp4': 50_000_000,
   'video/webm': 50_000_000,
+  'video/quicktime': 50_000_000,
+  'audio/mpeg': 25 * 1024 * 1024,
+  'audio/wav': 25 * 1024 * 1024,
+  'audio/mp4': 25 * 1024 * 1024,
+  'audio/aac': 25 * 1024 * 1024,
+  'audio/ogg': 25 * 1024 * 1024,
+  'audio/webm': 25 * 1024 * 1024,
   'application/pdf': 20 * 1024 * 1024,
+  'text/plain': 5 * 1024 * 1024,
+  'text/markdown': 5 * 1024 * 1024,
+  'text/csv': 5 * 1024 * 1024,
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 20 * 1024 * 1024,
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 20 * 1024 * 1024,
 } as const;
 
 export type UploadLimitReason = 'unapproved_quota' | 'unapproved_file_limit';

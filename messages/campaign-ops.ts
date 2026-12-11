@@ -64,7 +64,21 @@ export const campaignOpsEn = {
     },
     afterGuide: {
       title: 'Launch your next campaign format',
-      detailLink: 'Campaign & performance',
+      detailLink: 'View results',
+    },
+    emptyStage: {
+      eyebrow: 'Creator Campaign',
+      stepOne: 'Pick format & terms',
+      stepTwo: 'Creator recruiting',
+      stepThree: 'Publish & results',
+      recommendedTitle: 'Recommended starter formats',
+      recommendedCta: 'Start with this format',
+    },
+    resultsStrip: {
+      total: 'Total campaigns',
+      active: 'Active',
+      pending: 'Needs review',
+      published: 'Published posts',
     },
     how: {
       title: 'How do campaigns work?',
@@ -322,7 +336,21 @@ export const campaignOpsKo: typeof campaignOpsEn = {
     },
     afterGuide: {
       title: '다음 캠페인 포맷 바로 시작하기',
-      detailLink: '캠페인·성과 관리',
+      detailLink: '결과 보기',
+    },
+    emptyStage: {
+      eyebrow: '크리에이터 캠페인',
+      stepOne: '포맷·조건 선택',
+      stepTwo: '크리에이터 모집',
+      stepThree: '게시·성과 집계',
+      recommendedTitle: '추천 시작 포맷',
+      recommendedCta: '이 포맷으로 열기',
+    },
+    resultsStrip: {
+      total: '전체 캠페인',
+      active: '진행 중',
+      pending: '확인 대기',
+      published: '게시된 콘텐츠',
     },
     how: {
       title: '캠페인은 어떻게 진행되나요?',
