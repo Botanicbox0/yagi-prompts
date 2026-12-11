@@ -71,7 +71,7 @@ export default async function NewBrandProject({
   const parsedMix = opsOpen ? parseIntakeParticipantMix(mix) : null;
   const parsedMode = opsOpen ? parseIntakeCampaignMode(mode) : null;
   const rawFormat = typeof format === "string" ? format : undefined;
-  const rawPrompt = typeof prompt === "string" ? prompt : undefined;
+  const rawPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 600) : undefined;
   const rawClassic = typeof classic === "string" ? classic : undefined;
   const validA2uiFormats = new Set<A2uiCuratedFormatId>([
     "someones_x",
@@ -94,8 +94,8 @@ export default async function NewBrandProject({
   const selectedOrg = organizations.find((o) => o.id === choice?.id) ?? organizations[0];
   const useUnifiedCampaignFlow = Boolean(
     useIntakeBrief &&
-      opsStart &&
-      validatedTrack === "creator_campaign" &&
+      opsOpen &&
+      (validatedTrack === "creator_campaign" || (!track && rawClassic !== "1")) &&
       rawClassic !== "1" &&
       selectedOrg &&
       !studioPrep &&
@@ -106,20 +106,26 @@ export default async function NewBrandProject({
   const opsHeaderCopy =
     opsStart && validatedTrack
       ? dict.campaignOps.intakeHeader[validatedTrack === "creator_campaign" ? "campaigns" : "production"]
-      : null;
+      : useUnifiedCampaignFlow
+        ? dict.campaignOps.intakeHeader.campaigns
+        : null;
   const effectiveBack =
     opsStart && validatedTrack
       ? scopedHref(validatedTrack === "creator_campaign" ? "/brand/campaigns" : "/brand/production", choice)
-      : back;
+      : useUnifiedCampaignFlow
+        ? scopedHref("/brand/campaigns", choice)
+        : back;
   // In the project space (rooms open) the way back is to 프로젝트, not the campaign list.
   const backLabel =
     opsStart && validatedTrack
       ? validatedTrack === "creator_campaign"
         ? dict.campaignOps.roomBridge.backCampaigns
         : dict.campaignOps.roomBridge.backProduction
-      : useIntakeBrief
-        ? (dict?.roomsShell?.room.back ?? b.back)
-        : b.back;
+      : useUnifiedCampaignFlow
+        ? dict.campaignOps.roomBridge.backCampaigns
+        : useIntakeBrief
+          ? (dict?.roomsShell?.room.back ?? b.back)
+          : b.back;
   const formats: WizardFormat[] = organizations.length === 0 || generativeClosed || useIntakeBrief ? [] : (await loadPromptCatalog(sql).catch(() => ({ video: [] as Awaited<ReturnType<typeof loadPromptCatalog>>["video"] }))).video.map((card) => ({
     slug: card.slug, title: locale === "ko" && card.titleKo ? card.titleKo : card.title, source: card.source,
     authorHandle: card.source === "community" ? card.authorHandle : null, poster: card.poster, video: card.video,
@@ -180,6 +186,8 @@ export default async function NewBrandProject({
           organizationName={selectedOrg.name}
           locale={locale === "en" ? "en" : "ko"}
           canRequest
+          roomsOpen={useIntakeBrief}
+          selfStudioClosed={selfStudioClosed}
           defaultContactValue={verifiedEmail ?? ""}
           initialStep={rawPrompt?.trim() ? "chat" : parsedA2uiFormat ? "terms" : "goal"}
           initialGoal="viral_launch"

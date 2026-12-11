@@ -7,10 +7,29 @@ export interface CampaignIntakeV2Copy {
   intro: {
     withPrompt: string;
     default: string;
+    chatFirst: string;
+    analyzingPrompt: string;
+  };
+  draft: {
+    restoredBadge: string;
+    resetBtn: string;
+    reattachNotice: string;
+    dismissReattachAria: string;
+  };
+  closeConfirm: {
+    title: string;
+    bodySaved: string;
+    bodyFiles: string;
+    bodyCreated: string;
+    keepEditing: string;
+    confirmClose: string;
+    openRoom: string;
   };
   fileValidation: {
     unsupported: string;
     sizeExceeded: string;
+    maxFiles: string;
+    duplicate: string;
   };
   chat: {
     ariaLabel: string;
@@ -20,8 +39,11 @@ export interface CampaignIntakeV2Copy {
     payloadTooLarge: string;
     delayedFallback: string;
     networkPaused: string;
+    rateLimited: string;
     typing: string;
     attachBtn: string;
+    filesAutoIncludedHint: string;
+    updatedBriefTag: string;
     placeholder: string;
     sendBtn: string;
     removeFileAria: string;
@@ -29,8 +51,12 @@ export interface CampaignIntakeV2Copy {
   submit: {
     creatingRoom: string;
     createError: string;
+    rateLimitedError: string;
+    forbiddenError: string;
     uploadingAttachment: string;
     partialUploadError: string;
+    uploadQuotaError: string;
+    uploadInvalidError: string;
     networkError: string;
     retryingUpload: string;
     retryUploadCta: string;
@@ -64,6 +90,8 @@ export interface CampaignIntakeV2Copy {
     igReels: string;
     tiktok: string;
     volumeLabel: string;
+    customVolumeAriaLabel: string;
+    customVolumePlaceholder: string;
     unitReels: string;
     budgetLabel: string;
     approvalLabel: string;
@@ -89,9 +117,15 @@ export interface CampaignIntakeV2Copy {
     approvalBrandShort: string;
     dueLabel: string;
     dueFlexible: string;
+    dueInputAriaLabel: string;
+    dueClearAriaLabel: string;
     filesLabel: string;
     filesUnit: string;
+    filesUnitSingle: string;
     contactLabel: string;
+    contactPlaceholder: string;
+    roomAlreadyCreatedNote: string;
+    viewerReadOnlyNote: string;
     expectationNote: string;
   };
 }
@@ -116,10 +150,30 @@ export const campaignIntakeV2Ko: CampaignIntakeV2Copy = {
       '입력해 주신 방향("{prompt}")을 반영했어요. 브랜드 소개서(PDF·PPTX·DOCX), 이미지·영상, 오디오 파일을 올리시거나 추가 요청을 말씀해 주세요.',
     default:
       '선택하신 필수 조건이 정리되었어요. 완료 일정이나 제품 포인트를 채팅으로 남기거나, 소개서(PDF·PPTX·DOCX)·이미지·영상·오디오 파일을 바로 첨부해 주세요.',
+    chatFirst:
+      '캠페인 방향을 자유롭게 적어 주시거나 소개서(PDF·PPTX·DOCX)·이미지·영상·오디오 파일을 올려 주세요. 필요한 조건을 함께 정리해 드려요.',
+    analyzingPrompt: '입력해 주신 내용을 분석해 브리프 조건을 맞추고 있어요…',
+  },
+  draft: {
+    restoredBadge: '작성 중이던 브리프를 자동으로 불러왔어요.',
+    resetBtn: '새로 시작',
+    reattachNotice: '이전에 선택했던 파일({names})은 보안을 위해 다시 첨부해 주세요.',
+    dismissReattachAria: '다시 첨부 안내 닫기',
+  },
+  closeConfirm: {
+    title: '작성 중인 의뢰를 닫을까요?',
+    bodySaved: '고르신 조건과 채팅 내용은 이 브라우저에 임시 저장돼요.',
+    bodyFiles: '입력 내용은 임시 저장되지만, 올린 파일 {count}건은 다시 첨부해 주셔야 해요.',
+    bodyCreated: '캠페인 룸은 이미 만들어졌어요. 지금 닫아도 캠페인 목록에서 바로 여실 수 있어요.',
+    keepEditing: '계속 작성',
+    confirmClose: '닫기',
+    openRoom: '생성된 룸 열기',
   },
   fileValidation: {
     unsupported: '지원하지 않는 파일 형식이에요: {name} (PDF·PPTX·DOCX·문서·이미지·영상·오디오 첨부 가능)',
     sizeExceeded: '{name} 파일 크기가 허용 한도({limitMb} MB)를 넘었어요.',
+    maxFiles: '파일은 최대 {max}개까지 첨부할 수 있어요.',
+    duplicate: '이미 첨부된 파일이에요: {name}',
   },
   chat: {
     ariaLabel: 'AI 브리프 채팅',
@@ -128,9 +182,12 @@ export const campaignIntakeV2Ko: CampaignIntakeV2Copy = {
     assistantDefaultReply: '말씀해 주신 내용을 브리프에 반영했어요.',
     payloadTooLarge: '파일 크기가 채팅 미리보기 한도를 넘어 파일만 첨부 상태로 유지했어요. 최종 접수 시 함께 전달돼요.',
     delayedFallback: '지금은 응답이 잠시 지연되고 있어요. 선택하신 내용과 첨부 파일은 그대로 유지되며 바로 접수하실 수 있어요.',
-    networkPaused: '네트워크 연결이 잠시 불안정해요. 선택하신 조건은 오른쪽 요약에 저장되었으니 다시 시도하거나 바로 접수해 주세요.',
+    networkPaused: '네트워크 연결이 잠시 불안정해요. 선택하신 조건은 임시 저장되었으니 다시 시도하거나 바로 접수해 주세요.',
+    rateLimited: '잠시 요청이 몰렸어요. 1분 뒤 다시 보내시거나 오른쪽에서 바로 접수해 주세요.',
     typing: '남겨주신 내용과 자료를 브리프에 반영하고 있어요…',
     attachBtn: '파일 첨부',
+    filesAutoIncludedHint: '올린 파일은 채팅을 보내지 않아도 접수 시 함께 전달돼요.',
+    updatedBriefTag: '브리프 조건 반영',
     placeholder: '제품 포인트나 일정을 적거나 파일(PDF·문서·이미지·영상·오디오)을 올려 주세요…',
     sendBtn: '전송',
     removeFileAria: '{name} 제거',
@@ -138,8 +195,12 @@ export const campaignIntakeV2Ko: CampaignIntakeV2Copy = {
   submit: {
     creatingRoom: '캠페인 룸을 생성하고 있어요…',
     createError: '캠페인 접수 중 오류가 발생했어요. 입력 내용을 확인하고 다시 시도해 주세요.',
+    rateLimitedError: '오늘 캠페인 접수 한도에 도달했어요. 잠시 후 다시 시도해 주세요.',
+    forbiddenError: '캠페인 접수 권한이 없어요. 워크스페이스 관리자에게 문의해 주세요.',
     uploadingAttachment: '첨부 자료 업로드 중 ({current}/{total})…',
     partialUploadError: '일부 파일 업로드에 실패했어요({names}). 아래에서 다시 업로드하거나 파일 없이 룸으로 이동해 주세요.',
+    uploadQuotaError: '워크스페이스 저장 용량 한도를 초과해 업로드하지 못했어요({names}).',
+    uploadInvalidError: '파일 형식이 맞지 않아 업로드하지 못했어요({names}). 다른 파일로 다시 시도해 주세요.',
     networkError: '네트워크 오류로 접수가 완료되지 않았어요. 다시 시도해 주세요.',
     retryingUpload: '다시 업로드 중…',
     retryUploadCta: '실패 파일 다시 업로드',
@@ -173,6 +234,8 @@ export const campaignIntakeV2Ko: CampaignIntakeV2Copy = {
     igReels: '인스타그램 릴스',
     tiktok: '틱톡',
     volumeLabel: '희망 콘텐츠 수량',
+    customVolumeAriaLabel: '희망 콘텐츠 수량 직접 입력',
+    customVolumePlaceholder: '직접 입력 (1~500)',
     unitReels: '편',
     budgetLabel: '예산 범위',
     approvalLabel: '크리에이터 승인 방식',
@@ -198,9 +261,15 @@ export const campaignIntakeV2Ko: CampaignIntakeV2Copy = {
     approvalBrandShort: '브랜드 직접 승인',
     dueLabel: '희망 종료일',
     dueFlexible: '미정 · 협의',
+    dueInputAriaLabel: '희망 종료일 선택',
+    dueClearAriaLabel: '희망 종료일 지우기',
     filesLabel: '첨부 자료',
     filesUnit: '건',
+    filesUnitSingle: '건',
     contactLabel: '회신 연락처',
+    contactPlaceholder: 'name@brand.com 또는 연락처',
+    roomAlreadyCreatedNote: '캠페인 룸이 이미 생성되어 브리프 항목은 잠겼어요. 실패한 파일만 다시 올리거나 룸을 열어 주세요.',
+    viewerReadOnlyNote: '보기 전용 권한이라 캠페인을 접수할 수 없어요. 관리자에게 편집 권한을 요청해 주세요.',
     expectationNote: '접수하면 전용 캠페인 룸이 즉시 열려 포맷·모집 일정이 이어져요.',
   },
 };
@@ -225,10 +294,30 @@ export const campaignIntakeV2En: CampaignIntakeV2Copy = {
       'Got your initial direction ("{prompt}"). Drop any files (PDF, slides, images, audio, or video) or adjust details below before submitting.',
     default:
       'Your core picks are ready. Share target timing, product highlights, or drop any files (PDF, slides, images, video, audio) below—or submit directly on the right.',
+    chatFirst:
+      'Tell us about your campaign or drop any files (PDF, slides, images, video, audio) and we will organize your brief together.',
+    analyzingPrompt: 'Analyzing your prompt and matching brief options…',
+  },
+  draft: {
+    restoredBadge: 'Resumed your saved draft.',
+    resetBtn: 'Start fresh',
+    reattachNotice: 'Please re-attach previous file(s) ({names}) before submitting.',
+    dismissReattachAria: 'Dismiss file re-attach notice',
+  },
+  closeConfirm: {
+    title: 'Close this campaign draft?',
+    bodySaved: 'Your selections and chat notes stay auto-saved in this browser.',
+    bodyFiles: 'Your brief stays auto-saved, but {count} attached file(s) will need to be re-attached.',
+    bodyCreated: 'Your campaign room is already created and saved in your campaigns list.',
+    keepEditing: 'Keep editing',
+    confirmClose: 'Close',
+    openRoom: 'Open created room',
   },
   fileValidation: {
     unsupported: 'Unsupported file format: {name} (PDF, PPTX, DOCX, TXT/MD/CSV, image, video, audio supported)',
     sizeExceeded: '{name} exceeds the size limit ({limitMb} MB).',
+    maxFiles: 'You can attach up to {max} files.',
+    duplicate: 'Already attached: {name}',
   },
   chat: {
     ariaLabel: 'AI brief assistant chat',
@@ -239,8 +328,11 @@ export const campaignIntakeV2En: CampaignIntakeV2Copy = {
       'The uploaded preview exceeded inline chat size, so it remains attached for direct campaign submission below.',
     delayedFallback: 'Could not reach the assistant right now, but your brief notes stay saved locally.',
     networkPaused: 'Network connection paused; your brief selections stay saved below so you can retry or submit.',
+    rateLimited: 'Too many assistant requests right now. Retry in a minute or submit directly on the right.',
     typing: 'Organizing your campaign notes…',
     attachBtn: 'Attach file',
+    filesAutoIncludedHint: 'Attached files are included when you submit, even without sending a chat message.',
+    updatedBriefTag: 'Brief updated',
     placeholder: 'Ask anything, add notes, or drop PDF/deck/image/video/audio…',
     sendBtn: 'Send',
     removeFileAria: 'Remove {name}',
@@ -248,8 +340,12 @@ export const campaignIntakeV2En: CampaignIntakeV2Copy = {
   submit: {
     creatingRoom: 'Creating campaign room…',
     createError: 'Could not create the campaign right now. Please check your inputs and retry.',
+    rateLimitedError: 'Daily campaign request limit reached. Please try again later.',
+    forbiddenError: 'You do not have permission to submit campaigns for this workspace.',
     uploadingAttachment: 'Uploading attachment ({current}/{total})…',
     partialUploadError: 'Some attachments failed to upload ({names}). Retry below or open the room without them.',
+    uploadQuotaError: 'Workspace storage limit exceeded while uploading ({names}).',
+    uploadInvalidError: 'Unsupported or mismatched file content ({names}). Please try another file.',
     networkError: 'Network error while sending brief. Please retry.',
     retryingUpload: 'Retrying upload…',
     retryUploadCta: 'Retry failed attachments',
@@ -270,7 +366,7 @@ export const campaignIntakeV2En: CampaignIntakeV2Copy = {
   },
   stepFormat: {
     title: 'Choose format direction',
-    subtitle: 'Start with a verified viral format, bring your brand-built template, or ask us to propose one.',
+    subtitle: 'Start with a verified viral format or connect your brand-built template.',
     routeAriaLabel: 'Template source',
     routeCurated: 'TWINGS Viral Formats & Custom',
     routeBrandOwned: 'Brand-Built Template',
@@ -283,6 +379,8 @@ export const campaignIntakeV2En: CampaignIntakeV2Copy = {
     igReels: 'Instagram Reels',
     tiktok: 'TikTok',
     volumeLabel: 'Target reels volume',
+    customVolumeAriaLabel: 'Custom target reels volume',
+    customVolumePlaceholder: 'Custom (1–500)',
     unitReels: ' reels',
     budgetLabel: 'Budget range',
     approvalLabel: 'Creator approval mode',
@@ -308,9 +406,15 @@ export const campaignIntakeV2En: CampaignIntakeV2Copy = {
     approvalBrandShort: 'Brand Approval',
     dueLabel: 'Preferred finish',
     dueFlexible: 'Flexible',
+    dueInputAriaLabel: 'Select preferred finish date',
+    dueClearAriaLabel: 'Clear preferred finish date',
     filesLabel: 'Files',
     filesUnit: ' files',
+    filesUnitSingle: ' file',
     contactLabel: 'Contact email or phone',
+    contactPlaceholder: 'name@brand.com or phone',
+    roomAlreadyCreatedNote: 'Your campaign room is already created, so brief details are locked. Retry failed files or open the room.',
+    viewerReadOnlyNote: 'View-only members cannot submit campaigns. Ask a workspace admin for editor access.',
     expectationNote: 'Opens a private campaign room with our team immediately.',
   },
 };

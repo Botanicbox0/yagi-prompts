@@ -68,6 +68,7 @@ export interface CampaignOpsHomeProps {
   posts: readonly HomePerformancePostSummary[];
   upcomingMeetings: readonly HomeUpcomingMeeting[];
   canRequest: boolean;
+  roomsOpen?: boolean;
   selfStudioClosed?: boolean;
   nowIso?: string;
   defaultContactValue?: string;
@@ -716,6 +717,8 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
             organizationName={organizationName}
             locale={locale}
             canRequest={canRequest}
+            roomsOpen={props.roomsOpen}
+            selfStudioClosed={props.selfStudioClosed}
             defaultContactValue={props.defaultContactValue}
             eyebrow={v2.eyebrow}
             title={interpolate(v2.workspaceTitle, { name: organizationName })}
@@ -745,6 +748,8 @@ export function CampaignOpsHome(props: CampaignOpsHomeProps) {
             organizationName={organizationName}
             locale={locale}
             canRequest={canRequest}
+            roomsOpen={props.roomsOpen}
+            selfStudioClosed={props.selfStudioClosed}
             defaultContactValue={props.defaultContactValue}
             copy={v2.resetOnboarding}
           />

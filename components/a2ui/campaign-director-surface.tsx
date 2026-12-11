@@ -94,6 +94,7 @@ export interface CampaignUnifiedFlowLaunch {
   initialGoal?: A2uiGoalIntent;
   initialTemplateRoute?: A2uiTemplateRoute;
   initialPrompt?: string;
+  restoreDraft?: boolean;
 }
 
 export interface CampaignDirectorSurfaceProps {
@@ -102,6 +103,8 @@ export interface CampaignDirectorSurfaceProps {
   locale: 'ko' | 'en';
   mode: 'hero' | 'modal';
   canRequest: boolean;
+  selfStudioClosed?: boolean;
+  hasSavedDraft?: boolean;
   defaultContactValue?: string;
   heroEyebrow?: string;
   heroTitle?: string;
@@ -111,6 +114,7 @@ export interface CampaignDirectorSurfaceProps {
   autoExpand?: boolean;
   onExpandChange?: (expanded: boolean) => void;
   onOpenUnifiedFlow?: (launch: CampaignUnifiedFlowLaunch) => void;
+  onResumeDraft?: () => void;
   onCreated?: (projectId: string) => void;
 }
 
@@ -238,11 +242,13 @@ export function CampaignDirectorSurface(props: CampaignDirectorSurfaceProps) {
       setErrorMsg(null);
       setDirectorStatusText(null);
       if (props.onOpenUnifiedFlow) {
+        const route =
+          !props.selfStudioClosed && chipIntent === 'own_template' ? 'brand_owned' : 'twings_curated';
         props.onOpenUnifiedFlow({
-          initialStep: chipIntent === 'own_template' ? 'terms' : 'format',
+          initialStep: route === 'brand_owned' ? 'terms' : 'format',
           initialGoal: chipIntent,
-          initialTemplateRoute: chipIntent === 'own_template' ? 'brand_owned' : 'twings_curated',
-          initialPrompt: seedPrompt,
+          initialTemplateRoute: route,
+          restoreDraft: false,
         });
         return;
       }
@@ -257,18 +263,27 @@ export function CampaignDirectorSurface(props: CampaignDirectorSurfaceProps) {
       setA2uiState((prev) => applyA2uiMessages(prev, msgs, 'user'));
       setExpandedSync(true);
     },
-    [contactValue, props.defaultContactValue, props.locale, props.onOpenUnifiedFlow, props.organizationName, setExpandedSync],
+    [
+      contactValue,
+      props.defaultContactValue,
+      props.locale,
+      props.onOpenUnifiedFlow,
+      props.organizationName,
+      props.selfStudioClosed,
+      setExpandedSync,
+    ],
   );
 
   const runPromptEnrichment = useCallback(
     async (rawPrompt: string) => {
-      const trimmed = rawPrompt.trim();
+      const trimmed = rawPrompt.trim().slice(0, 600);
       if (props.onOpenUnifiedFlow) {
         props.onOpenUnifiedFlow({
           initialStep: trimmed ? 'chat' : 'goal',
           initialGoal: 'viral_launch',
           initialTemplateRoute: 'twings_curated',
-          initialPrompt: trimmed,
+          initialPrompt: trimmed || undefined,
+          restoreDraft: false,
         });
         return;
       }
@@ -450,9 +465,11 @@ export function CampaignDirectorSurface(props: CampaignDirectorSurfaceProps) {
             <textarea
               className={s.composerInput}
               rows={2}
+              maxLength={600}
               value={promptText}
               onChange={(e) => setUserPointer('/brief/promptText', e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void runPromptEnrichment(promptText);
@@ -476,23 +493,37 @@ export function CampaignDirectorSurface(props: CampaignDirectorSurfaceProps) {
               </div>
 
               {props.canRequest ? (
-                <button
-                  type="submit"
-                  className="bs-btn"
-                  data-variant="solid"
-                  data-size="sm"
-                  data-home-action="commission"
-                  data-a2ui-configure="true"
-                >
-                  {starterBar?.submitLabel || (isEn ? 'Configure' : '구성하기')}
-                </button>
+                <div className={s.composerActions}>
+                  {props.hasSavedDraft && props.onResumeDraft ? (
+                    <button
+                      type="button"
+                      className={s.resumeDraftBtn}
+                      onClick={props.onResumeDraft}
+                      data-home-resume-draft="true"
+                    >
+                      {isEn ? 'Resume saved brief →' : '작성 중 브리프 이어하기 →'}
+                    </button>
+                  ) : null}
+                  <button
+                    type="submit"
+                    className="bs-btn"
+                    data-variant="solid"
+                    data-size="sm"
+                    data-home-action="commission"
+                    data-a2ui-configure="true"
+                  >
+                    {starterBar?.submitLabel || (isEn ? 'Configure' : '구성하기')}
+                  </button>
+                </div>
               ) : null}
             </div>
           </form>
 
           {starterBar ? (
             <div className={s.starterRow} role="group" aria-label={isEn ? 'Campaign presets' : '캠페인 빠른 시작'}>
-              {starterBar.chips.map((chip) => (
+              {starterBar.chips
+                .filter((chip) => !props.selfStudioClosed || chip.id !== 'own_template')
+                .map((chip) => (
                 <button
                   key={chip.id}
                   type="button"

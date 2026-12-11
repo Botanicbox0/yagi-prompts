@@ -300,6 +300,7 @@ export default async function BrandWorkspaceHome({
                 locale: teamLocale,
                 posts: opsPosts,
                 upcomingMeetings: opsMeetings,
+                roomsOpen: rooms,
                 selfStudioClosed: featureDenied(choice.denied, 'self_studio'),
                 nowIso: new Date().toISOString(),
                 defaultContactValue: verifiedEmail ?? viewer.email ?? '',

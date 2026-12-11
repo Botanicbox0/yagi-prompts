@@ -7,9 +7,15 @@ import {
   InstagramReelsBrandIcon,
   TikTokBrandIcon,
 } from '@/components/a2ui/campaign-director-surface';
-import { CampaignA2uiIntakeFlow } from '@/components/a2ui/campaign-intake-flow';
+import {
+  CampaignA2uiIntakeFlow,
+  type IntakeSessionGuardState,
+} from '@/components/a2ui/campaign-intake-flow';
 import type { A2uiCuratedFormatId } from '@/lib/a2ui/catalog';
+import { hasActiveIntakeDraft } from '@/lib/a2ui/intake-draft';
+import { scopedHref } from '@/lib/brands/workspace/selection';
 import { VIRAL_MULTI_FACE_TEMPLATES } from '@/lib/brands/workspace/ops-home-model';
+import { getCampaignIntakeV2Copy } from '@/messages/campaign-intake-v2';
 import type { CampaignOpsV2Copy } from '@/messages/campaign-ops-v2';
 import s from './viral-moat-stage.module.css';
 
@@ -339,7 +345,7 @@ export function CampaignWalkthroughStage(props: {
                   <div className={s.channelVisualMedia}>
                     <img
                       src="/reel/brands/house-runway-1080p.jpg"
-                      alt="인스타그램 릴스 9:16 게시 화면"
+                      alt={isEn ? 'Instagram Reels 9:16 publish preview' : '인스타그램 릴스 9:16 게시 화면'}
                       className={s.stageMediaImg}
                     />
                   </div>
@@ -357,7 +363,7 @@ export function CampaignWalkthroughStage(props: {
                   <div className={s.channelVisualMedia}>
                     <img
                       src="/reel/brands/studio-editorial-blue-1080p.jpg"
-                      alt="틱톡 9:16 챌린지 게시 화면"
+                      alt={isEn ? 'TikTok 9:16 challenge publish preview' : '틱톡 9:16 챌린지 게시 화면'}
                       className={s.stageMediaImg}
                     />
                   </div>
@@ -406,33 +412,205 @@ export function CampaignWalkthroughStage(props: {
   );
 }
 
+const EMPTY_GUARD: IntakeSessionGuardState = {
+  dirty: false,
+  submitting: false,
+  attachedCount: 0,
+  createdProjectId: null,
+};
+
+function useIntakeModalGuard(isOpen: boolean, onForceClose: () => void) {
+  const [guard, setGuard] = useState<IntakeSessionGuardState>(EMPTY_GUARD);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const guardRef = useRef(guard);
+  guardRef.current = guard;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const handleGuardChange = useCallback((next: IntakeSessionGuardState) => {
+    setGuard(next);
+  }, []);
+
+  const requestClose = useCallback(() => {
+    const cur = guardRef.current;
+    if (cur.submitting) return;
+    if (cur.dirty || cur.attachedCount > 0 || cur.createdProjectId) {
+      setCloseConfirmOpen(true);
+    } else {
+      setCloseConfirmOpen(false);
+      onForceClose();
+    }
+  }, [onForceClose]);
+
+  const confirmClose = useCallback(() => {
+    if (guardRef.current.submitting) return;
+    setCloseConfirmOpen(false);
+    onForceClose();
+  }, [onForceClose]);
+
+  const cancelClose = useCallback(() => {
+    setCloseConfirmOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setCloseConfirmOpen(false);
+      setGuard(EMPTY_GUARD);
+      return;
+    }
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const dialog = dialogRef.current;
+    if (dialog && (!document.activeElement || !dialog.contains(document.activeElement))) {
+      dialog.focus({ preventScroll: true });
+    }
+
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        requestClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialogRef.current.focus();
+          return;
+        }
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        if (e.shiftKey) {
+          if (document.activeElement === first || document.activeElement === dialogRef.current) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isOpen, requestClose]);
+
+  return {
+    guard,
+    closeConfirmOpen,
+    dialogRef,
+    handleGuardChange,
+    requestClose,
+    confirmClose,
+    cancelClose,
+  };
+}
+
+function ModalCloseConfirmBar(props: {
+  locale: 'ko' | 'en';
+  organizationId: string;
+  roomsOpen?: boolean;
+  guard: IntakeSessionGuardState;
+  onKeepEditing: () => void;
+  onConfirmClose: () => void;
+}) {
+  const c = getCampaignIntakeV2Copy(props.locale).closeConfirm;
+  const createdId = props.guard.createdProjectId;
+  const desc = createdId
+    ? c.bodyCreated
+    : props.guard.attachedCount > 0
+      ? c.bodyFiles.replace('{count}', String(props.guard.attachedCount))
+      : c.bodySaved;
+
+  return (
+    <div className={s.closeConfirmBar} role="alertdialog" aria-label={c.title} data-intake-close-confirm-bar="true">
+      <div className={s.closeConfirmCopy}>
+        <p className={s.closeConfirmTitle}>{c.title}</p>
+        <p className={s.closeConfirmDesc}>{desc}</p>
+      </div>
+      <div className={s.closeConfirmActions}>
+        <button
+          type="button"
+          className={s.utilityPillBtn}
+          onClick={props.onKeepEditing}
+          data-intake-close-keep="true"
+        >
+          {c.keepEditing}
+        </button>
+        {createdId ? (
+          <a
+            href={scopedHref(
+              props.roomsOpen === false ? `/brand/projects/${createdId}` : `/brand/rooms/${createdId}`,
+              { id: props.organizationId },
+            )}
+            className="bs-btn"
+            data-variant="solid"
+            data-size="sm"
+          >
+            {c.openRoom}
+          </a>
+        ) : null}
+        <button
+          type="button"
+          className={s.outlineCta}
+          onClick={props.onConfirmClose}
+          data-intake-close-confirm="true"
+        >
+          {c.confirmClose}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function BrandCampaignOnboardingClient(props: {
   organizationId: string;
   organizationName: string;
   locale: 'ko' | 'en';
   canRequest: boolean;
+  roomsOpen?: boolean;
+  selfStudioClosed?: boolean;
   defaultContactValue?: string;
   copy: ResetOnboardingCopy;
 }) {
   const heroRef = useRef<HTMLDivElement | null>(null);
   const [heroExpanded, setHeroExpanded] = useState(false);
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [modalLaunch, setModalLaunch] = useState<
     (CampaignUnifiedFlowLaunch & { initialFormatId?: A2uiCuratedFormatId; seq: number }) | null
   >(null);
 
+  const forceCloseModal = useCallback(() => setModalLaunch(null), []);
+  const modal = useIntakeModalGuard(Boolean(modalLaunch), forceCloseModal);
+
   useEffect(() => {
-    if (!modalLaunch) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModalLaunch(null);
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [modalLaunch]);
+    if (typeof window === 'undefined' || modalLaunch) return;
+    setHasSavedDraft(hasActiveIntakeDraft(window.localStorage, props.organizationId));
+  }, [modalLaunch, props.organizationId]);
 
   const handleOpenFromHero = useCallback((launch: CampaignUnifiedFlowLaunch) => {
     setHeroExpanded(false);
     setModalLaunch((prev) => ({
       ...launch,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }, []);
+
+  const handleResumeDraft = useCallback(() => {
+    setHeroExpanded(false);
+    setModalLaunch((prev) => ({
+      initialStep: 'goal',
+      restoreDraft: true,
       seq: (prev?.seq ?? 0) + 1,
     }));
   }, []);
@@ -444,6 +622,7 @@ export function BrandCampaignOnboardingClient(props: {
       initialGoal: 'viral_launch',
       initialTemplateRoute: 'twings_curated',
       initialFormatId: formatId,
+      restoreDraft: false,
       seq: (prev?.seq ?? 0) + 1,
     }));
   }, []);
@@ -493,12 +672,15 @@ export function BrandCampaignOnboardingClient(props: {
           locale={props.locale}
           mode="hero"
           canRequest={props.canRequest}
+          selfStudioClosed={props.selfStudioClosed}
+          hasSavedDraft={hasSavedDraft}
           defaultContactValue={props.defaultContactValue}
           heroEyebrow={props.copy.eyebrow}
           heroTitle={props.copy.title}
           heroSubtitle={props.copy.subtitle}
           onExpandChange={setHeroExpanded}
           onOpenUnifiedFlow={handleOpenFromHero}
+          onResumeDraft={handleResumeDraft}
         />
       </section>
 
@@ -521,25 +703,39 @@ export function BrandCampaignOnboardingClient(props: {
           aria-label={props.locale === 'en' ? 'New campaign brief' : '새 캠페인 의뢰'}
           data-a2ui-launch-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setModalLaunch(null);
+            if (e.target === e.currentTarget) modal.requestClose();
           }}
         >
-          <div className={s.modalDialog}>
+          <div className={s.modalDialog} ref={modal.dialogRef} tabIndex={-1}>
+            {modal.closeConfirmOpen ? (
+              <ModalCloseConfirmBar
+                locale={props.locale}
+                organizationId={props.organizationId}
+                roomsOpen={props.roomsOpen}
+                guard={modal.guard}
+                onKeepEditing={modal.cancelClose}
+                onConfirmClose={modal.confirmClose}
+              />
+            ) : null}
+
             <CampaignA2uiIntakeFlow
               key={modalLaunch.seq}
               organizationId={props.organizationId}
               organizationName={props.organizationName}
               locale={props.locale}
               canRequest={props.canRequest}
+              roomsOpen={props.roomsOpen}
+              selfStudioClosed={props.selfStudioClosed}
               defaultContactValue={props.defaultContactValue}
               initialStep={modalLaunch.initialStep}
               initialGoal={modalLaunch.initialGoal}
               initialFormatId={modalLaunch.initialFormatId}
               initialTemplateRoute={modalLaunch.initialTemplateRoute}
               initialPrompt={modalLaunch.initialPrompt}
+              restoreDraft={modalLaunch.restoreDraft}
               mode="modal"
-              onClose={() => setModalLaunch(null)}
-              onCreated={() => setModalLaunch(null)}
+              onClose={modal.requestClose}
+              onSessionGuardChange={modal.handleGuardChange}
             />
           </div>
         </div>
@@ -553,6 +749,8 @@ export function ActiveCampaignHeaderShell(props: {
   organizationName: string;
   locale: 'ko' | 'en';
   canRequest: boolean;
+  roomsOpen?: boolean;
+  selfStudioClosed?: boolean;
   defaultContactValue?: string;
   eyebrow: string;
   title: string;
@@ -569,14 +767,8 @@ export function ActiveCampaignHeaderShell(props: {
   const [guideOpen, setGuideOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
-  useEffect(() => {
-    if (!modalOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModalOpen(false);
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [modalOpen]);
+  const forceCloseModal = useCallback(() => setModalOpen(false), []);
+  const modal = useIntakeModalGuard(modalOpen, forceCloseModal);
 
   return (
     <>
@@ -627,10 +819,10 @@ export function ActiveCampaignHeaderShell(props: {
           aria-labelledby="active-a2ui-modal-title"
           data-a2ui-launch-modal="true"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setModalOpen(false);
+            if (e.target === e.currentTarget) modal.requestClose();
           }}
         >
-          <div className={s.modalDialog}>
+          <div className={s.modalDialog} ref={modal.dialogRef} tabIndex={-1}>
             <div className={s.modalHeader}>
               <div>
                 <h2 id="active-a2ui-modal-title" className={s.modalTitle}>
@@ -641,7 +833,8 @@ export function ActiveCampaignHeaderShell(props: {
               <button
                 type="button"
                 className={s.utilityPillBtn}
-                onClick={() => setModalOpen(false)}
+                disabled={modal.guard.submitting}
+                onClick={modal.requestClose}
                 aria-label={props.activeCopy.closeModalLabel}
               >
                 <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -651,15 +844,29 @@ export function ActiveCampaignHeaderShell(props: {
               </button>
             </div>
 
+            {modal.closeConfirmOpen ? (
+              <ModalCloseConfirmBar
+                locale={props.locale}
+                organizationId={props.organizationId}
+                roomsOpen={props.roomsOpen}
+                guard={modal.guard}
+                onKeepEditing={modal.cancelClose}
+                onConfirmClose={modal.confirmClose}
+              />
+            ) : null}
+
             <CampaignA2uiIntakeFlow
               organizationId={props.organizationId}
               organizationName={props.organizationName}
               locale={props.locale}
               canRequest={props.canRequest}
+              roomsOpen={props.roomsOpen}
+              selfStudioClosed={props.selfStudioClosed}
               defaultContactValue={props.defaultContactValue}
               initialStep="goal"
+              restoreDraft
               mode="modal"
-              onCreated={() => setModalOpen(false)}
+              onSessionGuardChange={modal.handleGuardChange}
             />
           </div>
         </div>

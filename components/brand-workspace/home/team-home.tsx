@@ -37,6 +37,7 @@ export interface TeamHomeCampaignOps {
   locale?: 'ko' | 'en';
   posts?: readonly HomePerformancePostSummary[];
   upcomingMeetings?: readonly HomeUpcomingMeeting[];
+  roomsOpen?: boolean;
   selfStudioClosed?: boolean;
   nowIso?: string;
   defaultContactValue?: string;
@@ -140,6 +141,7 @@ export function WorkspaceTeamHome(props: WorkspaceTeamHomeProps) {
         posts={campaignOps.posts ?? []}
         upcomingMeetings={campaignOps.upcomingMeetings ?? []}
         canRequest={props.canRequest}
+        roomsOpen={campaignOps.roomsOpen}
         selfStudioClosed={campaignOps.selfStudioClosed}
         nowIso={campaignOps.nowIso}
         defaultContactValue={campaignOps.defaultContactValue}
