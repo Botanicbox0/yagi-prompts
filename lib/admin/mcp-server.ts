@@ -73,6 +73,8 @@ import {
 import { revalidateMakerProfile } from '@/lib/cache';
 import { hasLinkedPlatformFormat, listCompanyMakers, resolveCompanyMaker } from '@/lib/makers/company';
 import { createCompanyMaker, updateCompanyMaker } from '@/lib/makers/company-admin';
+import { enqueueAutoQcForPrompt, templateAutoQcEnabled } from '@/lib/prompts/auto-qc';
+import { runLiveRenderPass } from '@/lib/renders/runtime';
 import type { JsonRpcRequest, JsonRpcResponse } from '@/lib/brand-studio/mcp/server';
 import { MCP_PROTOCOL_VERSION } from '@/lib/brand-studio/mcp/server';
 
@@ -797,6 +799,24 @@ async function callAdminMcpTool(
         },
       });
 
+      let autoQcInfo: { autoJobId: string; renderId: string } | null = null;
+      if (templateAutoQcEnabled()) {
+        try {
+          const enq = await enqueueAutoQcForPrompt(
+            { sql: ctx.sql, store: ctx.store },
+            { promptId: id, triggerSource: 'prompt_create' },
+          );
+          if (enq.ok) {
+            autoQcInfo = { autoJobId: enq.autoJobId, renderId: enq.renderId };
+            if (!enq.deduplicated) {
+              void runLiveRenderPass(ctx.sql, { jobId: enq.renderId, limit: 1 }).catch(() => {});
+            }
+          }
+        } catch {
+          // Best-effort only.
+        }
+      }
+
       return toolSuccess({
         ok: true,
         id,
@@ -806,6 +826,7 @@ async function callAdminMcpTool(
         authorHandle: companyMaker?.publicProfile ? companyMaker.handle : null,
         textVisibility,
         adminEditUrl: `${ctx.origin}/admin/prompts/${id}`,
+        ...(autoQcInfo ? { autoQcJobId: autoQcInfo.autoJobId, autoQcRenderId: autoQcInfo.renderId } : {}),
       });
     }
 

@@ -598,5 +598,31 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     ).text();
     expect(makerOnlyHtml).toContain('data-qc-template="qc-maker-origin-demo"');
     expect(makerOnlyHtml).not.toContain('data-qc-template="qc-inspect-demo"');
+
+    // Phase 2: auto-QC strip, 1-click trigger, auto badge, and public-example toggle render cleanly.
+    const subjectId = randomUUID();
+    await sql.query(
+      `insert into template_qc_subjects (
+         id, slug, label, label_ko, look, storage_key, mime, bytes, sha256, is_default, allow_public_example, active
+       )
+       values ($1, 'female-kr', 'Female KR', '여성 기본', 'female', 'qc-subjects/female-kr.png', 'image/png', 100, $2, true, true, true)`,
+      [subjectId, 'a'.repeat(64)],
+    );
+    await sql.query(
+      `insert into template_qc_auto_jobs (
+         prompt_id, version_number, subject_id, render_id, status, trigger_source,
+         target_resolution, ai_model, ai_verdict, ai_confidence, ai_summary
+       )
+       values ($1, 1, $2, $3, 'passed', 'prompt_create', '720p', 'gemini-4-hydrogen-high', 'pass', 0.940, '유사도 양호')`,
+      [promptId, subjectId, render480Id],
+    );
+    const autoHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({}) }))).prelude,
+    ).text();
+    expect(autoHtml).toContain('data-qc-auto-strip');
+    expect(autoHtml).toContain('data-qc-auto-run="qc-inspect-demo"');
+    expect(autoHtml).toContain('data-qc-auto-badge="passed"');
+    expect(autoHtml).toContain(`data-qc-example-toggle="${render480Id}"`);
+    expect(autoHtml.slice(autoHtml.indexOf('data-prompt-qc-board'))).not.toContain('#FF58AE');
   });
 });

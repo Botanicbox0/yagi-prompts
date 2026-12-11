@@ -552,10 +552,12 @@ describe('admin prompts screen contract (§3.8 / §13.2)', () => {
   const board = read('app', '(admin)', 'admin', 'prompts', 'page.tsx');
   const create = read('app', '(admin)', 'admin', 'prompts', 'new', 'page.tsx');
   const item = read('app', '(admin)', 'admin', 'prompts', '[id]', 'page.tsx');
+  const qc = read('app', '(admin)', 'admin', 'prompts', 'qc', 'page.tsx');
+  const qcCard = read('components', 'admin', 'qc-run-card.tsx');
   const fields = read('components', 'admin', 'prompt-fields.tsx');
   const createSet = read('app', '(admin)', 'admin', 'prompts', 'new', 'set', 'page.tsx');
-  const screens = { board, create, createSet, item };
-  const surface = Object.values(screens).join('\n');
+  const screens = { board, create, createSet, item, qc };
+  const surface = [...Object.values(screens), qcCard].join('\n');
 
   it('is dynamic and posts through OpForm only', () => {
     for (const [name, src] of Object.entries(screens)) {

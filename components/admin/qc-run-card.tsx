@@ -14,12 +14,16 @@ import {
   type QcVerdict,
   type QcVersionState,
 } from '@/lib/prompts/qc-types';
+import type { AutoQcJobBadge } from '@/lib/prompts/auto-qc';
 import type { TemplateQcRun } from '@/lib/prompts/qc-versions';
 import type { PromptStatus } from '@/lib/prompts/schemas';
 import { formatDirectorSpecSummaryLines } from '@/lib/template-director/summary-lines';
 
 export interface QcRunCardProps {
   run: TemplateQcRun;
+  promptId?: string;
+  autoJob?: AutoQcJobBadge | null;
+  publicExampleVisible?: boolean | null;
   templateTitle: string;
   templateStatus: PromptStatus;
   currentVersion: number;
@@ -47,6 +51,16 @@ function versionStateTone(state: QcVersionState): AdminTone {
   return 'action';
 }
 
+function autoQcTone(status: AutoQcJobBadge['status']): AdminTone {
+  if (status === 'passed') return 'done';
+  if (status === 'failed') return 'fail';
+  if (status === 'needs_human') return 'hold';
+  if (status === 'awaiting_ai_review' || status === 'ai_reviewing' || status === 'rendering') {
+    return 'action';
+  }
+  return 'progress';
+}
+
 function formatActorDisplay(name: string | null | undefined, email: string | null | undefined, fallback: string): string {
   const cleanName = name?.trim() ?? '';
   const cleanEmail = email?.trim() ?? '';
@@ -61,6 +75,9 @@ function formatActorDisplay(name: string | null | undefined, email: string | nul
  */
 export function QcRunCard({
   run,
+  promptId,
+  autoJob = null,
+  publicExampleVisible = null,
   templateTitle,
   templateStatus,
   currentVersion,
@@ -160,6 +177,37 @@ export function QcRunCard({
             <StatusPill tone={renderTone(run.status)}>{a.renderStatuses[run.status]}</StatusPill>
           ) : null}
           <StatusPill tone={verdictTone(run.verdict)}>{verdictLabel}</StatusPill>
+          {autoJob ? (
+            <span
+              data-qc-auto-badge={autoJob.status}
+              className="admin-pill"
+              data-tone={autoQcTone(autoJob.status)}
+            >
+              {autoJob.status === 'rendering' || autoJob.status === 'queued'
+                ? qc.autoQcBadgeRendering
+                : autoJob.status === 'awaiting_ai_review'
+                  ? qc.autoQcBadgeAwaiting
+                  : autoJob.status === 'ai_reviewing'
+                    ? qc.autoQcBadgeReviewing
+                    : autoJob.status === 'passed'
+                      ? interpolate(qc.autoQcBadgePassed, {
+                          confidence: Math.round((autoJob.aiConfidence ?? 0.9) * 100),
+                        })
+                      : autoJob.status === 'needs_human'
+                        ? qc.autoQcBadgeNeedsHuman
+                        : qc.autoQcBadgeFailed}
+            </span>
+          ) : null}
+          {autoJob?.publishedByAutoQc ? (
+            <span data-qc-auto-published className="admin-pill" data-tone="done">
+              {qc.autoQcPublishedPill}
+            </span>
+          ) : null}
+          {publicExampleVisible === true ? (
+            <span data-qc-example-visible className="admin-pill" data-tone="done">
+              {qc.publicExampleVisiblePill}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[var(--admin-muted)] tabular-nums">
@@ -176,6 +224,22 @@ export function QcRunCard({
           >
             {qc.openRender}
           </a>
+          {op && backUrl && promptId && run.status === 'succeeded' && run.hasResult ? (
+            <OpForm op="prompt.qcExampleToggle" back={backUrl} className="inline-flex">
+              <input type="hidden" name="promptId" value={promptId} />
+              <input type="hidden" name="renderId" value={run.renderId} />
+              <input type="hidden" name="visible" value={publicExampleVisible ? 'false' : 'true'} />
+              <button
+                type="submit"
+                data-qc-example-toggle={run.renderId}
+                data-size="sm"
+                data-variant="ghost"
+                className="admin-btn"
+              >
+                {publicExampleVisible ? qc.publicExampleHide : qc.publicExampleAdd}
+              </button>
+            </OpForm>
+          ) : null}
           {allowDeleteFailed && run.status === 'failed' ? (
             <QcDeleteFailedRunButton
               renderId={run.renderId}

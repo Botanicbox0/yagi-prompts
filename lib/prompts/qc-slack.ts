@@ -51,6 +51,31 @@ export interface TemplatesQcSlackEvent {
   authorLabel: string | null;
 }
 
+export type TemplatesAutoQcSlackStage =
+  | 'auto_passed_live'
+  | 'auto_passed_ready'
+  | 'needs_human'
+  | 'auto_failed'
+  | 'render_failed';
+
+export interface TemplatesAutoQcSlackEvent {
+  autoJobId: string;
+  renderId: string | null;
+  promptId: string;
+  templateSlug: string;
+  templateTitle: string | null;
+  templateTitleKo: string | null;
+  source: PromptSource;
+  medium: TemplateMedium;
+  versionNumber: number;
+  resolution: string | null;
+  subjectLabelKo: string | null;
+  stage: TemplatesAutoQcSlackStage;
+  confidence: number | null;
+  aiModel: string | null;
+  summary: string;
+}
+
 export type TemplatesQcSlackResult =
   | { status: 'sent'; channelId: string; ts?: string }
   | { status: 'skipped'; reason: 'disabled' | 'unconfigured' }
@@ -62,10 +87,18 @@ function verdictBadge(verdict: QcVerdict): string {
   return '⚠️ *보류 · 사람 검수 필요 (HOLD)*';
 }
 
+function autoStageBadge(stage: TemplatesAutoQcSlackStage): string {
+  if (stage === 'auto_passed_live') return '🚀 *자동 QC 통과 · 자동 라이브 반영*';
+  if (stage === 'auto_passed_ready') return '✅ *자동 QC 통과 · 라이브 승인 대기*';
+  if (stage === 'needs_human') return '⚠️ *자동 QC 보류 · 사람 검수 필요*';
+  if (stage === 'render_failed') return '❌ *자동 QC 720p 렌더 실패*';
+  return '❌ *자동 QC 탈락 · 수정 필요*';
+}
+
 export function formatTemplatesQcSlackText(event: TemplatesQcSlackEvent): string {
   const title = slackSafe((event.templateTitleKo || event.templateTitle || event.templateSlug).trim());
   const slug = slackSafe(event.templateSlug);
-  const originLabel = event.source === 'community' ? '메이커 템플릿' : '사내 템플릿';
+  const originLabel = event.source === 'community' ? 'AI 크리에이티브 템플릿' : '사내 템플릿';
   const qualityLabel = event.medium === 'image' ? '이미지' : (event.resolution ?? '720p');
   const whoPrefix = event.authorType === 'ai' ? 'AI 검수' : '팀원';
   const authorText = event.authorLabel?.trim()
@@ -87,8 +120,34 @@ export function formatTemplatesQcSlackText(event: TemplatesQcSlackEvent): string
   return lines.join('\n');
 }
 
-export async function notifyTemplatesQcSlack(
-  event: TemplatesQcSlackEvent,
+export function formatTemplatesAutoQcSlackText(event: TemplatesAutoQcSlackEvent): string {
+  const title = slackSafe((event.templateTitleKo || event.templateTitle || event.templateSlug).trim());
+  const slug = slackSafe(event.templateSlug);
+  const originLabel = event.source === 'community' ? 'AI 크리에이티브 템플릿' : '사내 템플릿';
+  const qualityLabel = event.medium === 'image' ? '이미지' : (event.resolution ?? '720p');
+  const confText =
+    event.confidence !== null && Number.isFinite(event.confidence)
+      ? ` · 신뢰도 ${Math.round(event.confidence * 100)}%`
+      : '';
+  const modelText = event.aiModel?.trim() ? slackSafe(event.aiModel.trim()) : 'Hydrogen 자동 검수';
+  const cleanSummary = event.summary.replace(/\s+/g, ' ').trim().slice(0, 400);
+
+  const lines = [
+    `${autoStageBadge(event.stage)} — *${title}* (\`${slug}\` · ${originLabel} · v${event.versionNumber} · ${slackSafe(qualityLabel)}${confText})`,
+    `• *자동 검수:* ${modelText}${event.subjectLabelKo ? ` · 기준 인물: ${slackSafe(event.subjectLabelKo)}` : ''}`,
+  ];
+  if (cleanSummary) {
+    lines.push(`• *판정 요약:* ${slackSafe(cleanSummary)}`);
+  }
+  lines.push(`• *QC 보드:* ${adminUrl(`/admin/prompts/qc?q=${encodeURIComponent(event.templateSlug)}`)}`);
+  if (event.renderId) {
+    lines.push(`• *렌더 상세:* ${adminUrl(`/admin/renders/${encodeURIComponent(event.renderId)}`)}`);
+  }
+  return lines.join('\n');
+}
+
+async function postTemplatesQcSlackText(
+  text: string,
   options?: {
     env?: Record<string, string | undefined>;
     fetcher?: typeof fetch;
@@ -102,7 +161,6 @@ export async function notifyTemplatesQcSlack(
   }
 
   const fetcher = options?.fetcher ?? fetch;
-  const text = formatTemplatesQcSlackText(event);
   const controller = new AbortController();
   const timeoutMs = Math.max(500, options?.timeoutMs ?? 4000);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -147,4 +205,26 @@ export async function notifyTemplatesQcSlack(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function notifyTemplatesQcSlack(
+  event: TemplatesQcSlackEvent,
+  options?: {
+    env?: Record<string, string | undefined>;
+    fetcher?: typeof fetch;
+    timeoutMs?: number;
+  },
+): Promise<TemplatesQcSlackResult> {
+  return postTemplatesQcSlackText(formatTemplatesQcSlackText(event), options);
+}
+
+export async function notifyTemplatesAutoQcSlack(
+  event: TemplatesAutoQcSlackEvent,
+  options?: {
+    env?: Record<string, string | undefined>;
+    fetcher?: typeof fetch;
+    timeoutMs?: number;
+  },
+): Promise<TemplatesQcSlackResult> {
+  return postTemplatesQcSlackText(formatTemplatesAutoQcSlackText(event), options);
 }

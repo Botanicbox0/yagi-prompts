@@ -33,6 +33,14 @@ import {
 } from '@/lib/prompts/text-inputs';
 import { notifyTemplatesQcSlack } from '@/lib/prompts/qc-slack';
 import {
+  enqueueAutoQcForPrompt,
+  templateAutoQcEnabled,
+  togglePublicTemplateExample,
+  type QcAutoTriggerSource,
+} from '@/lib/prompts/auto-qc';
+import { runLiveRenderPass } from '@/lib/renders/runtime';
+import { getRenderStore } from '@/lib/renders/store';
+import {
   QC_VERDICTS,
   buildGenerationSnapshot,
   promptVersionSnapshotInput,
@@ -336,6 +344,36 @@ const Uuid = z.string().uuid();
 const NOT_FOUND_DETAIL = 'the prompt this form points at no longer exists';
 
 /** Every prompt mutation lands back on the moderation surface. */
+function scheduleAutoQcEnqueue(
+  ctx: AdminContext,
+  args: { promptId: string; triggerSource: QcAutoTriggerSource },
+): void {
+  if (!templateAutoQcEnabled()) return;
+  const runTask = async () => {
+    try {
+      const store = ctx.qc?.store ?? (await getRenderStore());
+      const res = await enqueueAutoQcForPrompt(
+        { sql: ctx.sql, store },
+        { promptId: args.promptId, triggerSource: args.triggerSource, viewer: ctx.viewer },
+      );
+      if (res.ok && !res.deduplicated) {
+        if (ctx.qc?.runPass) {
+          await ctx.qc.runPass(res.renderId);
+        } else {
+          await runLiveRenderPass(ctx.sql, { jobId: res.renderId, limit: 1 });
+        }
+      }
+    } catch {
+      // Best-effort automation; never blocks admin template authoring/edits.
+    }
+  };
+  if (ctx.defer) {
+    ctx.defer(runTask);
+  } else {
+    void runTask();
+  }
+}
+
 const BACK = ADMIN_PROMPTS_PATH;
 
 async function validateFixedReferencesForPrompt(
@@ -859,6 +897,8 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
       await savePromptTextInputs(ctx.sql, id, textInputsCheck.specs);
     }
 
+    scheduleAutoQcEnqueue(ctx, { promptId: id, triggerSource: 'prompt_create' });
+
     ctx.revalidatePrompts?.();
     if (isDraft) {
       return ok('saved', { detail: slug, to: `${adminPromptPath(id)}?step=media` });
@@ -1325,13 +1365,16 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       fixedReferences: afterFixedRefs,
       postProcessSpec: afterPostProcess,
     });
-    await recordPromptVersionOnEdit(ctx.sql, {
+    const verOutcome = await recordPromptVersionOnEdit(ctx.sql, {
       promptId: input.id,
       before: beforeSnapshot,
       after: afterSnapshot,
       actorId: ctx.viewer.userId,
       changeNote: f.str(form, 'versionNote') || null,
     });
+    if (verOutcome.bumped) {
+      scheduleAutoQcEnqueue(ctx, { promptId: input.id, triggerSource: 'prompt_revise' });
+    }
     if (willPublish) {
       await ctx.sql.query(
         "update prompt_items set status = 'published', published_at = coalesce(published_at, now()) where id = $1 and status = 'pending' and source = 'yagi'",
@@ -1713,6 +1756,95 @@ const qcReview: AdminOperation<z.infer<typeof QcReviewSchema>> = {
   },
 };
 
+const AutoQcRunSchema = z.object({
+  promptId: Uuid,
+  subjectSlug: z.string().trim().max(49).optional(),
+  autoPublishOnPass: z.boolean().optional(),
+});
+
+const autoQcRun: AdminOperation<z.infer<typeof AutoQcRunSchema>> = {
+  parse: (form) => {
+    const rawAutoPublish = f.str(form, 'autoPublishOnPass');
+    return parsed(AutoQcRunSchema, {
+      promptId: f.str(form, 'promptId'),
+      subjectSlug: f.str(form, 'subjectSlug') || undefined,
+      ...(rawAutoPublish ? { autoPublishOnPass: rawAutoPublish === 'true' || rawAutoPublish === '1' } : {}),
+    });
+  },
+  async run(ctx, input) {
+    const store = ctx.qc?.store ?? (await getRenderStore());
+    const outcome = await enqueueAutoQcForPrompt(
+      { sql: ctx.sql, store },
+      {
+        promptId: input.promptId,
+        triggerSource: 'admin_manual',
+        subjectSlug: input.subjectSlug,
+        autoPublishOnPass: input.autoPublishOnPass,
+        viewer: ctx.viewer,
+      },
+    );
+    if (!outcome.ok) {
+      if (outcome.reason === 'prompt_not_found') return fail('notFound', NOT_FOUND_DETAIL);
+      return fail(
+        'invalid',
+        outcome.detail ? `${outcome.reason}: ${outcome.detail}` : outcome.reason,
+      );
+    }
+    if (!outcome.deduplicated) {
+      const dispatch = async () => {
+        try {
+          if (ctx.qc?.runPass) {
+            await ctx.qc.runPass(outcome.renderId);
+          } else {
+            await runLiveRenderPass(ctx.sql, { jobId: outcome.renderId, limit: 1 });
+          }
+        } catch {
+          // `/api/renders/tick` picks up queued jobs safely.
+        }
+      };
+      if (ctx.defer) ctx.defer(dispatch);
+      else void dispatch();
+    }
+    return ok('saved', {
+      detail: `${outcome.subjectSlug} · ${outcome.targetResolution}`,
+    });
+  },
+};
+
+const QcExampleToggleSchema = z.object({
+  promptId: Uuid,
+  renderId: Uuid,
+  visible: z.boolean(),
+});
+
+const qcExampleToggle: AdminOperation<z.infer<typeof QcExampleToggleSchema>> = {
+  parse: (form) =>
+    parsed(QcExampleToggleSchema, {
+      promptId: f.str(form, 'promptId'),
+      renderId: f.str(form, 'renderId'),
+      visible: f.bool(form, 'visible'),
+    }),
+  async run(ctx, input) {
+    const store = ctx.qc?.store ?? (await getRenderStore());
+    const outcome = await togglePublicTemplateExample(
+      {
+        sql: ctx.sql,
+        store,
+        storage: ctx.storage,
+        revalidatePrompts: ctx.revalidatePrompts,
+      },
+      input,
+    );
+    if (!outcome.ok) {
+      if (outcome.code === 'notFound') return fail('notFound', NOT_FOUND_DETAIL);
+      return fail('invalid', outcome.code);
+    }
+    return ok('saved', {
+      detail: outcome.isVisible ? 'example_shown' : 'example_hidden',
+    });
+  },
+};
+
 export const PROMPT_OPERATIONS = {
   'prompt.announce': announce,
   'prompt.create': createPrompt,
@@ -1728,4 +1860,6 @@ export const PROMPT_OPERATIONS = {
   'prompt.marks': marks,
   'prompt.declareStyling': declareStyling,
   'prompt.qcReview': qcReview,
+  'prompt.autoQcRun': autoQcRun,
+  'prompt.qcExampleToggle': qcExampleToggle,
 };
