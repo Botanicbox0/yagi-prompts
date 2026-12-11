@@ -3383,6 +3383,7 @@ export const en = {
       allPlatforms: 'All platforms', search: 'Search content', searchHint: 'Handle, title or post link', sort: 'Sort by', latest: 'Most recently posted',
       allPosts: 'All posts', noMatch: 'No content matches these filters.', download: 'Download results', print: 'Print / Save PDF',
       reportLink: 'Open report', reportTitle: 'Campaign results report', reportFrozen: 'Published figures stay unchanged. Updated results are published as a new version.',
+      detailsToggle: 'Methodology, breakdown & payout details', viewsComparisonChart: 'Views by post',
       target: 'Progress toward the target', targetNote: 'Based on measured results to date, not a performance guarantee.',
       nextAction: 'Next step', reviewAction: '{count} content versions need your review.', trackingAction: 'Check the posted content and its latest results.',
       metricAction: '{count} posts have no view count yet', studioActions: 'Go to studio actions',
@@ -3790,7 +3791,7 @@ export const en = {
       cancelled: 'This campaign was cancelled.',
       terms: 'What you asked for',
     },
-    tabs: { overview: 'Overview', brief: 'Brief', shortlist: 'Creator shortlist', applicants: 'Applicants', payments: 'Payment', filesConversation: 'Files and messages', contractsUsage: 'Contracts and reuse' },
+    tabs: { overview: 'Overview', campaignResults: 'Campaign Results', brief: 'Brief', shortlist: 'Creator shortlist', applicants: 'Applicants', payments: 'Payment', filesConversation: 'Files and messages', contractsUsage: 'Contracts and reuse' },
     shortlist: {
       title: 'Creator shortlist',
       intro: 'TWINGS curated these creators for your campaign. Sort applicants into Reviewing, Selected, or Excluded as you go. Creators whose booking TWINGS has confirmed appear under Selected as "Booked".',

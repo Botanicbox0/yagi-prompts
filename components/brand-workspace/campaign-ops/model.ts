@@ -80,10 +80,12 @@ export function campaignOpsIntakeHref(
   opts: {
     track: 'creator_campaign' | 'studio_film' | 'template_build';
     preset?: 'wearable_look' | 'beauty_closeup' | 'trend_challenge';
+    format?: 'someones_x' | 'interview_90s' | 'sakuranbo' | 'wearable_look' | 'product_closeup';
     mix?: 'influencers' | 'everyday' | 'mixed';
   },
 ): string {
   const params = new URLSearchParams({ track: opts.track, start: 'ops' });
+  if (opts.format) params.set('format', opts.format);
   if (opts.preset) params.set('preset', opts.preset);
   if (opts.mix) params.set('mix', opts.mix);
   return scopedHref(`/brand/projects/new?${params.toString()}`, { id: organizationId });

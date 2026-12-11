@@ -14,6 +14,7 @@ import type {
   A2uiCampaignChannel,
   A2uiCuratedFormatId,
   A2uiGoalIntent,
+  A2uiIntakeStep,
   A2uiSelectionMode,
   A2uiTemplateRoute,
   ApprovalModeStepComponentSchema,
@@ -88,6 +89,13 @@ export function TikTokBrandIcon({ size = 18 }: { size?: number }) {
   );
 }
 
+export interface CampaignUnifiedFlowLaunch {
+  initialStep?: A2uiIntakeStep;
+  initialGoal?: A2uiGoalIntent;
+  initialTemplateRoute?: A2uiTemplateRoute;
+  initialPrompt?: string;
+}
+
 export interface CampaignDirectorSurfaceProps {
   organizationId: string;
   organizationName: string;
@@ -102,6 +110,7 @@ export interface CampaignDirectorSurfaceProps {
   selectionSeq?: number;
   autoExpand?: boolean;
   onExpandChange?: (expanded: boolean) => void;
+  onOpenUnifiedFlow?: (launch: CampaignUnifiedFlowLaunch) => void;
   onCreated?: (projectId: string) => void;
 }
 
@@ -228,6 +237,15 @@ export function CampaignDirectorSurface(props: CampaignDirectorSurfaceProps) {
     (chipIntent: A2uiGoalIntent, seedPrompt: string) => {
       setErrorMsg(null);
       setDirectorStatusText(null);
+      if (props.onOpenUnifiedFlow) {
+        props.onOpenUnifiedFlow({
+          initialStep: chipIntent === 'own_template' ? 'terms' : 'format',
+          initialGoal: chipIntent,
+          initialTemplateRoute: chipIntent === 'own_template' ? 'brand_owned' : 'twings_curated',
+          initialPrompt: seedPrompt,
+        });
+        return;
+      }
       setSelectedChip(chipIntent);
       const msgs = buildCampaignIntakeSurface({
         locale: props.locale,
@@ -239,12 +257,21 @@ export function CampaignDirectorSurface(props: CampaignDirectorSurfaceProps) {
       setA2uiState((prev) => applyA2uiMessages(prev, msgs, 'user'));
       setExpandedSync(true);
     },
-    [contactValue, props.defaultContactValue, props.locale, props.organizationName, setExpandedSync],
+    [contactValue, props.defaultContactValue, props.locale, props.onOpenUnifiedFlow, props.organizationName, setExpandedSync],
   );
 
   const runPromptEnrichment = useCallback(
     async (rawPrompt: string) => {
       const trimmed = rawPrompt.trim();
+      if (props.onOpenUnifiedFlow) {
+        props.onOpenUnifiedFlow({
+          initialStep: trimmed ? 'chat' : 'goal',
+          initialGoal: 'viral_launch',
+          initialTemplateRoute: 'twings_curated',
+          initialPrompt: trimmed,
+        });
+        return;
+      }
       if (!trimmed) {
         setSelectedChip('viral_launch');
         setExpandedSync(true);

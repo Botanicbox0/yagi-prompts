@@ -58,7 +58,7 @@ describe('Campaign ops overhaul — /brand/campaigns & /brand/production views',
     list: ko.roomsShell.space.list,
   };
 
-  it('renders media-first split hero, audience cards, and format presets on campaigns before state', () => {
+  it('renders simplified empty stage, 3 recommended viral formats, and collapsed how disclosure on campaigns before state', () => {
     const html = renderToStaticMarkup(
       <CampaignOpsPageView
         kind="campaigns"
@@ -72,20 +72,16 @@ describe('Campaign ops overhaul — /brand/campaigns & /brand/production views',
         trackLabels={ko.roomsShell.room.tracks}
       />,
     );
-    expect(html).toContain('data-campaign-ops-hero-media');
-    expect(html).toContain('/reel/landing/yunseol-peach.jpg');
-    expect(html).toContain('data-reel-play-chip');
-    expect(html).toContain('data-campaign-ops-audience');
-    expect(html).toContain('data-audience-card="influencers"');
-    expect(html).toContain('data-audience-card="everyday"');
+    expect(html).toContain('data-campaign-ops-empty-stage="true"');
     expect(html).toContain('data-campaign-ops-formats');
+    expect(html).toContain('data-campaign-ops-how');
+    expect(html).toContain('data-process-stage');
+    expect(html).not.toContain('data-campaign-ops-audience');
     expect(html).toContain('→');
     expect(html).not.toContain('-&gt;');
-    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;mix=influencers&amp;organizationId=${ORG}`);
-    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;mix=everyday&amp;organizationId=${ORG}`);
-    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;preset=wearable_look&amp;organizationId=${ORG}`);
-    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;preset=beauty_closeup&amp;organizationId=${ORG}`);
-    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;preset=trend_challenge&amp;organizationId=${ORG}`);
+    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;format=someones_x&amp;organizationId=${ORG}`);
+    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;format=interview_90s&amp;organizationId=${ORG}`);
+    expect(html).toContain(`track=creator_campaign&amp;start=ops&amp;format=sakuranbo&amp;organizationId=${ORG}`);
   });
 
   it('hides template track on production when selfStudioClosed is true and hides CTAs for viewers', () => {
@@ -123,7 +119,7 @@ describe('Campaign ops overhaul — /brand/campaigns & /brand/production views',
     expect(viewerHtml).not.toContain('/brand/projects/new');
   });
 
-  it('renders after quick format launcher and campaign detail link on campaigns cards without track label leak', () => {
+  it('renders results summary strip and campaign detail results link on campaigns after state without clutter or track label leak', () => {
     const html = renderToStaticMarkup(
       <CampaignOpsPageView
         kind="campaigns"
@@ -138,9 +134,10 @@ describe('Campaign ops overhaul — /brand/campaigns & /brand/production views',
       />,
     );
     expect(html).toContain('data-state="after"');
-    expect(html).toContain('data-campaign-ops-after-formats');
+    expect(html).toContain('data-campaign-ops-results-strip="true"');
     expect(html).toContain('data-campaign-detail-link');
-    expect(html).toContain(`href="/brand/projects/${PROJ}?organizationId=${ORG}"`);
+    expect(html).toContain(`href="/brand/projects/${PROJ}?organizationId=${ORG}#performance"`);
+    expect(html).not.toContain('data-campaign-ops-after-formats');
     expect(html).not.toContain('data-project-track-label');
   });
 });

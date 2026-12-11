@@ -277,7 +277,15 @@ export function ProjectDetail({
         </div>
       )}
       {generativeMediaAllowed && prototypeLayer?.handoff}
-      <ProjectTabs b={b} pendingReviews={p.status === "active" ? p.contents.filter(c => c.version === newest.get(c.slotKey) && c.decision === "pending").length : 0} comments={p.messages.length} usage={usage !== null} campaign={applicants !== null} shortlist={shortlist ? shortlistCount : 0}>
+      <ProjectTabs
+        b={b}
+        pendingReviews={p.status === "active" ? p.contents.filter(c => c.version === newest.get(c.slotKey) && c.decision === "pending").length : 0}
+        comments={p.messages.length}
+        usage={usage !== null}
+        campaign={applicants !== null}
+        shortlist={shortlist ? shortlistCount : 0}
+        {...(opsTrack === "creator_campaign" ? { performanceLabel: b.tabs.campaignResults } : {})}
+      >
       <section id="performance" className="bw-panel">
         <CampaignTimelineView timeline={campaignTimeline(p)} b={b} />
         <CampaignPerformance project={p} b={b} locale={locale} showUnready={studio} usageCta={Boolean(usage?.eligible.some((s) => s.kind === "post"))} {...(payoutSummary ? { payoutSummary } : {})}/>

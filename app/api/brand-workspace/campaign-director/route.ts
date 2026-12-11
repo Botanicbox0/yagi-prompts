@@ -8,9 +8,12 @@ import { campaignOpsOpenForViewer } from '@/lib/brands/workspace/campaign-ops';
 import { getSqlRunner } from '@/lib/db/connect';
 import { resolveRequestUrl, sameOriginMutation } from '@/lib/routing/surfaces';
 import { enrichCampaignWithDirector } from '@/lib/a2ui/director/provider';
+import { CampaignBriefDataSchema } from '@/lib/a2ui/catalog';
 import { CAMPAIGN_DIRECTOR_SURFACE_ID } from '@/lib/a2ui/surfaces/campaign-intake';
 
 export const dynamic = 'force-dynamic';
+
+const MAX_DIRECTOR_BODY_BYTES = 2_600_000;
 
 const HEADERS = {
   'Cache-Control': 'private, no-store',
@@ -18,14 +21,30 @@ const HEADERS = {
   'Referrer-Policy': 'no-referrer',
 };
 
+const HistoryItemSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  text: z.string().trim().min(1).max(1200),
+});
+
+const AttachmentMetaSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  mime: z.string().trim().min(1).max(120),
+  sizeBytes: z.number().int().nonnegative().max(100_000_000),
+  extractedText: z.string().max(4000).optional(),
+  inlineDataBase64: z.string().max(1_400_000).optional(),
+});
+
 const RequestBodySchema = z.object({
   organizationId: z.string().uuid(),
-  promptText: z.string().trim().min(2).max(600),
+  promptText: z.string().trim().min(1).max(1600),
   locale: z.enum(['ko', 'en']).default('ko'),
   surfaceId: z
     .string()
     .regex(/^[a-zA-Z0-9._:-]{1,80}$/)
     .default(CAMPAIGN_DIRECTOR_SURFACE_ID),
+  history: z.array(HistoryItemSchema).max(8).optional(),
+  currentBrief: CampaignBriefDataSchema.partial().optional(),
+  attachments: z.array(AttachmentMetaSchema).max(5).optional(),
 });
 
 function json(body: unknown, status = 200) {
@@ -43,11 +62,11 @@ export async function POST(request: NextRequest) {
     if (!viewer.userId) return json({ ok: false, code: 'sign_in_required' }, 401);
 
     const len = Number(request.headers.get('content-length') ?? 0);
-    if (Number.isFinite(len) && len > 16_384) {
+    if (Number.isFinite(len) && len > MAX_DIRECTOR_BODY_BYTES) {
       return json({ ok: false, code: 'payload_too_large' }, 413);
     }
     const raw = await request.text();
-    if (Buffer.byteLength(raw) > 16_384) {
+    if (Buffer.byteLength(raw) > MAX_DIRECTOR_BODY_BYTES) {
       return json({ ok: false, code: 'payload_too_large' }, 413);
     }
 
@@ -82,13 +101,19 @@ export async function POST(request: NextRequest) {
       promptText: parsed.data.promptText,
       locale: parsed.data.locale,
       surfaceId: parsed.data.surfaceId,
+      history: parsed.data.history,
+      currentBrief: parsed.data.currentBrief,
+      attachments: parsed.data.attachments,
     });
 
     return json({
       ok: true,
-      mode: result.source === 'gemini' ? 'smart' : 'preset',
+      mode: result.source === 'gemini' ? 'smart' : result.source === 'local_ollama' ? 'smart' : 'preset',
       surfaceId: parsed.data.surfaceId,
       messages: result.messages,
+      reply: result.reply,
+      quickReplies: result.quickReplies,
+      patch: result.patch,
     });
   } catch (err) {
     console.error('[campaign-director]', err);

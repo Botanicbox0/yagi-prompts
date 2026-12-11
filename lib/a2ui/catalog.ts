@@ -30,6 +30,9 @@ export type A2uiCuratedFormatId = (typeof A2UI_CURATED_FORMAT_IDS)[number];
 export const A2UI_GOAL_INTENTS = ['viral_launch', 'lookbook_seeding', 'own_template'] as const;
 export type A2uiGoalIntent = (typeof A2UI_GOAL_INTENTS)[number];
 
+export const A2UI_INTAKE_STEPS = ['goal', 'format', 'terms', 'chat'] as const;
+export type A2uiIntakeStep = (typeof A2UI_INTAKE_STEPS)[number];
+
 const FormatOptionSchema = z.object({
   id: z.enum(A2UI_CURATED_FORMAT_IDS),
   title: z.string().min(1).max(80),
@@ -144,6 +147,55 @@ export const BriefSummaryCardComponentSchema = z.object({
   submittingLabel: z.string().min(1).max(40),
 });
 
+export const DirectorPatchFieldsSchema = z.object({
+  intent: z.enum(A2UI_GOAL_INTENTS).optional(),
+  title: z.string().trim().min(2).max(120).optional(),
+  summary: z.string().trim().min(3).max(400).optional(),
+  briefText: z.string().trim().max(4000).optional(),
+  templateRoute: z.enum(A2UI_TEMPLATE_ROUTES).optional(),
+  formatId: z.enum(A2UI_CURATED_FORMAT_IDS).optional(),
+  channels: z.array(z.enum(A2UI_CAMPAIGN_CHANNELS)).min(1).max(2).optional(),
+  quantity: z.number().int().min(1).max(500).optional(),
+  budgetBand: z.enum(INTAKE_BUDGET_BANDS).optional(),
+  dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  selectionMode: z.enum(A2UI_SELECTION_MODES).optional(),
+  assistantNote: z.string().trim().min(2).max(240).optional(),
+});
+
+export type DirectorPatchFields = z.infer<typeof DirectorPatchFieldsSchema>;
+
+export const ChatQuickReplySchema = z.object({
+  id: z.string().min(1).max(48),
+  label: z.string().min(1).max(60),
+  hint: z.string().min(1).max(90).optional(),
+  patch: DirectorPatchFieldsSchema.default({}),
+});
+
+export type ChatQuickReply = z.infer<typeof ChatQuickReplySchema>;
+
+export const ChatQuickRepliesComponentSchema = z.object({
+  id: z.string().min(1),
+  component: z.literal('ChatQuickReplies'),
+  prompt: z.string().min(1).max(260),
+  options: z.array(ChatQuickReplySchema).min(1).max(5),
+});
+
+export const BriefChecklistCardComponentSchema = z.object({
+  id: z.string().min(1),
+  component: z.literal('BriefChecklistCard'),
+  title: z.string().min(1).max(80),
+  items: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(48),
+        value: z.string().min(1).max(140),
+        ready: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+
 export const TwingsA2uiComponentSchema = z.discriminatedUnion('component', [
   StarterPromptBarComponentSchema,
   GoalTemplateStepComponentSchema,
@@ -151,6 +203,8 @@ export const TwingsA2uiComponentSchema = z.discriminatedUnion('component', [
   BudgetScheduleStepComponentSchema,
   ApprovalModeStepComponentSchema,
   BriefSummaryCardComponentSchema,
+  ChatQuickRepliesComponentSchema,
+  BriefChecklistCardComponentSchema,
 ]);
 
 export type TwingsA2uiComponent = z.infer<typeof TwingsA2uiComponentSchema>;
@@ -161,6 +215,7 @@ export const CampaignBriefDataSchema = z.object({
   title: z.string().max(120).default(''),
   summary: z.string().max(500).default(''),
   briefText: z.string().max(4000).default(''),
+  attachedFileNames: z.array(z.string().max(160)).max(10).default([]),
   templateRoute: z.enum(A2UI_TEMPLATE_ROUTES).default('twings_curated'),
   formatId: z.enum(A2UI_CURATED_FORMAT_IDS).default('someones_x'),
   channels: z
@@ -169,8 +224,8 @@ export const CampaignBriefDataSchema = z.object({
     .max(2)
     .transform((v) => [...new Set(v)])
     .default(['instagram_reels', 'tiktok']),
-  quantity: z.number().int().min(1).max(500).default(20),
-  budgetBand: z.enum(INTAKE_BUDGET_BANDS).default('500_1000'),
+  quantity: z.number().int().min(1).max(500).default(30),
+  budgetBand: z.enum(INTAKE_BUDGET_BANDS).default('undecided'),
   dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
   selectionMode: z.enum(A2UI_SELECTION_MODES).default('brand_picks'),
   contactName: z.string().max(80).default(''),
@@ -179,21 +234,5 @@ export const CampaignBriefDataSchema = z.object({
 });
 
 export type CampaignBriefData = z.infer<typeof CampaignBriefDataSchema>;
-
-export const DirectorPatchFieldsSchema = z.object({
-  intent: z.enum(A2UI_GOAL_INTENTS).optional(),
-  title: z.string().trim().min(2).max(120).optional(),
-  summary: z.string().trim().min(3).max(400).optional(),
-  templateRoute: z.enum(A2UI_TEMPLATE_ROUTES).optional(),
-  formatId: z.enum(A2UI_CURATED_FORMAT_IDS).optional(),
-  channels: z.array(z.enum(A2UI_CAMPAIGN_CHANNELS)).min(1).max(2).optional(),
-  quantity: z.number().int().min(1).max(500).optional(),
-  budgetBand: z.enum(INTAKE_BUDGET_BANDS).optional(),
-  dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  selectionMode: z.enum(A2UI_SELECTION_MODES).optional(),
-  assistantNote: z.string().trim().min(2).max(220).optional(),
-});
-
-export type DirectorPatchFields = z.infer<typeof DirectorPatchFieldsSchema>;
 
 export const APPROVED_BUDGET_BANDS: readonly IntakeBudgetBand[] = INTAKE_BUDGET_BANDS;

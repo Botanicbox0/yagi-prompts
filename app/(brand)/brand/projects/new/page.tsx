@@ -7,6 +7,8 @@ import { BrandUnavailable } from "@/components/brand-workspace/brand-unavailable
 import { scopedHref } from "@/lib/brands/workspace/selection";
 import { CampaignWizard, type WizardFormat } from "@/components/brand-workspace/campaign-wizard";
 import { ProjectIntakeWizard } from "@/components/brand-workspace/project-intake-wizard";
+import { CampaignA2uiIntakeFlow } from "@/components/a2ui/campaign-intake-flow";
+import type { A2uiCuratedFormatId } from "@/lib/a2ui/catalog";
 import {
   parseAllowedIntakeTrack,
   parseIntakeCampaignMode,
@@ -37,9 +39,12 @@ export default async function NewBrandProject({
     preset?: string | string[];
     mix?: string | string[];
     mode?: string | string[];
+    format?: string | string[];
+    prompt?: string | string[];
+    classic?: string | string[];
   }>;
 }) {
-  const [{ organizationId, track, start, preset, mix, mode }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([searchParams, brandContext()]);
+  const [{ organizationId, track, start, preset, mix, mode, format, prompt, classic }, { sql, viewer, verifiedEmail, b, dict, locale }] = await Promise.all([searchParams, brandContext()]);
   if (!sql) return <p role="alert">{b.unavailable}</p>;
   const { selection, choice, choices } = await brandScope({ sql, verifiedEmail }, viewer, organizationId);
   if (selection.state === "unavailable") return <BrandUnavailable b={b} />;
@@ -65,6 +70,38 @@ export default async function NewBrandProject({
   const parsedPreset = opsOpen ? parseIntakeFormatPreset(preset) : null;
   const parsedMix = opsOpen ? parseIntakeParticipantMix(mix) : null;
   const parsedMode = opsOpen ? parseIntakeCampaignMode(mode) : null;
+  const rawFormat = typeof format === "string" ? format : undefined;
+  const rawPrompt = typeof prompt === "string" ? prompt : undefined;
+  const rawClassic = typeof classic === "string" ? classic : undefined;
+  const validA2uiFormats = new Set<A2uiCuratedFormatId>([
+    "someones_x",
+    "interview_90s",
+    "sakuranbo",
+    "wearable_look",
+    "product_closeup",
+  ]);
+  const presetToA2uiFormat: Record<string, A2uiCuratedFormatId> = {
+    wearable_look: "wearable_look",
+    beauty_closeup: "product_closeup",
+    trend_challenge: "sakuranbo",
+  };
+  const parsedA2uiFormat: A2uiCuratedFormatId | undefined =
+    rawFormat && validA2uiFormats.has(rawFormat as A2uiCuratedFormatId)
+      ? (rawFormat as A2uiCuratedFormatId)
+      : parsedPreset
+        ? presetToA2uiFormat[parsedPreset]
+        : undefined;
+  const selectedOrg = organizations.find((o) => o.id === choice?.id) ?? organizations[0];
+  const useUnifiedCampaignFlow = Boolean(
+    useIntakeBrief &&
+      opsStart &&
+      validatedTrack === "creator_campaign" &&
+      rawClassic !== "1" &&
+      selectedOrg &&
+      !studioPrep &&
+      organizations.length > 0 &&
+      choices.some((c) => c.role !== "guest"),
+  );
   const intakeCopy = dict?.intakeBrief ?? (locale === "en" ? intakeBriefEn : intakeBriefKo);
   const opsHeaderCopy =
     opsStart && validatedTrack
@@ -99,13 +136,15 @@ export default async function NewBrandProject({
                 ? (opsHeaderCopy?.title ?? (useIntakeBrief ? intakeCopy.title : b.wizard.title))
                 : b.newProject}
           </h1>
-          <p>
-            {studioPrep
-              ? b.studioPrep.intro
-              : organizations.length
-                ? (opsHeaderCopy?.intro ?? (useIntakeBrief ? intakeCopy.intro : b.wizard.intro))
-                : b.emptyBody}
-          </p>
+          {useUnifiedCampaignFlow ? null : (
+            <p>
+              {studioPrep
+                ? b.studioPrep.intro
+                : organizations.length
+                  ? (opsHeaderCopy?.intro ?? (useIntakeBrief ? intakeCopy.intro : b.wizard.intro))
+                  : b.emptyBody}
+            </p>
+          )}
         </div>
       </div>
       {studioPrep ? (
@@ -135,6 +174,20 @@ export default async function NewBrandProject({
             {backLabel}
           </a>
         </section>
+      ) : useUnifiedCampaignFlow && selectedOrg ? (
+        <CampaignA2uiIntakeFlow
+          organizationId={selectedOrg.id}
+          organizationName={selectedOrg.name}
+          locale={locale === "en" ? "en" : "ko"}
+          canRequest
+          defaultContactValue={verifiedEmail ?? ""}
+          initialStep={rawPrompt?.trim() ? "chat" : parsedA2uiFormat ? "terms" : "goal"}
+          initialGoal="viral_launch"
+          initialFormatId={parsedA2uiFormat}
+          initialTemplateRoute="twings_curated"
+          initialPrompt={rawPrompt?.trim() || undefined}
+          mode="page"
+        />
       ) : useIntakeBrief ? (
         <ProjectIntakeWizard
           copy={intakeCopy}

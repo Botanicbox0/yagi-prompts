@@ -119,6 +119,17 @@ describe('Campaign Ops v2 — Krea Action Home & rail mode switch', () => {
     expect(html).toContain('data-a2ui-chip="viral_launch"');
     expect(html).toContain('data-a2ui-chip="own_template"');
     expect(html).toContain('data-home-moat-proof="true"');
+    expect(html).toContain('data-viral-template-tabs="true"');
+    expect(html).toContain('data-moat-format="someones_x"');
+    expect(html).toContain('data-moat-format="interview_90s"');
+    expect(html).toContain('data-moat-format="sakuranbo"');
+    expect(html).toContain('data-viral-variants-grid="someones_x"');
+    expect(html.match(/data-viral-variant="/g) ?? []).toHaveLength(4);
+    const moatSlice = html.slice(html.indexOf('data-home-moat-proof="true"'), html.indexOf('data-home-walkthrough="true"'));
+    const variantsSlice = html.slice(html.indexOf('data-viral-variants-grid="someones_x"'), html.indexOf('data-home-walkthrough="true"'));
+    expect(moatSlice).toContain('원본 포맷');
+    expect(variantsSlice).toContain('원본');
+    expect(variantsSlice).not.toMatch(/만 뷰|views|@[a-z0-9_]+/i);
     expect(html).toContain('data-home-walkthrough="true"');
     expect(html).toContain('data-home-meetings');
     expect(html).toContain('/brand/meetings');

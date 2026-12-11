@@ -99,7 +99,144 @@ export const APPROVED_VIRAL_RESET_MEDIA: readonly ViralStageCardSpec[] = [
   },
 ] as const;
 
+export interface ViralMultiFaceVariant {
+  id: string;
+  video: string;
+  poster: string;
+  refImage: string;
+}
+
+export interface ViralMultiFaceTemplateSpec {
+  id: 'someones_x' | 'interview_90s' | 'sakuranbo';
+  formatId: 'someones_x' | 'interview_90s' | 'sakuranbo';
+  titleKey: 'someones_x' | 'interview_90s' | 'sakuranbo';
+  aspect: '16/9' | '4/3';
+  master: {
+    video: string;
+    poster: string;
+  };
+  variants: readonly [
+    ViralMultiFaceVariant,
+    ViralMultiFaceVariant,
+    ViralMultiFaceVariant,
+    ViralMultiFaceVariant,
+  ];
+}
+
+export const VIRAL_MULTI_FACE_TEMPLATES: readonly ViralMultiFaceTemplateSpec[] = [
+  {
+    id: 'someones_x',
+    formatId: 'someones_x',
+    titleKey: 'someones_x',
+    aspect: '16/9',
+    master: {
+      video: '/reel/viral/someones-x-master.mp4',
+      poster: '/reel/viral/someones-x-master.jpg',
+    },
+    variants: [
+      {
+        id: 'someones-x-01',
+        video: '/reel/viral/someones-x-01.mp4',
+        poster: '/reel/viral/someones-x-01.jpg',
+        refImage: '/reel/viral/someones-x-01-ref.jpg',
+      },
+      {
+        id: 'someones-x-02',
+        video: '/reel/viral/someones-x-02.mp4',
+        poster: '/reel/viral/someones-x-02.jpg',
+        refImage: '/reel/viral/someones-x-02-ref.jpg',
+      },
+      {
+        id: 'someones-x-03',
+        video: '/reel/viral/someones-x-03.mp4',
+        poster: '/reel/viral/someones-x-03.jpg',
+        refImage: '/reel/viral/someones-x-03-ref.jpg',
+      },
+      {
+        id: 'someones-x-04',
+        video: '/reel/viral/someones-x-04.mp4',
+        poster: '/reel/viral/someones-x-04.jpg',
+        refImage: '/reel/viral/someones-x-04-ref.jpg',
+      },
+    ],
+  },
+  {
+    id: 'interview_90s',
+    formatId: 'interview_90s',
+    titleKey: 'interview_90s',
+    aspect: '4/3',
+    master: {
+      video: '/reel/viral/interview-90s-master.mp4',
+      poster: '/reel/viral/interview-90s-master.jpg',
+    },
+    variants: [
+      {
+        id: 'interview-90s-01',
+        video: '/reel/viral/interview-90s-01.mp4',
+        poster: '/reel/viral/interview-90s-01.jpg',
+        refImage: '/reel/viral/interview-90s-01-ref.jpg',
+      },
+      {
+        id: 'interview-90s-02',
+        video: '/reel/viral/interview-90s-02.mp4',
+        poster: '/reel/viral/interview-90s-02.jpg',
+        refImage: '/reel/viral/interview-90s-02-ref.jpg',
+      },
+      {
+        id: 'interview-90s-03',
+        video: '/reel/viral/interview-90s-03.mp4',
+        poster: '/reel/viral/interview-90s-03.jpg',
+        refImage: '/reel/viral/interview-90s-03-ref.jpg',
+      },
+      {
+        id: 'interview-90s-04',
+        video: '/reel/viral/interview-90s-04.mp4',
+        poster: '/reel/viral/interview-90s-04.jpg',
+        refImage: '/reel/viral/interview-90s-04-ref.jpg',
+      },
+    ],
+  },
+  {
+    id: 'sakuranbo',
+    formatId: 'sakuranbo',
+    titleKey: 'sakuranbo',
+    aspect: '16/9',
+    master: {
+      video: '/reel/viral/sakuranbo-clean-01.mp4',
+      poster: '/reel/viral/sakuranbo-clean-01.jpg',
+    },
+    variants: [
+      {
+        id: 'sakuranbo-01',
+        video: '/reel/viral/sakuranbo-01.mp4',
+        poster: '/reel/viral/sakuranbo-01.jpg',
+        refImage: '/reel/viral/sakuranbo-01-ref.jpg',
+      },
+      {
+        id: 'sakuranbo-02',
+        video: '/reel/viral/sakuranbo-02.mp4',
+        poster: '/reel/viral/sakuranbo-02.jpg',
+        refImage: '/reel/viral/sakuranbo-02-ref.jpg',
+      },
+      {
+        id: 'sakuranbo-03',
+        video: '/reel/viral/sakuranbo-03.mp4',
+        poster: '/reel/viral/sakuranbo-03.jpg',
+        refImage: '/reel/viral/sakuranbo-03-ref.jpg',
+      },
+      {
+        id: 'sakuranbo-04',
+        video: '/reel/viral/sakuranbo-04.mp4',
+        poster: '/reel/viral/sakuranbo-04.jpg',
+        refImage: '/reel/viral/sakuranbo-04-ref.jpg',
+      },
+    ],
+  },
+] as const;
+
 export const APPROVED_VIRAL_RESET_MEDIA_FILES: readonly string[] = [
+  '/reel/viral/someones-x-master.mp4',
+  '/reel/viral/someones-x-master.jpg',
   '/reel/viral/someones-x-01.mp4',
   '/reel/viral/someones-x-01.jpg',
   '/reel/viral/someones-x-01-ref.jpg',
@@ -109,14 +246,37 @@ export const APPROVED_VIRAL_RESET_MEDIA_FILES: readonly string[] = [
   '/reel/viral/someones-x-03.mp4',
   '/reel/viral/someones-x-03.jpg',
   '/reel/viral/someones-x-03-ref.jpg',
+  '/reel/viral/someones-x-04.mp4',
+  '/reel/viral/someones-x-04.jpg',
+  '/reel/viral/someones-x-04-ref.jpg',
+  '/reel/viral/interview-90s-master.mp4',
+  '/reel/viral/interview-90s-master.jpg',
   '/reel/viral/interview-90s-01.mp4',
   '/reel/viral/interview-90s-01.jpg',
   '/reel/viral/interview-90s-01-ref.jpg',
   '/reel/viral/interview-90s-02.mp4',
   '/reel/viral/interview-90s-02.jpg',
   '/reel/viral/interview-90s-02-ref.jpg',
+  '/reel/viral/interview-90s-03.mp4',
+  '/reel/viral/interview-90s-03.jpg',
+  '/reel/viral/interview-90s-03-ref.jpg',
+  '/reel/viral/interview-90s-04.mp4',
+  '/reel/viral/interview-90s-04.jpg',
+  '/reel/viral/interview-90s-04-ref.jpg',
   '/reel/viral/sakuranbo-clean-01.mp4',
   '/reel/viral/sakuranbo-clean-01.jpg',
+  '/reel/viral/sakuranbo-01.mp4',
+  '/reel/viral/sakuranbo-01.jpg',
+  '/reel/viral/sakuranbo-01-ref.jpg',
+  '/reel/viral/sakuranbo-02.mp4',
+  '/reel/viral/sakuranbo-02.jpg',
+  '/reel/viral/sakuranbo-02-ref.jpg',
+  '/reel/viral/sakuranbo-03.mp4',
+  '/reel/viral/sakuranbo-03.jpg',
+  '/reel/viral/sakuranbo-03-ref.jpg',
+  '/reel/viral/sakuranbo-04.mp4',
+  '/reel/viral/sakuranbo-04.jpg',
+  '/reel/viral/sakuranbo-04-ref.jpg',
   '/reel/brands/house-runway-1080p.mp4',
   '/reel/brands/house-runway-1080p.jpg',
   '/reel/brands/house-french-blue-hero-1080p.mp4',

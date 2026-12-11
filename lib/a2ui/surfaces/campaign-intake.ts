@@ -16,6 +16,7 @@ import {
   type A2uiSelectionMode,
   type A2uiTemplateRoute,
   type CampaignBriefData,
+  type ChatQuickReply,
   type DirectorPatchFields,
 } from '../catalog';
 
@@ -34,10 +35,10 @@ export const CAMPAIGN_CURATED_FORMATS: readonly {
 }[] = [
   {
     id: 'someones_x',
-    ko: { title: '연애 예능 톤', summary: '실제 인물이 참여해 자발적 복제와 댓글 반응이 빠르게 붙는 숏폼 포맷' },
-    en: { title: 'Interactive Reality Format', summary: 'High-reply character format creators join with a single selfie' },
-    videoUrl: '/reel/viral/someones-x-01.mp4',
-    posterUrl: '/reel/viral/someones-x-01.jpg',
+    ko: { title: '누군가의 X', summary: '실제 인물이 참여해 자발적 복제와 댓글 반응이 빠르게 붙는 숏폼 포맷' },
+    en: { title: "Someone's X Format", summary: 'High-reply character format creators join with a single portrait' },
+    videoUrl: '/reel/viral/someones-x-master.mp4',
+    posterUrl: '/reel/viral/someones-x-master.jpg',
     refUrl: '/reel/viral/someones-x-01-ref.jpg',
     aspect: '16/9',
     intakeStyle: 'trend_challenge',
@@ -47,8 +48,8 @@ export const CAMPAIGN_CURATED_FORMATS: readonly {
     id: 'interview_90s',
     ko: { title: '90년대 거리 인터뷰', summary: '레트로 질감의 거리 인터뷰 구도로 제품과 스타일을 자연스럽게 녹이는 포맷' },
     en: { title: '90s Street Interview', summary: 'Retro street-interview framing built for organic shares and saves' },
-    videoUrl: '/reel/viral/interview-90s-01.mp4',
-    posterUrl: '/reel/viral/interview-90s-01.jpg',
+    videoUrl: '/reel/viral/interview-90s-master.mp4',
+    posterUrl: '/reel/viral/interview-90s-master.jpg',
     refUrl: '/reel/viral/interview-90s-01-ref.jpg',
     aspect: '4/3',
     intakeStyle: 'story_interview',
@@ -57,9 +58,10 @@ export const CAMPAIGN_CURATED_FORMATS: readonly {
   {
     id: 'sakuranbo',
     ko: { title: '사쿠란보 비트 챌린지', summary: '리듬감 있는 군무·카메라 워킹으로 브랜드 인지도를 빠르게 각인시키는 포맷' },
-    en: { title: 'Rhythmic Dance Challenge', summary: 'Tempo-locked choreography format engineered for rapid feed recall' },
-    videoUrl: '/reel/viral/sakuranbo-clean-01.mp4',
-    posterUrl: '/reel/viral/sakuranbo-clean-01.jpg',
+    en: { title: 'Sakuranbo Challenge', summary: 'Tempo-locked choreography format engineered for rapid feed recall' },
+    videoUrl: '/reel/viral/sakuranbo-01.mp4',
+    posterUrl: '/reel/viral/sakuranbo-01.jpg',
+    refUrl: '/reel/viral/sakuranbo-01-ref.jpg',
     aspect: '16/9',
     intakeStyle: 'trend_challenge',
     defaultRatio: '9:16',
@@ -111,7 +113,7 @@ export const CAMPAIGN_STARTER_PRESETS: readonly StarterPresetMeta[] = [
     ko: {
       label: '신제품 바이럴 론칭',
       hint: '인스타그램 릴스·틱톡 동시 30편',
-      promptSeed: '신제품 론칭에 맞춰 인스타그램 릴스와 틱톡으로 30편 바이럴 캠페인을 열고 싶습니다.',
+      promptSeed: '신제품 론칭에 맞춰 인스타그램 릴스와 틱톡으로 30편 바이럴 캠페인을 열고 싶어요.',
       title: '신제품 바이럴 숏폼 캠페인',
       summary: '확산형 숏폼 포맷으로 인스타그램 릴스와 틱톡 피드에 동시 발행',
     },
@@ -134,7 +136,7 @@ export const CAMPAIGN_STARTER_PRESETS: readonly StarterPresetMeta[] = [
     ko: {
       label: '패션 · 뷰티 룩북 시딩',
       hint: '브랜드 무드 유지 20인 릴스',
-      promptSeed: '시즌 착장과 뷰티 무드를 유지한 채 인스타그램 릴스 중심 20명 인플루언서 시딩을 진행하고 싶습니다.',
+      promptSeed: '시즌 착장과 뷰티 무드를 유지한 채 인스타그램 릴스 중심 20명 인플루언서 시딩을 진행하고 싶어요.',
       title: '시즌 룩북 인플루언서 시딩',
       summary: '브랜드 착장·컬러 톤을 고정해 다수 크리에이터 릴스로 확장하는 시딩 캠페인',
     },
@@ -157,7 +159,7 @@ export const CAMPAIGN_STARTER_PRESETS: readonly StarterPresetMeta[] = [
     ko: {
       label: '브랜드 직접 제작 템플릿',
       hint: '보유 템플릿 기반 확장',
-      promptSeed: '브랜드가 직접 제작한 템플릿을 확인받고 인스타그램 릴스·틱톡 50편 규모 캠페인으로 운영하고 싶습니다.',
+      promptSeed: '브랜드가 직접 제작한 템플릿을 확인받고 인스타그램 릴스·틱톡 50편 규모 캠페인으로 운영하고 싶어요.',
       title: '브랜드 직접 제작 템플릿 캠페인',
       summary: '브랜드가 제작한 템플릿으로 인원 모집부터 인스타그램 릴스·틱톡 확산까지 일괄 운영',
     },
@@ -328,7 +330,7 @@ export function buildCampaignIntakeSurface(options: {
         : '브랜드의 감도 높은 포맷 하나로, 수백 명 인플루언서 피드까지.',
       subtitle: isEn
         ? 'From bespoke format direction or your own template to Instagram Reels & TikTok creator rollout.'
-        : '브랜드 무드에 맞는 포맷을 고르거나 직접 만든 템플릿을 연결해 인스타그램 릴스와 틱톡으로 확장합니다.',
+        : '브랜드 무드에 맞는 포맷을 고르거나 직접 만든 템플릿을 연결해 인스타그램 릴스와 틱톡으로 확장해요.',
       placeholder: isEn
         ? 'Describe your campaign goal, product, volume, or timeline...'
         : '예: 신제품 세럼 론칭 — 인스타그램 릴스·틱톡 30편, 500만~1,000만 원, 직접 승인 희망',
@@ -348,7 +350,7 @@ export function buildCampaignIntakeSurface(options: {
       title: isEn ? 'Goal & Format Direction' : '목적과 템플릿 방향',
       subtitle: isEn
         ? 'Commission a tailored format from our team, or build around your own brand template.'
-        : '캠페인 목적에 맞는 TWINGS 추천 포맷으로 시작하거나, 브랜드가 직접 제작한 템플릿으로 캠페인을 열 수 있습니다.',
+        : '캠페인 목적에 맞는 TWINGS 추천 포맷으로 시작하거나, 브랜드가 직접 제작한 템플릿으로 캠페인을 열 수 있어요.',
       routeLabel: isEn ? 'Template source' : '템플릿 준비 방식',
       routes: [
         {
@@ -356,14 +358,14 @@ export function buildCampaignIntakeSurface(options: {
           title: isEn ? 'Recommended / Custom Format' : 'TWINGS 포맷 추천 · 맞춤 제작',
           desc: isEn
             ? 'Share your objective and product; our directors craft the hero format for creator scaling.'
-            : '제품과 목적에 맞는 대표 포맷을 제안하고 제작까지 진행합니다.',
+            : '제품과 목적에 맞는 대표 포맷을 제안하고 제작까지 진행해요.',
         },
         {
           id: 'brand_owned',
           title: isEn ? 'Use Brand-Built Template' : '브랜드 직접 제작 템플릿 활용',
           desc: isEn
             ? 'Already designed a template in Studio? We review rights and open creator rollout directly.'
-            : '브랜드가 직접 만든 템플릿이 있다면 확인을 거쳐 바로 캠페인으로 연결합니다.',
+            : '브랜드가 직접 만든 템플릿이 있다면 확인을 거쳐 바로 캠페인으로 연결해요.',
         },
       ],
       formatLabel: isEn ? 'Reference viral formats' : '참고 바이럴 포맷',
@@ -383,7 +385,7 @@ export function buildCampaignIntakeSurface(options: {
       title: isEn ? 'Channels & Volume' : '배포 채널과 희망 수량',
       subtitle: isEn
         ? 'TWINGS focuses creator rollout on Instagram Reels and TikTok.'
-        : '숏폼 반응이 모이는 인스타그램 릴스와 틱톡 채널을 지원합니다.',
+        : '숏폼 반응이 모이는 인스타그램 릴스와 틱톡 채널을 지원해요.',
       channels: [
         {
           id: 'instagram_reels',
@@ -405,8 +407,8 @@ export function buildCampaignIntakeSurface(options: {
       stepNumber: 3,
       title: isEn ? 'Budget & Target Launch' : '예산 범위와 희망 일정',
       subtitle: isEn
-        ? 'Select an approximate budget band and target live date; exact terms are confirmed together in your room.'
-        : '예산대와 희망 공개일을 알려주시면 프로젝트 룸에서 최종 조건과 일정을 함께 확정합니다.',
+        ? 'Select an approximate budget band and preferred finish date; exact terms are confirmed together in your room.'
+        : '예산대와 희망 종료일을 알려주시면 프로젝트 룸에서 최종 조건과 일정을 함께 확정해요.',
       budgetOptions: isEn
         ? [
             { id: 'under_300', label: 'Under 3M KRW', hint: 'Pilot / 10–15 creators' },
@@ -424,7 +426,7 @@ export function buildCampaignIntakeSurface(options: {
             { id: 'over_3000', label: '3,000만 원 이상', hint: '전용 필름 + 대규모 캠페인' },
             { id: 'undecided', label: '상담 후 결정', hint: '포맷 확정 뒤 견적 제안' },
           ],
-      dueLabel: isEn ? 'Target launch / due date' : '희망 게시 · 완료일',
+      dueLabel: isEn ? 'Preferred finish' : '희망 종료일',
     },
     {
       id: 'step_approval_mode',
@@ -433,21 +435,21 @@ export function buildCampaignIntakeSurface(options: {
       title: isEn ? 'Creator Approval & Contact' : '크리에이터 선정 방식',
       subtitle: isEn
         ? 'Once recruiting opens, decide whether your brand approves each participant directly or delegates curation to TWINGS.'
-        : '모집이 시작되면 브랜드가 후보를 한 명씩 승인할지, TWINGS 팀이 기준에 맞춰 바로 확정할지 정할 수 있습니다.',
+        : '모집이 시작되면 브랜드가 후보를 한 명씩 승인할지, TWINGS 팀이 기준에 맞춰 바로 확정할지 정할 수 있어요.',
       modes: [
         {
           id: 'brand_picks',
           title: isEn ? 'Brand Approves Participants' : '브랜드 직접 승인',
           desc: isEn
             ? 'Review matched applicants and follower/fit cards inside your room before anyone enters production.'
-            : '모집된 인원을 룸에서 직접 확인하고 승인한 크리에이터만 캠페인에 참여합니다.',
+            : '모집된 인원을 룸에서 직접 확인하고 승인한 크리에이터만 캠페인에 참여해요.',
         },
         {
           id: 'studio_picks',
           title: isEn ? 'TWINGS Team Curated' : 'TWINGS 팀 일임 승인',
           desc: isEn
-            ? 'Our team screens portraits, brand fit, and history automatically so rollout moves at maximum speed.'
-            : 'TWINGS가 초상권·톤앤매너 적합도를 기준으로 선별·승인해 가장 빠르게 제작에 들어갑니다.',
+            ? 'Our directors shortlist and confirm matching creators for your brief.'
+            : 'TWINGS가 초상권·톤앤매너 적합도를 기준으로 선별·승인해 빠르게 제작에 들어가요.',
         },
       ],
     },
@@ -457,7 +459,7 @@ export function buildCampaignIntakeSurface(options: {
       title: isEn ? 'Campaign Brief Summary' : '캠페인 브리프 요약',
       expectationNote: isEn
         ? 'Sending opens a private project room where our team aligns format, exact quote, and creator schedule with you.'
-        : '브리프를 보내면 전용 프로젝트 룸이 바로 열리며, TWINGS 팀이 예산·일정에 맞춰 포맷과 모집 안을 제안합니다.',
+        : '브리프를 보내면 전용 프로젝트 룸이 바로 열리며, TWINGS 팀이 예산·일정에 맞춰 포맷과 모집 안을 제안해요.',
       submitLabel: isEn ? 'Send brief' : '브리프 보내기',
       submittingLabel: isEn ? 'Opening room…' : '접수 중…',
     },
@@ -487,6 +489,57 @@ export function buildCampaignIntakeSurface(options: {
   ];
 }
 
+export function buildNextQuickReplies(
+  brief: Partial<CampaignBriefData>,
+  locale: 'ko' | 'en',
+  baseNow: Date = new Date(),
+): ChatQuickReply[] {
+  const isEn = locale === 'en';
+  const replies: ChatQuickReply[] = [];
+
+  if (!brief.dueOn) {
+    replies.push({
+      id: 'due_2w',
+      label: isEn ? 'Target finish in 2 weeks' : '2주 뒤 종료 희망',
+      hint: kstDaysAheadIso(14, baseNow),
+      patch: { dueOn: kstDaysAheadIso(14, baseNow) },
+    });
+  }
+
+  if (!brief.budgetBand || brief.budgetBand === 'undecided') {
+    replies.push({
+      id: 'budget_500_1000',
+      label: isEn ? '5M–10M KRW band' : '500만~1,000만 원대로 맞추고 싶어요',
+      patch: { budgetBand: '500_1000' },
+    });
+  }
+
+  if (!brief.briefText || brief.briefText.trim().length < 20) {
+    replies.push({
+      id: 'tone_product_focus',
+      label: isEn ? 'Highlight hero product in first 3s' : '첫 3초에 브랜드 제품을 강조해 주세요',
+      patch: {
+        briefText: isEn
+          ? 'Show the hero product clearly within the first 3 seconds while keeping native creator framing.'
+          : '초반 3초 안에 브랜드 제품 컷을 자연스럽게 녹이고 크리에이터 몰입 구도를 유지해 주세요.',
+      },
+    });
+  }
+
+  replies.push({
+    id: 'selection_recommend',
+    label: isEn ? 'Let TWINGS recommend formats & pacing' : '구체적인 컷 구성은 TWINGS 추천에 맡길게요',
+    patch: {
+      selectionMode: brief.selectionMode ?? 'studio_picks',
+      assistantNote: isEn
+        ? 'Your core selections are locked. Submit whenever you are ready.'
+        : '선택하신 조건이 정리되었어요. 준비되시면 오른쪽 버튼으로 바로 접수하실 수 있어요.',
+    },
+  });
+
+  return replies.slice(0, 4);
+}
+
 export function buildDirectorUpdateMessages(
   surfaceId: string,
   patch: DirectorPatchFields,
@@ -495,6 +548,7 @@ export function buildDirectorUpdateMessages(
     ['/brief/intent', patch.intent],
     ['/brief/title', patch.title],
     ['/brief/summary', patch.summary],
+    ['/brief/briefText', patch.briefText],
     ['/brief/templateRoute', patch.templateRoute],
     ['/brief/formatId', patch.formatId],
     ['/brief/channels', patch.channels],
@@ -518,6 +572,78 @@ export function buildDirectorUpdateMessages(
     }
   }
   return messages;
+}
+
+export function buildCampaignChatTurnMessages(input: {
+  surfaceId: string;
+  locale: 'ko' | 'en';
+  turnId: string;
+  patch: DirectorPatchFields;
+  reply: string;
+  quickReplies: ChatQuickReply[];
+  briefSnapshot: Partial<CampaignBriefData>;
+}): A2uiMessage[] {
+  const isEn = input.locale === 'en';
+  const patchMessages = buildDirectorUpdateMessages(input.surfaceId, {
+    ...input.patch,
+    assistantNote: input.reply,
+  });
+  const formatMeta =
+    CAMPAIGN_CURATED_FORMATS.find((f) => f.id === (input.patch.formatId ?? input.briefSnapshot.formatId)) ??
+    CAMPAIGN_CURATED_FORMATS[0]!;
+  const safeTurnId = input.turnId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'turn';
+  const checklistItems = [
+    {
+      label: isEn ? 'Format' : '포맷',
+      value:
+        (input.patch.templateRoute ?? input.briefSnapshot.templateRoute) === 'brand_owned'
+          ? isEn
+            ? 'Brand template'
+            : '브랜드 자체 템플릿'
+          : formatMeta[input.locale].title,
+      ready: true,
+    },
+    {
+      label: isEn ? 'Channels & count' : '채널·수량',
+      value: `${(input.patch.quantity ?? input.briefSnapshot.quantity ?? 30).toString()}${isEn ? ' reels' : '편'}`,
+      ready: true,
+    },
+    {
+      label: isEn ? 'Preferred finish' : '희망 종료일',
+      value:
+        (input.patch.dueOn ?? input.briefSnapshot.dueOn) ?? (isEn ? 'Open / flexible' : '미정 · 상담 후 확정'),
+      ready: Boolean(input.patch.dueOn ?? input.briefSnapshot.dueOn),
+    },
+  ];
+
+  const components = [
+    ...(input.quickReplies.length > 0
+      ? [
+          {
+            id: `chat_quick_replies_${safeTurnId}`,
+            component: 'ChatQuickReplies' as const,
+            prompt: input.reply.slice(0, 260) || (isEn ? 'Next options' : '다음 선택지'),
+            options: input.quickReplies.slice(0, 5),
+          },
+        ]
+      : []),
+    {
+      id: `brief_checklist_${safeTurnId}`,
+      component: 'BriefChecklistCard' as const,
+      title: isEn ? 'Live brief state' : '현재 브리프 상태',
+      items: checklistItems,
+    },
+  ];
+
+  return [
+    ...patchMessages,
+    {
+      version: '0.9',
+      type: 'updateComponents',
+      surfaceId: input.surfaceId,
+      components,
+    },
+  ];
 }
 
 export function compileProjectCreatePayloadFromA2ui(input: {
@@ -578,7 +704,7 @@ export function compileProjectCreatePayloadFromA2ui(input: {
     track,
     summary,
     briefText: d.briefText.trim(),
-    briefFileNames: [],
+    briefFileNames: d.attachedFileNames,
     briefAttachmentIds: [],
     studioAssetIds: [],
     deliverables: {

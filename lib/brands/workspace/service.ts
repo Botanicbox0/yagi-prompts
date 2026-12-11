@@ -819,14 +819,54 @@ async function attachmentAccess(deps: BrandWorkspaceDeps, viewer: Viewer, id: st
 }
 export const loadBrandAttachmentAccess = (deps: BrandWorkspaceDeps, viewer: Viewer, id: string) => attachmentAccess(deps, viewer, id, false);
 export const loadBrandAttachmentUploadAccess = (deps: BrandWorkspaceDeps, viewer: Viewer, id: string) => attachmentAccess(deps, viewer, id, true);
-function actualMime(bytes: Uint8Array): string | null {
+const OOXML_MIMES = new Set([
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+const PLAIN_TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv']);
+
+function actualMime(bytes: Uint8Array, expected?: string): string | null {
   const b = Buffer.from(bytes);
   if (b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
-  if (b[0] === 255 && b[1] === 216 && b[2] === 255) return 'image/jpeg';
-  if (b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
-  if (b.subarray(0, 5).toString() === '%PDF-') return 'application/pdf';
-  if (b.subarray(4, 8).toString() === 'ftyp') return 'video/mp4';
-  if (b.subarray(0, 4).equals(Buffer.from([26, 69, 223, 163]))) return 'video/webm';
+  if (b.length >= 3 && b[0] === 255 && b[1] === 216 && b[2] === 255) return 'image/jpeg';
+  if (b.length >= 12 && b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  if (b.length >= 6 && (b.subarray(0, 6).toString('ascii') === 'GIF87a' || b.subarray(0, 6).toString('ascii') === 'GIF89a')) return 'image/gif';
+  if (b.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+  if (b.length >= 12 && b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WAVE') return 'audio/wav';
+  if (b.length >= 4 && b.subarray(0, 4).toString('ascii') === 'OggS') return 'audio/ogg';
+  if (b.length >= 4 && b.subarray(0, 4).equals(Buffer.from([26, 69, 223, 163]))) {
+    return expected === 'audio/webm' ? 'audio/webm' : 'video/webm';
+  }
+  if (b.length >= 12 && b.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = b.subarray(8, 12).toString('ascii');
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (brand === 'M4A ' || brand === 'M4B ') return 'audio/mp4';
+    if (expected === 'audio/mp4') return 'audio/mp4';
+    if (expected === 'video/quicktime') return 'video/quicktime';
+    return 'video/mp4';
+  }
+  if (b.length >= 3 && b.subarray(0, 3).toString('ascii') === 'ID3') return 'audio/mpeg';
+  if (b.length >= 2 && b[0] === 0xff && (b[1]! & 0xf6) === 0xf0 && expected === 'audio/aac') return 'audio/aac';
+  if (b.length >= 2 && b[0] === 0xff && (b[1]! & 0xe0) === 0xe0) return 'audio/mpeg';
+  if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04) {
+    if (!expected || !OOXML_MIMES.has(expected)) return null;
+    if (!b.includes('[Content_Types].xml')) return null;
+    if (expected.endsWith('.document') && !b.includes('word/')) return null;
+    if (expected.endsWith('.presentation') && !b.includes('ppt/')) return null;
+    return expected;
+  }
+  if (expected && PLAIN_TEXT_MIMES.has(expected) && b.length > 0 && !b.includes(0)) {
+    const head = b.subarray(0, Math.min(b.length, 65_536));
+    for (const encoding of ['utf-8', 'euc-kr'] as const) {
+      try {
+        new TextDecoder(encoding, { fatal: true }).decode(head, { stream: true });
+        return expected;
+      } catch {
+        // Try next supported text encoding
+      }
+    }
+    return null;
+  }
   return null;
 }
 export async function completeBrandAttachment(deps: BrandWorkspaceDeps, viewer: Viewer, id: string): Promise<BrandOutcome> {
@@ -839,7 +879,7 @@ export async function completeBrandAttachment(deps: BrandWorkspaceDeps, viewer: 
     if (existing.created_by !== userId) throw new Denied('forbidden');
     if (existing.status === 'ready') return { id: attachmentId };
     const bytes = await deps.storage.read(STAGING_BUCKET, String(existing.storage_key));
-    const mime = actualMime(bytes), expected = existing.mime as keyof typeof BRAND_ATTACHMENT_LIMITS;
+    const mime = actualMime(bytes, String(existing.mime)), expected = existing.mime as keyof typeof BRAND_ATTACHMENT_LIMITS;
     if (mime !== expected || bytes.byteLength !== Number(existing.size_bytes) || bytes.byteLength > BRAND_ATTACHMENT_LIMITS[expected]) throw new Denied('invalid');
     await sql.query("update brand_attachments set status='ready',sha256=$1 where id=$2", [createHash('sha256').update(bytes).digest('hex'), attachmentId]);
     return { id: attachmentId };

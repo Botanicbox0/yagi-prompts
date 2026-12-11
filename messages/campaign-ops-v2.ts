@@ -171,29 +171,39 @@ export const campaignOpsV2En = {
       title: 'Viral AI campaigns\nfrom one format',
       subtitle: 'Pick a verified viral format or bring your own template—then run creator seeding across Instagram Reels and TikTok.',
       moatSection: {
-        eyebrow: 'Proven structure',
-        title: 'One portrait to multiple creator feeds',
-        subtitle: 'Each creator joins a format with a single portrait so brands roll out recognizable reels without studio shoots.',
-        selfieBadge: 'Source selfie',
+        eyebrow: 'Format expansion',
+        title: 'One original format, replicated across multiple creator faces',
+        subtitle:
+          'Lock your brand message, product cues, and pacing into one master format—then scale consistently across diverse creator feeds.',
+        masterBadge: 'Master format',
+        expansionArrowLabel: '1 → N faces',
+        variantsHeading: 'Same format · 4 distinct creators',
+        selfieBadge: 'Source',
         resultBadge: 'Creator output',
-        compareNote: 'Natural skin, expression, and motion stay faithful to every creator.',
+        compareNote:
+          'The scene, message, and beat stay consistent while each creator appears with natural facial fidelity.',
         statsPill: '9 flagship films · 2M+ views · 300+ organic cutdowns',
-        useFormatCta: 'Launch with this format',
+        useFormatCta: 'Launch campaign with this format',
+        shortNames: {
+          someones_x: "Someone's X",
+          interview_90s: '90s Street Interview',
+          sakuranbo: 'Sakuranbo Challenge',
+        },
         examples: {
           someones_x: {
             tag: 'Interactive viral format',
-            title: 'Reality-style character cut',
-            summary: 'Format that drove rapid comment threads and organic creator remixes.',
+            title: "Someone's X · Interactive Reality",
+            summary: 'One dramatic set and beat adapts cleanly to different creators with natural emotion.',
           },
           interview_90s: {
             tag: 'Retro street frame',
-            title: '90s street interview',
-            summary: 'Handheld nostalgia angle built for high shares and organic saves.',
+            title: '90s Street Interview',
+            summary: 'Keep your brand styling and camera framing fixed while swapping creators per reel.',
           },
           sakuranbo: {
             tag: 'Choreography loop',
-            title: 'Rhythmic beat challenge',
-            summary: 'Beat-locked camera timing that keeps brand recall crisp across TikTok and Reels.',
+            title: 'Sakuranbo Beat Challenge',
+            summary: 'Repeat beat-locked choreography and character staging seamlessly across creator faces.',
           },
           wearable_look: {
             tag: 'Runway lookbook',
@@ -675,11 +685,15 @@ export type CampaignOpsV2Copy = {
         eyebrow: string;
         title: string;
         subtitle: string;
+        masterBadge: string;
+        expansionArrowLabel: string;
+        variantsHeading: string;
         selfieBadge: string;
         resultBadge: string;
         compareNote: string;
         statsPill: string;
         useFormatCta: string;
+        shortNames: Record<'someones_x' | 'interview_90s' | 'sakuranbo', string>;
         examples: Record<'someones_x' | 'interview_90s' | 'sakuranbo' | 'wearable_look', {
           tag: string;
           title: string;
@@ -1063,74 +1077,83 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
       title: '셀카 한 장으로 넓히는\n바이럴 AI 캠페인',
       subtitle: '브랜드 무드에 맞는 포맷을 고르거나 직접 만든 템플릿을 연결해 인스타그램 릴스와 틱톡으로 확장하세요.',
       moatSection: {
-        eyebrow: '실제 확산 구조',
-        title: '인물 사진 한 장에서 여러 크리에이터 피드로',
-        subtitle: '크리에이터가 본인 사진 한 장으로 포맷에 참여하므로 브랜드는 별도 대규모 촬영 없이도 일관된 숏폼 캠페인을 열 수 있습니다.',
-        selfieBadge: '참여 인물 원본',
+        eyebrow: '실제 확장 구조',
+        title: '원본 포맷 하나로, 다양한 인물까지 일관된 확장',
+        subtitle:
+          '브랜드 메시지와 연출을 원본 포맷 1편에 녹여두면, 여러 명의 얼굴을 넣어도 동일한 톤과 퀄리티로 확산할 수 있어요.',
+        masterBadge: '원본 포맷',
+        expansionArrowLabel: '1 → N 확장',
+        variantsHeading: '같은 포맷 · 서로 다른 4명의 생성 예시',
+        selfieBadge: '원본',
         resultBadge: '생성 결과',
-        compareNote: '원본 인물의 이목구비와 표정 결을 흐트러짐 없이 살립니다.',
+        compareNote: '배경·무드·메시지는 그대로 유지되고 각 크리에이터의 이목구비와 표정만 자연스럽게 반영돼요.',
         statsPill: '영상 9편 · 200만 뷰+ · 파생 오가닉 콘텐츠 300건+',
         useFormatCta: '이 포맷으로 캠페인 열기',
+        shortNames: {
+          someones_x: '누군가의 X',
+          interview_90s: '90년대 거리 인터뷰',
+          sakuranbo: '사쿠란보 비트 챌린지',
+        },
         examples: {
           someones_x: {
             tag: '댓글 확산형 포맷',
-            title: '연애 예능 톤 바이럴 포맷',
-            summary: '참여자가 주인공이 되어 자발적인 댓글 반응과 패러디가 붙는 숏폼 구도입니다.',
+            title: '누군가의 X 바이럴 포맷',
+            summary: '한 가지 몰입형 세트와 연출 톤 위에 서로 다른 인물을 자연스럽게 대입해 확산해요.',
           },
           interview_90s: {
             tag: '레트로 거리 인터뷰',
-            title: '90년대 거리 인터뷰 포맷',
-            summary: '아날로그 질감의 프레임으로 저장과 공유 전환이 높게 나오는 인터뷰 포맷입니다.',
+            title: '90년대 거리 인터뷰',
+            summary: '브랜드 착장과 레트로 카메라 워킹은 고정하고 참여 크리에이터의 얼굴만 바꿔가며 제작해요.',
           },
           sakuranbo: {
             tag: '비트 리듬 챌린지',
             title: '사쿠란보 비트 챌린지',
-            summary: '음악 박자에 맞춘 반복 구도로 브랜드 인지와 챌린지 참여를 끌어냅니다.',
+            summary: '음악 박자에 맞춘 안무·무대 구도를 유지한 채 여러 크리에이터 피드로 확장해요.',
           },
           wearable_look: {
             tag: '패션·뷰티 룩북',
             title: '하이패션 런웨이 룩북',
-            summary: '의상 실루엣과 피부 톤을 유지한 채 여러 크리에이터 피드로 확장합니다.',
+            summary: '의상 실루엣과 피부 톤을 유지한 채 여러 크리에이터 피드로 확장해요.',
           },
         },
       },
       walkthroughSection: {
         eyebrow: '캠페인 운영 흐름',
         title: '브리프부터 성과 리포트까지 5단계',
-        subtitle: '목적과 규모만 남겨주시면 포맷 준비, 크리에이터 모집·승인, 인스타그램 릴스·틱톡 게시와 수치 집계까지 한 흐름으로 진행됩니다.',
+        subtitle: '목적과 규모만 남겨주시면 포맷 준비, 크리에이터 모집·승인, 인스타그램 릴스·틱톡 게시와 수치 집계까지 한 흐름으로 진행돼요.',
         steps: [
           {
             badge: '01 · 브리프',
             title: '목적·수량·예산 범위 설정',
-            desc: '목적에 맞는 예시를 선택하거나 원하는 조건을 한 문장으로 적어 바로 구성을 맞춥니다.',
+            desc: '목적에 맞는 예시를 선택하거나 원하는 조건을 한 문장으로 적어 바로 구성을 맞춰요.',
             highlightLabel: '입력 항목',
             highlightValue: '목적 · 콘텐츠 수량 · 예산 범위',
           },
           {
             badge: '02 · 포맷',
             title: '맞춤 포맷 또는 브랜드 직접 제작 템플릿',
-            desc: 'TWINGS가 제안하는 바이럴 포맷을 쓰거나, 브랜드가 직접 제작한 템플릿으로 시작합니다.',
+            desc: 'TWINGS가 제안하는 바이럴 포맷을 쓰거나, 브랜드가 직접 제작한 템플릿으로 시작해요.',
             highlightLabel: '템플릿 선택',
             highlightValue: '추천 맞춤 포맷 / 직접 제작 템플릿',
           },
           {
             badge: '03 · 모집·승인',
             title: '직접 선별 또는 TWINGS 팀 일임',
-            desc: '모집된 인원을 브랜드가 직접 검토·승인하거나 조건에 맞춰 일임 승인으로 출발할 수 있습니다.',
+            desc: '모집된 인원을 브랜드가 직접 검토·승인하거나 조건에 맞춰 일임 승인으로 출발할 수 있어요.',
             highlightLabel: '승인 방식',
             highlightValue: '브랜드 직접 승인 / TWINGS 팀 일임',
           },
           {
             badge: '04 · 확산 채널',
             title: '인스타그램 릴스·틱톡 동시 게시',
-            desc: '사전 검수를 마친 9:16 숏폼 영상이 참여 크리에이터의 인스타그램 릴스와 틱톡에 올라갑니다.',
+            desc: '사전 검수를 마친 9:16 숏폼 영상이 참여 크리에이터의 인스타그램 릴스와 틱톡에 올라가요.',
             highlightLabel: '지원 채널',
             highlightValue: '인스타그램 릴스 · 틱톡',
           },
           {
             badge: '05 · 성과·활용',
             title: '게시물 조회수 집계와 2차 활용',
-            desc: '참여자별 조회수와 반응을 한 화면에서 보고, 성과가 좋은 영상은 광고용 2차 활용으로 이어갑니다.',
+            desc: '참여자별 조회수와 반응을 한 화면에서 보고, 성과가 좋은 영상은 광고용 2차 활용으로 이어가요.',
             highlightLabel: '리포트',
             highlightValue: '실시간 조회수 · 2차 활용 승인',
           },
@@ -1141,7 +1164,7 @@ export const campaignOpsV2Ko: CampaignOpsV2Copy = {
       walkthroughToggleLabel: '진행 방식 보기',
       walkthroughHideLabel: '안내 닫기',
       launchNewCta: '새 캠페인 시작',
-      emptyWallHint: '크리에이터가 영상을 게시하면 이곳에서 조회수와 함께 바로 볼 수 있습니다.',
+      emptyWallHint: '크리에이터가 영상을 게시하면 이곳에서 조회수와 함께 바로 볼 수 있어요.',
       modalTitle: '새 캠페인 시작',
       modalSubtitle: '목적, 템플릿 방식, 인스타그램 릴스·틱톡, 승인 방식을 한 번에 설정해 의뢰하세요.',
       closeModalLabel: '닫기',
