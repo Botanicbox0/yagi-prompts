@@ -10,12 +10,13 @@ import { cachedPromptCardsBySlugs } from '@/lib/prompts/cached-by-slugs';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { loadSharedRender, type RenderView } from '@/lib/renders/service';
 import { loadRenderExtras } from '@/lib/renders/extras';
-import { loadRenderFrames } from '@/lib/renders/frames';
+import { loadRenderFrames, loadRenderVideoClips } from '@/lib/renders/frames';
 import { renderHref, renderMediaHref, shareHref, shareImageSource } from '@/lib/renders/share';
 import { absoluteUrl } from '@/lib/seo/site-url';
 import { siteOgImage } from '@/lib/seo/og';
 import { ResultMedia } from '@/components/renders/result-media';
 import { ResultFrames } from '@/components/renders/result-frames';
+import { ResultVideoClips } from '@/components/renders/result-video-clips';
 import { SaveFrames } from '@/components/renders/save-frames';
 import { TextSwap } from '@/components/ui/text-swap';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
@@ -48,8 +49,10 @@ async function resolve(props: RouteProps) {
   const shared = await loadSharedRender(sql, id, token);
   if (shared.status === 'not_found') return null;
   const { posterKey } = shared.status === 'ok' ? await loadRenderExtras(sql, id) : { posterKey: null };
-  const frames = shared.status === 'ok' ? await loadRenderFrames(sql, shared.view.job, token) : [];
-  return { ...shared, dict: getDictionary(shared.view.job.locale), id, token, posterKey, frames };
+  const [frames, videoClips] = shared.status === 'ok'
+    ? await Promise.all([loadRenderFrames(sql, shared.view.job, token), loadRenderVideoClips(sql, shared.view.job, token)])
+    : [[], []];
+  return { ...shared, dict: getDictionary(shared.view.job.locale), id, token, posterKey, frames, videoClips };
 }
 
 function titleOf(view: RenderView): string {
@@ -106,7 +109,7 @@ export async function generateMetadata(props: RouteProps): Promise<Metadata> {
 export default async function SharedRenderPage(props: RouteProps) {
   const resolved = await resolve(props);
   if (resolved === null) notFound();
-  const { dict, view, id, token, posterKey, frames } = resolved;
+  const { dict, view, id, token, posterKey, frames, videoClips } = resolved;
   const r = dict.renders;
   const { job } = view;
   const locale = job.locale;
@@ -174,6 +177,9 @@ export default async function SharedRenderPage(props: RouteProps) {
             </div>
           </div>
         </section>
+      )}
+      {resolved.status === 'ok' && videoClips.length > 0 && (
+        <ResultVideoClips clips={videoClips} aspect={job.aspect} labels={r.videoClips} />
       )}
     </main>
     </PersonalIdentity>

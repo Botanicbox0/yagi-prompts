@@ -39,13 +39,13 @@ env:
 
 jobs:
   test_shards:
-    name: tests (${{ matrix.shard }}/4)
+    name: tests (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
 
@@ -62,7 +62,7 @@ jobs:
 
       # Every file is assigned exactly once; all shards feed the existing required check below.
       - name: Vitest shard
-        run: npx vitest run --shard=${{ matrix.shard }}/4
+        run: npx vitest run --shard=${{ matrix.shard }}/6
 
       - name: Private client import boundaries
         run: npm run security:client

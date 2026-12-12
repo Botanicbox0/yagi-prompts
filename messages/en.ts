@@ -4740,6 +4740,12 @@ export const en = {
       hint: 'Swipe to see all {n} photos.',
       count: '{n} photos',
     },
+    videoClips: {
+      heading: '{n} individual clips',
+      hint: 'Save each generated scene from the stitched video separately.',
+      clipLabel: 'Clip {i}',
+      saveOne: 'Save',
+    },
     shareCard: {
       title: 'Made with my face: {template}',
       description: 'One front-facing selfie and you are in this scene too.',
@@ -7469,6 +7475,8 @@ export const en = {
     fieldPromptMetaPlaceholder: 'e.g. Video · 9:16 · Seedance 2.5',
     fieldPromptBody: 'Prompt',
     fieldPromptTip: 'Tip (optional, shown above prompt)',
+    fieldPromptPublicLabel: 'Show prompt to signed-out visitors',
+    fieldPromptPublicHint: 'When enabled, anyone can view and copy this card’s specs, tip, and full prompt without signing in.',
     fieldTemplateSelect: 'Runnable template',
     fieldTemplateEmpty: 'No runnable templates yet. You can create one directly from a prompt card.',
     makeCardCta: 'Make this with my face',

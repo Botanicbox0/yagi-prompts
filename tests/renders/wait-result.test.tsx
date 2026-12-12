@@ -43,7 +43,7 @@ vi.mock('@/lib/renders/feedback', () => ({
   notifyRenderFeedback: vi.fn(),
 }));
 vi.mock('@/lib/renders/extras', () => ({ loadRenderExtras: async () => state.extras }));
-vi.mock('@/lib/renders/frames', () => ({ loadRenderFrames: async () => state.frames }));
+vi.mock('@/lib/renders/frames', () => ({ loadRenderFrames: async () => state.frames, loadRenderVideoClips: async () => [] }));
 // A client island that renders nothing; the marker says the page mounted it.
 vi.mock('@/components/renders/poster-capture', () => ({ PosterCapture: ({ renderId }: { renderId: string }) => <i data-poster-capture={renderId} /> }));
 vi.mock('@/lib/prompts/public-catalog', () => ({ getPromptCatalog: async () => ({ yagi: [], community: [], ...state.catalog }) }));

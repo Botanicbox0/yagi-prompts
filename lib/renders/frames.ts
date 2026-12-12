@@ -1,5 +1,5 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
-import { listJobOutputs } from '@/lib/recipes/repo';
+import { listJobOutputs, loadJobRecipe } from '@/lib/recipes/repo';
 import { renderMediaHref } from './share';
 import { extensionFor } from './store';
 
@@ -41,4 +41,79 @@ export async function loadRenderFrames(
       filename: renderFilename(job, output.mime, frame),
     };
   });
+}
+
+export interface RenderVideoClip {
+  /** 1-based clip order matching first appearance in the recipe's segments. */
+  clip: number;
+  view: string;
+  download: string;
+  filename: string;
+}
+
+/** Download filename for an individual scene clip of a multi-clip video render. */
+export function renderClipFilename(job: { id: string; templateSlug: string }, mime: string, clip: number): string {
+  return `twings-${job.templateSlug}-${job.id.slice(0, 8)}-clip-${clip}.${extensionFor(mime)}`;
+}
+
+interface StoredVideoClip {
+  clip: number;
+  key: string;
+  mime: string;
+}
+
+async function collectStitchedVideoClipRecords(
+  sql: SqlRunner,
+  job: { id: string; status: string; resultMime: string | null },
+): Promise<StoredVideoClip[]> {
+  if (job.status !== 'succeeded' || !job.resultMime?.startsWith('video/')) return [];
+  if (typeof sql?.query !== 'function') return [];
+  const jobRecipe = await loadJobRecipe(sql, job.id);
+  if (!jobRecipe?.recipe || !('segments' in jobRecipe.recipe.output)) return [];
+  const stepsById = new Map(jobRecipe.recipe.steps.map((s) => [s.id, s]));
+  const seen = new Set<string>();
+  const collected: StoredVideoClip[] = [];
+  for (const segment of jobRecipe.recipe.output.segments) {
+    if (seen.has(segment.from)) continue;
+    seen.add(segment.from);
+    const step = stepsById.get(segment.from);
+    const record = jobRecipe.state.steps?.[segment.from];
+    if (step?.kind !== 'video' || !record?.key || !record.mime?.startsWith('video/')) continue;
+    collected.push({ clip: collected.length + 1, key: record.key, mime: record.mime });
+  }
+  return collected.length >= 2 ? collected : [];
+}
+
+/**
+ * Individual scene clips behind a stitched multi-clip video render (`render_job_recipes.state.steps`).
+ * Only multi-clip video renders (2+ unique generated video steps) return clips; single-clip videos stay one file.
+ */
+export async function loadRenderVideoClips(
+  sql: SqlRunner,
+  job: { id: string; templateSlug: string; status: string; resultMime: string | null },
+  share?: string,
+): Promise<RenderVideoClip[]> {
+  const records = await collectStitchedVideoClipRecords(sql, job);
+  return records.map((rec) => ({
+    clip: rec.clip,
+    view: renderMediaHref(job.id, { share, clip: rec.clip }),
+    download: renderMediaHref(job.id, { share, clip: rec.clip, download: true }),
+    filename: renderClipFilename(job, rec.mime, rec.clip),
+  }));
+}
+
+/** Resolves the storage key and MIME for `?clip=N` on the render media gateway. */
+export async function resolveRenderVideoClip(
+  sql: SqlRunner,
+  job: { id: string; templateSlug: string; status: string; resultMime: string | null },
+  clip: number,
+): Promise<{ key: string; mime: string; filename: string } | null> {
+  const records = await collectStitchedVideoClipRecords(sql, job);
+  const found = records.find((rec) => rec.clip === clip);
+  if (!found) return null;
+  return {
+    key: found.key,
+    mime: found.mime,
+    filename: renderClipFilename(job, found.mime, found.clip),
+  };
 }

@@ -138,12 +138,22 @@ export function PostBlocks({
           case 'prompt': {
             const currentPromptIndex = promptIndex;
             promptIndex += 1;
+            const publicBlock =
+              block.public === true && typeof block.prompt === 'string'
+                ? {
+                    title: block.title,
+                    meta: block.meta ?? null,
+                    note: block.note ?? null,
+                    prompt: block.prompt,
+                  }
+                : null;
             return (
               <PostPromptCard
                 key={index}
                 promptIndex={currentPromptIndex}
                 promptNumber={currentPromptIndex + 1}
                 title={block.title}
+                publicBlock={publicBlock}
                 signinHref={signinHref}
                 labels={promptCardLabels}
               />

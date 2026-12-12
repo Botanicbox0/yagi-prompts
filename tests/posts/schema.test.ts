@@ -257,6 +257,70 @@ describe('posts schema & public projection', () => {
     expect(serialized).toContain('Visible Clip Title');
   });
 
+  it('preserves full prompt body, meta, and tip in public projection only when public: true', () => {
+    const parsed = parsePostSaveInput({
+      title: 'Public Breakdown',
+      blocks: [
+        {
+          type: 'prompt',
+          title: 'Open Scene Prompt',
+          kind: 'video',
+          public: true,
+          meta: 'Video · 16:9 · Seedance 2.5',
+          prompt: 'OPEN_PROMPT_VISIBLE_TO_ALL_VISITORS',
+          note: 'OPEN_TIP_VISIBLE_TO_ALL',
+        },
+        {
+          type: 'prompt',
+          title: 'Member Only Prompt',
+          kind: 'video',
+          public: false,
+          meta: 'MEMBER_META_SECRET',
+          prompt: 'MEMBER_PROMPT_SECRET_BODY',
+          note: 'MEMBER_TIP_SECRET',
+        },
+      ],
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const projected = toPublicBlocks(parsed.value.blocks);
+    expect(projected[0]).toEqual({
+      type: 'prompt',
+      title: 'Open Scene Prompt',
+      kind: 'video',
+      public: true,
+      meta: 'Video · 16:9 · Seedance 2.5',
+      prompt: 'OPEN_PROMPT_VISIBLE_TO_ALL_VISITORS',
+      note: 'OPEN_TIP_VISIBLE_TO_ALL',
+    });
+    expect(projected[1]).toEqual({
+      type: 'prompt',
+      title: 'Member Only Prompt',
+      kind: 'video',
+    });
+
+    // Rejects non-boolean public value
+    expect(
+      parsePostSaveInput({
+        title: 'Bad public field',
+        blocks: [{ type: 'prompt', title: 'P', kind: 'video', public: 'yes', prompt: 'Valid prompt body' }],
+      }),
+    ).toEqual({ ok: false, code: 'invalid' });
+
+    // Reading time counts public prompt meta/note while keeping collapsed raw prompt body & gated prompts excluded
+    expect(
+      estimateReadingMinutes('Hi', null, [
+        { type: 'prompt', title: 'Open', public: true, note: 'a'.repeat(700) },
+      ]),
+    ).toBe(2);
+    expect(
+      estimateReadingMinutes('Hi', null, [
+        { type: 'prompt', title: 'Gated', note: 'a'.repeat(700) },
+      ]),
+    ).toBe(1);
+  });
+
   it('generates clean ASCII slugs or null for Korean titles and computes reading minutes from public text', () => {
     expect(baseSlugFromTitle('Neon Alley Breakdown!')).toBe('neon-alley-breakdown');
     expect(baseSlugFromTitle('서울 야경 릴스 제작기')).toBeNull();

@@ -45,7 +45,7 @@ vi.mock('@/lib/renders/feedback', () => ({
 vi.mock('@/lib/renders/extras', () => ({
   loadRenderExtras: async () => ({ ready: true, finishingAt: null, posterKey: 'p' }),
 }));
-vi.mock('@/lib/renders/frames', () => ({ loadRenderFrames: async () => [] }));
+vi.mock('@/lib/renders/frames', () => ({ loadRenderFrames: async () => [], loadRenderVideoClips: async () => [] }));
 vi.mock('@/lib/renders/service', () => ({
   failureReason: () => 'reason',
   loadOwnRender: async () => ({

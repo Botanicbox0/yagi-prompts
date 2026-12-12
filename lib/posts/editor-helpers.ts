@@ -129,6 +129,7 @@ export function sanitizeDraftBlocks(blocks: readonly PostBlock[]): PostBlock[] {
           ...(block.meta?.trim() ? { meta: block.meta.trim() } : {}),
           prompt: block.prompt.trim().replace(/\r\n?/g, '\n'),
           ...(block.note?.trim() ? { note: block.note.trim().replace(/\r\n?/g, '\n') } : {}),
+          ...(block.public ? { public: true } : {}),
         };
       case 'template':
         return { type: 'template', slug: block.slug.trim().toLowerCase() };
