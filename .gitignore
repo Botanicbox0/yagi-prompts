@@ -29,3 +29,8 @@ coverage/
 /TEMP/
 /tmp/
 /.tmp/
+
+# Generated screen atlas captures & standalone offline share HTML
+/docs/design/atlas-shots/*.webp
+/docs/design/atlas-shots/manifest.json
+/docs/design/atlas-share/

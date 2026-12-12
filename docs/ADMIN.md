@@ -29,6 +29,7 @@
 | | | 사용자 | `/admin/users` | 운영 |
 | | | 랜딩 이미지 | `/admin/landing-media` | 운영 |
 | | | 디자인 시스템 | `/admin/design-system` | 운영(v2.1 토큰·컴포넌트·미디어 검수 보드) |
+| | | 화면 지도 | `/admin/screen-atlas` | 운영(전 웹 화면 흐름·기획 의도·실제 캡처·OpenPencil 브리지) |
 | | 브랜드 | 브랜드 작업공간 | `/admin/brand-workspace` | 운영 |
 | | | 프로젝트 룸 | `/admin/brand-rooms` | `BRAND_ROOMS=on` 시 노출 |
 | | | 스튜디오 운영 | `/admin/brand-studio` | 운영 |

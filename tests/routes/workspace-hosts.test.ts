@@ -66,6 +66,19 @@ describe('workspace middleware boundary', () => {
     }
     const dsPost = await middleware(request('admin.twings.app', '/design-system', { method: 'POST', headers: { origin: 'https://admin.twings.app', 'sec-fetch-site': 'same-origin' } }));
     expect(dsPost.status).toBe(404);
+    for (const atlasPath of ['/screen-atlas', '/screen-atlas/']) {
+      const atlas = await middleware(request('admin.twings.app', atlasPath));
+      expect(atlas.status).toBe(307);
+      expect(atlas.headers.get('location')).toBe('https://admin.twings.app/admin/screen-atlas');
+      expect(atlas.headers.get('cache-control')).toBe('private, no-store');
+      expect(atlas.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    }
+    const atlasPost = await middleware(request('admin.twings.app', '/screen-atlas', { method: 'POST', headers: { origin: 'https://admin.twings.app', 'sec-fetch-site': 'same-origin' } }));
+    expect(atlasPost.status).toBe(404);
+    const atlasShotGet = await middleware(request('admin.twings.app', '/api/admin/screen-atlas/consumer-home-desktop.webp'));
+    expect(atlasShotGet.headers.get('x-middleware-next')).toBe('1');
+    const atlasShotBrand = await middleware(request('brand.twings.app', '/api/admin/screen-atlas/consumer-home-desktop.webp'));
+    expect(atlasShotBrand.status).toBe(404);
     const dsMediaGet = await middleware(request('admin.twings.app', '/reel/preview-brands/master-rose-ad.jpg'));
     expect(dsMediaGet.headers.get('x-middleware-next')).toBe('1');
     const dsMediaPost = await middleware(request('admin.twings.app', '/reel/preview-brands/master-rose-ad.jpg', { method: 'POST', headers: { origin: 'https://admin.twings.app', 'sec-fetch-site': 'same-origin' } }));
