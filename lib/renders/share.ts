@@ -60,6 +60,15 @@ export function renderFrameParam(value: string | null): number | null | 'invalid
   return /^([1-9]|10)$/.test(value) ? Number(value) : 'invalid';
 }
 
+/**
+ * `?clip=` read back: absent = the stitched result (null), 1–10 = that individual scene clip of a
+ * multi-clip video render (MAX_VIDEO_SEGMENTS = 10), anything else = refused (`'invalid'`).
+ */
+export function renderClipParam(value: string | null): number | null | 'invalid' {
+  if (value === null) return null;
+  return /^([1-9]|10)$/.test(value) ? Number(value) : 'invalid';
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isRenderId(value: unknown): value is string {

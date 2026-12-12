@@ -67,11 +67,13 @@ describe('post editor helpers', () => {
   it('sanitizes draft blocks before submit', () => {
     const cleaned = sanitizeDraftBlocks([
       { type: 'list', items: ['  첫째 ', '', ' 둘째  '] },
-      { type: 'prompt', title: ' 컷 1 ', kind: 'video', meta: '   ', prompt: '  pan left\r\n ', note: '' },
+      { type: 'prompt', title: ' 컷 1 ', kind: 'video', meta: '   ', prompt: '  pan left\r\n ', note: '', public: false },
+      { type: 'prompt', title: ' 컷 2 ', kind: 'video', prompt: '  dolly out  ', public: true },
     ]);
     expect(cleaned).toEqual([
       { type: 'list', items: ['첫째', '둘째'] },
       { type: 'prompt', title: '컷 1', kind: 'video', prompt: 'pan left' },
+      { type: 'prompt', title: '컷 2', kind: 'video', prompt: 'dolly out', public: true },
     ]);
   });
 });

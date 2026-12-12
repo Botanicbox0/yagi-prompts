@@ -15,7 +15,7 @@ import { baseFailureCode } from '@/lib/renders/engines';
 import { FEEDBACK_REASONS, loadRenderFeedback } from '@/lib/renders/feedback';
 import { estimateRenderMinutes } from '@/lib/renders/eta';
 import { loadRenderExtras } from '@/lib/renders/extras';
-import { loadRenderFrames } from '@/lib/renders/frames';
+import { loadRenderFrames, loadRenderVideoClips } from '@/lib/renders/frames';
 import { submitFeedbackAction } from './actions';
 import { RENDERS_PATH, renderHref, renderMediaHref, shareHref } from '@/lib/renders/share';
 import { AppHeader } from '@/components/app/app-header';
@@ -23,6 +23,7 @@ import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { AutoRefresh } from '@/components/renders/auto-refresh';
 import { ResultMedia } from '@/components/renders/result-media';
 import { ResultFrames } from '@/components/renders/result-frames';
+import { ResultVideoClips } from '@/components/renders/result-video-clips';
 import { SaveFrames } from '@/components/renders/save-frames';
 import { PosterCapture } from '@/components/renders/poster-capture';
 import { RenderStages } from '@/components/renders/render-stages';
@@ -99,8 +100,10 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
   const templateUrl = templateHref(locale, job.templateSlug);
   const shareUrl = job.shareToken && job.shareExpiresAt ? absoluteUrl(shareHref(job.id, job.shareToken)) : null;
   const ready = job.status === 'succeeded' && job.resultMime !== null;
-  // A set (an image recipe with several pictures) shows them all; one result is shown as before.
-  const frames = ready ? await loadRenderFrames(sql, job) : [];
+  // A set (an image recipe with several pictures) shows them all; multi-clip videos show individual clips below the stitched film.
+  const [frames, videoClips] = ready
+    ? await Promise.all([loadRenderFrames(sql, job), loadRenderVideoClips(sql, job)])
+    : [[], []];
   const showWritePost =
     ready &&
     makerBlogOpen() &&
@@ -185,6 +188,10 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
               )}
             </section>
           </div>
+        )}
+
+        {ready && videoClips.length > 0 && (
+          <ResultVideoClips clips={videoClips} aspect={job.aspect} labels={r.videoClips} />
         )}
 
         {!ready && (

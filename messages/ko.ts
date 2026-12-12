@@ -4730,6 +4730,12 @@ export const ko: Dictionary = {
       hint: '옆으로 넘기면 {n}장을 모두 볼 수 있어요.',
       count: '사진 {n}장',
     },
+    videoClips: {
+      heading: '개별 클립 {n}개',
+      hint: '합본 영상에 들어간 각 장면을 따로 저장해 편집에 쓸 수 있어요.',
+      clipLabel: '클립 {i}',
+      saveOne: '저장',
+    },
     shareCard: {
       title: '내 얼굴로 만든 {template}',
       description: '정면 셀카 한 장이면 나도 이 장면의 주인공이 돼요.',
@@ -7393,6 +7399,8 @@ export const ko: Dictionary = {
     fieldPromptMetaPlaceholder: '예: 영상 · 9:16 · Seedance 2.5',
     fieldPromptBody: '프롬프트',
     fieldPromptTip: '팁 (선택, 프롬프트 위에 표시)',
+    fieldPromptPublicLabel: '비로그인 방문자에게도 프롬프트 공개',
+    fieldPromptPublicHint: '켜면 로그인하지 않아도 이 카드의 조건, 팁, 프롬프트 전체를 바로 보고 복사할 수 있어요.',
     fieldTemplateSelect: '생성 연결 템플릿 고르기',
     fieldTemplateEmpty: '선택할 수 있는 템플릿이 없어요. 프롬프트 카드에서 바로 생성 카드를 만들 수 있어요.',
     makeCardCta: '이 장면, 내 얼굴로 만들기',
