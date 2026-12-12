@@ -21,14 +21,16 @@ export function shareHref(id: string, token: string): string {
  * without a session; `download` asks for `Content-Disposition: attachment`.
  * `poster`: the film's captured frame (0055 `poster_key`) behind the same two doors, never a download.
  * `frame`: a set's Nth picture (1 = the job's own result), behind the same two doors.
+ * `clip`: a multi-clip film's Nth individual scene clip (1..10), behind the same two doors.
  */
 export function renderMediaHref(
   id: string,
-  options: { share?: string; download?: boolean; poster?: boolean; frame?: number } = {},
+  options: { share?: string; download?: boolean; poster?: boolean; frame?: number; clip?: number } = {},
 ): string {
   const query = new URLSearchParams();
   if (options.share) query.set('s', options.share);
   if (options.frame !== undefined) query.set('frame', String(options.frame));
+  if (options.clip !== undefined) query.set('clip', String(options.clip));
   if (options.poster) query.set('poster', '1');
   else if (options.download) query.set('download', '1');
   const suffix = query.toString();

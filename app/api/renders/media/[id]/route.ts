@@ -4,8 +4,8 @@ import { getSqlRunner } from '@/lib/db/connect';
 import { loadOwnRender, loadSharedRender, type RenderView } from '@/lib/renders/service';
 import { loadRenderExtras } from '@/lib/renders/extras';
 import { RenderObjectNotFound, getRenderStore } from '@/lib/renders/store';
-import { renderFilename } from '@/lib/renders/frames';
-import { renderFrameParam } from '@/lib/renders/share';
+import { renderFilename, resolveRenderVideoClip } from '@/lib/renders/frames';
+import { renderClipParam, renderFrameParam } from '@/lib/renders/share';
 import { listJobOutputs } from '@/lib/recipes/repo';
 
 /**
@@ -44,7 +44,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const poster = url.searchParams.get('poster') === '1';
   const download = !poster && url.searchParams.get('download') === '1';
   const frame = renderFrameParam(url.searchParams.get('frame'));
-  if (frame === 'invalid' || (poster && frame !== null)) return refuse(404, 'not_found');
+  const clip = renderClipParam(url.searchParams.get('clip'));
+  if (
+    frame === 'invalid' ||
+    clip === 'invalid' ||
+    (poster && (frame !== null || clip !== null)) ||
+    (frame !== null && clip !== null)
+  ) {
+    return refuse(404, 'not_found');
+  }
 
   const sql = await getSqlRunner();
   if (sql === null) return refuse(404, 'not_found');
@@ -67,14 +75,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const posterKey = poster ? (await loadRenderExtras(sql, job.id)).posterKey : null;
   if (poster && posterKey === null) return refuse(404, 'not_found');
+  const videoClip = clip === null ? null : await resolveRenderVideoClip(sql, job, clip);
+  if (clip !== null && videoClip === null) return refuse(404, 'not_found');
   // A set's picture: the row says which object it is; frame 1 is the result itself.
   const output = frame === null ? null : (await listJobOutputs(sql, job.id)).find((item) => item.position === frame - 1) ?? null;
   if (frame !== null && frame > 1 && output === null) return refuse(404, 'not_found');
-  const objectKey = posterKey ?? output?.key ?? job.resultKey;
-  const objectMime = posterKey ? 'image/jpeg' : output?.mime ?? job.resultMime;
+  const objectKey = posterKey ?? videoClip?.key ?? output?.key ?? job.resultKey;
+  const objectMime = posterKey ? 'image/jpeg' : videoClip?.mime ?? output?.mime ?? job.resultMime;
 
   const store = await getRenderStore();
-  const filename = renderFilename(job, objectMime, frame);
+  const filename = videoClip?.filename ?? renderFilename(job, objectMime, frame);
   try {
     const signed = await store.url(objectKey, MEDIA_URL_TTL_SECONDS, download ? { download: filename } : undefined);
     // 302, not 307/308: a one-off capability URL, never a permanent identity for the object.

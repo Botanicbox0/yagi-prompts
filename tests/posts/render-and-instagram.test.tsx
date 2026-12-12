@@ -80,6 +80,55 @@ describe('blog rendering, prompt redaction, Instagram facade, and sitemap gating
     expect(html).not.toContain('igsh=');
   });
 
+  it('renders full ClipCard in static SSR HTML when a prompt block has public: true while keeping default blocks gated', () => {
+    const dict = getDictionary('ko');
+    const blocks: PostBlock[] = [
+      {
+        type: 'prompt',
+        title: 'Scene 1 — Public Prompt',
+        kind: 'video',
+        public: true,
+        meta: 'Video · 16:9 · Seedance 2.5',
+        prompt: 'PUBLIC_PROMPT_BODY_RENDERED_FOR_ANON',
+        note: 'PUBLIC_TIP_RENDERED_FOR_ANON',
+      },
+      {
+        type: 'prompt',
+        title: 'Scene 2 — Member Prompt',
+        kind: 'video',
+        meta: 'LOCKED_META_SECRET',
+        prompt: 'LOCKED_PROMPT_SECRET',
+        note: 'LOCKED_TIP_SECRET',
+      },
+    ];
+    const html = renderToStaticMarkup(
+      <PostAccessProvider accessEndpoint={null}>
+        <PostBlocks
+          blocks={toPublicBlocks(blocks)}
+          works={{}}
+          templatesBySlug={new Map()}
+          locale="ko"
+          promptLabels={promptLabels(dict)}
+          blogCopy={dict.makerBlog}
+          recipeCopy={dict.makerRecipe}
+          signinHref="/auth/signin?next=%2Fko%2Fmakers%2Fyagi%2Fblog%2Ftest&locale=ko"
+        />
+      </PostAccessProvider>,
+    );
+
+    expect(html).toContain('Scene 1 — Public Prompt');
+    expect(html).toContain('Video · 16:9 · Seedance 2.5');
+    expect(html).toContain('PUBLIC_PROMPT_BODY_RENDERED_FOR_ANON');
+    expect(html).toContain('PUBLIC_TIP_RENDERED_FOR_ANON');
+    expect(html).not.toContain('data-maker-blog-prompt-locked="1"');
+
+    expect(html).toContain('Scene 2 — Member Prompt');
+    expect(html).toContain('data-maker-blog-prompt-locked="2"');
+    expect(html).not.toContain('LOCKED_META_SECRET');
+    expect(html).not.toContain('LOCKED_PROMPT_SECRET');
+    expect(html).not.toContain('LOCKED_TIP_SECRET');
+  });
+
   it('normalizes valid Instagram posts/reels and rejects profiles or stories', () => {
     expect(parseInstagramPost('https://www.instagram.com/p/C9AbCdEf123/?utm_source=ig')).toEqual({
       kind: 'p',

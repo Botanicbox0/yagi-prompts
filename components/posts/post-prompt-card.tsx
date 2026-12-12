@@ -11,24 +11,32 @@ export interface PostPromptCardLabels {
 
 /**
  * Renders a blog prompt block:
- *   - Signed-out: numbered title + sign-in CTA ONLY (no condition line, no prompt text, no tip).
- *   - Signed-in: full `ClipCard` once `/api/posts/access` resolves.
+ *   - Public prompt (`publicBlock` supplied): full `ClipCard` rendered immediately in SSR HTML for all visitors.
+ *   - Member-gated prompt, signed-out: numbered title + sign-in CTA ONLY (no condition line, no prompt text, no tip).
+ *   - Member-gated prompt, signed-in: full `ClipCard` once `/api/posts/access` resolves.
  */
 export function PostPromptCard({
   promptIndex,
   promptNumber,
   title,
+  publicBlock = null,
   signinHref,
   labels,
 }: {
   promptIndex: number;
   promptNumber: number;
   title: string;
+  publicBlock?: {
+    title: string;
+    meta?: string | null;
+    note?: string | null;
+    prompt: string;
+  } | null;
   signinHref: string;
   labels: PostPromptCardLabels;
 }) {
   const access = usePostAccess();
-  const unlocked = access?.prompts?.[promptIndex] ?? null;
+  const unlocked = publicBlock ?? access?.prompts?.[promptIndex] ?? null;
 
   if (unlocked) {
     return (

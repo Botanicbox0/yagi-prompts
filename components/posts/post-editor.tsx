@@ -1248,6 +1248,29 @@ export function PostEditor({
                         />
                       </div>
 
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-hairline bg-[#F4F4F5]/60 px-3.5 py-3">
+                        <input
+                          id="block-prompt-public"
+                          data-prompt-public-toggle
+                          type="checkbox"
+                          disabled={locked}
+                          checked={selectedBlock.public === true}
+                          onChange={(event) =>
+                            updateBlock(selectedIndex, {
+                              ...selectedBlock,
+                              public: event.target.checked ? true : undefined,
+                            })
+                          }
+                          className="mt-0.5 h-4 w-4 rounded border-hairline"
+                        />
+                        <span className="space-y-0.5 text-sm">
+                          <span className="block font-medium text-[#09090B]">{blogCopy.fieldPromptPublicLabel}</span>
+                          <span className="block text-xs leading-relaxed break-keep text-[#52525B]">
+                            {blogCopy.fieldPromptPublicHint}
+                          </span>
+                        </span>
+                      </label>
+
                       {selfPublishEnabled ? (
                         selectedBlock.kind === 'video' ? (
                           <div
