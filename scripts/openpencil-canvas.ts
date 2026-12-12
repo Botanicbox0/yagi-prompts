@@ -1,9 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
+import { openOrActivateDocumentInApp, runOpenPencilSync } from './openpencil-runner';
 
-const OPENPENCIL_PKG = '@open-pencil/cli@0.18.0';
 const CANVAS_DIR = resolve('docs/design/canvas');
 const SHOTS_MANIFEST = resolve('docs/design/atlas-shots/manifest.json');
 
@@ -12,26 +11,26 @@ function printHelp() {
 
 Usage:
   npm run canvas -- list
-  npm run canvas -- pull <screen-id> [--base-url http://localhost:3000] [--format both|fig|json]
+  npm run canvas -- pull <screen-id> [--base-url http://localhost:3000] [--format both|fig|json] [--open]
+  npm run canvas -- open <screen-id>
+  npm run canvas -- selection
   npm run canvas -- tree <file-or-screen-id>
   npm run canvas -- lint <file-or-screen-id>
   npm run canvas -- info <file-or-screen-id>
   npm run canvas -- find <file-or-screen-id> [extra openpencil args...]
 
 Examples:
-  npm run canvas -- pull consumer-home
+  npm run canvas -- pull consumer-home --open
   npm run canvas -- pull consumer-template-detail --base-url http://localhost:3000 --format json
+  npm run canvas -- selection
   npm run canvas -- tree consumer-home
   npm run canvas -- lint docs/design/canvas/consumer-home.fig
 `);
 }
 
 function runOpenPencil(args: string[]): number {
-  const result = spawnSync('npx', ['--yes', OPENPENCIL_PKG, ...args], {
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-  });
-  return result.status ?? 1;
+  const res = runOpenPencilSync(args, { inheritStdio: true });
+  return res.status;
 }
 
 function resolveCanvasFile(input: string): string {
@@ -76,12 +75,15 @@ async function handlePull(args: string[]) {
 
   let baseUrl = 'http://localhost:3000';
   let format: 'both' | 'fig' | 'json' = 'both';
+  let openApp = false;
   for (let i = 1; i < args.length; i++) {
     const a = args[i]!;
     if (a === '--base-url' && args[i + 1]) baseUrl = args[++i]!.replace(/\/$/, '');
     else if (a === '--format' && args[i + 1]) {
       const f = args[++i]!;
       if (f === 'fig' || f === 'json' || f === 'both') format = f;
+    } else if (a === '--open') {
+      openApp = true;
     }
   }
 
@@ -131,6 +133,15 @@ async function handlePull(args: string[]) {
       return;
     }
   }
+
+  if (openApp) {
+    const figPath = join(CANVAS_DIR, `${screenId}.fig`);
+    if (!existsSync(figPath)) {
+      throw new Error(`--open requires a .fig file, but ${figPath} was not created (--format ${format}).`);
+    }
+    await openOrActivateDocumentInApp(figPath);
+    console.log(`[canvas] Opened in OpenPencil Desktop: ${figPath}`);
+  }
 }
 
 function handleList() {
@@ -158,6 +169,25 @@ async function main() {
   }
   if (sub === 'pull') {
     await handlePull(rest);
+    return;
+  }
+  if (sub === 'open') {
+    const targetArg = rest[0];
+    if (!targetArg) {
+      throw new Error('Usage: npm run canvas -- open <screen-id-or-fig-path>');
+    }
+    const resolved = existsSync(resolve(targetArg))
+      ? resolve(targetArg)
+      : join(CANVAS_DIR, `${targetArg}.fig`);
+    if (!existsSync(resolved)) {
+      throw new Error(`Canvas file not found: ${resolved}. Run "npm run canvas -- pull ${targetArg}" first.`);
+    }
+    await openOrActivateDocumentInApp(resolved);
+    console.log(`[canvas] Opened in OpenPencil Desktop: ${resolved}`);
+    return;
+  }
+  if (sub === 'selection') {
+    process.exitCode = runOpenPencil(['selection', '--json', ...rest]);
     return;
   }
   if (['tree', 'lint', 'info', 'find', 'query', 'tokens', 'export'].includes(sub)) {

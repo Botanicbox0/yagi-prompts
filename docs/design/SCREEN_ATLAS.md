@@ -1,6 +1,7 @@
 # TWINGS Web Screen Atlas & OpenPencil Cross-Agent Workflow
 
 > **단일 원본 명세:** [`lib/design/screen-atlas.ts`](../../lib/design/screen-atlas.ts) · **전수 목록:** [`SCREEN_INVENTORY.md`](./SCREEN_INVENTORY.md)
+> **로컬 마스터 캔버스 (OpenPencil Desktop):** `docs/design/atlas-share/twings-atlas.fig` (`npm run atlas:fig` 생성, Git 제외)
 > **라이브 검수 보드:** `admin.twings.app/screen-atlas` (`/admin/screen-atlas`)
 > **팀 공유 오프라인 파일:** `docs/design/atlas-share/twings-screen-atlas.html` (`npm run atlas:export` 생성, Git 제외)
 
@@ -10,43 +11,45 @@
 
 | 층 | 역할 | 단일 원본 | 특징 |
 | --- | --- | --- | --- |
-| **1층 · Screen Atlas (조감·검수)** | 142개 전체 웹 화면의 실제 캡처 + 기획 의도 + CTA + 운영 상태 + 코드 경로를 플로우 레인별로 한 판에 표시 | `lib/design/screen-atlas.ts` | 1:1 파일시스템 테스트(`tests/design/screen-atlas.test.ts`)로 새 페이지 추가/삭제 누락 원천 차단 |
-| **2층 · OpenPencil Canvas (리디자인·신규)** | 수정이 필요한 화면만 `.fig` / `.op.json`으로 뽑아 GUI 편집 및 Git diff·AI CLI 검수 | `docs/design/canvas/` | Figma 계정·Penpot Docker 서버 불필요, `.fig` 원파일 호환 |
+| **1층 · OpenPencil 마스터 조감도 (`twings-atlas.fig`) & HTML 보드** | 142개 전체 웹 화면(4개 표면 페이지 · 18개 플로우 레인 · 실제 캡처 240장)을 한 캔버스에 띄워 줌인/아웃 및 핀 코멘트 지시 | `lib/design/screen-atlas.ts` | 코드 변경 후 `npm run atlas:sync` 실행 시 기존 코멘트 핀(`C`)과 메모를 유지한 채 스크린샷만 제자리(`in-place`) 갱신 |
+| **2층 · 선별 벡터 캔버스 (`docs/design/canvas/`)** | 박스·배치를 마우스로 직접 옮겨 고쳐야 할 화면만 살아있는 벡터 레이어(`.fig` / `.op.json`)로 추출 | `docs/design/canvas/` | `npm run canvas -- pull <id> --open`으로 열고 OpenPencil 선택 상태(`selection`)를 AI가 직접 읽어 반영 |
 | **경계 가드 · Surface Boundary Check** | `consumer` ↔ `brand` ↔ `admin` 표면 간 잘못된 UI import를 빌드 전 차단 | `scripts/check-surface-boundaries.ts` | `npm run check:boundaries` + Vitest 자동 검증 |
 
 ---
 
-## 2. 대표님 & 팀원 검수 · 공유 워크플로우
+## 2. 1인 고속 수정 · OpenPencil Desktop + AI 에이전트 루프
 
-### A. 로컬/어드민에서 직접 보며 검수하기
-1. 최신 캡처 찍기 (어드민 포함 전체 표면):
+### A. 전체 화면 보기 & 핀 코멘트로 수정 지시하기
+1. OpenPencil Desktop으로 마스터 보드 생성·열기:
    ```powershell
-   npm run db:local
-   npm run atlas:capture
-   npm run atlas:export
+   npm run atlas:fig -- --open
    ```
-2. `npm run dev:admin` 실행 후 `http://localhost:3000/admin/screen-atlas` 접속 (운영 환경은 `https://admin.twings.app/screen-atlas`).
-3. 플로우 레인 단위로 화면을 줌인/줌아웃(60% · 80% · 100%)하며 **기획 의도 / 핵심 행동 / 실제 스크린샷** 대조.
-4. 각 카드에서 **의도 일치 / 수정 필요 / 통합·폐기** 판정과 메모 작성.
+2. `01 · 개인 공개` / `02 · 개인 앱` / `03 · 브랜드 스튜디오` / `04 · 어드민` 탭에서 화면을 줌인/아웃하며 살피고, 고칠 위치에 **코멘트 핀(`C`)**을 찍는다.
+3. Claude Code · Codex · Antigravity 중 아무 에이전트에게 **"OpenPencil 코멘트 읽고 반영해"** 라고 지시한다.
+   - 에이전트 조회 명령: `npm run atlas:comments` (열린 OpenPencil 탭에서 코멘트를 읽어 `app/**/page.tsx` + `lib/*` 매핑 마크다운 출력)
+   - 코멘트 해결 기록: `npm run atlas:comments -- --resolve <comment-id> --reply "반영 완료"`
+4. 코드 수정이 끝나면 한 줄로 전체(또는 특정 화면) 캔버스 이미지를 제자리 갱신한다:
+   ```powershell
+   npm run atlas:sync -- --screen consumer-home   # 1개 화면 빠르게 갱신 (코멘트 핀·메모 보존)
+   npm run atlas:sync                            # 전체 142개 화면 일괄 재캡처 + .fig/.html 동기화
+   ```
 
-### B. 서버 없는 팀원·디자이너·기획자에게 공유하기
-1. `npm run atlas:export` 실행 후 생성된 단일 파일 전달:
-   ```text
-   docs/design/atlas-share/twings-screen-atlas.html
-   ```
-2. 받는 사람은 **Node, DB, 어드민 로그인 없이 브라우저에서 더블클릭**만으로 142개 화면 + 임베드된 WebP 스크린샷을 모두 볼 수 있다.
-3. 팀원이 화면별로 판정/메모를 남긴 뒤 **리뷰 JSON 저장** 버튼을 눌러 파일을 돌려주면, 대표님 화면에서 **리뷰 JSON 불러오기**로 병합한다.
+### B. 브라우저·어드민 / 팀원 공유용 (보조)
+1. **서버 없이 HTML 파일만 전달**: `docs/design/atlas-share/twings-screen-atlas.html` (브라우저 더블클릭)
+2. **어드민 페이지 보기**: `npm run dev:admin` → `http://localhost:3000/admin/screen-atlas`
+3. **추후 팀원 온보딩**: 팀원 PC에 OpenPencil 설치 후 `twings-atlas.fig` 전달 또는 OpenPencil 내장 P2P 실시간 공유 사용.
 
 ---
 
 ## 3. Claude Code · OpenAI Codex · Antigravity 공용 작업 연결
 
 ### Windows PowerShell / WSL Ubuntu 공통 흐름
-1. 보드(또는 공유 HTML) 상단의 **AI 작업 지시서 복사 (Claude · Codex)** 버튼 클릭 → `수정 필요` / `통합·폐기` 화면의 `page.tsx` 경로, 연결 도메인 `lib/*`, 메모, `npm run canvas -- pull <id>` 명령이 마크다운으로 복사된다.
-2. Claude Code, Codex, Antigravity 어느 에이전트에든 그대로 붙여넣고 작업 지시.
-3. 레이아웃을 크게 손봐야 하면 OpenPencil로 해당 화면만 뽑아 확인:
+1. OpenPencil 마스터 캔버스에 코멘트 핀을 남긴 뒤 에이전트에게 `npm run atlas:comments` 실행을 요청한다.
+2. HTML/어드민 보드에서 검수할 때는 상단 **AI 작업 지시서 복사 (Claude · Codex)** 버튼을 사용한다.
+3. 레이아웃을 마우스로 직접 뜯어고칠 때는 해당 화면만 벡터로 뽑아 OpenPencil에 띄운다:
    ```powershell
-   npm run canvas -- pull <screen-id>
+   npm run canvas -- pull <screen-id> --open
+   npm run canvas -- selection
    npm run canvas -- tree <screen-id>
    npm run canvas -- lint <screen-id>
    ```

@@ -1,0 +1,464 @@
+import {
+  SCREEN_ATLAS,
+  groupScreensByFlow,
+  type ScreenAtlasEntry,
+  type ScreenFlowLane,
+  type ScreenSurface,
+} from './screen-atlas';
+
+export type AtlasFigPageKey = 'consumer-public' | 'consumer-app' | 'brand' | 'admin';
+export type CommentViewportHint = 'desktop' | 'mobile' | 'header' | 'canvas';
+export type CommentMatchMethod = 'node_name' | 'bbox' | 'nearest' | 'unmatched';
+
+export const ATLAS_FIG_GEOMETRY = {
+  CARD_WIDTH: 980,
+  CARD_HEIGHT: 680,
+  CARD_GAP_X: 80,
+  LANE_GAP_Y: 180,
+  LANE_HEADER_WIDTH: 1400,
+  LANE_HEADER_HEIGHT: 84,
+  LANE_HEADER_GAP_Y: 36,
+  CARD_HEADER_MAX_Y: 150,
+  DESKTOP_RECT: { x: 24, y: 164, width: 688, height: 430 },
+  MOBILE_RECT: { x: 736, y: 164, width: 220, height: 476 },
+  NEAREST_CARD_MAX_DISTANCE: 400,
+} as const;
+
+export interface AtlasFigPageSpec {
+  pageKey: AtlasFigPageKey;
+  prefix: string;
+  labelKo: string;
+  matchesSurface: (surface: ScreenSurface) => boolean;
+}
+
+export const ATLAS_FIG_PAGE_SPECS: readonly AtlasFigPageSpec[] = [
+  {
+    pageKey: 'consumer-public',
+    prefix: '01 ·',
+    labelKo: '01 · 개인 공개',
+    matchesSurface: (surface) => surface === 'consumer-public',
+  },
+  {
+    pageKey: 'consumer-app',
+    prefix: '02 ·',
+    labelKo: '02 · 개인 앱',
+    matchesSurface: (surface) => surface === 'consumer-app',
+  },
+  {
+    pageKey: 'brand',
+    prefix: '03 ·',
+    labelKo: '03 · 브랜드 스튜디오',
+    matchesSurface: (surface) => surface === 'brand' || surface === 'shared',
+  },
+  {
+    pageKey: 'admin',
+    prefix: '04 ·',
+    labelKo: '04 · 어드민',
+    matchesSurface: (surface) => surface === 'admin',
+  },
+];
+
+export interface AtlasFigPageBucket {
+  pageKey: AtlasFigPageKey;
+  prefix: string;
+  pageName: string;
+  entries: ScreenAtlasEntry[];
+}
+
+export interface AtlasFigCardPlacement {
+  entry: ScreenAtlasEntry;
+  laneId: string;
+  colIndex: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface AtlasFigLanePlacement {
+  lane: ScreenFlowLane;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cards: AtlasFigCardPlacement[];
+}
+
+export interface AtlasFigPageLayout {
+  pageKey: AtlasFigPageKey;
+  prefix: string;
+  pageName: string;
+  lanes: AtlasFigLanePlacement[];
+  cards: AtlasFigCardPlacement[];
+  totalWidth: number;
+  totalHeight: number;
+}
+
+export interface OpenPencilCommentReply {
+  id: string;
+  author: string;
+  text: string;
+  createdAt?: string;
+}
+
+export interface OpenPencilCommentInput {
+  id: string;
+  text: string;
+  author: string;
+  createdAt?: string;
+  resolved?: boolean;
+  page?: string | { id?: string; name?: string } | null;
+  node?: { id?: string; name?: string } | null;
+  position?: { x: number; y: number } | null;
+  x?: number;
+  y?: number;
+  replies?: OpenPencilCommentReply[];
+}
+
+export interface MatchedOpenPencilComment {
+  comment: OpenPencilCommentInput;
+  entry: ScreenAtlasEntry | null;
+  pageKey: AtlasFigPageKey | null;
+  matchMethod: CommentMatchMethod;
+  viewportHint: CommentViewportHint;
+}
+
+export function getAtlasFigPages(
+  entries: readonly ScreenAtlasEntry[] = SCREEN_ATLAS,
+): AtlasFigPageBucket[] {
+  return ATLAS_FIG_PAGE_SPECS.map((spec) => {
+    const matched = entries.filter((entry) => spec.matchesSurface(entry.surface));
+    return {
+      pageKey: spec.pageKey,
+      prefix: spec.prefix,
+      pageName: `${spec.labelKo} (${matched.length})`,
+      entries: matched,
+    };
+  });
+}
+
+export function formatAtlasCardFrameName(
+  entry: Pick<ScreenAtlasEntry, 'id' | 'title' | 'samplePath'>,
+  resolvedPath?: string,
+): string {
+  const pathText = resolvedPath ?? entry.samplePath;
+  return `[${entry.id}] ${entry.title.ko} · ${pathText}`;
+}
+
+export function parseScreenIdFromNodeName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const match = /^\[([a-z0-9-]+)\]/.exec(name.trim());
+  return match ? match[1]! : null;
+}
+
+export function computeAtlasFigPageLayout(
+  entries: readonly ScreenAtlasEntry[],
+  pageKey: AtlasFigPageKey,
+  pageName: string,
+  prefix = '',
+): AtlasFigPageLayout {
+  const flowGroups = groupScreensByFlow(entries);
+  const lanes: AtlasFigLanePlacement[] = [];
+  const cards: AtlasFigCardPlacement[] = [];
+
+  let cursorY = 0;
+  let maxX: number = ATLAS_FIG_GEOMETRY.LANE_HEADER_WIDTH;
+
+  for (const group of flowGroups) {
+    const laneY = cursorY;
+    const cardsY =
+      laneY + ATLAS_FIG_GEOMETRY.LANE_HEADER_HEIGHT + ATLAS_FIG_GEOMETRY.LANE_HEADER_GAP_Y;
+
+    const laneCards: AtlasFigCardPlacement[] = group.screens.map((entry, colIndex) => {
+      const x = colIndex * (ATLAS_FIG_GEOMETRY.CARD_WIDTH + ATLAS_FIG_GEOMETRY.CARD_GAP_X);
+      const cardRight = x + ATLAS_FIG_GEOMETRY.CARD_WIDTH;
+      if (cardRight > maxX) maxX = cardRight;
+
+      const card: AtlasFigCardPlacement = {
+        entry,
+        laneId: group.lane.id,
+        colIndex,
+        x,
+        y: cardsY,
+        width: ATLAS_FIG_GEOMETRY.CARD_WIDTH,
+        height: ATLAS_FIG_GEOMETRY.CARD_HEIGHT,
+      };
+      cards.push(card);
+      return card;
+    });
+
+    lanes.push({
+      lane: group.lane,
+      x: 0,
+      y: laneY,
+      width: ATLAS_FIG_GEOMETRY.LANE_HEADER_WIDTH,
+      height: ATLAS_FIG_GEOMETRY.LANE_HEADER_HEIGHT,
+      cards: laneCards,
+    });
+
+    cursorY = cardsY + ATLAS_FIG_GEOMETRY.CARD_HEIGHT + ATLAS_FIG_GEOMETRY.LANE_GAP_Y;
+  }
+
+  const totalHeight =
+    lanes.length > 0 ? Math.max(0, cursorY - ATLAS_FIG_GEOMETRY.LANE_GAP_Y) : 0;
+
+  return {
+    pageKey,
+    prefix,
+    pageName,
+    lanes,
+    cards,
+    totalWidth: lanes.length > 0 ? maxX : 0,
+    totalHeight,
+  };
+}
+
+export function computeAllAtlasFigLayouts(
+  entries: readonly ScreenAtlasEntry[] = SCREEN_ATLAS,
+): AtlasFigPageLayout[] {
+  return getAtlasFigPages(entries).map((bucket) =>
+    computeAtlasFigPageLayout(bucket.entries, bucket.pageKey, bucket.pageName, bucket.prefix),
+  );
+}
+
+function extractPoint(comment: OpenPencilCommentInput): { x: number; y: number } | null {
+  if (
+    comment.position &&
+    typeof comment.position.x === 'number' &&
+    typeof comment.position.y === 'number'
+  ) {
+    return { x: comment.position.x, y: comment.position.y };
+  }
+  if (typeof comment.x === 'number' && typeof comment.y === 'number') {
+    return { x: comment.x, y: comment.y };
+  }
+  return null;
+}
+
+function extractPageLabel(comment: OpenPencilCommentInput): string {
+  if (typeof comment.page === 'string') return comment.page.trim();
+  if (comment.page && typeof comment.page === 'object') {
+    return (comment.page.name ?? comment.page.id ?? '').trim();
+  }
+  return '';
+}
+
+function inferViewportHint(relX: number, relY: number): CommentViewportHint {
+  if (relY < ATLAS_FIG_GEOMETRY.CARD_HEADER_MAX_Y) return 'header';
+  if (relX < ATLAS_FIG_GEOMETRY.DESKTOP_RECT.x + ATLAS_FIG_GEOMETRY.DESKTOP_RECT.width + 12) {
+    return 'desktop';
+  }
+  return 'mobile';
+}
+
+function distanceToBox(
+  px: number,
+  py: number,
+  box: Pick<AtlasFigCardPlacement, 'x' | 'y' | 'width' | 'height'>,
+): number {
+  const dx = px < box.x ? box.x - px : px > box.x + box.width ? px - (box.x + box.width) : 0;
+  const dy =
+    py < box.y ? box.y - py : py > box.y + box.height ? py - (box.y + box.height) : 0;
+  return Math.hypot(dx, dy);
+}
+
+function findCandidateLayouts(
+  pageLabel: string,
+  layouts: readonly AtlasFigPageLayout[],
+): readonly AtlasFigPageLayout[] {
+  if (!pageLabel) return layouts;
+  const matched = layouts.filter(
+    (layout) =>
+      layout.pageName === pageLabel ||
+      layout.pageKey === pageLabel ||
+      (layout.prefix && pageLabel.startsWith(layout.prefix)),
+  );
+  return matched;
+}
+
+export function matchCommentToScreen(
+  comment: OpenPencilCommentInput,
+  layouts: readonly AtlasFigPageLayout[],
+): MatchedOpenPencilComment {
+  const pos = extractPoint(comment);
+  const parsedId = parseScreenIdFromNodeName(comment.node?.name);
+
+  if (parsedId) {
+    for (const layout of layouts) {
+      const card = layout.cards.find((item) => item.entry.id === parsedId);
+      if (card) {
+        let viewportHint: CommentViewportHint = 'canvas';
+        if (pos) {
+          const relX = pos.x - card.x;
+          const relY = pos.y - card.y;
+          if (relX >= 0 && relX <= card.width && relY >= 0 && relY <= card.height) {
+            viewportHint = inferViewportHint(relX, relY);
+          }
+        }
+        return {
+          comment,
+          entry: card.entry,
+          pageKey: layout.pageKey,
+          matchMethod: 'node_name',
+          viewportHint,
+        };
+      }
+    }
+  }
+
+  const pageLabel = extractPageLabel(comment);
+  const candidateLayouts = findCandidateLayouts(pageLabel, layouts);
+  const inferredPageKey = candidateLayouts.length === 1 ? candidateLayouts[0]!.pageKey : null;
+
+  if (!pos || candidateLayouts.length === 0) {
+    return {
+      comment,
+      entry: null,
+      pageKey: inferredPageKey,
+      matchMethod: 'unmatched',
+      viewportHint: 'canvas',
+    };
+  }
+
+  // Exact containment check first
+  for (const layout of candidateLayouts) {
+    for (const card of layout.cards) {
+      const relX = pos.x - card.x;
+      const relY = pos.y - card.y;
+      if (relX >= 0 && relX <= card.width && relY >= 0 && relY <= card.height) {
+        return {
+          comment,
+          entry: card.entry,
+          pageKey: layout.pageKey,
+          matchMethod: 'bbox',
+          viewportHint: inferViewportHint(relX, relY),
+        };
+      }
+    }
+  }
+
+  // Fallback to closest card within threshold on the same page
+  let bestCard: AtlasFigCardPlacement | null = null;
+  let bestLayout: AtlasFigPageLayout | null = null;
+  let bestDist = Infinity;
+
+  for (const layout of candidateLayouts) {
+    for (const card of layout.cards) {
+      const dist = distanceToBox(pos.x, pos.y, card);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestCard = card;
+        bestLayout = layout;
+      }
+    }
+  }
+
+  if (bestCard && bestLayout && bestDist <= ATLAS_FIG_GEOMETRY.NEAREST_CARD_MAX_DISTANCE) {
+    return {
+      comment,
+      entry: bestCard.entry,
+      pageKey: bestLayout.pageKey,
+      matchMethod: 'nearest',
+      viewportHint: 'canvas',
+    };
+  }
+
+  return {
+    comment,
+    entry: null,
+    pageKey: inferredPageKey,
+    matchMethod: 'unmatched',
+    viewportHint: 'canvas',
+  };
+}
+
+export function buildOpenPencilCommentsBriefMarkdown(
+  matchedComments: readonly MatchedOpenPencilComment[],
+  options?: { figPath?: string; includeResolved?: boolean },
+): string {
+  const includeResolved = options?.includeResolved ?? false;
+  const visible = includeResolved
+    ? [...matchedComments]
+    : matchedComments.filter((item) => !item.comment.resolved);
+
+  const figPath = options?.figPath ?? 'docs/design/atlas-share/twings-atlas.fig';
+  const lines: string[] = [
+    '# TWINGS OpenPencil 코멘트 작업 지시서 (Claude · Codex · Antigravity 공용)',
+    '',
+    `- 대상 캔버스: \`${figPath}\` · ${includeResolved ? '전체' : '미해결'} 코멘트 ${visible.length}건`,
+    '',
+  ];
+
+  if (visible.length === 0) {
+    lines.push('현재 미해결 OpenPencil 코멘트가 없습니다.', '');
+    return lines.join('\n');
+  }
+
+  const byScreen = new Map<
+    string,
+    { entry: ScreenAtlasEntry; items: MatchedOpenPencilComment[] }
+  >();
+  const unmatched: MatchedOpenPencilComment[] = [];
+
+  for (const item of visible) {
+    if (!item.entry) {
+      unmatched.push(item);
+      continue;
+    }
+    const existing = byScreen.get(item.entry.id);
+    if (existing) existing.items.push(item);
+    else byScreen.set(item.entry.id, { entry: item.entry, items: [item] });
+  }
+
+  for (const { entry, items } of byScreen.values()) {
+    lines.push(`## ${entry.title.ko} (\`${entry.routePattern}\`)`);
+    lines.push(
+      `- **Screen ID**: \`${entry.id}\` | **Surface**: \`${entry.surface}\` | **Status**: \`${entry.status}\`${entry.flagName ? ` (\`${entry.flagName}\`)` : ''}`,
+    );
+    lines.push(`- **File**: \`${entry.file}\``);
+    lines.push(`- **Domains**: ${entry.domains.map((d) => `\`lib/${d}\``).join(', ')}`);
+    lines.push(`- **Intent**: ${entry.intent.ko}`);
+    lines.push(`- **Primary CTA**: ${entry.primaryAction.ko}`);
+    lines.push('');
+
+    for (const item of items) {
+      const c = item.comment;
+      const stateTag = c.resolved ? ' [RESOLVED]' : '';
+      lines.push(
+        `- **Comment \`${c.id}\`**${stateTag} (${c.author || 'Founder'} · 위치: \`${item.viewportHint}\` / 매칭: \`${item.matchMethod}\`):`,
+      );
+      lines.push(`  > ${c.text.replace(/\r?\n/g, '\n  > ')}`);
+      for (const reply of c.replies ?? []) {
+        lines.push(`  - 답글 (${reply.author}): ${reply.text}`);
+      }
+      lines.push(
+        `  - 완료 처리: \`npm run atlas:comments -- --resolve ${c.id} --reply "반영 완료"\``,
+      );
+    }
+
+    lines.push(`- 코드 반영 후 화면 재동기화: \`npm run atlas:sync -- --screen ${entry.id}\``);
+    lines.push('');
+  }
+
+  if (unmatched.length > 0) {
+    lines.push('## 화면 카드 바깥 코멘트 (Unmatched Canvas Comments)', '');
+    for (const item of unmatched) {
+      const c = item.comment;
+      const pos = extractPoint(c);
+      lines.push(
+        `- **Comment \`${c.id}\`** (${c.author || 'Founder'} · page: \`${extractPageLabel(c) || 'unknown'}\` · pos: \`${pos ? `${Math.round(pos.x)},${Math.round(pos.y)}` : 'n/a'}\`): ${c.text}`,
+      );
+      lines.push(`  - 완료 처리: \`npm run atlas:comments -- --resolve ${c.id} --reply "확인 완료"\``);
+    }
+    lines.push('');
+  }
+
+  lines.push(
+    '## 에이전트 실행 루프',
+    '1. 각 화면의 `File`과 `Domains` 범위에서만 수정한다 (`npm run check:boundaries` 준수).',
+    '2. 구조 변경이 필요하면 `npm run canvas -- pull <screen-id> --open`으로 벡터 레이어를 열어 함께 수정한다.',
+    '3. 수정 후 `npm run atlas:sync -- --screen <screen-id>`로 캔버스 스크린샷을 제자리 갱신하고 `--resolve <id>`로 코멘트를 닫는다.',
+  );
+
+  return lines.join('\n');
+}
