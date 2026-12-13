@@ -573,7 +573,7 @@ export async function upsertTemplateQcReview(
       reviewerName: string | null;
       reviewerEmail: string | null;
     }
-  | { ok: false; code: 'not_available_yet' | 'notFound' }
+  | { ok: false; code: 'not_available_yet' | 'notFound' | 'result_not_ready' }
 > {
   if (!UUID_RE.test(args.renderId)) return { ok: false, code: 'notFound' };
   if (!(await templateQcVersionsSchemaReady(sql)) || !(await hasInternalTestCol(sql))) {
@@ -590,11 +590,14 @@ export async function upsertTemplateQcReview(
     resolution: string | null;
     template_version: number;
     is_internal_test: boolean;
+    status: string;
+    result_key: string | null;
   }>(
     `select j.id, j.template_id, coalesce(pi.slug, j.template_slug) as template_slug,
             pi.title as template_title, pi.title_ko as template_title_ko,
             coalesce(pi.source, 'yagi') as source, j.medium, j.resolution,
-            coalesce(j.template_version, 1) as template_version, j.is_internal_test
+            coalesce(j.template_version, 1) as template_version, j.is_internal_test,
+            j.status, j.result_key
        from render_jobs j
        left join prompt_items pi on pi.id = j.template_id
       where j.id = $1`,
@@ -602,6 +605,9 @@ export async function upsertTemplateQcReview(
   );
   const job = rows[0];
   if (!job || !job.is_internal_test) return { ok: false, code: 'notFound' };
+  if (args.verdict === 'pass' && (job.status !== 'succeeded' || !job.result_key)) {
+    return { ok: false, code: 'result_not_ready' };
+  }
 
   let reviewerName: string | null = null;
   let reviewerEmail: string | null = null;

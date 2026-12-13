@@ -47,6 +47,17 @@ export function CreditPackModal({
     }
   }, [open, initialPackId]);
 
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, onClose]);
+
   if (!open) return null;
 
   const selectedPack = buildFreestyleCreditPack(selectedUnits) ?? FREESTYLE_CREDIT_PACKS[1]!;

@@ -233,7 +233,8 @@ export function V7BrandFirst({ copy, media }: { copy: Copy } & Media) {
   ));
   const stages = [<KitStage key="kit" copy={copy} />, <MemoryStage key="memory" copy={copy} media={media} />, <DirectionStage key="direction" copy={copy} media={media} />];
   return (
-    <section id="how" data-v7-first data-section data-theme="light" className={`${s.section} ${s.sky}`}>
+    <section id="how" data-v7-first data-section data-theme="light" className={`${s.section} ${s.sky} scroll-mt-20`}>
+      <span id="process" aria-hidden="true" className="block scroll-mt-20" />
       <div className={s.shell}>
         <Reveal className={s.head}>
           <Eyebrow>{f.eyebrow}</Eyebrow>
@@ -417,6 +418,7 @@ export function V7Campaign({ copy, locale }: { copy: Copy; locale: Locale }) {
   const proof = c.proof;
   return (
     <section id="campaign" data-v7-campaign data-section data-theme="light" data-campaign-scale className={`${s.section} ${s.canvas} scroll-mt-20`}>
+      <span id="campaign-types" aria-hidden="true" className="block scroll-mt-20" />
       <div className={s.shell}>
         <Reveal className={`${s.head} ${s.headRow}`}>
           <div>

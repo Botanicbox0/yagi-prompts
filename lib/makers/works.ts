@@ -507,11 +507,53 @@ export async function listMakerWorks(sql: SqlRunner, userId: string): Promise<Ma
   return rows.map(toWork);
 }
 
+async function creatorPostsReady(sql: SqlRunner): Promise<boolean> {
+  const res = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.creator_posts') is not null as ready`,
+  );
+  return res?.rows?.[0]?.ready === true;
+}
+
+/** Works referenced solely inside unpublished draft/hidden blog posts stay private until published. */
+const PUBLIC_WORK_NOT_DRAFT_ONLY = `(
+  not exists (
+    select 1 from creator_posts p
+     where p.user_id = w.user_id
+       and p.status <> 'published'
+       and (
+         p.cover_work_id = w.id
+         or (
+           jsonb_typeof(p.blocks) = 'array'
+           and exists (
+             select 1 from jsonb_array_elements(p.blocks) b
+              where b->>'type' = 'media' and b->>'workId' = w.id
+           )
+         )
+       )
+  )
+  or exists (
+    select 1 from creator_posts pub
+     where pub.user_id = w.user_id
+       and pub.status = 'published'
+       and (
+         pub.cover_work_id = w.id
+         or (
+           jsonb_typeof(pub.blocks) = 'array'
+           and exists (
+             select 1 from jsonb_array_elements(pub.blocks) b
+              where b->>'type' = 'media' and b->>'workId' = w.id
+           )
+         )
+       )
+  )
+)`;
+
 /** A public creative's works, by handle — nothing for a private, revoked or unknown profile. */
 export async function listPublicWorks(sql: SqlRunner, handle: string): Promise<MakerWork[]> {
   if (!(await creativeProfilesReady(sql))) return [];
+  const postsReady = await creatorPostsReady(sql);
   const { rows } = await sql.query<WorkRow>(`select ${COLUMNS.split(',').map((c) => `w.${c}`).join(',')} from maker_works w
-    join platform_creators c on c.user_id=w.user_id where c.handle=$1 and c.active and c.public_profile order by w.position, w.created_at`, [handle]);
+    join platform_creators c on c.user_id=w.user_id where c.handle=$1 and c.active and c.public_profile${postsReady ? ` and ${PUBLIC_WORK_NOT_DRAFT_ONLY}` : ''} order by w.position, w.created_at`, [handle]);
   return rows.map(toWork);
 }
 
@@ -633,7 +675,8 @@ export interface MakerMediaObject { key: string; mime: string; publicCache: bool
 export async function makerMediaObject(sql: SqlRunner, viewerId: string | null, id: string): Promise<MakerMediaObject | null> {
   if (!(await creativeProfilesReady(sql))) return null;
   if (WORK_ID.test(id)) {
-    const { rows } = await sql.query<{ user_id: string; storage_key: string; mime: string; visible: boolean }>(`select w.user_id,w.storage_key,w.mime,(c.active and c.public_profile and c.handle is not null) visible
+    const postsReady = await creatorPostsReady(sql);
+    const { rows } = await sql.query<{ user_id: string; storage_key: string; mime: string; visible: boolean }>(`select w.user_id,w.storage_key,w.mime,(c.active and c.public_profile and c.handle is not null${postsReady ? ` and ${PUBLIC_WORK_NOT_DRAFT_ONLY}` : ''}) visible
       from maker_works w join platform_creators c on c.user_id=w.user_id where w.id=$1`, [id]);
     const row = rows[0];
     if (!row) return null;

@@ -17,7 +17,7 @@ import { estimateRenderMinutes } from '@/lib/renders/eta';
 import { loadRenderExtras } from '@/lib/renders/extras';
 import { loadRenderFrames, loadRenderVideoClips } from '@/lib/renders/frames';
 import { submitFeedbackAction } from './actions';
-import { RENDERS_PATH, renderHref, renderMediaHref, shareHref } from '@/lib/renders/share';
+import { RENDERS_PATH, isShareExpired, renderHref, renderMediaHref, shareHref } from '@/lib/renders/share';
 import { AppHeader } from '@/components/app/app-header';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { AutoRefresh } from '@/components/renders/auto-refresh';
@@ -98,7 +98,10 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
   const mediaSrc = renderMediaHref(job.id);
   const downloadSrc = renderMediaHref(job.id, { download: true });
   const templateUrl = templateHref(locale, job.templateSlug);
-  const shareUrl = job.shareToken && job.shareExpiresAt ? absoluteUrl(shareHref(job.id, job.shareToken)) : null;
+  const shareUrl =
+    job.shareToken && job.shareExpiresAt && !isShareExpired(job.shareExpiresAt, new Date())
+      ? absoluteUrl(shareHref(job.id, job.shareToken))
+      : null;
   const ready = job.status === 'succeeded' && job.resultMime !== null;
   // A set (an image recipe with several pictures) shows them all; multi-clip videos show individual clips below the stitched film.
   const [frames, videoClips] = ready
@@ -162,7 +165,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                     labels={{ share: r.share, copied: r.shareCopied, failed: r.shareFailed }}
                   />
                 )}
-                <a href={templatesHref(locale, 'video')} data-result-action="again" className={ACTION_SECONDARY}>
+                <a href={templatesHref(locale, job.medium === 'image' ? 'image' : 'video')} data-result-action="again" className={ACTION_SECONDARY}>
                   {r.oneMore}
                 </a>
                 <a href={`/${locale}/direct`} data-result-action="studio" className={ACTION_SECONDARY}>

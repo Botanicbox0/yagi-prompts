@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Dictionary } from '@/messages/en';
 import type { Locale } from '@/lib/i18n/config';
@@ -160,6 +160,7 @@ export function PostEditor({
   } | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
 
+  const blockEditorRef = useRef<HTMLElement | null>(null);
   const worksById = useMemo(() => new Map(localWorks.map((work) => [work.id, work])), [localWorks]);
   const videoWorks = useMemo(() => localWorks.filter((work) => work.kind === 'video'), [localWorks]);
   const templatesBySlug = useMemo(
@@ -313,13 +314,26 @@ export function PostEditor({
 
       setLocalWorks((prev) => (prev.some((w) => w.id === uploadedWork!.id) ? prev : [...prev, uploadedWork!]));
       if (uploadedWork.kind === 'video' && !makeBuilderWorkId) setMakeBuilderWorkId(uploadedWork.id);
+      const nextCoverWorkId = target === 'cover' ? uploadedWork.id : coverWorkId;
+      let nextBlocks = blocks;
       if (target === 'cover') {
         setCoverWorkId(uploadedWork.id);
       } else if (typeof blockIdx === 'number') {
         const current = blocks[blockIdx];
         if (current?.type === 'media') {
-          updateBlock(blockIdx, { ...current, workId: uploadedWork.id });
+          nextBlocks = blocks.map((b, idx) => (idx === blockIdx ? { ...current, workId: uploadedWork!.id } : b));
+          setBlocks(nextBlocks);
         }
+      }
+      if (postId && status === 'draft' && title.trim().length >= 3) {
+        void postJson({
+          action: 'save',
+          id: postId,
+          title: title.trim(),
+          summary: summary.trim() || null,
+          coverWorkId: nextCoverWorkId || null,
+          blocks: sanitizeDraftBlocks(nextBlocks),
+        });
       }
       router.refresh();
     } catch {
@@ -332,6 +346,10 @@ export function PostEditor({
   async function handleCreateMakeCardFromPrompt(promptBlockIndex: number) {
     const block = blocks[promptBlockIndex];
     if (!block || block.type !== 'prompt' || block.kind !== 'video' || locked || creatingMakeCard) return;
+    if (blocks.length >= POST_MAX_BLOCKS) {
+      setFeedback({ tone: 'error', message: blogCopy.errors.too_large ?? blogCopy.errors.unavailable });
+      return;
+    }
     if (!rightsConfirmed) {
       setFeedback({ tone: 'error', message: blogCopy.errors.rights_required });
       return;
@@ -1027,7 +1045,14 @@ export function PostEditor({
                         <button
                           type="button"
                           data-post-block-item={index}
-                          onClick={() => setSelectedIndex(index)}
+                          onClick={() => {
+                            setSelectedIndex(index);
+                            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                              requestAnimationFrame(() =>
+                                blockEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                              );
+                            }
+                          }}
                           className={`flex w-full min-h-11 flex-col items-start rounded-xl border px-3 py-2.5 text-left transition-colors ${
                             active
                               ? 'border-[#09090B] bg-[#F4F4F5]'
@@ -1134,7 +1159,7 @@ export function PostEditor({
               </div>
             </aside>
 
-            <section className={PANEL} data-post-block-editor>
+            <section ref={blockEditorRef} className={PANEL} data-post-block-editor>
               {!selectedBlock ? (
                 <p className="py-12 text-center text-sm break-keep text-[#71717A]">
                   {blogCopy.editorBlocksEmpty}
@@ -1217,11 +1242,32 @@ export function PostEditor({
                         maxLength={POST_TEXT_MAX}
                         onChange={(event) => {
                           const val = event.target.value;
-                          if (val === '/') {
+                          if (val.startsWith('/') && !val.includes('\n')) {
                             setSlashOpen(true);
+                            setSlashFilter(val.slice(1).trim());
+                          } else if (slashOpen) {
+                            setSlashOpen(false);
                             setSlashFilter('');
                           }
                           updateBlock(selectedIndex, { type: 'text', text: val });
+                        }}
+                        onKeyDown={(event) => {
+                          if (!slashOpen) return;
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setSlashOpen(false);
+                            setSlashFilter('');
+                          } else if (event.key === 'Enter' && !event.shiftKey) {
+                            const matches = POST_BLOCK_TYPES.filter((type) =>
+                              `${type} ${blogCopy.blockTypes[type]}`
+                                .toLowerCase()
+                                .includes(slashFilter.trim().toLowerCase()),
+                            );
+                            if (matches[0]) {
+                              event.preventDefault();
+                              handleAddBlock(matches[0]);
+                            }
+                          }
                         }}
                         className={FIELD}
                       />
@@ -1534,7 +1580,7 @@ export function PostEditor({
                               <button
                                 type="button"
                                 data-post-make-builder-cta
-                                disabled={locked || creatingMakeCard || videoWorks.length === 0}
+                                disabled={locked || creatingMakeCard || videoWorks.length === 0 || blocks.length >= POST_MAX_BLOCKS}
                                 onClick={() => void handleCreateMakeCardFromPrompt(selectedIndex)}
                                 className={BUTTON_OUTLINE}
                               >

@@ -51,11 +51,8 @@ export function AppHeader({
     active: isTabActive(item.key, rest),
   }));
 
-  const mobileLinks = [
-    { href: templatesHref(locale, 'video'), label: dict.nav.video, active: rest.startsWith('/video') },
-    { href: templatesHref(locale, 'image'), label: dict.nav.image, active: rest.startsWith('/image') },
-    { href: campaignsHref(locale), label: dict.nav.campaigns, active: rest.startsWith('/campaigns') },
-    { href: `/${locale}/direct`, label: dict.nav.direct, active: rest.startsWith('/direct') || rest.startsWith('/creators') },
+  const mobileLinks: Array<{ href: string; label: string; active: boolean; account?: boolean }> = [
+    ...links.map(({ href, label, active }) => ({ href, label, active })),
     { href: '/renders', label: dict.audience.myWork, active: rest.startsWith('/renders') },
     { href: '/account', label: dict.nav.account, active: rest.startsWith('/account'), account: true },
   ];
@@ -118,8 +115,8 @@ export function AppHeader({
               data-audience="brand"
               className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-3 transition-colors sm:px-3.5 ${
                 dark
-                  ? 'text-[#EFEFF1]/60 hover:text-[#EFEFF1]'
-                  : 'text-[#71717A] hover:text-[#09090B]'
+                  ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
+                  : 'text-[#52525B] hover:text-[#09090B]'
               }`}
             >
               {dict.audience.brand}

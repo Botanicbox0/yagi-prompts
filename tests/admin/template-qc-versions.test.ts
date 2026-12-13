@@ -461,6 +461,20 @@ describe('0234/0235 schema, staff 480p Draft, automatic versioning & QC review',
     if (!v2Job.ok) return;
     expect((await loadRenderJob(sql(), v2Job.id))!.templateVersion).toBe(2);
 
+    await sql().query(
+      `update render_jobs
+          set status = 'succeeded',
+              result_key = 'v2/result.mp4',
+              result_mime = 'video/mp4',
+              result_bytes = 2048,
+              share_token = 'v2-share-tok',
+              share_expires_at = now() + interval '7 days',
+              started_at = now() - interval '1 minute',
+              finished_at = now()
+        where id = $1`,
+      [v2Job.id],
+    );
+
     await harness.run('prompt.qcReview', {
       renderId: v2Job.id,
       verdict: 'pass',

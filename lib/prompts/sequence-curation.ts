@@ -187,3 +187,27 @@ export function resolveTemplateMoods(
   }
   return moods;
 }
+
+/**
+ * Infers total shot count for an image series template, honoring explicit shot/frame counts
+ * declared in title/slug even when gallery previews carry fewer frames (e.g. 3-up contact sheet).
+ */
+export function inferImageSeriesShotCount(
+  card: Pick<PromptCard, 'slug' | 'title' | 'titleKo' | 'gallery'> | null | undefined,
+): number {
+  if (!card) return 5;
+  const galleryLen = card.gallery?.length ?? 0;
+  const haystacks = [card.titleKo ?? '', card.title ?? '', card.slug ?? ''];
+  for (const h of haystacks) {
+    const m =
+      /(?:^|[^0-9])([2-9]|1[0-9])\s*(?:shots?|images?|photos?|장|컷)(?:[^0-9]|$)/i.exec(h) ??
+      /(?:^|-)([2-9]|1[0-9])-(?:shots?|images?|photos?)(?:-|$)/i.exec(h);
+    if (m) {
+      const parsed = Number(m[1]);
+      if (Number.isFinite(parsed) && parsed >= 2) {
+        return Math.max(parsed, galleryLen);
+      }
+    }
+  }
+  return galleryLen > 0 ? galleryLen : 5;
+}

@@ -350,7 +350,13 @@ export function PromptDetailMedia({
           onSelectBeat={() => {
             // A beat ends a range loop: the strip has already seeked to the beat inside this same tap.
             if (loopRef.current) applyLoop({ type: 'beat' });
-            setIntent('playing');
+            const el = videoRef.current;
+            if (el && typeof window !== 'undefined' && playerMostlyHidden(el.getBoundingClientRect(), window.innerHeight)) {
+              el.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
+            }
+            if (!reducedMotion) {
+              setIntent('playing');
+            }
           }}
         />
       </div>

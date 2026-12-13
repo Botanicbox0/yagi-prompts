@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Dictionary } from '@/messages/en';
 import type { Locale } from '@/lib/i18n/config';
 import { formatDate } from '@/lib/i18n/format';
@@ -8,7 +8,7 @@ import type { PromptCard } from '@/lib/prompts/catalog';
 import { PromptCardView } from '@/components/prompts/prompt-card';
 import type { PromptLabels } from '@/components/prompts/labels';
 import { CreativeAvatar } from '@/components/makers/identity';
-import { postEditorHref } from '@/lib/posts/links';
+import { makerBlogPostHref, postEditorHref } from '@/lib/posts/links';
 import type { PostStatus } from '@/lib/posts/schema';
 import type { PublicPostSummary } from '@/lib/posts/public';
 import {
@@ -124,6 +124,20 @@ export function ObsidianAccountShell({
   communityLink: ReactNode;
 }) {
   const [tab, setTab] = useState<AccountTabKey>('all');
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const paramTab = new URLSearchParams(window.location.search).get('tab');
+    const validTabs: readonly AccountTabKey[] = ['all', 'blog', 'templates', 'creations', 'selfies', 'settings'];
+    if (paramTab && (validTabs as readonly string[]).includes(paramTab)) {
+      setTab(paramTab as AccountTabKey);
+    }
+    const rawHash = window.location.hash.replace(/^#/, '');
+    if (rawHash) {
+      requestAnimationFrame(() => {
+        document.getElementById(rawHash)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+  }, []);
   const copy = accountCopy;
   const showBlogSection = makerBlogEnabled && (isMakerActive || ownerPosts.length > 0);
   const showTemplatesSection = isMakerActive || ownerTemplates.length > 0;
@@ -296,7 +310,12 @@ export function ObsidianAccountShell({
                     blogCopy={blogCopy}
                     recipeCopy={recipeCopy}
                     signinHref={`/auth/signin?next=${encodeURIComponent('/account')}&locale=${locale}`}
-                    hrefOverride={postEditorHref(item.id)}
+                    hrefOverride={
+                      item.status === 'published' && handle
+                        ? makerBlogPostHref(locale, handle, item.summaryCard.slug)
+                        : postEditorHref(item.id)
+                    }
+                    hideFullLink={item.status !== 'published' || !handle}
                     badgeLabel={statusLabelFor(item.status)}
                     editHref={postEditorHref(item.id)}
                     editLabel={blogCopy.workspaceEdit}
@@ -431,7 +450,9 @@ export function ObsidianAccountShell({
           {campaignHub}
           {subscriptionCard}
           {lookSetting}
-          {notificationsPanel}
+          <div id="campaign-notifications" className="scroll-mt-24">
+            {notificationsPanel}
+          </div>
           {accountActions}
           {communityLink}
         </div>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { makerHandleOf } from '@/lib/makers/profile';
 import type { PromptCard } from '@/lib/prompts/catalog';
+import { cachedPromptCardsBySlugs } from '@/lib/prompts/cached-by-slugs';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { cachedPublicPost } from '@/lib/posts/cached-public';
 import { makerBlogOpen } from '@/lib/posts/flag';
@@ -56,9 +57,18 @@ export async function GET(
 
   const templatesBySlug: Record<string, PromptCard> = {};
   if (neededSlugs.size > 0) {
-    const catalog = await getPromptCatalog();
+    const slugs = [...neededSlugs];
+    const [catalog, referencedCards] = await Promise.all([
+      getPromptCatalog(),
+      cachedPromptCardsBySlugs(slugs),
+    ]);
     for (const card of [...catalog.video, ...catalog.image]) {
       if (neededSlugs.has(card.slug)) {
+        templatesBySlug[card.slug] = card;
+      }
+    }
+    for (const card of referencedCards) {
+      if (!templatesBySlug[card.slug] && (card.authorHandle === handle || card.origin === 'studio')) {
         templatesBySlug[card.slug] = card;
       }
     }

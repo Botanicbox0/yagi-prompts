@@ -29,6 +29,7 @@ import {
 } from '@/lib/notify/preferences';
 import { campaignsHref, MY_CAMPAIGNS_PATH } from '@/lib/campaigns/links';
 import { promptLabels } from '@/components/prompts/labels';
+import { cachedPromptCardsBySlugs } from '@/lib/prompts/cached-by-slugs';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { templatesHref } from '@/lib/prompts/links';
@@ -246,6 +247,22 @@ export default async function AccountPage({
               .filter((p): p is NonNullable<typeof p> => Boolean(p))
               .map((p) => [p.id, p]),
           );
+          const missingSlugs = new Set<string>();
+          for (const full of fullById.values()) {
+            for (const block of full.blocks) {
+              if (block.type === 'template' && !cardsBySlug.has(block.slug)) {
+                missingSlugs.add(block.slug);
+              }
+            }
+          }
+          if (missingSlugs.size > 0) {
+            const extraCards = await cachedPromptCardsBySlugs([...missingSlugs]).catch(() => []);
+            for (const extraCard of extraCards) {
+              if (!cardsBySlug.has(extraCard.slug)) {
+                cardsBySlug.set(extraCard.slug, extraCard);
+              }
+            }
+          }
           ownerPosts = postSummaries.map((p) => {
             const full = fullById.get(p.id) ?? null;
             const inlineBlocks = full ? full.blocks.map(ownerBlockToInlinePublicBlock) : [];

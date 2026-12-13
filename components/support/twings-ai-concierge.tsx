@@ -263,6 +263,27 @@ export function TwingsAiConcierge({
     return () => clearInterval(timer);
   }, [signedIn, isBrandSurface, isOpen, humanModeRequested, hasOpenEscalation, syncSupportThread]);
 
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    const onHeaderToggle = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target && target.tagName === 'DETAILS' && (target as HTMLDetailsElement).open && target.closest('header')) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('toggle', onHeaderToggle, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('toggle', onHeaderToggle, true);
+    };
+  }, [isOpen]);
+
   if (isBrandSurface) return null;
 
   function handleSelectFaq(faq: PersonalConciergeFaqItem) {
@@ -456,13 +477,18 @@ export function TwingsAiConcierge({
   }
 
   const isTemplateDetail = pathname.includes('/t/');
+  const isRenderDetail = /^\/renders\/[^/]+/.test(pathname);
+  const isPostEditor = pathname.includes('/creators/workspace/posts/');
+  const isDarkSurface =
+    pathname.includes('/direct') || pathname === '/account' || pathname.includes('/makers/');
+  const hideMobileLauncher = (isTemplateDetail || isRenderDetail || isPostEditor) && !isOpen;
 
   return (
     <div
       data-twings-ai-concierge
       className={[
         'fixed right-4 z-[48] flex-col items-end sm:right-6 md:bottom-6',
-        isTemplateDetail && !isOpen ? 'hidden md:flex' : 'flex',
+        hideMobileLauncher ? 'hidden md:flex' : 'flex',
         isTemplateDetail ? 'bottom-20 md:bottom-6' : 'bottom-16 md:bottom-6',
       ].join(' ')}
     >
@@ -472,31 +498,53 @@ export function TwingsAiConcierge({
           aria-modal="false"
           aria-labelledby={titleId}
           data-twings-ai-concierge-dialog
-          className="mb-3 flex max-h-[min(640px,calc(100dvh-6.5rem))] w-[min(392px,calc(100vw-2rem))] flex-col overflow-hidden rounded-[24px] bg-white text-[#09090B] shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_20px_48px_-12px_rgba(0,0,0,0.12)]"
+          data-concierge-theme={isDarkSurface ? 'dark' : 'light'}
+          className={
+            isDarkSurface
+              ? 'mb-3 flex max-h-[min(640px,calc(100dvh-6.5rem))] w-[min(392px,calc(100vw-2rem))] flex-col overflow-hidden rounded-[24px] border border-white/[0.12] bg-[#101013] text-[#EFEFF1] shadow-[0_24px_56px_-12px_rgba(0,0,0,0.65)]'
+              : 'mb-3 flex max-h-[min(640px,calc(100dvh-6.5rem))] w-[min(392px,calc(100vw-2rem))] flex-col overflow-hidden rounded-[24px] bg-white text-[#09090B] shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_20px_48px_-12px_rgba(0,0,0,0.12)]'
+          }
         >
           {/* ChannelTalk / Sendbird-style Top Header with Circular TWINGS Mark */}
-          <header className="flex items-center justify-between gap-3 bg-[#F4F4F5] px-4 py-3.5">
+          <header
+            className={`flex items-center justify-between gap-3 px-4 py-3.5 ${
+              isDarkSurface ? 'border-b border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
+            }`}
+          >
             <div className="flex items-center gap-3">
               <div
                 data-concierge-logo-circle
-                className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-[#09090B] text-white"
+                className={`relative flex size-10 shrink-0 items-center justify-center rounded-full ${
+                  isDarkSurface ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
+                }`}
               >
-                <TwingsMark className="h-[16px] text-white" />
+                <TwingsMark className={`h-[16px] ${isDarkSurface ? 'text-[#09090B]' : 'text-white'}`} />
                 <span
                   aria-hidden="true"
-                  className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-white bg-[#FF58AE]"
+                  className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 bg-[#FF58AE] ${
+                    isDarkSurface ? 'border-[#17171C]' : 'border-white'
+                  }`}
                 />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h2 id={titleId} className="text-[0.9375rem] font-semibold tracking-tight text-[#09090B]">
+                  <h2
+                    id={titleId}
+                    className={`text-[0.9375rem] font-semibold tracking-tight ${
+                      isDarkSurface ? 'text-[#EFEFF1]' : 'text-[#09090B]'
+                    }`}
+                  >
                     {isKo ? 'TWINGS AI 상담센터' : 'TWINGS AI Concierge'}
                   </h2>
-                  <span className="rounded-full bg-[#09090B] px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums text-white">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[0.625rem] font-semibold tabular-nums ${
+                      isDarkSurface ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
+                    }`}
+                  >
                     24/7 LIVE
                   </span>
                 </div>
-                <p className="mt-0.5 text-[0.75rem] text-[#71717A]">
+                <p className={`mt-0.5 text-[0.75rem] ${isDarkSurface ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>
                   {isKo
                     ? 'AI 즉시 답변 · 미해결 시 담당 상담원 1:1 연결'
                     : 'Instant AI answers · 1:1 specialist handoff'}
@@ -517,7 +565,11 @@ export function TwingsAiConcierge({
                 }
               }}
               aria-label={isKo ? '상담센터 닫기' : 'Close support center'}
-              className="flex size-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-[#52525B] transition-colors hover:bg-[#E4E4E7] hover:text-[#09090B]"
+              className={`flex size-8 items-center justify-center rounded-full text-sm font-semibold transition-colors ${
+                isDarkSurface
+                  ? 'bg-[#27272A] text-[#EFEFF1] hover:bg-[#3F3F46]'
+                  : 'bg-white text-[#52525B] hover:bg-[#E4E4E7] hover:text-[#09090B]'
+              }`}
             >
               ×
             </button>
@@ -529,16 +581,16 @@ export function TwingsAiConcierge({
             className="flex-1 space-y-3.5 overflow-y-auto px-4 py-4"
           >
             {/* Welcome Greeting Card */}
-            <div className="rounded-[18px] bg-[#F4F4F5] p-3.5">
+            <div className={`rounded-[18px] p-3.5 ${isDarkSurface ? 'border border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'}`}>
               <div className="flex items-center gap-2">
-                <span className="inline-flex size-6 items-center justify-center rounded-full bg-[#09090B] text-white">
-                  <TwingsMark className="h-[10px] text-white" />
+                <span className={`inline-flex size-6 items-center justify-center rounded-full ${isDarkSurface ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'}`}>
+                  <TwingsMark className={`h-[10px] ${isDarkSurface ? 'text-[#09090B]' : 'text-white'}`} />
                 </span>
-                <span className="text-xs font-semibold text-[#09090B]">
+                <span className={`text-xs font-semibold ${isDarkSurface ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>
                   {isKo ? '무엇을 도와드릴까요?' : 'How can we help you today?'}
                 </span>
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-[#71717A]">
+              <p className={`mt-2 text-xs leading-relaxed ${isDarkSurface ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>
                 {isKo
                   ? '자주 묻는 질문을 눌러 바로 확인하거나 궁금한 점을 입력해 보세요. AI가 답변하기 어려운 문의나 사람과의 대화가 필요하시면 담당 상담원에게 바로 연결해 드립니다.'
                   : 'Tap a frequently asked question below or ask anything. If AI cannot resolve your issue or you prefer a human, we connect you straight to a support specialist.'}
@@ -548,14 +600,14 @@ export function TwingsAiConcierge({
             {/* Frequently Asked Questions (자주 묻는 질문) */}
             <div data-concierge-faq-list className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[0.6875rem] font-semibold text-[#52525B]">
+                <span className={`text-[0.6875rem] font-semibold ${isDarkSurface ? 'text-[#A1A1AA]' : 'text-[#52525B]'}`}>
                   {isKo ? '자주 묻는 질문 (FAQ)' : 'Frequently Asked Questions'}
                 </span>
                 {bubbles.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowAllFaqs((prev) => !prev)}
-                    className="text-[0.75rem] font-medium text-[#09090B] underline underline-offset-2"
+                    className={`text-[0.75rem] font-medium underline underline-offset-2 ${isDarkSurface ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}
                   >
                     {showAllFaqs
                       ? isKo
@@ -576,10 +628,14 @@ export function TwingsAiConcierge({
                       type="button"
                       data-concierge-faq-item={faq.id}
                       onClick={() => handleSelectFaq(faq)}
-                      className="flex w-full items-center justify-between gap-2 rounded-[14px] bg-[#F4F4F5] px-3 py-2.5 text-left text-xs font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
+                      className={`flex w-full items-center justify-between gap-2 rounded-[14px] px-3 py-2.5 text-left text-xs font-medium transition-colors ${
+                        isDarkSurface
+                          ? 'border border-white/[0.06] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.16]'
+                          : 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
+                      }`}
                     >
                       <span>{faq.shortLabel}</span>
-                      <span aria-hidden="true" className="shrink-0 text-[#52525B]">
+                      <span aria-hidden="true" className={`shrink-0 ${isDarkSurface ? 'text-[#A1A1AA]' : 'text-[#52525B]'}`}>
                         →
                       </span>
                     </button>
@@ -597,14 +653,18 @@ export function TwingsAiConcierge({
                   bubble.role === 'user' ? 'items-end' : 'items-start'
                 }`}
               >
-                <span className="mb-1 px-1 text-[0.6875rem] font-medium text-[#71717A]">
+                <span className={`mb-1 px-1 text-[0.6875rem] font-medium ${isDarkSurface ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>
                   {bubble.authorLabel}
                 </span>
                 <div
                   className={`max-w-[88%] rounded-[16px] px-3.5 py-2.5 text-xs leading-relaxed ${
                     bubble.role === 'user'
-                      ? 'bg-[#09090B] text-white'
-                      : 'bg-[#F4F4F5] text-[#09090B]'
+                      ? isDarkSurface
+                        ? 'bg-[#EFEFF1] text-[#09090B]'
+                        : 'bg-[#09090B] text-white'
+                      : isDarkSurface
+                        ? 'border border-white/[0.08] bg-[#17171C] text-[#EFEFF1]'
+                        : 'bg-[#F4F4F5] text-[#09090B]'
                   }`}
                 >
                   <p>{bubble.text}</p>
@@ -737,20 +797,26 @@ export function TwingsAiConcierge({
           </div>
 
           {/* Bottom Action Bar: Direct Human Request Button + AI Chat Input */}
-          <footer className="bg-white p-3">
+          <footer className={isDarkSurface ? 'border-t border-white/[0.08] bg-[#101013] p-3' : 'bg-white p-3'}>
             <div className="mb-2 flex items-center justify-between gap-2">
               <button
                 type="button"
                 data-concierge-request-human
                 onClick={() => activateHumanEscalation('user_requested_human')}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F5] px-3 py-1 text-[0.6875rem] font-semibold text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[0.6875rem] font-semibold transition-colors ${
+                  isDarkSurface
+                    ? 'border border-white/[0.1] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.22]'
+                    : 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
+                }`}
               >
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-[#09090B]" />
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${isDarkSurface ? 'bg-[#EFEFF1]' : 'bg-[#09090B]'}`} />
                 {isKo ? '사람(상담원)과 1:1 대화하기' : 'Talk to a human specialist'}
               </button>
               <a
                 href={`/${resolvedLocale}/faq`}
-                className="text-[0.6875rem] font-medium text-[#52525B] hover:text-[#09090B] hover:underline"
+                className={`text-[0.6875rem] font-medium hover:underline ${
+                  isDarkSurface ? 'text-[#A1A1AA] hover:text-[#EFEFF1]' : 'text-[#52525B] hover:text-[#09090B]'
+                }`}
               >
                 {isKo ? '전체 FAQ ↗' : 'All FAQs ↗'}
               </a>
@@ -771,12 +837,20 @@ export function TwingsAiConcierge({
                     ? '궁금한 점을 물어보세요 (예: 옷 변경, 5장 선택, 상담원 연결)'
                     : 'Ask anything (e.g. outfit change, 5-shot pick, human agent)'
                 }
-                className="min-h-10 flex-1 rounded-full bg-[#F4F4F5] px-3.5 py-2 text-xs text-[#09090B] placeholder:text-[#A1A1AA] focus:bg-white focus:outline-2 focus:outline-[#09090B]"
+                className={`min-h-10 flex-1 rounded-full px-3.5 py-2 text-xs ${
+                  isDarkSurface
+                    ? 'border border-white/[0.12] bg-[#17171C] text-[#EFEFF1] placeholder:text-[#71717A] focus:outline-2 focus:outline-[#EFEFF1]'
+                    : 'bg-[#F4F4F5] text-[#09090B] placeholder:text-[#A1A1AA] focus:bg-white focus:outline-2 focus:outline-[#09090B]'
+                }`}
               />
               <button
                 type="submit"
                 data-concierge-ask-submit
-                className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#09090B] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#27272A]"
+                className={`inline-flex min-h-10 shrink-0 items-center justify-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                  isDarkSurface
+                    ? 'bg-[#EFEFF1] text-[#09090B] hover:opacity-90'
+                    : 'bg-[#09090B] text-white hover:bg-[#27272A]'
+                }`}
               >
                 {isKo ? '질문' : 'Ask'}
               </button>

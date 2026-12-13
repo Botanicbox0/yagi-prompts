@@ -3,6 +3,7 @@ import type { Dictionary } from '@/messages/en';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import type { PublicPostBlock, PublicPostMedia } from '@/lib/posts/public';
 import { headingAnchorId } from '@/lib/posts/schema';
+import { templateHref } from '@/lib/prompts/links';
 import { PromptCardView } from '@/components/prompts/prompt-card';
 import { cardRatio } from '@/components/prompts/card-frame';
 import type { PromptLabels } from '@/components/prompts/labels';
@@ -27,6 +28,7 @@ export function PostBlocks({
   recipeCopy,
   signinHref,
   theme = 'light',
+  idPrefix,
 }: {
   blocks: readonly PublicPostBlock[];
   works: Readonly<Record<string, PublicPostMedia>>;
@@ -39,6 +41,7 @@ export function PostBlocks({
   recipeCopy: Dictionary['makerRecipe'];
   signinHref: string;
   theme?: 'light' | 'dark';
+  idPrefix?: string;
 }) {
   const dark = theme === 'dark';
   let headingNumber = 0;
@@ -69,7 +72,8 @@ export function PostBlocks({
         switch (block.type) {
           case 'heading': {
             headingNumber += 1;
-            const id = headingAnchorId(headingNumber);
+            const rawId = headingAnchorId(headingNumber);
+            const id = idPrefix ? `${idPrefix}-${rawId}` : rawId;
             return (
               <h2
                 key={index}
@@ -192,10 +196,17 @@ export function PostBlocks({
               <div
                 key={index}
                 data-maker-blog-template={card.slug}
-                className="max-w-xs"
+                className="max-w-xs space-y-3"
                 style={{ '--r': cardRatio(card) } as CSSProperties}
               >
                 <PromptCardView card={card} locale={locale} labels={promptLabels} theme={theme} />
+                <a
+                  href={`${templateHref(locale, card.slug)}#make`}
+                  data-maker-blog-template-cta={card.slug}
+                  className="inline-flex min-h-10 w-full items-center justify-center rounded-full bg-[#FF58AE] px-4 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F]"
+                >
+                  {shopOpen ? blogCopy.makeCardCta : blogCopy.makeCardCtaClosed} →
+                </a>
               </div>
             );
           }

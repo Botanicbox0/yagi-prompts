@@ -22,8 +22,11 @@ export function CreatorPreview({
   const playbackRef = useRef<ReturnType<typeof observePreviewPlayback> | null>(null);
   const [playing, setPlaying] = useState(false);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    setFailed(false);
+    setPlaying(false);
     const root = rootRef.current;
     const element = videoRef.current;
     if (!root || !element) return;
@@ -47,10 +50,10 @@ export function CreatorPreview({
         ref={videoRef}
         className="absolute inset-0 h-full w-full object-cover"
         autoPlay muted loop playsInline preload="none" aria-hidden="true" tabIndex={-1}
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={() => { setFailed(true); setPlaying(false); }}
       ><source src={video.src} type={video.mime} /></video>}
     </a>
-    {video && ready && <button
+    {video && ready && !failed && <button
       type="button" data-creator-preview-control
       onClick={() => playbackRef.current?.toggle()}
       aria-label={playing ? labels.pause : labels.play}

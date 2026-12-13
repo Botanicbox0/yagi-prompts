@@ -74,7 +74,7 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
                     title={c.emptyTitle}
                     body={c.emptyBody}
                     cta={c.emptyCta}
-                    href="/account"
+                    href="/account?tab=settings#campaign-notifications"
                     secondaryHref="/campaigns/mine"
                     secondaryLabel={hub.heroSecondaryCta}
                   />

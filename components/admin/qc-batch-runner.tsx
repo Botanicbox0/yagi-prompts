@@ -83,9 +83,15 @@ export function QcBatchRunner({
     return { totalUsd: usd, totalKrw: krw, hasUnknownCost: unknown, duplicateCount: dups };
   }, [selectedItems, subjectSlug]);
 
+  const untestedIds = useMemo(
+    () => items.filter((i) => i.isUntested).slice(0, maxItems).map((i) => i.id),
+    [items, maxItems],
+  );
+
   if (items.length === 0 || subjects.length === 0) return null;
 
   const toggleItem = (id: string) => {
+    setConfirmDuplicates(false);
     setSelectedIds((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id);
       if (prev.length >= maxItems) return prev;
@@ -94,20 +100,21 @@ export function QcBatchRunner({
   };
 
   const selectUntested = () => {
-    const untested = items.filter((i) => i.isUntested).slice(0, maxItems).map((i) => i.id);
-    if (untested.length > 0) {
-      setSelectedIds(untested);
-    } else {
-      setSelectedIds(items.slice(0, maxItems).map((i) => i.id));
+    setConfirmDuplicates(false);
+    if (untestedIds.length > 0) {
+      setSelectedIds(untestedIds);
     }
   };
 
   const usdText = `$${totalUsd.toFixed(2)}`;
   const krwText = `₩${totalKrw.toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US')}`;
+  const baseUnknown = labels.estimateUnknown
+    .replace('{count}', String(selectedItems.length))
+    .replace('{max}', String(maxItems));
   const summaryText = hasUnknownCost
-    ? labels.estimateUnknown
-        .replace('{count}', String(selectedItems.length))
-        .replace('{max}', String(maxItems))
+    ? totalUsd > 0
+      ? `${baseUnknown} (${usdText} / ${krwText}+)`
+      : baseUnknown
     : labels.selectedSummary
         .replace('{count}', String(selectedItems.length))
         .replace('{max}', String(maxItems))
@@ -136,16 +143,20 @@ export function QcBatchRunner({
           <button
             type="button"
             data-qc-batch-select-untested
+            disabled={untestedIds.length === 0}
             onClick={selectUntested}
             data-size="sm"
-            className="admin-btn"
+            className="admin-btn disabled:opacity-45"
           >
             {labels.selectUntested}
           </button>
           {selectedItems.length > 0 ? (
             <button
               type="button"
-              onClick={() => setSelectedIds([])}
+              onClick={() => {
+                setSelectedIds([]);
+                setConfirmDuplicates(false);
+              }}
               data-size="sm"
               data-variant="ghost"
               className="admin-btn"
@@ -157,7 +168,7 @@ export function QcBatchRunner({
       </div>
 
       <div className="mt-2.5 flex flex-wrap gap-1.5 max-h-28 overflow-y-auto py-0.5">
-        {items.slice(0, 40).map((item) => {
+        {items.map((item) => {
           const checked = selectedSet.has(item.id);
           const disabled = !checked && selectedIds.length >= maxItems;
           return (
@@ -195,7 +206,10 @@ export function QcBatchRunner({
           <select
             name="subjectSlug"
             value={subjectSlug}
-            onChange={(e) => setSubjectSlug(e.target.value)}
+            onChange={(e) => {
+              setSubjectSlug(e.target.value);
+              setConfirmDuplicates(false);
+            }}
             aria-label={labels.subjectAutoLabel}
             className="h-8 rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2 text-[12px] text-[var(--admin-body)]"
           >

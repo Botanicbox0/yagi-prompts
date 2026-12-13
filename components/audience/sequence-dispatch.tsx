@@ -13,6 +13,7 @@ import { cardAuthor, cardRatio } from '@/components/prompts/card-frame';
 import {
   EDITORIAL_MOOD_OPTIONS,
   HERO_EDITORIAL_PRIORITY,
+  inferImageSeriesShotCount,
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
@@ -25,6 +26,7 @@ import {
 export {
   EDITORIAL_MOOD_OPTIONS,
   HERO_EDITORIAL_PRIORITY,
+  inferImageSeriesShotCount,
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
@@ -185,7 +187,20 @@ export function SequenceDispatchSection({
       activeMood === 'all' && activeMedium === 'all' ? null : matched
     );
 
+    const jumpLink = document.querySelector<HTMLAnchorElement>('[data-jump-image-rail]');
+    const onJumpClick = (event: Event) => {
+      event.preventDefault();
+      setActiveMedium('image');
+      setActiveMood('all');
+      requestAnimationFrame(() => {
+        const target = document.getElementById('rail-image') ?? document.querySelector('[data-rail="image"]');
+        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    };
+    jumpLink?.addEventListener('click', onJumpClick);
+
     return () => {
+      jumpLink?.removeEventListener('click', onJumpClick);
       for (const item of items) item.hidden = false;
       for (const rail of perRail.keys()) {
         const reveal = rail.querySelector<HTMLElement>('[data-look-reveal]');
@@ -203,8 +218,23 @@ export function SequenceDispatchSection({
   // is the same for everyone, still lists them all; the switch off changes nothing here).
   const styled = (card: PromptCard) => !look || !hiddenByLook(card, { look: viewerStyle, showAll: viewerShowAll });
   const topVideos = hotVideos.filter(styled).slice(0, 3);
-  const sortedImageSeries = [...imageSeries].filter(styled).sort((a, b) => Number(isForSale(b)) - Number(isForSale(a)));
+  const sortedImageSeries = [...imageSeries].filter(styled).sort((a, b) => {
+    const hasFiveA = inferImageSeriesShotCount(a) >= 5 ? 1 : 0;
+    const hasFiveB = inferImageSeriesShotCount(b) >= 5 ? 1 : 0;
+    if (hasFiveA !== hasFiveB) return hasFiveB - hasFiveA;
+    return Number(isForSale(b)) - Number(isForSale(a));
+  });
   const featuredImageSet = sortedImageSeries[0] ?? null;
+  const featuredShotCount = inferImageSeriesShotCount(featuredImageSet);
+  const formatSpotlightText = (text: string) => {
+    if (featuredShotCount <= 0 || featuredShotCount === 5) return text;
+    return text
+      .replace(/5장/g, `${featuredShotCount}장`)
+      .replace(/5컷/g, `${featuredShotCount}컷`)
+      .replace(/5-shot/gi, `${featuredShotCount}-shot`)
+      .replace(/\b5 photos\b/gi, `${featuredShotCount} photos`)
+      .replace(/\b5 images\b/gi, `${featuredShotCount} images`);
+  };
   const secondarySeries = sortedImageSeries.filter((s) => s.slug !== featuredImageSet?.slug);
   const activeMoodObj =
     EDITORIAL_MOOD_OPTIONS.find((opt) => opt.id === activeMood) ?? EDITORIAL_MOOD_OPTIONS[0]!;
@@ -331,7 +361,7 @@ export function SequenceDispatchSection({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-[#52525B]">
-                    {copy.spotlightBadge}
+                    {formatSpotlightText(copy.spotlightBadge)}
                   </span>
                   {featuredImageSet && !isForSale(featuredImageSet) && (
                     <span className="inline-flex items-center rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-[#71717A]">
@@ -363,7 +393,7 @@ export function SequenceDispatchSection({
                     </a>
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-[#52525B]">
-                    {copy.spotlightDesc}
+                    {formatSpotlightText(copy.spotlightDesc)}
                   </p>
 
                   {/* Contact-sheet preview strip (shows multi-frame nature of Image Series) */}
@@ -401,7 +431,7 @@ export function SequenceDispatchSection({
                     ) : null}
                     <div className="mt-2.5 flex items-center justify-between text-xs text-[#52525B] tabular-nums">
                       <span>
-                        {copy.spotlightCountLabel}
+                        {formatSpotlightText(copy.spotlightCountLabel)}
                       </span>
                       <span className="font-semibold text-[#09090B]">
                         {copy.spotlightOpenCta}

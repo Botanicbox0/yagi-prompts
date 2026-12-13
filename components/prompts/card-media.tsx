@@ -87,6 +87,7 @@ export function PromptCardMedia({
   fit = 'contain',
   controlLabels,
   className,
+  theme = 'light',
 }: {
   poster: CardMediaSource | null;
   video: CardMediaSource | null;
@@ -99,6 +100,7 @@ export function PromptCardMedia({
   /** Without labels there is no control — the clip is decoration only. */
   controlLabels?: { play: string; pause: string };
   className?: string;
+  theme?: 'light' | 'dark';
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -111,6 +113,7 @@ export function PromptCardMedia({
   const [hydrated, setHydrated] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const armed = video !== null && shouldMountClip({ inView, intent, autoplay });
 
   useEffect(() => {
@@ -121,6 +124,7 @@ export function PromptCardMedia({
   // Arm on real visibility and release on the way out, so the page never holds more decoders
   // than the pool's four slots. The observer stays live for the session.
   useEffect(() => {
+    setVideoFailed(false);
     const root = rootRef.current;
     if (!root || video === null || typeof IntersectionObserver === 'undefined') return;
     return observeCardArming(root, setInView, { pinned: () => intentRef.current === 'play' || pointingRef.current });
@@ -128,6 +132,7 @@ export function PromptCardMedia({
 
   // Keyboard focus anywhere on the card counts as being on screen.
   useEffect(() => {
+    setVideoFailed(false);
     const root = rootRef.current;
     if (!root || video === null) return;
     const host = root.closest<HTMLElement>(HOVER_HOST) ?? root;
@@ -178,7 +183,7 @@ export function PromptCardMedia({
       <div
         ref={rootRef}
         data-armed={armed ? 'true' : 'false'}
-        className={['card__media relative overflow-hidden bg-sky', className].filter(Boolean).join(' ')}
+        className={['card__media relative overflow-hidden', theme === 'dark' ? 'bg-[#18181C]' : 'bg-sky', className].filter(Boolean).join(' ')}
         style={{ aspectRatio: ratio }}
       >
         {poster && !posterFailed ? (
@@ -210,14 +215,21 @@ export function PromptCardMedia({
             preload="none"
             aria-hidden
             tabIndex={-1}
-            onPlaying={() => setPlaying(true)}
+            onPlaying={() => {
+              setVideoFailed(false);
+              setPlaying(true);
+            }}
             onPause={() => setPlaying(false)}
+            onError={() => {
+              setVideoFailed(true);
+              setPlaying(false);
+            }}
           >
             <source src={video.src} type={video.mime} />
           </video>
         )}
       </div>
-      {hydrated && video !== null && controlLabels && (
+      {hydrated && video !== null && !videoFailed && controlLabels && (
         <CardPlaybackControl playing={playing} labels={controlLabels} onToggle={toggle} />
       )}
     </>

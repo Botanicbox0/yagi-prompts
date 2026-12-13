@@ -71,6 +71,7 @@ export function PromptCardView({
           ratio={ratio}
           fit="cover"
           controlLabels={{ play: labels.cardPlay, pause: labels.cardPause }}
+          theme={theme}
           fallback={<TypographicPoster title={card.title} slug={card.slug} kicker="" ratio={ratio} />}
         />
 
