@@ -101,6 +101,12 @@ describe('Toss order page', () => {
       <TossCheckout id={order.id} amount={9900} name="x" customerKey="u" clientKey={null} kind="fake" locale="ko" copy={getDictionary('ko').billing.toss} />,
     );
     expect(button).toContain('9,900원');
+    expect(button).not.toContain('data-toss-widget-error');
+    const loadingWidget = renderToStaticMarkup(
+      <TossCheckout id={order.id} amount={9900} name="x" customerKey="u" clientKey={null} kind="test" locale="ko" copy={getDictionary('ko').billing.toss} />,
+    );
+    expect(loadingWidget).toContain('role="status"');
+    expect(loadingWidget).not.toContain('role="alert"');
     order.locale = 'en';
     expect(await render()).toContain('₩9,900');
   });

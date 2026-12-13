@@ -51,8 +51,8 @@ export default async function CreditPackOrderPage({
   const config = canPay && gateway.kind !== 'fake' ? tossConfigFromEnv() : null;
   const orderName =
     order.locale === 'ko'
-      ? `Freestyle Studio ${order.credits.toLocaleString('ko-KR')} 크레딧`
-      : `Freestyle Studio ${order.credits.toLocaleString('en-US')} Credits`;
+      ? `Twing Studio ${order.credits.toLocaleString('ko-KR')} 크레딧`
+      : `Twing Studio ${order.credits.toLocaleString('en-US')} Credits`;
 
   return (
     <PersonalIdentity>
@@ -60,7 +60,7 @@ export default async function CreditPackOrderPage({
         <AppHeader locale={order.locale} dict={dict} rest={`/billing/credit-packs/${order.id}`} />
         <main id="main" className="mx-auto max-w-2xl px-5 py-16 sm:px-8 lg:py-24">
           <p className="text-xs font-medium text-[#71717A]">
-            TWINGS · Freestyle Studio
+            TWINGS · Twing Studio
           </p>
           <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#09090B]">
             {copy.topupCheckoutTitle}

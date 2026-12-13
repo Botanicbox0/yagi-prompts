@@ -463,7 +463,7 @@ export function TwingsAiConcierge({
       className={[
         'fixed right-4 z-[48] flex-col items-end sm:right-6 md:bottom-6',
         isTemplateDetail && !isOpen ? 'hidden md:flex' : 'flex',
-        isTemplateDetail ? 'bottom-20' : 'bottom-4',
+        isTemplateDetail ? 'bottom-20 md:bottom-6' : 'bottom-16 md:bottom-6',
       ].join(' ')}
     >
       {isOpen && (

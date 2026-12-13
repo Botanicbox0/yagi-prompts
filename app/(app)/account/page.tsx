@@ -2,7 +2,6 @@ import { getViewer } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { getDictionary } from '@/lib/i18n/dictionaries';
-import { LocaleToggle } from '@/components/locale-toggle';
 import { templateLookOpen } from '@/lib/flags';
 import type { TemplateLook } from '@/lib/template-look/look';
 import { loadViewerLook, templateLookSchemaReady } from '@/lib/template-look/repo';
@@ -204,6 +203,7 @@ export default async function AccountPage({
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <a
                 href={MY_CAMPAIGNS_PATH}
+                data-my-campaigns
                 className="inline-flex min-h-11 items-center rounded-full bg-on-surface px-5 py-2.5 text-sm font-semibold text-surface"
               >
                 {dict.campaigns.myCampaigns} →
@@ -223,6 +223,7 @@ export default async function AccountPage({
               {creatorProgramOpen() && (
                 <a
                   href={CREATOR_WORKSPACE_PATH}
+                  data-creator-workspace-link
                   className="inline-flex min-h-11 items-center rounded-full border border-hairline px-5 py-2.5 text-sm font-medium"
                 >
                   {dict.creatorProgram.workspaceTitle} →
@@ -232,18 +233,15 @@ export default async function AccountPage({
           </section>
         )}
         {viewer?.userId && <SubscriptionStatus initial={subscription} copy={dict.creatorSubscription} locale={locale} unavailable={!subscriptionLoaded} storePlatform={storePlatform} />}
-        <div className="mt-8 max-w-detail">
-          <dl>
-            <Row term={copy.languageHeading}>
-              <LocaleToggle current={locale} rest="/account" prefixed={false} />
-            </Row>
-            {viewer?.userId && lookSetting && (
+        {viewer?.userId && lookSetting && (
+          <div className="mt-8 max-w-detail">
+            <dl>
               <Row term={dict.templateLook.settingsLabel}>
                 <LookSetting initial={lookSetting.value} copy={dict.templateLook} />
               </Row>
-            )}
-          </dl>
-        </div>
+            </dl>
+          </div>
+        )}
 
         {/* --- notifications (§3.5) -------------------------------------- */}
         <div className="mt-14 max-w-detail border-t border-[#09090B]/[0.08] pt-10">
@@ -296,9 +294,6 @@ export default async function AccountPage({
             <a href={RENDERS_PATH} data-my-renders className="inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{dict.renders.title} →</TextSwap>
             </a>
-            <a href={MY_CAMPAIGNS_PATH} data-my-campaigns className="inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
-              <TextSwap>{dict.campaigns.myCampaigns} →</TextSwap>
-            </a>
             <a href={templatesHref(locale, 'video')} className="inline-flex min-h-11 items-center text-sm font-semibold text-[#CC1573] underline-offset-4 hover:underline">
               <TextSwap>{dict.templates.ctaVideo} →</TextSwap>
             </a>
@@ -332,7 +327,6 @@ export default async function AccountPage({
           </div>
         </div>
         {process.env.TWINGS_COMMUNITY==='on'||process.env.TWINGS_FORMAT_CREATORS==='on'||process.env.TWINGS_IMAGE_REWARDS==='on'?<a href="/community" className="mt-8 mr-3 inline-flex min-h-12 items-center rounded-full border border-[#E4E4E7] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{dict.community.title}</a>:null}
-        {viewer?.userId && creatorProgramOpen() ? <a href={CREATOR_WORKSPACE_PATH} data-creator-workspace-link className="mt-8 mr-3 inline-flex min-h-12 items-center rounded-full border border-[#E4E4E7] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{dict.creatorProgram.workspaceTitle}</a> : null}
       </main>
     </div>
     </PersonalIdentity>

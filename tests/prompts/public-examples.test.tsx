@@ -133,12 +133,25 @@ describe('template_public_examples privacy boundary & consumer strip', () => {
     );
     expect(disallowed).toEqual({ ok: false, code: 'subject_disallowed' });
 
+    // Null subject_id or mismatched version_number rows must never leak onto the public page.
+    await sql().query(
+      `insert into template_public_examples (
+         prompt_id, subject_id, version_number, medium,
+         input_published_key, result_published_key, is_visible
+       ) values
+         ($1, null, 1, 'image', 'public/qc-subjects/anon.webp', 'public/examples/no-subj.jpg', true),
+         ($1, $2, 2, 'image', 'public/qc-subjects/v2.webp', 'public/examples/v2.jpg', true)`,
+      [promptId, allowedSub.subject.id],
+    );
+
     const loaded = await loadPublicTemplateExamples(sql(), promptId);
     expect(loaded).toHaveLength(1);
     expect(loaded[0]!.resultUrl).toContain('https://example.supabase.co/storage/v1/object/public/public-content/');
     expect(loaded[0]!.inputThumbUrl).toContain('.webp');
     expect(JSON.stringify(loaded)).not.toContain(visRenderId);
     expect(JSON.stringify(loaded)).not.toContain('female-kr');
+    expect(JSON.stringify(loaded)).not.toContain('no-subj.jpg');
+    expect(JSON.stringify(loaded)).not.toContain('v2.jpg');
 
     const dictKo = getDictionary('ko');
     const html = await new Response(
@@ -150,9 +163,42 @@ describe('template_public_examples privacy boundary & consumer strip', () => {
     ).text();
     expect(html).toContain('data-template-public-examples');
     expect(html).toContain(dictKo.templates.publicExamples.heading);
+    expect(html).not.toContain('data-template-video-compare');
     expect(html).not.toContain('#FF58AE');
     expect(html).not.toContain('Hydrogen');
     expect(html).not.toContain('QC');
+
+    const videoCompareHtml = await new Response(
+      (
+        await prerender(
+          <TemplatePublicExamples
+            examples={[
+              {
+                id: 'vid-ex-1',
+                medium: 'video',
+                aspect: '9:16',
+                resultUrl: 'https://example.supabase.co/storage/v1/object/public/public-content/ex1.mp4',
+                posterUrl: 'https://example.supabase.co/storage/v1/object/public/public-content/ex1.jpg',
+                inputThumbUrl: 'https://example.supabase.co/storage/v1/object/public/public-content/face1.webp',
+              },
+            ]}
+            mainShowcase={{
+              medium: 'video',
+              videoUrl: 'https://example.supabase.co/storage/v1/object/public/public-content/main.mp4',
+              posterUrl: 'https://example.supabase.co/storage/v1/object/public/public-content/main.jpg',
+              aspect: '9:16',
+            }}
+            copy={dictKo.templates.publicExamples}
+          />,
+        )
+      ).prelude,
+    ).text();
+    expect(videoCompareHtml).toContain('data-template-video-compare');
+    expect(videoCompareHtml).toContain('main.mp4');
+    expect(videoCompareHtml).toContain('ex1.mp4');
+    expect(videoCompareHtml).not.toContain('#FF58AE');
+    expect(videoCompareHtml).not.toContain('Hydrogen');
+    expect(videoCompareHtml).not.toContain('QC');
 
     // Non-published prompt returns 0 examples.
     await sql().query(`update prompt_items set status = 'pending' where id = $1`, [promptId]);

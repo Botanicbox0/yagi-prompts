@@ -43,13 +43,14 @@ export async function loadPublicTemplateExamples(
             e.input_published_key, e.result_published_key, e.poster_published_key
        from template_public_examples e
        join prompt_items p on p.id = e.prompt_id
-       left join template_qc_subjects s on s.id = e.subject_id
+       join template_qc_subjects s on s.id = e.subject_id
       where e.prompt_id = $1
         and e.is_visible = true
         and p.status = 'published'
         and p.audience = 'public'
         and coalesce((to_jsonb(p.*)->>'deleted_at') is null, true)
-        and (s.id is null or s.allow_public_example = true)
+        and s.allow_public_example = true
+        and e.version_number = coalesce((to_jsonb(p.*)->>'version_number')::integer, 1)
       order by e.sort_order asc, e.created_at desc
       limit $2`,
     [templateId, MAX_PUBLIC_TEMPLATE_EXAMPLES],

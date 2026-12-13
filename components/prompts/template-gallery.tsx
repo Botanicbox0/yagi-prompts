@@ -41,6 +41,7 @@ export interface TemplateGalleryLabels {
   transformSet?: string;
   transformImage?: string;
   transformVideo?: string;
+  appliedFace?: string;
   /** "{n}장 중 {i}번째" — each picture's alt and thumbnail name. */
   position: string;
   /** The strip's sentence: "셀카 한 장이면 이 {n}컷이 나와요". */
@@ -164,8 +165,32 @@ function TemplateAssetThumbs({ assets }: { assets: readonly TemplateShowcaseAsse
   );
 }
 
-/** A film's version of the strip: template assets (if any) + selfie slot → the scene. */
-export function TransformStrip({ lead, selfieLabel, makeHref, poster, aspect, assets, className = 'mt-4 sm:mt-5' }: { lead: string; selfieLabel: string; makeHref?: string | null; poster: GalleryFrame | null; aspect: string; assets?: readonly TemplateShowcaseAssetItem[]; className?: string }) {
+function AppliedFaceTile({ src, label, href }: { src: string; label: string; href?: string | null }) {
+  const tile = (
+    <span
+      data-selfie-tile="applied"
+      className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-xl border border-black/15 bg-[#F4F4F5]"
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- public consented example face */}
+      <img src={src} alt={label} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+    </span>
+  );
+  return (
+    <figure className="flex w-14 shrink-0 flex-col items-center gap-1.5 sm:w-16">
+      {href ? (
+        <a href={href} className="block w-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+          {tile}
+        </a>
+      ) : (
+        <span className="block w-full">{tile}</span>
+      )}
+      <figcaption className="max-w-full truncate text-[0.7rem] font-medium whitespace-nowrap text-black/70">{label}</figcaption>
+    </figure>
+  );
+}
+
+/** A film's version of the strip: template assets (if any) + applied/selfie slot → the scene. */
+export function TransformStrip({ lead, selfieLabel, appliedFaceLabel, showcaseFaceUrl, makeHref, poster, aspect, assets, className = 'mt-4 sm:mt-5' }: { lead: string; selfieLabel: string; appliedFaceLabel?: string; showcaseFaceUrl?: string | null; makeHref?: string | null; poster: GalleryFrame | null; aspect: string; assets?: readonly TemplateShowcaseAssetItem[]; className?: string }) {
   const hasAssets = Boolean(assets && assets.length > 0);
   return (
     <div data-template-transform className={`flex flex-col gap-2.5 ${className}`}>
@@ -177,7 +202,11 @@ export function TransformStrip({ lead, selfieLabel, makeHref, poster, aspect, as
             <StripPlus />
           </>
         )}
-        <SelfieTile label={selfieLabel} href={makeHref} showSaved={!hasAssets} />
+        {showcaseFaceUrl ? (
+          <AppliedFaceTile src={showcaseFaceUrl} label={appliedFaceLabel ?? selfieLabel} href={makeHref} />
+        ) : (
+          <SelfieTile label={selfieLabel} href={makeHref} showSaved={!hasAssets} />
+        )}
         <StripArrow />
         {poster && (
           <span className="mb-5 block h-[4.67rem] shrink-0 overflow-hidden rounded-xl bg-black sm:h-[5.33rem]" style={{ aspectRatio: ratioOf(poster, aspect) }}>
@@ -199,6 +228,7 @@ export function TemplateGallery({
   makeHref,
   setSize,
   selfieTile = true,
+  showcaseFaceUrl,
   assets,
 }: {
   frames: GalleryFrame[];
@@ -212,6 +242,8 @@ export function TemplateGallery({
   makeHref?: string | null;
   /** docs/CAST-CATEGORIES.md §3 — false on a pet-only template: no selfie goes in, so none is drawn. */
   selfieTile?: boolean;
+  /** Consented QC face portrait behind the published example (`template_qc_subjects.allow_public_example = true`). */
+  showcaseFaceUrl?: string | null;
   assets?: readonly TemplateShowcaseAssetItem[];
 }) {
   const n = frames.length;
@@ -420,7 +452,12 @@ export function TemplateGallery({
               <StripPlus />
             </>
           )}
-          {selfieTile && <SelfieTile label={labels.selfie} href={makeHref} showSaved={!(assets && assets.length > 0)} />}
+          {selfieTile &&
+            (showcaseFaceUrl ? (
+              <AppliedFaceTile src={showcaseFaceUrl} label={labels.appliedFace ?? labels.selfie} href={makeHref} />
+            ) : (
+              <SelfieTile label={labels.selfie} href={makeHref} showSaved={!(assets && assets.length > 0)} />
+            ))}
           {selfieTile && <StripArrow />}
           {frames.map((frame, i) => (
             <button

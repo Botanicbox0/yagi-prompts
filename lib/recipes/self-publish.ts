@@ -5,6 +5,7 @@ import type { RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import { demand } from '@/lib/creator-platform/contract';
 import { lockUser } from '@/lib/creator-platform/service';
+import { assertNoTestMarkersForCloudPublish } from '@/lib/prompts/public-guard';
 import { catalogListedReady, insertPrompt, savePromptPostProcessSpec, setPromptLook } from '@/lib/prompts/repo';
 import { probeVideoDurationSeconds, promptStagingKey, publishPromptMedia, sha256Hex } from '@/lib/prompts/media';
 import { toTemplateAudience } from '@/lib/template-look/look';
@@ -99,6 +100,15 @@ export async function selfPublishFormat(
   } = {},
 ): Promise<SelfPublished> {
   await lockUser(tx, userId);
+  const blockedMarkers = assertNoTestMarkersForCloudPublish([
+    row.title,
+    row.title_ko,
+    recipe.notes?.intro,
+    recipe.notes?.outro,
+    ...recipe.steps.flatMap((step) => [step.prompt, step.note]),
+    ...(recipe.guide ?? []).flatMap((step) => [step.title, step.prompt, step.note]),
+  ]);
+  demand(blockedMarkers.length === 0, 'invalid');
   demand(row.royalty_krw !== null && isRoyalty(row.royalty_krw), 'invalid');
   const unlist = options.catalogListed === false;
   if (unlist) {

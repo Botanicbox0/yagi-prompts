@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { CreatorAccountView, useCreatorSession, type CreatorAccountLabels } from '@/components/nav/creator-account';
 
 /**
@@ -10,10 +11,12 @@ export function AppAccountMenu({
   labels,
   signInHref,
   rendersCurrent = false,
+  mobileLocaleToggle,
 }: {
   labels: CreatorAccountLabels;
   signInHref: string;
   rendersCurrent?: boolean;
+  mobileLocaleToggle?: ReactNode;
 }) {
   const session = useCreatorSession(true);
   const activeCount = session.signedIn ? (session.activeRenders ?? 0) : 0;
@@ -42,7 +45,12 @@ export function AppAccountMenu({
           </span>
         ) : null}
       </a>
-      <CreatorAccountView session={session} labels={labels} signInHref={signInHref} />
+      <CreatorAccountView
+        session={session}
+        labels={labels}
+        signInHref={signInHref}
+        mobileLocaleToggle={mobileLocaleToggle}
+      />
     </div>
   );
 }

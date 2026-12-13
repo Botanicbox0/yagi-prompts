@@ -45,11 +45,13 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
   const copy = getFreestyleCopy(props.locale);
   const widgets = useRef<Widgets | null>(null);
   const initialized = useRef(false);
-  const [ready, setReady] = useState(props.kind === 'fake');
+  const [widgetState, setWidgetState] = useState<'loading' | 'ready' | 'unavailable'>(
+    props.kind === 'fake' ? 'ready' : 'loading',
+  );
   const [terms, setTerms] = useState<boolean | null>(props.kind === 'fake' ? true : null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
   const formattedAmount = formatKrw(props.amountKrw, props.locale);
 
   async function initialize() {
@@ -64,16 +66,31 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
       await w.renderPaymentMethods({ selector: '#freestyle-toss-methods' });
       const a = await w.renderAgreement({ selector: '#freestyle-toss-agreement' });
       a.on('agreementStatusChange', (s) => setTerms(s.agreedRequiredTerms));
-      setReady(true);
+      setWidgetState('ready');
     } catch {
-      setError(true);
+      setWidgetState('unavailable');
     }
   }
 
+  function retryInitialize() {
+    if (!(window as TossWindow).TossPayments) {
+      window.location.reload();
+      return;
+    }
+    initialized.current = false;
+    widgets.current = null;
+    const methodsEl = document.getElementById('freestyle-toss-methods');
+    const agreementEl = document.getElementById('freestyle-toss-agreement');
+    if (methodsEl) methodsEl.innerHTML = '';
+    if (agreementEl) agreementEl.innerHTML = '';
+    setWidgetState('loading');
+    void initialize();
+  }
+
   async function pay() {
-    if (!consent || terms === false || busy) return;
+    if (!consent || terms === false || busy || widgetState !== 'ready') return;
     setBusy(true);
-    setError(false);
+    setSubmitError(false);
     try {
       const accepted = await fetch(
         `/api/billing/toss/credit-packs/orders/${props.orderId}/consent`,
@@ -105,7 +122,7 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
         });
       }
     } catch {
-      setError(true);
+      setSubmitError(true);
       setBusy(false);
     }
   }
@@ -116,7 +133,7 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
         <Script
           src="https://js.tosspayments.com/v2/standard"
           onReady={() => void initialize()}
-          onError={() => setError(true)}
+          onError={() => setWidgetState('unavailable')}
         />
       )}
       {props.kind !== 'live' && (
@@ -132,10 +149,30 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
       )}
       <div id="freestyle-toss-methods" />
       <div id="freestyle-toss-agreement" />
-      {!ready && !error && (
+      {widgetState === 'loading' && (
         <p role="status" className="py-6 text-sm text-[#71717A]">
           {props.locale === 'ko' ? '결제 수단을 준비하고 있습니다…' : 'Preparing payment methods…'}
         </p>
+      )}
+      {widgetState === 'unavailable' && (
+        <div
+          data-credit-pack-widget-error
+          className="my-4 rounded-[12px] border border-[#E4E4E7] bg-[#F4F4F5] p-4 text-sm text-[#52525B]"
+        >
+          <p>
+            {props.locale === 'ko'
+              ? '결제 수단을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러와 주세요.'
+              : 'Could not load payment methods. Check your connection and try reloading.'}
+          </p>
+          <button
+            type="button"
+            data-credit-pack-widget-reload
+            onClick={retryInitialize}
+            className="mt-3 inline-flex min-h-10 items-center rounded-full border border-[#09090B]/20 bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FAFAFA]"
+          >
+            {props.locale === 'ko' ? '결제 수단 다시 불러오기' : 'Reload payment widget'}
+          </button>
+        </div>
       )}
       <div className="mt-6 border-t border-[#E4E4E7] pt-6">
         <p className="text-xs leading-relaxed text-[#52525B]">{copy.topupModalValidity}</p>
@@ -157,7 +194,7 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
           />
           <span>{copy.topupCheckoutConsent}</span>
         </label>
-        {error && (
+        {submitError && (
           <p role="alert" className="mb-4 text-sm font-medium text-[#B91C1C]">
             {props.locale === 'ko'
               ? '결제 진행 중 문제가 발생했습니다. 다시 시도해 주세요.'
@@ -168,7 +205,7 @@ export function CreditPackCheckout(props: CreditPackCheckoutProps) {
           data-credit-pack-pay
           type="button"
           onClick={() => void pay()}
-          disabled={!ready || terms === false || !consent || busy}
+          disabled={widgetState !== 'ready' || terms === false || !consent || busy}
           className="w-full rounded-full bg-[#FF58AE] px-6 py-4 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-40"
         >
           {busy

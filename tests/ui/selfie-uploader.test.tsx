@@ -25,9 +25,12 @@ describe('selfie uploader — empty', () => {
       expect(html).not.toContain('data-selfie-camera');
       // File inputs are reached through the buttons, never by tabbing onto an invisible control.
       expect(html.match(/type="file"[^>]*tabindex="-1"/g)).toHaveLength(2);
-      // Save waits for a file; consent is asked inline, not by a dead button.
+      // Save waits for a file; consent is asked inline above the collapsed guide.
       expect(html).toMatch(/data-selfie-save[^>]*disabled=""/);
       expect(html).not.toContain('data-selfie-cancel');
+      expect(html.indexOf('data-selfie-consent')).toBeLessThan(html.indexOf('data-selfie-guide'));
+      expect(html.indexOf('data-selfie-save')).toBeLessThan(html.indexOf('data-selfie-guide'));
+      expect(html).not.toMatch(/<details data-selfie-guide[^>]*\sopen/);
       // One live region exists from the first render so later advice is announced.
       expect(html).toMatch(/role="status" aria-live="polite"/);
       expect(html).not.toContain('data-selfie-error');

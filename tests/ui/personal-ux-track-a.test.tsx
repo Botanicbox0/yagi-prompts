@@ -255,7 +255,7 @@ describe('Track A: virtual-model selfie guide, media gallery ("내 결과물"), 
     expect(html).toContain('전액 환불');
     expect(html).not.toContain('무료 재생성');
     expect(ko.renders.title).toBe('내 결과물');
-    expect(ko.nav.direct).toBe('나만의 영상 만들기');
+    expect(ko.nav.direct).toBe('Twing Studio');
   });
 
   it('unifies top navigation order across personal marketing and authenticated app routes and parses activeRenders safely', () => {
@@ -264,8 +264,8 @@ describe('Track A: virtual-model selfie guide, media gallery ("내 결과물"), 
       '비디오',
       '이미지',
       '캠페인',
-      '나만의 영상 만들기',
-      '블로그',
+      'Twing Studio',
+      '커뮤니티',
       '요금제',
     ]);
     expect(links.map((item) => item.href)).toEqual([
@@ -285,6 +285,8 @@ describe('Track A: virtual-model selfie guide, media gallery ("내 결과물"), 
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(appHeaderHtml).toContain('data-nav-results');
     expect(appHeaderHtml).toContain('내 결과물');
+    // LocaleToggle stays hidden on small screens in the top utility bar to prevent 390px header overlap.
+    expect(appHeaderHtml).toContain('class="hidden md:flex"');
 
     expect(parseCreatorSession({ signedIn: true, displayName: 'Yagi', activeRenders: 2 })).toEqual({
       signedIn: true,

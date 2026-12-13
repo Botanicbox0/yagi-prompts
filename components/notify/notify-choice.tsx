@@ -22,11 +22,11 @@ export function NotifyChoice({ dict, context, status }: { dict: Dictionary; cont
   if (context === 'render') {
     if (status === 'succeeded') return publicKey === null ? null : <InstallCard copy={copy.install} />;
     if (status !== 'queued' && status !== 'running' && status !== 'held') return null;
-    return <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} publicKey={publicKey} mode="ask" />;
+    return <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} unsupportedHelp={copy.notify.pushUnsupportedHelp} publicKey={publicKey} mode="ask" />;
   }
   return (
     <>
-      <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} publicKey={publicKey} mode="settings" />
+      <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} unsupportedHelp={copy.notify.pushUnsupportedHelp} publicKey={publicKey} mode="settings" />
       {publicKey !== null && <InstallCard copy={copy.install} allowed={['android']} />}
     </>
   );

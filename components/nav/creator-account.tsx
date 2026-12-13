@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IDENTITY_SELFIE_PATH } from '@/lib/identity/links';
 import { CREATOR_WORKSPACE_PATH } from '@/lib/creator-platform/links';
 import { postEditorHref } from '@/lib/posts/links';
@@ -21,7 +21,7 @@ export interface CreatorAccountLabels {
   writePost?: string;
 }
 
-export function CreatorAccountView({ session, labels, signInHref }: { session: CreatorSession; labels: CreatorAccountLabels; signInHref: string }) {
+export function CreatorAccountView({ session, labels, signInHref, mobileLocaleToggle }: { session: CreatorSession; labels: CreatorAccountLabels; signInHref: string; mobileLocaleToggle?: ReactNode }) {
   const details = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!session.signedIn) return;
@@ -50,6 +50,11 @@ export function CreatorAccountView({ session, labels, signInHref }: { session: C
         <a href="/campaigns/mine" className="flex min-h-11 items-center rounded-xl px-3 hover:bg-black/5">{labels.campaigns}</a>
         {labels.makerStudio && <a href={CREATOR_WORKSPACE_PATH} data-creator-studio className="flex min-h-11 items-center rounded-xl px-3 hover:bg-black/5">{labels.makerStudio}</a>}
         {labels.writePost && session.maker?.active && <a href={postEditorHref('new')} data-creator-write-post className="flex min-h-11 items-center rounded-xl px-3 hover:bg-black/5">{labels.writePost}</a>}
+        {mobileLocaleToggle ? (
+          <div data-mobile-locale-menu className="mt-1 border-t border-hairline px-3 py-2 md:hidden">
+            {mobileLocaleToggle}
+          </div>
+        ) : null}
         <form method="post" action="/auth/signout" className="mt-1 border-t border-hairline pt-1"><button type="submit" className="flex min-h-11 w-full items-center rounded-xl px-3 text-left opacity-65 hover:bg-black/5">{labels.signOut}</button></form>
       </div>
     </details>

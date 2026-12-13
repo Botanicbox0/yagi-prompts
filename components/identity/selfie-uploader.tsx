@@ -221,11 +221,6 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
         {file ? <p className="mt-2 text-xs leading-relaxed opacity-60">{copy.photoAdvisoryHint}</p> : null}
       </section>
 
-      <details data-selfie-guide open={!selfie} className="rounded-[16px] border border-[#09090B]/[0.08] bg-white px-4 py-3.5 sm:px-5">
-        <summary className="cursor-pointer text-sm font-semibold text-[#09090B]">{copy.guideSummary}</summary>
-        <SelfiePhotoGuide copy={copy} variant="full" />
-      </details>
-
       <div>
         <label htmlFor={consentId} className="flex cursor-pointer items-start gap-3 text-sm leading-relaxed">
           <input ref={consentRef} id={consentId} data-selfie-consent type="checkbox" checked={consent} disabled={busy || !file} aria-describedby={consentHint ? `${consentId}-hint` : undefined} onChange={event => { setConsent(event.target.checked); if (event.target.checked) setConsentHint(false); }} className="mt-1 size-4 shrink-0" style={{ accentColor: 'var(--accent)' }} />
@@ -245,6 +240,11 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
         ) : null}
       </div>
       {error ? <p data-selfie-error role="alert" className="text-sm leading-relaxed text-accent">{errorCopy}</p> : null}
+
+      <details data-selfie-guide className="rounded-[16px] border border-[#09090B]/[0.08] bg-white px-4 py-3.5 sm:px-5">
+        <summary className="cursor-pointer text-sm font-semibold text-[#09090B]">{copy.guideSummary}</summary>
+        <SelfiePhotoGuide copy={copy} variant="full" />
+      </details>
     </div>
   );
 }

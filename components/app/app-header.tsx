@@ -28,7 +28,7 @@ function isTabActive(key: PersonalNavKey, rest: string): boolean {
 /**
  * Unified top navigation for authenticated personal app routes (`/renders`, `/account`,
  * `/creators/workspace`, `/creators/workspace/formats/*`, `/identity/selfie`), matching `SiteNav`
- * (`비디오 · 이미지 · 캠페인 · 나만의 영상 만들기 · 블로그 · 요금제` + `내 결과물`) so jumping
+ * (`비디오 · 이미지 · 캠페인 · Twing Studio · 커뮤니티 · 요금제` + `내 결과물`) so jumping
  * between marketing pages and app routes never changes top-level tabs.
  */
 export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictionary; rest: string }) {
@@ -117,15 +117,22 @@ export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictio
               </a>
             ))}
           </nav>
-          <LocaleToggle current={locale} rest={rest} prefixed={false} />
-          <AppAccountMenu labels={accountLabels} signInHref={signInHref} rendersCurrent={rest.startsWith('/renders')} />
+          <div className="hidden md:flex">
+            <LocaleToggle current={locale} rest={rest} prefixed={false} />
+          </div>
+          <AppAccountMenu
+            labels={accountLabels}
+            signInHref={signInHref}
+            rendersCurrent={rest.startsWith('/renders')}
+            mobileLocaleToggle={<LocaleToggle current={locale} rest={rest} prefixed={false} />}
+          />
         </div>
       </div>
 
       <nav
         aria-label={dict.nav.primary}
         data-app-mobile-nav
-        className="flex items-center gap-1 overflow-x-auto border-t border-[#09090B]/[0.08] bg-white px-2 lg:hidden"
+        className="flex scroll-px-3 items-center gap-0.5 overflow-x-auto border-t border-[#09090B]/[0.08] bg-white px-2 pr-4 [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden"
       >
         {mobileLinks.map((link) => (
           <a
@@ -133,7 +140,7 @@ export function AppHeader({ locale, dict, rest }: { locale: Locale; dict: Dictio
             href={link.href}
             aria-current={link.active ? 'page' : undefined}
             data-app-account={link.account ? '' : undefined}
-            className="flex min-h-12 shrink-0 items-center justify-center px-2.5 text-center text-xs whitespace-nowrap text-[#52525B] aria-[current=page]:border-b-2 aria-[current=page]:border-[#09090B] aria-[current=page]:font-semibold aria-[current=page]:text-[#09090B]"
+            className="flex min-h-12 shrink-0 items-center justify-center px-2 text-center text-[11px] whitespace-nowrap text-[#52525B] aria-[current=page]:border-b-2 aria-[current=page]:border-[#09090B] aria-[current=page]:font-semibold aria-[current=page]:text-[#09090B] sm:px-2.5 sm:text-xs"
           >
             {link.label}
           </a>

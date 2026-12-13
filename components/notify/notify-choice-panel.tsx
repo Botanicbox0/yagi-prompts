@@ -23,7 +23,19 @@ type PanelState = 'checking' | Exclude<PushAvailability, 'ready'> | 'off' | 'bus
 /** The completion push's own door (the brand host's room notices use theirs, components/notify/push-client.ts). */
 const PUSH_ENDPOINT = '/api/notify/push';
 
-export function NotifyChoicePanel({ copy, iosHelp, publicKey, mode }: { copy: Copy; iosHelp: string; publicKey: string | null; mode: 'ask' | 'settings' }) {
+export function NotifyChoicePanel({
+  copy,
+  iosHelp,
+  unsupportedHelp,
+  publicKey,
+  mode,
+}: {
+  copy: Copy;
+  iosHelp: string;
+  unsupportedHelp?: string;
+  publicKey: string | null;
+  mode: 'ask' | 'settings';
+}) {
   // No keys on this deployment is known on the server: say so in the first paint, no flash.
   const [state, setState] = useState<PanelState>(publicKey === null ? 'unconfigured' : 'checking');
   const [guide, setGuide] = useState(false);
@@ -124,7 +136,12 @@ export function NotifyChoicePanel({ copy, iosHelp, publicKey, mode }: { copy: Co
             </button>
           </>
         )}
-        {(state === 'unconfigured' || state === 'unsupported') && <p className="text-[0.9375rem] text-[#52525B]">{copy.unavailable}</p>}
+        {state === 'unconfigured' && <p className="text-[0.9375rem] text-[#52525B]">{copy.unavailable}</p>}
+        {state === 'unsupported' && (
+          <p data-notify-unsupported className="text-[0.9375rem] text-[#52525B]">
+            {unsupportedHelp ?? copy.unavailable}
+          </p>
+        )}
         {state === 'install' && (
           <>
             <p className="text-[0.9375rem] text-[#52525B]">{copy.install}</p>
