@@ -95,14 +95,23 @@ export async function releaseJob(sql: SqlRunner, jobId: string, token: string): 
   await sql.query('update brand_studio_jobs set claimed_at = null where id = $1 and claimed_at = $2::timestamptz', [jobId, token]);
 }
 
-/** Best effort: the region-edit crop is a working file, not a result. */
-export async function dropWorkingFiles(media: StudioMediaStore, work: StudioJobWork | null | undefined): Promise<void> {
-  const crop = work?.region?.cropKey;
-  if (!crop) return;
-  try {
-    await media.delete(crop);
-  } catch {
-    /* A leftover crop is harmless: an unlisted random key. */
+/** Best effort: working files (region-edit crops and remix prep assets) are internal working artifacts, not customer results. */
+export async function dropWorkingFiles(
+  media: StudioMediaStore,
+  work: StudioJobWork | null | undefined,
+  options: { keepDraftDeps?: boolean } = {},
+): Promise<void> {
+  const keys = [
+    work?.region?.cropKey,
+    work?.remixPrep?.guideKey,
+    ...(options.keepDraftDeps ? [] : [work?.remixPrep?.vocalsKey, work?.remixPrep?.noVocalsKey]),
+  ].filter((k): k is string => Boolean(k));
+  for (const key of keys) {
+    try {
+      await media.delete(key);
+    } catch {
+      /* A leftover working file is harmless: an unlisted random key. */
+    }
   }
 }
 

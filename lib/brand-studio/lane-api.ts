@@ -118,7 +118,7 @@ function laneJob(deps: Pick<StudioDeps, 'media' | 'env'>, job: JobRow, outputs: 
       audio: p.audio ?? null,
       count: outputs.length,
       // A draft only when the run is one (./reference-video.ts): never for a run that follows its source.
-      draft: isDraftRun(job.kind, p),
+      draft: isDraftRun(job.kind, p, job.model),
       method: p.method ?? null,
       keep: p.keep ?? [],
     },
@@ -188,7 +188,7 @@ export async function laneComplete(deps: StudioDeps, raw: unknown): Promise<Lane
     const share = v.costUsd !== undefined ? v.costUsd / Math.max(1, v.outputs.length) : null;
     // A draft id counts only for a run that was a draft: worker version 1 reported one for an edit too,
     // although it had sent that run as a standard video, and a final made from it would be refused.
-    const draftRun = isDraftRun(job.kind, job.params);
+    const draftRun = isDraftRun(job.kind, job.params, job.model);
     for (const o of v.outputs) {
       if (!slots.includes(o.idx)) continue;
       results[String(o.idx)] = { url: o.url, mime: o.mime ?? null, seconds: o.seconds ?? null, costUsd: share, draftTaskId: draftRun ? (o.draftTaskId ?? null) : null };

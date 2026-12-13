@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import {
   buildMotionTimelineFfmpegArgs,
   buildPostProcessFfmpegArgs,
+  buildRemixMasterFfmpegArgs,
+  detectVideoCuts,
+  planPerShotRetimeSegments,
   probeMediaInfo,
   runFfmpeg,
   targetDimensionsForAspect,
@@ -276,13 +279,84 @@ async function handleMotionRender(body, workDir) {
   };
 }
 
+async function handleRemixMaster(body, workDir) {
+  const start = Date.now();
+  if (!body?.generatedUrl) throw new Error('missing_generated_url');
+  const generatedPath = join(workDir, 'generated.mp4');
+  await downloadToFile(body.generatedUrl, generatedPath);
+  const genInfo = await probeMediaInfo(generatedPath);
+
+  let sourcePath = null;
+  let srcInfo = null;
+  if (body.sourceUrl) {
+    sourcePath = join(workDir, 'source.mp4');
+    await downloadToFile(body.sourceUrl, sourcePath);
+    srcInfo = await probeMediaInfo(sourcePath);
+  }
+
+  let vocalsPath = null;
+  let noVocalsPath = null;
+  if (body.vocalsUrl && body.noVocalsUrl) {
+    vocalsPath = join(workDir, 'vocals.wav');
+    noVocalsPath = join(workDir, 'no_vocals.wav');
+    await Promise.all([
+      downloadToFile(body.vocalsUrl, vocalsPath),
+      downloadToFile(body.noVocalsUrl, noVocalsPath),
+    ]);
+  }
+
+  const providedCuts = Array.isArray(body.cutTimestampsSec)
+    ? body.cutTimestampsSec.map(Number).filter((t) => Number.isFinite(t) && t > 0)
+    : [];
+  const sourceCuts = providedCuts.length > 0 ? providedCuts : sourcePath ? await detectVideoCuts(sourcePath) : [];
+  const generatedCuts = await detectVideoCuts(generatedPath);
+  const sourceDurationSec = srcInfo?.durationSec ?? genInfo.durationSec;
+
+  const segments = planPerShotRetimeSegments({
+    sourceCuts,
+    generatedCuts,
+    sourceDurationSec,
+    generatedDurationSec: genInfo.durationSec,
+  });
+  const targetDurationSec =
+    segments.reduce((sum, s) => sum + Math.max(0.05, Number(s.targetDuration) || 0), 0) || genInfo.durationSec;
+
+  const outputPath = join(workDir, 'remix-master.mp4');
+  const args = buildRemixMasterFfmpegArgs({
+    generatedPath,
+    sourcePath,
+    vocalsPath,
+    noVocalsPath,
+    segments,
+    outputPath,
+    targetDurationSec,
+    audioMode: body.audioMode === 'silent' || body.audioMode === 'ambient' ? body.audioMode : 'native',
+    loudness: body.loudness || 'dialogue_14lufs',
+    generatedHasAudio: genInfo.hasAudio,
+    sourceHasAudio: Boolean(srcInfo?.hasAudio),
+  });
+
+  await runFfmpeg(args, 240_000);
+  const outBytes = await readFile(outputPath);
+  return {
+    bytes: outBytes,
+    durationMs: Date.now() - start,
+    rendererUsed: 'cloud_run',
+    width: genInfo.width,
+    height: genInfo.height,
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
   if (req.method === 'GET' && (urlPath === '/healthz' || urlPath === '/')) {
     return json(res, 200, { ok: true, service: 'twings-media-renderer', inFlight, shuttingDown });
   }
 
-  if (req.method !== 'POST' || (urlPath !== '/v1/post-process' && urlPath !== '/v1/motion-render')) {
+  if (
+    req.method !== 'POST' ||
+    (urlPath !== '/v1/post-process' && urlPath !== '/v1/motion-render' && urlPath !== '/v1/remix-master')
+  ) {
     return json(res, 404, { ok: false, error: 'not_found' });
   }
   if (!authorized(req)) {
@@ -306,7 +380,9 @@ const server = http.createServer(async (req, res) => {
     const result =
       urlPath === '/v1/post-process'
         ? await handlePostProcess(body, workDir)
-        : await handleMotionRender(body, workDir);
+        : urlPath === '/v1/remix-master'
+          ? await handleRemixMaster(body, workDir)
+          : await handleMotionRender(body, workDir);
 
     res.writeHead(200, {
       'Content-Type': 'video/mp4',

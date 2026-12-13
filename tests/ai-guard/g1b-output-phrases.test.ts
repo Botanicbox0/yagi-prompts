@@ -477,6 +477,12 @@ const MATRIX: readonly ConfigCase[] = [
     video: { seconds: null, aspect: 'adaptive', audio: 'ambient', method: 'edit', keep: [], change: '', sheet: null },
     revision: { mode: 'edit', version: 3, madeWith: 'Reference authority: @Image1 holds face.\nAudio: room tone.', history: [] },
   }, { BRAND_SEEDANCE_RULES_V2: 'on' }),
+  makeEnhancerCase('enh-happywan-edit-v2', {
+    kind: 'video_remix', profile: 'seedance', model: 'happywan', locale: 'ko',
+    prompt: '이미지 1 인물로 교체해 주세요',
+    references: [{ index: 1, kind: 'video', label: '영상 1' }, { ...PERSON_BASE_REF, index: 2 }], brand: null,
+    video: { seconds: null, aspect: 'adaptive', audio: 'native', method: 'edit', keep: ['camera', 'timing'], change: '인물 교체', sheet: null },
+  }, { BRAND_SEEDANCE_RULES_V2: 'on' }),
   makeEnhancerCase('enh-seedance-rev-reshoot-v2', {
     kind: 'video', profile: 'seedance', model: 'seedance-2.5', locale: 'ko',
     prompt: '이미지 1 인물이 더 천천히 고개를 돌리게', references: [PERSON_BASE_REF], brand: null,
@@ -1819,6 +1825,20 @@ describe('G1b output-phrase class test, <=> equivalence, fixed locators, and tig
               references: [PERSON_BASE_REF],
               brand: null,
               video: { seconds: 8, aspect: '9:16', audio: 'on' },
+            },
+            { BRAND_SEEDANCE_RULES_V2: 'on' },
+          ),
+          makeDirectorCase(
+            'prog-dir-v2-happywan-remix',
+            {
+              kind: 'video_remix',
+              profile: 'seedance',
+              model: 'happywan',
+              locale: 'ko',
+              prompt: '이미지 1 인물로 움직임 따라 교체해 줘',
+              references: [{ index: 1, kind: 'video', label: '영상 1' }, { ...PERSON_BASE_REF, index: 2 }],
+              brand: null,
+              video: { seconds: null, aspect: 'adaptive', audio: 'native', method: 'edit', keep: ['camera', 'timing'], change: '인물 교체', sheet: null },
             },
             { BRAND_SEEDANCE_RULES_V2: 'on' },
           ),

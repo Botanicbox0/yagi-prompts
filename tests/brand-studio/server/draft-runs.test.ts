@@ -65,38 +65,40 @@ const edit = (film: string) => ({
 const plainDraft = { kind: 'video', model: 'seedance-2.5', prompt: 'slow push in on a bottle', aspect: '9:16', seconds: 5, audio: 'native', resolution: 'draft' };
 
 describe('the rule', () => {
-  it('a draft is asked for as one and has a length of its own', () => {
+  it('a draft is asked for as one on a model with draft support, including follow-source remixes', () => {
     expect(isDraftRun('video', { resolution: 'draft', seconds: 5 })).toBe(true);
     expect(isDraftRun('video', { resolution: '480p', seconds: 5 })).toBe(false);
-    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'reference', seconds: 8 })).toBe(true);
-    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'blueprint', seconds: 6 })).toBe(true);
-    // Following the reference's length: an edit, or a new take whose length was not picked.
+    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'reference', seconds: 8 }, 'seedance-2.5')).toBe(true);
+    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'blueprint', seconds: 6 }, 'seedance-2.5')).toBe(true);
+    // Following the reference's length: Seedance 2.5 supports 480p Draft preview even when duration: -1;
+    // HappyWan (no draft mode) never runs as a draft.
     expect(followsReferenceLength('video_remix', { method: 'edit', seconds: null })).toBe(true);
     expect(followsReferenceLength('video_remix', { method: 'reference', seconds: null })).toBe(true);
-    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'edit', seconds: null })).toBe(false);
-    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'reference', seconds: null })).toBe(false);
+    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'edit', seconds: null }, 'seedance-2.5')).toBe(true);
+    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'reference', seconds: null }, 'seedance-2.5')).toBe(true);
+    expect(isDraftRun('video_remix', { resolution: 'draft', method: 'edit', seconds: null }, 'happywan')).toBe(false);
     expect(isDraftRun('video_final', { resolution: 'draft', seconds: 5 })).toBe(false);
     expect(isDraftRun('image', { resolution: 'draft' })).toBe(false);
   });
 });
 
 describe('an edit asked for as a draft', () => {
-  it('is planned and sent (API lane) as the standard 480p run, at the draft price, and offers no final', async () => {
+  it('keeps draft mode on Seedance 2.5 (API lane) and can be finished at 1080p', async () => {
     const film = await seedVideoAsset(deps, f.orgId, f.ids.owner, 6);
     const job = await create(edit(film));
     expect(job.estimateKrw).toBe(usageKrw(remixRunUsd({ model, resolution: 'draft', method: 'edit', seconds: null, referenceSeconds: 6 }).usd, 'video'));
-    expect((await stored(job.id)).params).toMatchObject({ method: 'edit', resolution: '480p', seconds: null });
-    expect(await draftColumns(job.id)).toEqual({ is_draft: false, draft_task_id: null });
+    expect((await stored(job.id)).params).toMatchObject({ method: 'edit', resolution: 'draft', seconds: null });
+    expect(await draftColumns(job.id)).toEqual({ is_draft: true, draft_task_id: null });
 
     await advanceStudioJobsWith(deps, { jobIds: [job.id] });
-    expect(sent.at(-1)!.body).toMatchObject({ resolution: '480p', duration: -1, draft: false, omni_reference_task_type: 'edit' });
+    expect(sent.at(-1)!.body).toMatchObject({ resolution: '480p', duration: -1, draft: true, omni_reference_task_type: 'edit' });
     const done = await view(job.id);
     expect(done.status).toBe('succeeded');
-    expect(done.outputs[0]!.draft).toBe(false);
-    expect(await finish(done.outputs[0]!.id)).toEqual({ ok: false, code: 'not_found' });
+    expect(done.outputs[0]!.draft).toBe(true);
+    expect(await finish(done.outputs[0]!.id)).toMatchObject({ ok: true, job: { kind: 'video_final' } });
   });
 
-  it('is handed to the account lane as no draft, and a draft id the worker reports for it anyway is dropped', async () => {
+  it('is handed to the account lane as a draft and keeps its draft id for finalization', async () => {
     await accountLane();
     const film = await seedVideoAsset(deps, f.orgId, f.ids.owner, 6);
     const job = await create(edit(film));
@@ -104,31 +106,30 @@ describe('an edit asked for as a draft', () => {
     const claimed = await laneClaim(deps, { limit: 1 });
     if (!claimed.ok) throw new Error(claimed.code);
     const lane = claimed.jobs[0]!;
-    expect(lane).toMatchObject({ jobId: job.id, kind: 'video_remix', params: { resolution: '480p', draft: false, method: 'edit', seconds: null } });
+    expect(lane).toMatchObject({ jobId: job.id, kind: 'video_remix', params: { resolution: '480p', draft: true, method: 'edit', seconds: null } });
     // The worker needs the video's type to upload it where the account lane accepts it.
     expect(lane.inputs.filter((i) => i.kind === 'video')).toEqual([{ kind: 'video', url: expect.any(String), mime: 'video/mp4' }]);
 
-    // Worker version 1 reported the task id as a draft id whenever the job had been asked for as a draft.
-    expect(await laneComplete(deps, { jobId: job.id, outputs: [{ idx: 0, url: 'fake://video/a', draftTaskId: 'task-not-a-preview' }] })).toEqual({ ok: true, jobId: job.id });
+    expect(await laneComplete(deps, { jobId: job.id, outputs: [{ idx: 0, url: 'fake://video/a', draftTaskId: 'task-edit-preview' }] })).toEqual({ ok: true, jobId: job.id });
     await advanceStudioJobsWith(deps, { jobIds: [job.id] });
     const done = await view(job.id);
     expect(done.status).toBe('succeeded');
-    expect(done.outputs[0]!.draft).toBe(false);
-    expect(await draftColumns(job.id)).toEqual({ is_draft: false, draft_task_id: null });
-    expect(await finish(done.outputs[0]!.id)).toEqual({ ok: false, code: 'not_found' });
+    expect(done.outputs[0]!.draft).toBe(true);
+    expect(await draftColumns(job.id)).toEqual({ is_draft: true, draft_task_id: 'task-edit-preview' });
+    expect(await finish(done.outputs[0]!.id)).toMatchObject({ ok: true, job: { kind: 'video_final' } });
   });
 });
 
 describe('a new take with a reference video', () => {
-  it('is a draft with a length of its own, and not one when it follows the reference', async () => {
+  it('keeps draft mode both with its own length and when following the reference on Seedance 2.5', async () => {
     const film = await seedVideoAsset(deps, f.orgId, f.ids.owner, 6);
     const take = (extra: Record<string, unknown>) => create({ ...edit(film), method: 'reference', keep: ['camera'], ...extra });
     const own = await take({ seconds: 8 });
     expect((await stored(own.id)).params).toMatchObject({ resolution: 'draft', seconds: 8 });
     expect((await draftColumns(own.id)).is_draft).toBe(true);
     const follows = await take({});
-    expect((await stored(follows.id)).params).toMatchObject({ resolution: '480p', seconds: null });
-    expect((await draftColumns(follows.id)).is_draft).toBe(false);
+    expect((await stored(follows.id)).params).toMatchObject({ resolution: 'draft', seconds: null });
+    expect((await draftColumns(follows.id)).is_draft).toBe(true);
   });
 });
 

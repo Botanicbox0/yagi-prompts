@@ -196,6 +196,7 @@ describe("BRAND_STUDIO_VIDEO_MODES closed: parity with untouched baseline", () =
     expect(serialized).not.toContain("videoModes");
     expect(serialized).not.toContain("Re-Architect");
     expect(serialized).not.toContain("Motion Transfer");
+    expect(serialized).not.toContain("TWINGS-Remix");
     expect(serialized).not.toContain("참고할 영상을 여기에 놓으세요");
     await expect(renderToStaticMarkup(el)).toMatchFileSnapshot(snap("studio-video-page-closed"));
   });

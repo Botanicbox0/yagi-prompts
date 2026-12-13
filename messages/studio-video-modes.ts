@@ -10,7 +10,7 @@ export const studioVideoModesEn = {
     label: 'Video making mode',
     basic: 'Basic',
     reArchitect: 'Re-Architect',
-    motionTransfer: 'Motion Transfer',
+    motionTransfer: 'TWINGS-Remix',
   },
   mode: {
     label: 'Mode',
@@ -37,11 +37,10 @@ export const studioVideoModesEn = {
     },
     motionTransfer: {
       give: 'Add a reference video ({refMin}–{refMaxSeconds} s) and images or notes for what should change.',
-      keep: 'Follows the reference video’s motion and timing.',
-      get: 'Receive a new video reflecting the source motion.',
+      keep: 'Follows the reference video’s motion, cuts, and timing.',
+      get: 'Receive a new video swapping in your subject and direction.',
     },
     motionHonestNotes: {
-      faceColor: 'People or colours from the reference video may remain in the result.',
       extraCredits: 'Extra credits apply for the length of the reference video.',
     },
   },
@@ -128,7 +127,7 @@ export const studioVideoModesKo: typeof studioVideoModesEn = {
     label: '영상 만들기 방식',
     basic: '기본',
     reArchitect: 'Re-Architect',
-    motionTransfer: 'Motion Transfer',
+    motionTransfer: 'TWINGS-Remix',
   },
   mode: {
     label: '모드',
@@ -155,11 +154,10 @@ export const studioVideoModesKo: typeof studioVideoModesEn = {
     },
     motionTransfer: {
       give: '참고 영상({refMin}~{refMaxSeconds}초)과 바꿀 요소의 이미지나 글을 넣어요.',
-      keep: '참고 영상의 움직임과 타이밍을 따라가요.',
-      get: '원본 움직임을 반영한 새 영상을 받아요.',
+      keep: '참고 영상의 움직임, 컷, 타이밍을 그대로 따라가요.',
+      get: '원본 움직임과 타이밍에 내 인물·연출을 입힌 새 영상을 받아요.',
     },
     motionHonestNotes: {
-      faceColor: '참고 영상의 인물이나 색감이 결과에 남을 수 있어요.',
       extraCredits: '참고 영상 길이만큼 크레딧이 더 들어요.',
     },
   },

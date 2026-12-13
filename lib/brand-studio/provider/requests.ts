@@ -251,6 +251,7 @@ function seconds(model: StudioVideoModel, value: number | null | undefined): num
 
 function videoRequest(input: StudioRequestInput): StudioProviderRequest {
   const model = videoModel(input.model);
+  if (model.remixOnly) throw new StudioRequestError('model only supports reference remix');
   const p = input.params;
   const quality = videoQuality(model, p.resolution);
   const sound = { generate_audio: p.audio !== 'silent' };
@@ -291,6 +292,23 @@ function remixRequest(input: StudioRequestInput): StudioProviderRequest {
   if (input.images.length > model.maxReferenceImages) throw new StudioRequestError('too many reference images');
   const quality = videoQuality(model, p.resolution);
   const audios = (input.audios ?? []).map((a) => a.url);
+  if (model.id === 'happywan') {
+    return {
+      endpoint: `${model.api.alias}/${model.endpoints.reference}`,
+      body: {
+        prompt: input.prompt,
+        reference_video_urls: [input.videos[0]!.url],
+        ...(input.images.length ? { reference_image_urls: input.images.map((i) => i.url) } : {}),
+        ...(audios.length ? { reference_audio_urls: audios } : {}),
+        reference_task_type: 'edit',
+        resolution: quality.resolution.toUpperCase(),
+        ratio: 'adaptive',
+        duration: -1,
+        audio: p.audio !== 'silent',
+        output_format: 'mp4',
+      },
+    };
+  }
   const edit = p.method === 'edit';
   const duration = edit ? -1 : typeof p.seconds === 'number' ? seconds(model, p.seconds) : -1;
   return {
@@ -305,8 +323,8 @@ function remixRequest(input: StudioRequestInput): StudioProviderRequest {
       ratio: edit ? 'adaptive' : pick(p.aspect, model.aspects, model.aspects[0]!),
       duration,
       omni_reference_task_type: edit ? 'edit' : 'reference',
-      // A run that follows its source's length is never a draft, on either lane (../reference-video.ts `isDraftRun`).
-      draft: quality.draft && duration !== -1,
+      // Seedance 2.5 supports 480p Draft preview (`draft: true`) even when `duration: -1`.
+      draft: quality.draft,
       output_format: 'mp4',
       generate_audio: p.audio !== 'silent',
     },

@@ -2716,6 +2716,7 @@ export const ko: Dictionary = {
       gptImageFlare: '속도가 빠르고 참고 이미지를 16장까지 쓸 수 있어요',
       gptImageSunburst: 'Flare보다 느리지만 세밀한 묘사에 집중해요',
       seedance25: '글·사진·참고 영상으로 만드는 영상',
+      happywan: '최대 45초 참고 영상의 움직임·타이밍을 따라 인물을 교체해요',
     },
     errors: {
       sign_in_required: '다시 로그인해 주세요.',

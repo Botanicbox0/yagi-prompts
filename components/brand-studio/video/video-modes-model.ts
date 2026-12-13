@@ -20,7 +20,7 @@ import {
   type VideoUnderstandSwap,
 } from "@/lib/brand-studio/contracts";
 import type { z } from "zod";
-import type { StudioVideoModel } from "@/lib/brand-studio/models";
+import { DEFAULT_VIDEO_MODEL, type StudioVideoModel } from "@/lib/brand-studio/models";
 import { blueprintFit, planMultiClipGeneration, referenceVideoFit } from "@/lib/brand-studio/reference-video";
 import type { StudioVideoCopy } from "@/messages/studio-video";
 import type { StudioVideoModesCopy } from "@/messages/studio-video-modes";
@@ -33,6 +33,7 @@ import {
   remixActive,
   remixFit,
   resolveUnifiedRemixMethod,
+  withModel,
   type DockDraft,
 } from "../dock-model";
 import type { TrayItem } from "../refs";
@@ -172,10 +173,11 @@ export function draftAndStateAfterVideoAttach(args: {
   }
 
   // Rule 3: a video mode was pending before the video arrived.
-  const model = dockControls(base).model as StudioVideoModel;
+  const model = dockControls(base, { videoMode: ui.pendingMode }).model as StudioVideoModel;
   if (ui.pendingMode === "re_architect") {
+    const resetModel = base.model === "happywan" ? DEFAULT_VIDEO_MODEL : base.model;
     return {
-      draft: normalizeDraft({ ...base, method: "blueprint", methodPinned: true }),
+      draft: normalizeDraft({ ...base, model: resetModel, method: "blueprint", methodPinned: true }, { videoMode: "re_architect" }),
       ui: {
         pendingMode: null,
         pickedVideoModeByHand: true,
@@ -211,15 +213,17 @@ export function draftAndStateAfterVideoAttach(args: {
     };
   }
 
-  // Forbidden for `reference` (>30s, or too small/large) while `blueprint` can read the clip:
+  // Forbidden for `reference` (>30s/45s, or too small/large) while `blueprint` can read the clip:
   // force `blueprint` (Re-Architect) AND surface today's exact limit line (never silent).
   if (bp.readable) {
+    const resetModel = base.model === "happywan" ? DEFAULT_VIDEO_MODEL : base.model;
     return {
       draft: normalizeDraft({
         ...base,
+        model: resetModel,
         method: "blueprint",
         methodPinned: false,
-      }),
+      }, { videoMode: "re_architect" }),
       ui: {
         pendingMode: null,
         pickedVideoModeByHand: true,
@@ -231,13 +235,15 @@ export function draftAndStateAfterVideoAttach(args: {
 
   // Forbidden for both (<2s or >600s): `filmLimit` already shows the length limit and blocks submit.
   const overRaw = typeof item.seconds === "number" && item.seconds > model.referenceVideoSeconds.max;
+  const resetModel = overRaw && base.model === "happywan" ? DEFAULT_VIDEO_MODEL : base.model;
   return {
     draft: normalizeDraft({
       ...base,
+      model: resetModel,
       method: overRaw ? "blueprint" : "reference",
       methodPinned: !overRaw,
       ...(overRaw ? {} : { clipCount: 1, targetTotalSeconds: null }),
-    }),
+    }, { videoMode: overRaw ? "re_architect" : "motion_transfer" }),
     ui: {
       pendingMode: null,
       pickedVideoModeByHand: true,
@@ -271,8 +277,9 @@ export function selectVideoMode(args: {
   const hasVideo = remixActive(draft, tray);
   if (!hasVideo) {
     if (target === "basic") {
+      const nextDraft = draft.model === "happywan" ? withModel(draft, DEFAULT_VIDEO_MODEL, { videoMode: "basic" }) : draft;
       return {
-        draft,
+        draft: nextDraft,
         tray: [...tray],
         ui: {
           pendingMode: null,
@@ -284,8 +291,12 @@ export function selectVideoMode(args: {
         openedMode: null,
       };
     }
+    const nextDraft =
+      target === "re_architect" && draft.model === "happywan"
+        ? withModel(draft, DEFAULT_VIDEO_MODEL, { videoMode: "re_architect" })
+        : draft;
     return {
-      draft,
+      draft: nextDraft,
       tray: [...tray],
       ui: {
         pendingMode: target,
@@ -307,6 +318,7 @@ export function selectVideoMode(args: {
     });
     const nextTray = tray.filter((item) => item.kind !== "video");
     const method = resolveUnifiedRemixMethod(draft, tray);
+    const nextDraft = draft.model === "happywan" ? withModel(draft, DEFAULT_VIDEO_MODEL, { videoMode: "basic" }) : draft;
     const undo: RemovedVideoUndo | null = removed.length
       ? {
           items: removed,
@@ -316,7 +328,7 @@ export function selectVideoMode(args: {
         }
       : null;
     return {
-      draft,
+      draft: nextDraft,
       tray: nextTray,
       ui: {
         pendingMode: null,
@@ -330,12 +342,15 @@ export function selectVideoMode(args: {
   }
 
   const method = methodForVideoMode(target);
-  const nextDraft: DockDraft = {
+  const targetModel = target === "re_architect" && draft.model === "happywan" ? DEFAULT_VIDEO_MODEL : draft.model;
+  const rawNext: DockDraft = {
     ...draft,
+    model: targetModel,
     method,
     methodPinned: true,
     ...(target === "motion_transfer" ? { clipCount: 1, targetTotalSeconds: null } : {}),
   };
+  const nextDraft = targetModel !== draft.model ? withModel(rawNext, targetModel, { videoMode: target }) : rawNext;
   return {
     draft: nextDraft,
     tray: [...tray],

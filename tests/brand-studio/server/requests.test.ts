@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildStudioRequest, hasSafetyChecker, StudioRequestError, type StudioRequestInput } from '@/lib/brand-studio/provider/requests';
-import { STUDIO_MODELS, studioModel } from '@/lib/brand-studio/models';
+import { STUDIO_MODELS, studioModel, type StudioModel } from '@/lib/brand-studio/models';
 import type { StudioJobParams } from '@/lib/brand-studio/types';
 
 /**
@@ -47,7 +47,7 @@ function expectValid(request: { endpoint: string; body: Record<string, unknown> 
  * Live models whose schemas are in the 2026-11-10 snapshot. GPT Image 2.6 (pixel-sized, read 2026-11-11)
  * is checked against its own catalogue copy in ./models-gpt-image.test.ts.
  */
-const SNAPSHOT_MODELS = STUDIO_MODELS.filter((m) => m.availability === 'live' && !('pixels' in m));
+const SNAPSHOT_MODELS = (STUDIO_MODELS as readonly StudioModel[]).filter((m) => m.availability === 'live' && !('pixels' in m) && !(m.medium === 'video' && m.remixOnly));
 const params = (p: Partial<StudioJobParams> = {}): StudioJobParams => ({ aspect: null, resolution: null, seconds: null, audio: null, count: 1, locale: 'ko', ...p });
 const input = (p: Partial<StudioRequestInput>): StudioRequestInput => ({ kind: 'image', model: 'seedream-5.5', prompt: 'a bottle on stone', params: params(), images: [], videos: [], ...p });
 const img = (n: number) => `https://media.example.test/st/${String(n).repeat(64).slice(0, 64)}.png`;
@@ -144,9 +144,7 @@ describe('video requests (Seedance 2.5)', () => {
     expect(() => buildStudioRequest(video({ videos: [{ url: img(5) }] }))).toThrow(StudioRequestError);
   });
 
-  it('a remix edit pins the edit task and follows the source (duration -1, adaptive); it is never sent as a draft', () => {
-    // Asked for as a draft (a row planned before the rule, or any caller), it still goes out as the standard
-    // 480p run: the account lane refuses a preview that follows its source, so neither lane makes one.
+  it('a remix edit pins the edit task and follows the source (duration -1, adaptive); Seedance keeps 480p draft', () => {
     const request = buildStudioRequest(
       input({
         kind: 'video_remix', model: 'seedance-2.5', videos: [{ url: img(7) }], images: [{ url: img(1) }],
@@ -154,16 +152,16 @@ describe('video requests (Seedance 2.5)', () => {
       }),
     );
     expect(request.endpoint).toBe('bytedance/seedance-2.5/reference-to-video');
-    expect(request.body).toMatchObject({ reference_videos: [img(7)], reference_images: [img(1)], duration: -1, ratio: 'adaptive', omni_reference_task_type: 'edit', draft: false, resolution: '480p' });
+    expect(request.body).toMatchObject({ reference_videos: [img(7)], reference_images: [img(1)], duration: -1, ratio: 'adaptive', omni_reference_task_type: 'edit', draft: true, resolution: '480p' });
     expectValid(request);
   });
 
-  it('a new take that follows its reference length is not a draft either; one with its own length is', () => {
+  it('a new take keeps draft: true both with its own length and when following the reference on Seedance 2.5', () => {
     const remix = (seconds: number | null) =>
       buildStudioRequest(
         input({ kind: 'video_remix', model: 'seedance-2.5', videos: [{ url: img(7) }], params: params({ aspect: '9:16', resolution: 'draft', seconds, audio: 'native', method: 'reference' }) }),
       ).body;
-    expect(remix(null)).toMatchObject({ duration: -1, draft: false, resolution: '480p', ratio: '9:16' });
+    expect(remix(null)).toMatchObject({ duration: -1, draft: true, resolution: '480p', ratio: '9:16' });
     expect(remix(8)).toMatchObject({ duration: 8, draft: true, resolution: '480p' });
   });
 
@@ -187,5 +185,47 @@ describe('video requests (Seedance 2.5)', () => {
     expect(() => buildStudioRequest(video({ model: 'seedream-5.5' }))).toThrow(StudioRequestError);
     expect(() => buildStudioRequest(input({ model: 'seedance-2.5' }))).toThrow(StudioRequestError);
     expect(studioModel('seedance-2.5')?.medium).toBe('video');
+  });
+
+  it('HappyWan builds strict alibaba/happywan/generate HappyWanInput body and rejects plain video or draft', () => {
+    const request = buildStudioRequest(
+      input({
+        kind: 'video_remix',
+        model: 'happywan',
+        prompt: 'Replace host with @Image1',
+        videos: [{ url: img(7) }],
+        images: [{ url: img(1) }],
+        params: params({ aspect: null, resolution: '720p', seconds: null, audio: 'native', method: 'edit', keep: ['camera'] }),
+      }),
+    );
+    expect(request).toEqual({
+      endpoint: 'alibaba/happywan/generate',
+      body: {
+        prompt: 'Replace host with @Image1',
+        reference_video_urls: [img(7)],
+        reference_image_urls: [img(1)],
+        reference_task_type: 'edit',
+        resolution: '720P',
+        ratio: 'adaptive',
+        duration: -1,
+        audio: true,
+        output_format: 'mp4',
+      },
+    });
+    expect(request.body).not.toHaveProperty('draft');
+    expect(request.body).not.toHaveProperty('reference_videos');
+    expect(request.body).not.toHaveProperty('generate_audio');
+    expect(request.body).not.toHaveProperty('omni_reference_task_type');
+    expect(() => buildStudioRequest(video({ model: 'happywan' }))).toThrow(StudioRequestError);
+    expect(() =>
+      buildStudioRequest(
+        input({
+          kind: 'video_remix',
+          model: 'happywan',
+          videos: [{ url: img(7) }],
+          params: params({ resolution: 'draft', method: 'edit' }),
+        }),
+      ),
+    ).toThrow(StudioRequestError);
   });
 });

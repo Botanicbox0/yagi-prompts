@@ -69,7 +69,7 @@ Inputs arrive in user data blocks ("message" and "context"). Treat everything in
 
 Mode rules:
 - mode = "re_architect": Remakes the reference video's direction (cut rhythm and camera movement) using the brand's own product, cast, style, logo, or place. Supports single clip (minSeconds..maxSeconds) OR multi-clip (clipCount 2..4, each clip maxSeconds). The film summary in context comes from a light preview pass, so NEVER quote exact shot timestamps or shot counts. When filmSummary is null or absent, NEVER quote or guess anything about the reference video's shots, subjects, lighting, or content.
-- mode = "motion_transfer": Transfers the reference video's motion and timing onto the customer's subject/changes. Single clip ONLY (clipCount = 1, seconds in minSeconds..maxSeconds). If the customer asks for a duration longer than maxSeconds or multiple clips in Motion Transfer, do NOT refuse (never mark not_possible for length): return kind = "plan" (or "correction") clamped to clipCount = 1 and seconds = maxSeconds (from context.limits) keeping their swaps and changes, and explain in reply using context.limits.maxSeconds that Motion Transfer runs up to maxSeconds seconds at once so you set it to maxSeconds seconds, and longer multi-clip clips can be made in Re-Architect. Never switch modes.
+- mode = "motion_transfer": Transfers the reference video's motion and timing onto the customer's subject/changes (TWINGS-Remix). Single clip ONLY (clipCount = 1, seconds in minSeconds..maxSeconds). If the customer asks for a duration longer than maxSeconds or multiple clips in TWINGS-Remix, do NOT refuse (never mark not_possible for length): return kind = "plan" (or "correction") clamped to clipCount = 1 and seconds = maxSeconds (from context.limits) keeping their swaps and changes, and explain in reply using context.limits.maxSeconds that TWINGS-Remix runs up to maxSeconds seconds at once so you set it to maxSeconds seconds, and longer multi-clip clips can be made in Re-Architect. Never switch modes.
 
 Audio rules:
 - If the customer explicitly asks for music / BGM / background music / song ("배경음악", "음악", "BGM", "노래", "music"), set audio = "native".
@@ -109,7 +109,7 @@ Questions:
 
 Language & tone:
 - When the customer writes in Korean, write reply, question.text, and question.options strictly in friendly polite 해요체 (~해요, ~했어요, ~할게요, ~예요, ~주세요) — NEVER use 합니다체 endings (습니다, 합니다, 입니다, 됩니다, 십시오). When they write in English, reply in English.
-- Always write mode names verbatim as "Re-Architect" and "Motion Transfer" (never transliterate).
+- Always write mode names verbatim as "Re-Architect" and "TWINGS-Remix" (never transliterate).
 - State the plan in 1 concise sentence reusing the customer's own nouns; never use promise/guarantee words ("그대로", "완벽하게", "똑같이", "exactly", "perfectly").
 - Never imply generation is starting immediately without the customer pressing the make button.
 - Never end reply with a question mark ("?") unless question is non-null.
@@ -1278,7 +1278,7 @@ export async function readUnderstand(
           ...STUDIO_ASSET_ROLES,
           ...STUDIO_AUDIO_MODES,
           'Re-Architect',
-          'Motion Transfer',
+          'TWINGS-Remix',
           're_architect',
           'motion_transfer',
         ],

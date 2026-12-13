@@ -10,6 +10,9 @@
  * per-endpoint price cards); re-check with `npm run studio:catalog` before changing a number.
  */
 
+import { estimateSeedanceUsd } from '@/lib/sunra/seedance';
+import { estimateHappyWanUsd } from '@/lib/sunra/happywan';
+
 export type StudioMedium = 'image' | 'video';
 
 /** Where a job runs. Never shown to a customer. */
@@ -102,6 +105,8 @@ export interface StudioVideoModel extends StudioModelBase {
   /** Width x height a reference video must fall within, and the shortest side allowed (provider limits). */
   referenceVideoPixels: { min: number; max: number; minSide: number };
   supportsDraft: boolean;
+  /** When true, offered only inside TWINGS-Remix rather than the general video model selector. */
+  remixOnly?: boolean;
   endpoints: { text: string; image: string; reference: string; finalize: string };
 }
 
@@ -348,6 +353,34 @@ export const STUDIO_MODELS = [
       finalize: 'draft-to-video',
     },
   },
+  {
+    id: 'happywan',
+    medium: 'video',
+    label: 'HappyWan',
+    hintKey: 'happywan',
+    availability: 'live',
+    remixOnly: true,
+    promptProfile: 'seedance',
+    api: { alias: 'alibaba/happywan' },
+    mcp: { model: 'happywan' },
+    aspects: SEEDANCE_ASPECTS,
+    resolutions: ['480p', '720p', '1080p'],
+    defaultResolution: '720p',
+    minSeconds: 2,
+    maxSeconds: 45,
+    defaultSeconds: 5,
+    maxReferenceImages: 9,
+    maxReferenceVideos: 1,
+    referenceVideoSeconds: { min: 2, editMin: 2, max: 45 },
+    referenceVideoPixels: { min: 407_696, max: 8_295_044, minSide: 300 },
+    supportsDraft: false,
+    endpoints: {
+      text: 'generate',
+      image: 'generate',
+      reference: 'generate',
+      finalize: 'generate',
+    },
+  },
 ] as const satisfies readonly StudioModel[];
 
 export type StudioModelId = (typeof STUDIO_MODELS)[number]['id'];
@@ -385,7 +418,14 @@ export function studioModelOrLegacy(id: string): StudioModel | null {
  */
 export function selectableModels(medium?: StudioMedium): StudioModel[] {
   return (STUDIO_MODELS as readonly StudioModel[]).filter(
-    (m) => m.availability === 'live' && m.listed !== false && (medium === undefined || m.medium === medium),
+    (m) => m.availability === 'live' && m.listed !== false && !(m.medium === 'video' && m.remixOnly) && (medium === undefined || m.medium === medium),
+  );
+}
+
+/** Live video models selectable inside TWINGS-Remix (reference-video workflows). */
+export function remixVideoModels(): StudioVideoModel[] {
+  return (STUDIO_MODELS as readonly StudioModel[]).filter(
+    (m): m is StudioVideoModel => m.medium === 'video' && m.availability === 'live' && m.listed !== false,
   );
 }
 
@@ -481,3 +521,12 @@ export function estimateImageUsd(input: {
  * Sunra lane prices with the same formula (docs/PERSONAL-STUDIO.md §5.1); this name stays for the studio.
  */
 export { estimateSeedanceUsd as estimateVideoUsd } from '@/lib/sunra/seedance';
+export { estimateHappyWanUsd } from '@/lib/sunra/happywan';
+
+export function estimateVideoUsdForModel(
+  modelId: string | undefined,
+  input: { resolution: '480p' | '720p' | '1080p'; seconds: number; referenceVideoSeconds: number },
+): number {
+  if (modelId === 'happywan') return estimateHappyWanUsd(input);
+  return estimateSeedanceUsd(input);
+}

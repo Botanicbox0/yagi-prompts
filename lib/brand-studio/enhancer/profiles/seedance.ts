@@ -22,7 +22,7 @@ export const SEEDANCE_HEADER_V1: ProfileHeader = SEEDANCE_HEADER;
 export const SEEDANCE_HEADER_V2: ProfileHeader = {
   id: 'seedance',
   version: '2026-11-27.1',
-  models: ['seedance-2.5'],
+  models: ['seedance-2.5', 'happywan'],
   sources: [
     { url: 'skill:seedance-film-director', seen: '2026-11-27', claim: '1-stop underexposed 35mm skin/exposure law, face-and-hair vs separate wardrobe authority, genre-adaptive camera, anti-boilerplate [house]' },
     { url: 'docs/SEEDANCE-BRIDGE-2026-11-26.md', seen: '2026-11-27', claim: 'SB-2 brand-studio Seedance 2.5 rules behind BRAND_SEEDANCE_RULES_V2 [house]' },

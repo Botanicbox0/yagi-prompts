@@ -242,7 +242,7 @@ export function parseSunraQueueResult(raw: unknown): SunraQueueResult {
     ...(clips.length ? { clips } : {}),
     draftTaskId: draft || null,
     units: numberOf(result.units),
-    durationSeconds: numberOf(result.duration),
+    durationSeconds: numberOf(result.duration) ?? numberOf(result.output_video_duration),
     ...(billingUsd !== null ? { billingUsd } : {}),
     ...(errorBody
       ? {

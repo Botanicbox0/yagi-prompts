@@ -207,6 +207,21 @@ export function toolCall(job, project) {
     if (!String(job.prompt ?? '').trim()) throw new CliRefusal('final without a prompt');
     return { tool: 'create_video', input: { project_id: project, model: job.model, prompt: job.prompt, draft_source_task_id: job.draftTaskId, auto_confirm: true } };
   }
+  if (job.model === 'happywan') {
+    const video = job.inputs.find((i) => i.kind === 'video');
+    if (!video) throw new CliRefusal('happywan requires a reference video');
+    const allRefImages = imagesOf(job).map((i) => i.url);
+    return {
+      tool: 'create_video',
+      input: {
+        ...base,
+        source_video: video.url,
+        ...(allRefImages.length ? { reference_images: allRefImages } : {}),
+        resolution: p.resolution ?? '720p',
+        generate_audio: p.audio !== 'silent',
+      },
+    };
+  }
   const video = job.inputs.find((i) => i.kind === 'video');
   const audios = job.inputs.filter((i) => i.kind === 'audio').map((i) => i.url);
   const start = imagesOf(job).find((i) => i.frame === 'start');
@@ -217,9 +232,8 @@ export function toolCall(job, project) {
   // A reference run cannot mix first/last frames with reference media: frames then travel as references.
   const referenceRun = Boolean(video) || refs.length > 0 || audios.length > 0;
   const frameRefs = referenceRun ? [start, end].filter(Boolean).map((i) => i.url) : [];
-  // The CLI: "Duration -1 cannot be a preview". The app plans such a run as a standard 480p video
-  // (lib/brand-studio/reference-video.ts `isDraftRun`); this holds for a job planned before that rule too.
-  const preview = Boolean(p.draft) && !follow;
+  // Seedance 2.5 supports 480p Draft preview even when following reference length (`duration: -1`).
+  const preview = Boolean(p.draft);
   return {
     tool: 'create_video',
     input: {

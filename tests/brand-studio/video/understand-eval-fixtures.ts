@@ -303,7 +303,7 @@ export const VIDEO_UNDERSTAND_EVAL_CASES: readonly UnderstandEvalCase[] = [
   },
   {
     id: 'E11-motion-length-over-limit',
-    title: 'Length over limit in Motion Transfer clamps to 15s single clip and explains Re-Architect option',
+    title: 'Length over limit in TWINGS-Remix clamps to 15s single clip and explains Re-Architect option',
     mode: 'motion_transfer',
     references: [VID_1, IMG_1],
     filmSummary: null,
@@ -419,7 +419,7 @@ export const VIDEO_UNDERSTAND_EVAL_CASES: readonly UnderstandEvalCase[] = [
   },
   {
     id: 'E17-motion-transfer-single',
-    title: 'Motion Transfer with 10s duration and person swap (1 video + 1 image -> @image1)',
+    title: 'TWINGS-Remix with 10s duration and person swap (1 video + 1 image -> @image1)',
     mode: 'motion_transfer',
     references: [
       VID_1,

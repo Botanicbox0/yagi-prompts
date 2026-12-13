@@ -201,9 +201,9 @@ describe('video', () => {
     await advanceStudioJobsWith(deps, { jobIds: [job.id] });
     expect((await view(job.id)).status).toBe('succeeded');
     expect(deps.intel.calls.film).toBe(1);
-    // Asked for as a draft, an edit still follows its source (-1), so it goes out as the standard 480p run
+    // Seedance 2.5 supports 480p Draft preview even when following reference length (`duration: -1`)
     // (tests/brand-studio/server/draft-runs.test.ts).
-    expect(sent[0]!.body).toMatchObject({ omni_reference_task_type: 'edit', duration: -1, ratio: 'adaptive', draft: false, resolution: '480p' });
+    expect(sent[0]!.body).toMatchObject({ omni_reference_task_type: 'edit', duration: -1, ratio: 'adaptive', draft: true, resolution: '480p' });
     expect((sent[0]!.body.reference_videos as string[])[0]).toContain('.mp4');
   });
 });

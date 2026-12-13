@@ -1,0 +1,6 @@
+numpy>=1.26.0
+opencv-python>=4.9.0
+torch>=2.3.0
+ultralytics>=8.2.0
+mediapipe>=0.10.14
+demucs>=4.0.1
