@@ -53,8 +53,19 @@ async function tick(request: Request): Promise<NextResponse> {
   try { report = await runLiveRenderPass(sql, { limit: 5 }); }
   catch (error) { console.error(`[renders] ${JSON.stringify({ event: 'render_pass_failed', code: error instanceof Error ? error.name : 'unknown' })}`); }
   let autoQc: AutoQcTickReport | null = null;
-  try { autoQc = await advanceTemplateAutoQcPass(sql); }
-  catch { console.warn('[auto-qc] tick pass failed'); }
+  try {
+    autoQc = await advanceTemplateAutoQcPass(sql, {
+      revalidatePrompts: () => {
+        try {
+          revalidatePrompts();
+        } catch {
+          // Static generation store may be unavailable outside request cache context.
+        }
+      },
+    });
+  } catch {
+    console.warn('[auto-qc] tick pass failed');
+  }
   // Secondary-usage payments (docs/SECONDARY-USAGE.md): durable recovery of lost confirmations, unfinished
   // activation and admin-requested refunds, with no page load. Independent of any render or public flag.
   let brandUsage: { checked: number } | null = null;

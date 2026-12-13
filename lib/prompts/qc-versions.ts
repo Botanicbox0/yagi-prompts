@@ -69,6 +69,7 @@ import {
   type QcVerdict,
   type QcVersionState,
 } from './qc-types';
+import { isPromptQcStatus, type PromptQcStatus } from './qc-gate';
 import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
 
 export {
@@ -197,6 +198,9 @@ export interface TemplateQcGroup {
   medium: TemplateMedium;
   engine: string | null;
   status: PromptStatus;
+  qcStatus?: PromptQcStatus;
+  qcClosedAt?: string | null;
+  qcClosedReason?: string | null;
   currentVersion: number;
   templateVideoUrl: string | null;
   templatePosterUrl: string | null;
@@ -733,6 +737,9 @@ interface QcQueryRow {
   prompt_medium: TemplateMedium | null;
   prompt_engine: string | null;
   prompt_status: PromptStatus | null;
+  prompt_qc_status?: string | null;
+  prompt_qc_closed_at?: Date | string | null;
+  prompt_qc_closed_reason?: string | null;
   prompt_media: unknown;
   prompt_current_version: number | null;
   template_version: number;
@@ -1054,6 +1061,9 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 pi.author_handle as prompt_author_handle,
                 pi.medium as prompt_medium, pi.engine as prompt_engine,
                 pi.status as prompt_status,
+                to_jsonb(pi.*)->>'qc_status' as prompt_qc_status,
+                to_jsonb(pi.*)->>'qc_closed_at' as prompt_qc_closed_at,
+                to_jsonb(pi.*)->>'qc_closed_reason' as prompt_qc_closed_reason,
                 pi.media as prompt_media,
                 coalesce(pi.version_number, 1) as prompt_current_version,
                 coalesce(j.template_version, 1) as template_version,
@@ -1087,6 +1097,9 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
                 pi.author_handle as prompt_author_handle,
                 pi.medium as prompt_medium, pi.engine as prompt_engine,
                 pi.status as prompt_status,
+                to_jsonb(pi.*)->>'qc_status' as prompt_qc_status,
+                to_jsonb(pi.*)->>'qc_closed_at' as prompt_qc_closed_at,
+                to_jsonb(pi.*)->>'qc_closed_reason' as prompt_qc_closed_reason,
                 pi.media as prompt_media,
                 1 as prompt_current_version,
                 1 as template_version,
@@ -1267,6 +1280,13 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
         medium: row.prompt_medium ?? run.medium,
         engine: row.prompt_engine ?? run.engine,
         status: row.prompt_status ?? 'pending',
+        ...(isPromptQcStatus(row.prompt_qc_status) ? { qcStatus: row.prompt_qc_status } : {}),
+        qcClosedAt: row.prompt_qc_closed_at
+          ? row.prompt_qc_closed_at instanceof Date
+            ? row.prompt_qc_closed_at.toISOString()
+            : row.prompt_qc_closed_at
+          : null,
+        qcClosedReason: row.prompt_qc_closed_reason ?? null,
         currentVersion: Number(row.prompt_current_version) || 1,
         templateVideoUrl: preview.videoUrl,
         templatePosterUrl: preview.posterUrl,
