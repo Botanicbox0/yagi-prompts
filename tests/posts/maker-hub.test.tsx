@@ -239,12 +239,9 @@ describe('Maker Hub Phase 1 — flag-off parity', () => {
     expect(profileHtml).not.toContain('data-maker-blog-tabs');
     expect(profileHtml).not.toContain('data-maker-profile-blog');
     expect(profileHtml).not.toContain('data-maker-owner-');
-    expect(profileHtml).toContain(
-      '<div class="flex flex-wrap items-center gap-2.5 sm:justify-end sm:self-start sm:pt-5"><button type="button" data-creative-share="true"',
-    );
-    expect(profileHtml).toContain(
-      '<div class="sm:px-8 lg:px-10"></div><section data-rail="maker"',
-    );
+    expect(profileHtml).toContain('<button type="button" data-creative-share="true"');
+    expect(profileHtml).toContain('<section data-rail="maker"');
+    expect(profileHtml).not.toContain('data-maker-blog-');
 
     const sitemap = buildSitemap({ origin: 'https://twings.app', cards: [] });
     expect(sitemap.some((item) => item.url.endsWith('/blog') || item.url.endsWith('/makers'))).toBe(false);

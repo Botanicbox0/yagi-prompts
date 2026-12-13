@@ -26,7 +26,16 @@ function InViewVideo({ src, className, label }: { src: string; className: string
   return <video ref={ref} src={`${src}#t=0.1`} aria-label={label} muted loop playsInline preload="metadata" className={className} />;
 }
 
-export function WorksGallery({ works, labels }: { works: GalleryWork[]; labels: GalleryLabels }) {
+export function WorksGallery({
+  works,
+  labels,
+  theme = 'light',
+}: {
+  works: GalleryWork[];
+  labels: GalleryLabels;
+  theme?: 'light' | 'dark';
+}) {
+  const dark = theme === 'dark';
   const [open, setOpen] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const count = works.length;
@@ -60,7 +69,9 @@ export function WorksGallery({ works, labels }: { works: GalleryWork[]; labels: 
               type="button"
               onClick={() => show(index)}
               aria-label={work.title ?? label(index)}
-              className="group relative block w-full overflow-hidden rounded-[1.25rem] bg-black/[0.04] text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+              className={`group relative block w-full overflow-hidden rounded-[1.25rem] text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                dark ? 'bg-[#101013] ring-1 ring-white/[0.06]' : 'bg-black/[0.04]'
+              }`}
               style={work.width && work.height ? { aspectRatio: `${work.width} / ${work.height}` } : { aspectRatio: '4 / 5' }}
             >
               {work.kind === 'image'

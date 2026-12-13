@@ -27,6 +27,7 @@ export function PromptCardView({
   labels,
   now,
   linkAuthor,
+  theme = 'light',
 }: {
   card: PromptCardData;
   locale: string;
@@ -37,7 +38,9 @@ export function PromptCardView({
   now?: Date | number;
   /** Override whether `by @handle` links to a public maker profile (defaults to `makerBlogOpen()`). */
   linkAuthor?: boolean;
+  theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   const title = locale === 'ko' && card.titleKo ? card.titleKo : card.title;
   const frame = cardFrame(card);
   const ratio = String(cardRatio(card));
@@ -60,7 +63,7 @@ export function PromptCardView({
       data-frame={frame}
       className="card group relative flex min-w-0 flex-col"
     >
-      <div className="relative shrink-0 overflow-hidden rounded-[20px] bg-sky transition-transform duration-[120ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-active:scale-[0.985] motion-reduce:transition-none motion-reduce:group-active:scale-100">
+      <div className={dark ? 'relative shrink-0 overflow-hidden rounded-[20px] bg-[#101013] transition-transform duration-[120ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-active:scale-[0.985] motion-reduce:transition-none motion-reduce:group-active:scale-100' : 'relative shrink-0 overflow-hidden rounded-[20px] bg-sky transition-transform duration-[120ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-active:scale-[0.985] motion-reduce:transition-none motion-reduce:group-active:scale-100'}>
         <PromptCardMedia
           poster={card.poster}
           video={card.video}
@@ -81,7 +84,7 @@ export function PromptCardView({
         )}
       </div>
 
-      <h3 className="mt-3 line-clamp-2 text-[0.95rem] leading-snug font-medium tracking-[-0.01em] break-keep">
+      <h3 className={dark ? 'mt-3 line-clamp-2 text-[0.95rem] leading-snug font-medium tracking-[-0.01em] break-keep text-[#EFEFF1]' : 'mt-3 line-clamp-2 text-[0.95rem] leading-snug font-medium tracking-[-0.01em] break-keep'}>
         <a
           href={templateHref(locale, card.slug)}
           className="rounded-[20px] outline-none after:absolute after:inset-0 after:rounded-[20px] after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--color-blue)]"
@@ -90,20 +93,20 @@ export function PromptCardView({
         </a>
       </h3>
       {/* Length, shape and the open recipe sit under the title: the picture stays clean. */}
-      <p className="mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted tabular-nums">
+      <p className={dark ? 'mt-1 flex flex-wrap gap-x-1.5 text-xs text-[#A1A1AA] tabular-nums' : 'mt-1 flex flex-wrap gap-x-1.5 text-xs text-muted tabular-nums'}>
         {seconds !== null && <span data-card-duration>{labels.cardSeconds.replace('{seconds}', String(seconds))}</span>}
         <span data-card-aspect>{cardAspect(card)}</span>
         {card.recipeOpen && <span data-card-recipe>{labels.cardRecipe}</span>}
       </p>
       {author && (
-        <p data-card-author className="mt-0.5 truncate text-xs text-muted">
+        <p data-card-author className={dark ? 'mt-0.5 truncate text-xs text-[#A1A1AA]' : 'mt-0.5 truncate text-xs text-muted'}>
           {author.handle
             ? authorRest
               ? (
                   <a
                     href={`/${locale}${authorRest}`}
                     data-maker-profile-link={author.handle}
-                    className="relative z-10 inline-flex min-h-6 max-w-full min-w-0 items-center rounded-sm px-0.5 align-middle transition-colors hover:text-[#09090B] hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-blue)]"
+                    className={dark ? 'relative z-10 inline-flex min-h-6 max-w-full min-w-0 items-center rounded-sm px-0.5 align-middle transition-colors hover:text-[#EFEFF1] hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-blue)]' : 'relative z-10 inline-flex min-h-6 max-w-full min-w-0 items-center rounded-sm px-0.5 align-middle transition-colors hover:text-[#09090B] hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-blue)]'}
                   >
                     <span className="truncate">{labels.cardAuthor.replace('{handle}', author.handle)}</span>
                   </a>

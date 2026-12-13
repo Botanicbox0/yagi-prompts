@@ -40,9 +40,10 @@ export function formattedDate(value: string | null, locale: Locale, fallback: st
 }
 
 /** Only server ledger percentages enter this component; public plan examples are never reused. */
-export function SubscriptionStatus({ initial, copy, locale, unavailable = false, storePlatform }: {
-  initial: SubscriptionSummary | null; copy: SubscriptionCopy; locale: Locale; unavailable?: boolean; storePlatform?: StorePlatform;
+export function SubscriptionStatus({ initial, copy, locale, unavailable = false, storePlatform, theme = 'light' }: {
+  initial: SubscriptionSummary | null; copy: SubscriptionCopy; locale: Locale; unavailable?: boolean; storePlatform?: StorePlatform; theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   const [summary, setSummary] = useState(initial);
   const [action, setAction] = useState<'cancel' | 'refund' | 'downgrade' | null>(null);
   const [downgradePlan, setDowngradePlan] = useState<SubscriptionPlanId | null>(null);
@@ -140,7 +141,7 @@ export function SubscriptionStatus({ initial, copy, locale, unavailable = false,
     finally { inFlight.current = false; setBusy(false); }
   }
 
-  if (!summary) return <section data-subscription-status={unavailable ? 'unavailable' : 'none'} className="mt-10 max-w-detail border-t border-hairline pt-6">
+  if (!summary) return <section data-subscription-status={unavailable ? 'unavailable' : 'none'} className={dark ? 'rounded-[20px] border border-[#27272A] bg-[#101013] p-5 sm:p-6' : 'mt-10 max-w-detail border-t border-hairline pt-6'}>
     <h2 className="text-lg font-semibold">{copy.title}</h2><p className="mt-3 text-sm opacity-70">{unavailable ? copy.statusUnavailable : copy.noSubscription}</p>
     {platform !== 'android-store' && <a className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={platform === 'ios-store' ? '/billing/subscription' : `/${locale}/pricing#monthly`}>{copy.browsePlans}</a>}
   </section>;
@@ -156,8 +157,8 @@ export function SubscriptionStatus({ initial, copy, locale, unavailable = false,
   const scheduledPlanId = summary.scheduledPlanId ? normalizeSubscriptionPlanId(summary.scheduledPlanId) : null;
   const periodDate = formattedDate(summary.periodEnd, locale, copy.datePending);
   const effectiveNextDate = formattedDate(summary.nextBillingAt ?? summary.periodEnd, locale, periodDate);
-  return <section data-subscription-status={summary.status} data-subscription-environment={summary.environment} className="mt-10 max-w-detail rounded-2xl border border-hairline p-5 sm:p-7">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{copy.title}</h2><span className="rounded-full border border-hairline px-3 py-1 text-xs">{copy.statusLabels[summary.status]}</span></div>
+  return <section data-subscription-status={summary.status} data-subscription-environment={summary.environment} className={dark ? 'rounded-[20px] border border-[#27272A] bg-[#101013] p-5 sm:p-7' : 'mt-10 max-w-detail rounded-2xl border border-hairline p-5 sm:p-7'}>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{copy.title}</h2><span className={`rounded-full border px-3 py-1 text-xs ${dark ? 'border-[#27272A] bg-[#18181C] text-[#EFEFF1]' : 'border-hairline'}`}>{copy.statusLabels[summary.status]}</span></div>
     <p className="mt-4 text-xl font-semibold">{copy.planNames[planId]}</p>
     {summary.environment === 'test' && <p className="mt-3 text-sm text-accent">{copy.testMode}</p>}
     {summary.hasAccess && <div className="mt-5" data-subscription-usage>

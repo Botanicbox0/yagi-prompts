@@ -31,6 +31,7 @@ export function PromptRail({
   hideHeading = false,
   linkAuthor,
   anchorOffset = false,
+  theme = 'light',
 }: {
   id: string;
   heading: string;
@@ -55,28 +56,30 @@ export function PromptRail({
   linkAuthor?: boolean;
   /** The heading is an in-page anchor target under the fixed header (the profile tabs). Off = the markup every other page has always had. */
   anchorOffset?: boolean;
+  theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   // docs/PERSONAL-STUDIO.md §3.4.10 — with the switch on, every card says who it is written for (`data-look`) and the
   // rail carries the "다른 스타일도 보기" button the style island shows when the viewer's style alone empties it. With
   // the switch off neither exists, so the markup is exactly as before.
   const look = templateLookOpen() ? { reveal: getDictionary(isLocale(locale) ? locale : DEFAULT_LOCALE).templateLook.reveal } : null;
   return (
     <section data-rail={id} className={topClassName}>
-      <div className={hideHeading ? 'sr-only' : 'flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-b border-hairline pb-4'}>
+      <div className={hideHeading ? 'sr-only' : `flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-b pb-4 ${dark ? 'border-[#27272A]' : 'border-hairline'}`}>
         {/* §5.2: rail headers are DISPLAY type, and the KO variant is a different string rather
             than the same one at a smaller size (globals.css does the 0.85× on top). */}
         <h2
           id={`rail-${id}`}
-          className={`${anchorOffset ? 'scroll-mt-24 ' : ''}font-display text-[clamp(1.6rem,3.4vw,2.75rem)] leading-[0.92] font-black tracking-tight uppercase`}
+          className={`${anchorOffset ? 'scroll-mt-24 ' : ''}font-display text-[clamp(1.6rem,3.4vw,2.75rem)] leading-[0.92] font-black tracking-tight uppercase ${dark ? 'text-[#EFEFF1]' : ''}`}
         >
           {heading}
         </h2>
         {/* Sentences are set in the body face; mono is for spec labels only (docs/design/IDENTITY.md §3). */}
-        <p className="text-sm text-muted">{lede}</p>
+        <p className={`text-sm ${dark ? 'text-[#A1A1AA]' : 'text-muted'}`}>{lede}</p>
       </div>
 
       {cards.length === 0 ? (
-        <p className="mt-8 text-sm text-muted">{emptyLabel}</p>
+        <p className={`mt-8 text-sm ${dark ? 'text-[#A1A1AA]' : 'text-muted'}`}>{emptyLabel}</p>
       ) : (
         <>
           <RevealGrid className={`${hideHeading ? '' : 'mt-8 '}film-rows`}>
@@ -102,6 +105,7 @@ export function PromptRail({
                     locale={locale}
                     labels={labels}
                     useCaseLabels={useCaseLabels}
+                    theme={theme}
                     {...(now === undefined ? {} : { now })}
                     {...(linkAuthor === undefined ? {} : { linkAuthor })}
                   />
@@ -110,11 +114,11 @@ export function PromptRail({
             })}
           </RevealGrid>
           {/* Shown by the client filter when it empties this rail; hidden in the static HTML. */}
-          <p data-rail-filtered-empty hidden className="mt-2 text-sm text-muted">
+          <p data-rail-filtered-empty hidden className={`mt-2 text-sm ${dark ? 'text-[#A1A1AA]' : 'text-muted'}`}>
             {filteredEmptyLabel}
           </p>
           {look && (
-            <button type="button" data-look-reveal hidden className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-[#CC1573] underline underline-offset-4">
+            <button type="button" data-look-reveal hidden className={`mt-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 ${dark ? 'text-[#FF58AE]' : 'text-[#CC1573]'}`}>
               {look.reveal}
             </button>
           )}

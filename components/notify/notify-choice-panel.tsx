@@ -29,13 +29,16 @@ export function NotifyChoicePanel({
   unsupportedHelp,
   publicKey,
   mode,
+  theme = 'light',
 }: {
   copy: Copy;
   iosHelp: string;
   unsupportedHelp?: string;
   publicKey: string | null;
   mode: 'ask' | 'settings';
+  theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   // No keys on this deployment is known on the server: say so in the first paint, no flash.
   const [state, setState] = useState<PanelState>(publicKey === null ? 'unconfigured' : 'checking');
   const [guide, setGuide] = useState(false);
@@ -106,25 +109,34 @@ export function NotifyChoicePanel({
     <section
       data-notify-choice={state}
       aria-label={mode === 'ask' ? copy.title : copy.settingsTitle}
-      className={mode === 'ask' ? 'mt-10 max-w-detail rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6' : 'mt-10 max-w-detail border-t border-[#09090B]/[0.08] pt-6'}
+      className={
+        mode === 'ask'
+          ? `mt-10 max-w-detail rounded-[20px] border p-5 sm:p-6 ${dark ? 'border-[#27272A] bg-[#101013]' : 'border-[#09090B]/[0.08] bg-white'}`
+          : `mt-10 max-w-detail border-t pt-6 ${dark ? 'border-[#27272A]' : 'border-[#09090B]/[0.08]'}`
+      }
     >
       {mode === 'ask' ? (
         <>
-          <p className="text-[1.0625rem] leading-snug font-semibold text-[#09090B]">{copy.title}</p>
-          <p className="mt-2 text-[0.9375rem] text-[#52525B]">{copy.lede}</p>
+          <p className={`text-[1.0625rem] leading-snug font-semibold ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>{copy.title}</p>
+          <p className={`mt-2 text-[0.9375rem] ${dark ? 'text-[#A1A1AA]' : 'text-[#52525B]'}`}>{copy.lede}</p>
         </>
       ) : (
-        <p className="text-body font-medium text-[#09090B]">{copy.settingsTitle}</p>
+        <p className={`text-body font-medium ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>{copy.settingsTitle}</p>
       )}
 
       <div aria-live="polite" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
         {(state === 'off' || state === 'error') && (
-          <button type="button" onClick={enable} data-notify-enable className={`${button} bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]`}>
+          <button
+            type="button"
+            onClick={enable}
+            data-notify-enable
+            className={`${button} ${dark ? 'bg-[#EFEFF1] text-[#08080A] hover:bg-[#D4D4D8]' : 'bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]'}`}
+          >
             {copy.enable}
           </button>
         )}
         {state === 'busy' && (
-          <button type="button" disabled aria-busy="true" className={`${button} bg-[#FF58AE] text-[#09090B] opacity-60`}>
+          <button type="button" disabled aria-busy="true" className={`${button} opacity-60 ${dark ? 'bg-[#EFEFF1] text-[#08080A]' : 'bg-[#FF58AE] text-[#09090B]'}`}>
             {copy.busy}
           </button>
         )}
@@ -136,28 +148,28 @@ export function NotifyChoicePanel({
             </button>
           </>
         )}
-        {state === 'unconfigured' && <p className="text-[0.9375rem] text-[#52525B]">{copy.unavailable}</p>}
+        {state === 'unconfigured' && <p className={`text-[0.9375rem] ${dark ? 'text-[#A1A1AA]' : 'text-[#52525B]'}`}>{copy.unavailable}</p>}
         {state === 'unsupported' && (
-          <p data-notify-unsupported className="text-[0.9375rem] text-[#52525B]">
+          <p data-notify-unsupported className={`text-[0.9375rem] ${dark ? 'text-[#A1A1AA]' : 'text-[#52525B]'}`}>
             {unsupportedHelp ?? copy.unavailable}
           </p>
         )}
         {state === 'install' && (
           <>
-            <p className="text-[0.9375rem] text-[#52525B]">{copy.install}</p>
+            <p className={`text-[0.9375rem] ${dark ? 'text-[#A1A1AA]' : 'text-[#52525B]'}`}>{copy.install}</p>
             {!guide && (
-              <button type="button" onClick={() => setGuide(true)} data-notify-install className={`${button} border border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]`}>
+              <button type="button" onClick={() => setGuide(true)} data-notify-install className={`${button} border ${dark ? 'border-[#27272A] bg-[#18181C] text-[#EFEFF1] hover:bg-[#27272A]' : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]'}`}>
                 {copy.installAction}
               </button>
             )}
           </>
         )}
-        {state === 'denied' && <p role="alert" className="text-[0.9375rem] text-[#CC1573]">{copy.denied}</p>}
+        {state === 'denied' && <p role="alert" className={`text-[0.9375rem] ${dark ? 'text-[#FF58AE]' : 'text-[#CC1573]'}`}>{copy.denied}</p>}
       </div>
 
       {state === 'install' && guide && <p data-notify-install-guide className="mt-4 border-l-2 border-[#FF58AE] pl-3 text-[0.9375rem]">{iosHelp}</p>}
-      {state === 'error' && <p role="alert" className="mt-3 text-sm text-[#CC1573]">{copy.error}</p>}
-      <p className="mt-4 text-xs text-[#71717A]">{copy.emailAlways}</p>
+      {state === 'error' && <p role="alert" className={`mt-3 text-sm ${dark ? 'text-[#FF58AE]' : 'text-[#CC1573]'}`}>{copy.error}</p>}
+      <p className={`mt-4 text-xs ${dark ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>{copy.emailAlways}</p>
     </section>
   );
 }

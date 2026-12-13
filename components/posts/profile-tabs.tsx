@@ -13,6 +13,7 @@ export function ProfileTabs({
   hasWorks,
   postCount,
   labels,
+  theme = 'light',
 }: {
   locale: Locale;
   handle: string;
@@ -24,22 +25,30 @@ export function ProfileTabs({
     blog: string;
     works: string;
   };
+  theme?: 'light' | 'dark';
 }) {
   const profileUrl = makerHref(locale, handle);
   const blogUrl = makerBlogListHref(locale, handle);
+  const dark = theme === 'dark';
 
   const pillClass = (current: boolean) =>
     `inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors ${
       current
-        ? 'bg-[#09090B] text-white'
-        : 'bg-[#F4F4F5] text-[#52525B] hover:bg-[#E4E4E7] hover:text-[#09090B]'
+        ? dark
+          ? 'bg-[#EFEFF1] text-[#08080A]'
+          : 'bg-[#09090B] text-white'
+        : dark
+          ? 'border border-[#27272A] bg-[#101013] text-[#A1A1AA] hover:bg-[#18181C] hover:text-[#EFEFF1]'
+          : 'bg-[#F4F4F5] text-[#52525B] hover:bg-[#E4E4E7] hover:text-[#09090B]'
     }`;
 
   return (
     <nav
       data-maker-blog-tabs
       aria-label={labels.blog}
-      className="mt-10 flex flex-wrap items-center gap-2 border-t border-[#09090B]/[0.08] pt-6 sm:px-8 lg:px-10"
+      className={`mt-10 flex flex-wrap items-center gap-2 border-t pt-6 sm:px-8 lg:px-10 ${
+        dark ? 'border-[#27272A]' : 'border-[#09090B]/[0.08]'
+      }`}
     >
       <a
         href={active === 'profile' ? '#rail-maker' : `${profileUrl}#rail-maker`}
@@ -57,7 +66,13 @@ export function ProfileTabs({
         {postCount > 0 ? (
           <span
             className={`tabular-nums text-xs ${
-              active === 'blog' ? 'text-white/80' : 'text-[#71717A]'
+              active === 'blog'
+                ? dark
+                  ? 'text-[#08080A]/75'
+                  : 'text-white/80'
+                : dark
+                  ? 'text-[#A1A1AA]'
+                  : 'text-[#71717A]'
             }`}
           >
             {postCount}

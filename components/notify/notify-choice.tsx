@@ -16,17 +16,27 @@ import { NotifyChoicePanel } from './notify-choice-panel';
  * completion alert, so it only appears where push actually exists; on /account the choice already
  * walks an iPhone through the home screen, so the card there is Android's alone.
  */
-export function NotifyChoice({ dict, context, status }: { dict: Dictionary; context: 'render' | 'account'; status?: RenderStatus }) {
+export function NotifyChoice({
+  dict,
+  context,
+  status,
+  theme = 'light',
+}: {
+  dict: Dictionary;
+  context: 'render' | 'account';
+  status?: RenderStatus;
+  theme?: 'light' | 'dark';
+}) {
   const copy = dict.appShell;
   const publicKey = pushPublicKey();
   if (context === 'render') {
     if (status === 'succeeded') return publicKey === null ? null : <InstallCard copy={copy.install} />;
     if (status !== 'queued' && status !== 'running' && status !== 'held') return null;
-    return <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} unsupportedHelp={copy.notify.pushUnsupportedHelp} publicKey={publicKey} mode="ask" />;
+    return <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} unsupportedHelp={copy.notify.pushUnsupportedHelp} publicKey={publicKey} mode="ask" theme={theme} />;
   }
   return (
     <>
-      <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} unsupportedHelp={copy.notify.pushUnsupportedHelp} publicKey={publicKey} mode="settings" />
+      <NotifyChoicePanel copy={copy.notify} iosHelp={copy.install.iosBody} unsupportedHelp={copy.notify.pushUnsupportedHelp} publicKey={publicKey} mode="settings" theme={theme} />
       {publicKey !== null && <InstallCard copy={copy.install} allowed={['android']} />}
     </>
   );

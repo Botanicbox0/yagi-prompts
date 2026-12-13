@@ -19,10 +19,11 @@ import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { PromptRail } from '@/components/prompts/rails';
 import { promptLabels, useCaseLabel } from '@/components/prompts/labels';
-import { CreativeAvatar, CreativeLinks, MAKER_COVER_FALLBACK, placeOf } from '@/components/makers/identity';
+import { CreativeAvatar, CreativeLinks, placeOf } from '@/components/makers/identity';
 import { RevealEmail, ShareProfile } from '@/components/makers/islands';
 import { WorksGallery } from '@/components/makers/works-gallery';
 import { MakerRecipeHub } from '@/components/makers/recipe-hub';
+import { ObsidianCoverBanner } from '@/components/makers/obsidian-cover-banner';
 import { templateLookOpen } from '@/lib/flags';
 import { TemplateLookIsland } from '@/components/template-look/look-island';
 import { makerBlogOpen } from '@/lib/posts/flag';
@@ -30,25 +31,19 @@ import { cachedPublicPostsByHandle } from '@/lib/posts/cached-public';
 import { makerBlogListHref, postEditorHref } from '@/lib/posts/links';
 import { CREATOR_WORKSPACE_PATH } from '@/lib/creator-platform/links';
 import { MakerProfileOwnerActions } from '@/components/makers/owner-actions';
-import { ProfilePostCard } from '@/components/posts/post-cards';
+import { InlineExpandablePostCard } from '@/components/posts/inline-expandable-post-card';
 import { ProfileTabs } from '@/components/posts/profile-tabs';
 
 /**
- * `/[locale]/makers/[handle]` — an AI creative's public page (docs/PLATFORM-2.0.md §7.5·§20).
- * `twings.app/@handle` lands here in the reader's language (middleware).
+ * `/[locale]/makers/[handle]` — Obsidian v2.4 AI creative public profile page.
+ * Static + tag `prompts` + 1h TTL (`revalidate = 3600`).
  *
- * It exists only for a creative who turned their profile on (0060); everyone else, and every handle
- * that never existed, is a real 404. Static + tag `prompts` + the 1h TTL floor like the template
- * page: it reads the same cached catalogue, so a studio change moves the card credit, the template
- * page and this page together. What it shows is what the creative chose to show — a cover, a photo,
- * name, headline, place, links, tools, an email behind a button, their works and their published
- * templates — and nothing else about the account.
- *
- * It opens like a profile (founder, 2026-10-29: "LinkedIn처럼 프로필 사진이랑 배경 사진"): the cover
- * banner — 2:1 edge to edge on a phone, 3:1 rounded from `sm` — with the photo over its lower edge,
- * then who and where, the links, the bio; then the recipe line, the templates, the works.
+ * Layout: full-width Obsidian cover banner (`ObsidianCoverBanner`) above a 2-column Image-4 split
+ * (left Identity Rail with avatar, headline, place, real TWINGS counts, links, bio, tools;
+ *  right Showcase Stage with Recipe Hub, Tabs when blog open, Templates, Inline-expandable Blog,
+ *  Works). Preserves exact SSR DOM order & markers (`data-maker-profile`, `data-creative-*`) and
+ * never leaks owner UI during anonymous SSR.
  */
-/** Uses the shared MAKER_COVER_FALLBACK wash from identity tokens when no banner photo exists. */
 
 /** Must stay equal to CATALOG_TTL_SECONDS — Next requires a literal here (tests pin the pair). */
 export const revalidate = 3600;
@@ -69,7 +64,7 @@ const resolve = cache(async (handle: string): Promise<{ maker: PublicMaker; card
   return { maker, cards };
 });
 
-/** `@Jun_01` → `jun_01`; the URL segment arrives percent-encoded. */
+/** `@Jun_01` -> `jun_01`; the URL segment arrives percent-encoded. */
 function handleFrom(raw: string): string | null {
   let decoded = raw;
   try { decoded = decodeURIComponent(raw); } catch { return null; }
@@ -91,12 +86,10 @@ export async function generateMetadata({ params }: RouteParams): Promise<Metadat
     title: name ? `${name} (@${handle}) · ${dict.makers.eyebrow}` : interpolate(dict.makers.metaTitle, values),
     description: found.maker.headline ?? makerBioFor(found.maker, locale) ?? interpolate(dict.makers.metaDescription, values),
     siteName: dict.meta.siteName,
-    // The 2:1 cover is close to a link card's 1.91:1, so it shares best; then the photo, then a template.
     poster: found.maker.cover ?? found.maker.avatar ?? found.cards.find((card) => card.poster)?.poster?.src ?? null,
   });
 }
 
-/** schema.org ProfilePage → Person: what search and answer engines read about a creative (AGENTS.md §7). */
 function profileStructuredData(origin: string, locale: Locale, maker: PublicMaker, role: string): Record<string, unknown> {
   const url = `${origin}${makerHref(locale, maker.handle)}`;
   return {
@@ -125,7 +118,6 @@ export default async function MakerPage({ params }: RouteParams) {
   const handle = handleFrom(rawHandle);
   const found = handle ? await resolve(handle) : null;
   if (!handle || !found) notFound();
-  // One address per maker: `/makers/@Jun_01` and `/makers/JUN_01` land on `/makers/jun_01`.
   if (rawHandle !== handle) permanentRedirect(makerHref(locale, handle));
 
   const dict = getDictionary(locale);
@@ -144,179 +136,284 @@ export default async function MakerPage({ params }: RouteParams) {
   const shortUrl = `${origin}${makerShortPath(maker.handle)}`;
   const name = maker.displayName ?? `@${maker.handle}`;
   const bio = makerBioFor(maker, locale);
+  const signinHref = `/auth/signin?next=${encodeURIComponent(makerHref(locale, maker.handle))}&locale=${locale}`;
 
   return (
     <PersonalIdentity>
-      <MarketingNav locale={locale} dict={dict} rest={`/makers/${handle}`} initialTheme="light" />
+      <MarketingNav locale={locale} dict={dict} rest={`/makers/${handle}`} initialTheme="dark" />
       <JsonLd id="creative-structured-data" data={profileStructuredData(origin, locale, maker, t.jsonLdRole)} />
-      <main id="main" data-maker-profile={handle} data-section data-theme="light" className="section">
-        {/* The page's own centred shell, as on the template page: `.band` keeps a 300px ad rail free at
-            1440+, which would push the banner left of the page's centre. */}
-        <div data-creative-shell className="mx-auto w-full max-w-[calc(var(--container-audience)+2*var(--spacing-gutter))] px-[var(--spacing-gutter)] pt-20 pb-20 sm:pt-24 lg:pt-28">
-          {/* Identity: the cover, the photo, who and where — the first screen a brand or a fan reads. */}
+      <main
+        id="main"
+        data-maker-profile={handle}
+        data-section
+        data-theme="dark"
+        className="section min-h-screen"
+        style={{ backgroundColor: '#08080A', color: '#EFEFF1' }}
+      >
+        <div
+          data-creative-shell
+          className="mx-auto w-full max-w-[calc(var(--container-audience)+2*var(--spacing-gutter))] px-[var(--spacing-gutter)] pt-20 pb-20 sm:pt-24 lg:pt-28"
+        >
+          {/* Wide cover banner (click + drag-drop editable for authenticated owner via client hydration) */}
           <header data-creative-hero>
-            <div
-              data-creative-cover={maker.cover ? 'photo' : 'none'}
-              className="relative -mx-[var(--spacing-gutter)] aspect-[2/1] overflow-hidden sm:mx-0 sm:aspect-[3/1] sm:rounded-[1.75rem] sm:ring-1 sm:ring-black/[0.06]"
-              style={maker.cover ? undefined : { background: MAKER_COVER_FALLBACK }}
-            >
-              {/* Decoration: the name under it is the heading, so the picture carries no text of its own. */}
-              {/* eslint-disable-next-line @next/next/no-img-element -- gateway-served, already cropped and sized */}
-              {maker.cover && <img src={maker.cover} alt="" width={1800} height={900} fetchPriority="high" decoding="async" className="h-full w-full object-cover" />}
-            </div>
-            <div className="grid gap-x-8 gap-y-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-8 lg:px-10">
-              <div className="min-w-0">
-                {/* The photo sits over the banner's lower edge. The wrappers carry the breakpoint: the
-                    avatar's own `inline-flex` would beat a `hidden` on it. */}
-                <span className="relative -mt-12 block w-fit rounded-full bg-surface p-1 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.35)] sm:hidden">
-                  <CreativeAvatar handle={maker.handle} name={maker.displayName} src={maker.avatar} size={88} eager />
-                </span>
-                <span className="relative -mt-[4.6rem] hidden w-fit rounded-full bg-surface p-1.5 shadow-[0_14px_40px_-16px_rgba(0,0,0,0.35)] sm:block">
-                  <CreativeAvatar handle={maker.handle} name={maker.displayName} src={maker.avatar} size={136} eager />
-                </span>
-                <h1 className="mt-4 font-display text-[clamp(1.9rem,4.4vw,3.25rem)] leading-[1.02] font-black tracking-tight break-words">{name}</h1>
-                <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm text-black/60">
-                  {maker.displayName && <span className="font-mono break-all">@{maker.handle}</span>}
-                  {maker.displayName && <span aria-hidden="true" className="text-black/30">·</span>}
-                  <span>{t.eyebrow}</span>
-                </p>
-                {maker.headline && <p data-creative-headline className="mt-4 max-w-2xl text-[clamp(1.05rem,1.8vw,1.3rem)] leading-snug font-medium text-black/85">{maker.headline}</p>}
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-black/65">
-                  {place && <span data-creative-place>{interpolate(t.basedIn, { place })}</span>}
-                  {maker.openToBrands && (
-                    <span data-creative-open className="inline-flex items-center gap-2 rounded-full bg-black/[0.05] px-3 py-1 text-black/80">
-                      <span aria-hidden="true" className="size-2 rounded-full bg-emerald-500" />{t.openToBrands}
-                    </span>
-                  )}
-                  <span data-maker-count>{interpolate(t.templateCount, { count: String(maker.templateCount) })} · {dict.templates.verified}</span>
-                </div>
-                {maker.links.length > 0 && <CreativeLinks links={maker.links} className="mt-5" />}
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 sm:justify-end sm:self-start sm:pt-5">
-                {blogEnabled ? (
-                  <MakerProfileOwnerActions
-                    handle={maker.handle}
-                    writeHref={postEditorHref('new')}
-                    editHref={`${CREATOR_WORKSPACE_PATH}#profile`}
-                    labels={{ writePost: t.ownerWritePost, editProfile: t.ownerEditProfile }}
-                  />
-                ) : null}
-                {maker.publicEmail && <RevealEmail reversed={[...maker.publicEmail].reverse().join('')} labels={{ show: t.showEmail, copy: t.copyEmail, copied: t.copied }} />}
-                <ShareProfile url={shortUrl} title={name} labels={{ share: t.share, shared: t.shared }} />
-              </div>
-            </div>
-          </header>
-
-          {(bio || maker.tools.length > 0) && (
-            <section data-creative-about aria-label={t.aboutHeading} className="mt-10 grid gap-8 border-t border-hairline pt-8 sm:px-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:px-10">
-              {bio
-                ? <p data-maker-bio className="max-w-2xl text-base leading-relaxed whitespace-pre-line break-words text-black/75">{bio}</p>
-                : <span />}
-              {maker.tools.length > 0 && (
-                <div>
-                  <p className="font-label text-eyebrow text-black/50 uppercase">{t.toolsHeading}</p>
-                  <ul data-creative-tools className="mt-3 flex flex-wrap gap-1.5">
-                    {maker.tools.map((tool) => <li key={tool} className="rounded-md border border-hairline px-2.5 py-1 font-mono text-xs text-black/75">{tool}</li>)}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
-
-          <div className="sm:px-8 lg:px-10">
-            <MakerRecipeHub handle={maker.handle} openRecipes={maker.openRecipeCount ?? 0} copy={t} />
-          </div>
-
-          {blogEnabled ? (
-            <ProfileTabs
-              locale={locale}
-              handle={maker.handle}
-              active="profile"
-              hasWorks={works.length > 0}
-              postCount={postCount}
+            <ObsidianCoverBanner
+              initialSrc={maker.cover}
+              ownerHandle={maker.handle}
+              workspaceProfileHref={`${CREATOR_WORKSPACE_PATH}#profile`}
               labels={{
-                templates: dict.makerBlog.tabTemplates,
-                blog: dict.makerBlog.tabBlog,
-                works: dict.makerBlog.tabWorks,
+                uploadCta: t.coverUploadCta,
+                dropHint: t.coverDropHint,
+                uploading: t.coverUploading,
+                updated: t.coverUpdated,
+                notMakerError: t.coverNotMakerError,
+                workspaceLink: t.coverWorkspaceLink,
+                uploadError: t.coverUploadError,
               }}
             />
-          ) : null}
+          </header>
 
-          {cards.length === 0 ? (
-            <p
-              {...(blogEnabled ? { id: 'rail-maker' } : {})}
-              data-maker-empty
-              className={blogEnabled ? 'mt-14 scroll-mt-24 border-t border-hairline pt-8 text-sm text-black/60' : 'mt-14 border-t border-hairline pt-8 text-sm text-black/60'}
-            >
-              {t.empty}
-            </p>
-          ) : (
-            <PromptRail
-              id="maker"
-              heading={t.templatesHeading}
-              lede=""
-              cards={cards}
-              locale={locale}
-              labels={labels}
-              useCaseLabels={useCaseLabels}
-              emptyLabel={t.empty}
-              filteredEmptyLabel={dict.prompts.filterEmpty}
-              topClassName="mt-14"
-              linkAuthor={false}
-              anchorOffset={blogEnabled}
-            />
-          )}
+          {/* 2-Column Image-4 Obsidian Profile Layout */}
+          <div className="mt-4 grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
+            {/* Left Identity Rail (DOM first so cover -> avatar -> h1 -> headline -> place -> links -> bio order is preserved) */}
+            <aside className="min-w-0 rounded-[24px] border border-[#27272A] bg-[#101013] p-5 sm:p-6 lg:sticky lg:top-24">
+              <div className="min-w-0">
+                <span className="relative -mt-14 block w-fit rounded-full bg-[#08080A] p-1 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.65)] sm:hidden">
+                  <CreativeAvatar handle={maker.handle} name={maker.displayName} src={maker.avatar} size={88} eager />
+                </span>
+                <span className="relative -mt-16 hidden w-fit rounded-full bg-[#08080A] p-1.5 shadow-[0_14px_40px_-16px_rgba(0,0,0,0.65)] sm:block">
+                  <CreativeAvatar handle={maker.handle} name={maker.displayName} src={maker.avatar} size={112} eager />
+                </span>
 
-          {blogEnabled && posts.length > 0 && (
-            <section data-maker-profile-blog className="mt-16">
-              <div className="flex items-baseline justify-between gap-4 border-b border-hairline pb-4">
-                <h2 className="font-display text-2xl font-semibold tracking-[-0.02em] text-black">
-                  {dict.makerBlog.tabBlog}
-                </h2>
-                <a
-                  href={makerBlogListHref(locale, maker.handle)}
-                  className="text-sm font-medium text-[#CC1573] transition-colors hover:underline"
+                <h1 className="mt-4 font-display text-[clamp(1.75rem,3vw,2.4rem)] leading-[1.06] font-black tracking-tight break-words text-[#EFEFF1]">
+                  {name}
+                </h1>
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm text-[#A1A1AA]">
+                  {maker.displayName && <span className="font-mono break-all">@{maker.handle}</span>}
+                  {maker.displayName && <span aria-hidden="true" className="text-[#A1A1AA]/50">·</span>}
+                  <span>{t.eyebrow}</span>
+                </p>
+
+                {maker.headline && (
+                  <p data-creative-headline className="mt-4 text-base leading-snug font-medium text-[#EFEFF1]/90">
+                    {maker.headline}
+                  </p>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#A1A1AA]">
+                  {place && <span data-creative-place>{interpolate(t.basedIn, { place })}</span>}
+                  {maker.openToBrands && (
+                    <span data-creative-open className="inline-flex items-center gap-1.5 rounded-full border border-[#27272A] bg-[#18181C] px-2.5 py-1 text-[#EFEFF1]">
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-400" />
+                      {t.openToBrands}
+                    </span>
+                  )}
+                </div>
+
+                {/* Real TWINGS activity counts only (no fake followers/likes) */}
+                <dl className="mt-5 grid grid-cols-2 gap-2.5 border-y border-[#27272A] py-4 text-xs">
+                  <div>
+                    <dt className="text-[#A1A1AA]">{t.statTemplates}</dt>
+                    <dd data-maker-count className="mt-1 text-base font-bold tabular-nums text-[#EFEFF1]">
+                      {interpolate(t.templateCount, { count: String(maker.templateCount) })}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[#A1A1AA]">
+                      {works.length > 0 ? t.statWorks : blogEnabled && postCount > 0 ? dict.makerBlog.tabBlog : t.eyebrow}
+                    </dt>
+                    <dd className="mt-1 text-base font-bold tabular-nums text-[#EFEFF1]">
+                      {works.length > 0
+                        ? works.length
+                        : blogEnabled && postCount > 0
+                          ? interpolate(t.postCount, { count: String(postCount) })
+                          : dict.templates.verified}
+                    </dd>
+                  </div>
+                </dl>
+
+                {maker.links.length > 0 && <CreativeLinks links={maker.links} theme="dark" className="mt-5" />}
+
+                <div className="mt-5 flex flex-wrap items-center gap-2">
+                  {blogEnabled ? (
+                    <MakerProfileOwnerActions
+                      handle={maker.handle}
+                      writeHref={postEditorHref('new')}
+                      editHref={`${CREATOR_WORKSPACE_PATH}#profile`}
+                      studioHref={`/${locale}/direct`}
+                      labels={{
+                        writePost: t.ownerWritePost,
+                        editProfile: t.ownerEditProfile,
+                        createStudio: t.ownerCreateStudio,
+                      }}
+                      theme="dark"
+                    />
+                  ) : null}
+                  {maker.publicEmail && (
+                    <RevealEmail
+                      reversed={[...maker.publicEmail].reverse().join('')}
+                      labels={{ show: t.showEmail, copy: t.copyEmail, copied: t.copied }}
+                      theme="dark"
+                    />
+                  )}
+                  <ShareProfile url={shortUrl} title={name} labels={{ share: t.share, shared: t.shared }} theme="dark" />
+                </div>
+
+                {(bio || maker.tools.length > 0) && (
+                  <section data-creative-about aria-label={t.aboutHeading} className="mt-6 space-y-5 border-t border-[#27272A] pt-5">
+                    {bio && (
+                      <p data-maker-bio className="text-sm leading-relaxed whitespace-pre-line break-words text-[#D4D4D8]">
+                        {bio}
+                      </p>
+                    )}
+                    {maker.tools.length > 0 && (
+                      <div>
+                        <p className="font-label text-eyebrow text-[#A1A1AA] uppercase">{t.toolsHeading}</p>
+                        <ul data-creative-tools className="mt-2.5 flex flex-wrap gap-1.5">
+                          {maker.tools.map((tool) => (
+                            <li
+                              key={tool}
+                              className="rounded-md border border-[#27272A] bg-[#18181C] px-2.5 py-1 font-mono text-xs text-[#EFEFF1]/85"
+                            >
+                              {tool}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                )}
+              </div>
+            </aside>
+
+            {/* Right Showcase Stage */}
+            <div className="min-w-0">
+              <MakerRecipeHub handle={maker.handle} openRecipes={maker.openRecipeCount ?? 0} copy={t} theme="dark" />
+
+              {blogEnabled ? (
+                <ProfileTabs
+                  locale={locale}
+                  handle={maker.handle}
+                  active="profile"
+                  hasWorks={works.length > 0}
+                  postCount={postCount}
+                  labels={{
+                    templates: dict.makerBlog.tabTemplates,
+                    blog: dict.makerBlog.tabBlog,
+                    works: dict.makerBlog.tabWorks,
+                  }}
+                  theme="dark"
+                />
+              ) : null}
+
+              {cards.length === 0 ? (
+                <p
+                  {...(blogEnabled ? { id: 'rail-maker' } : {})}
+                  data-maker-empty
+                  className={
+                    blogEnabled
+                      ? 'mt-12 scroll-mt-24 border-t border-[#27272A] pt-8 text-sm text-[#A1A1AA]'
+                      : 'mt-12 border-t border-[#27272A] pt-8 text-sm text-[#A1A1AA]'
+                  }
                 >
-                  {dict.makerBlog.viewAll}
-                </a>
-              </div>
-              <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {posts.slice(0, 3).map((post) => (
-                  <ProfilePostCard
-                    key={post.slug}
-                    post={post}
-                    handle={maker.handle}
-                    locale={locale}
-                    readTimeTemplate={dict.makerBlog.readTime}
+                  {t.empty}
+                </p>
+              ) : (
+                <PromptRail
+                  id="maker"
+                  heading={t.templatesHeading}
+                  lede=""
+                  cards={cards}
+                  locale={locale}
+                  labels={labels}
+                  useCaseLabels={useCaseLabels}
+                  emptyLabel={t.empty}
+                  filteredEmptyLabel={dict.prompts.filterEmpty}
+                  topClassName="mt-10"
+                  linkAuthor={false}
+                  anchorOffset={blogEnabled}
+                  theme="dark"
+                />
+              )}
+
+              {blogEnabled && posts.length > 0 && (
+                <section data-maker-profile-blog className="mt-14">
+                  <div className="flex items-baseline justify-between gap-4 border-b border-[#27272A] pb-4">
+                    <h2 className="font-display text-2xl font-semibold tracking-[-0.02em] text-[#EFEFF1]">
+                      {dict.makerBlog.tabBlog}
+                    </h2>
+                    <a
+                      href={makerBlogListHref(locale, maker.handle)}
+                      className="text-sm font-medium text-[#FF58AE] transition-colors hover:underline"
+                    >
+                      {dict.makerBlog.viewAll}
+                    </a>
+                  </div>
+                  <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {posts.slice(0, 3).map((post) => (
+                      <InlineExpandablePostCard
+                        key={post.slug}
+                        post={post}
+                        handle={maker.handle}
+                        locale={locale}
+                        readTimeTemplate={dict.makerBlog.readTime}
+                        promptLabels={labels}
+                        blogCopy={dict.makerBlog}
+                        recipeCopy={dict.makerRecipe}
+                        signinHref={signinHref}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {works.length > 0 && (
+                <section
+                  {...(blogEnabled ? { id: 'works' } : {})}
+                  data-creative-works-section
+                  className={blogEnabled ? 'mt-14 scroll-mt-24' : 'mt-14'}
+                >
+                  <div className="mb-6 flex items-baseline justify-between gap-4">
+                    <h2 className="font-display text-[clamp(1.4rem,2.6vw,2rem)] leading-[0.95] font-black uppercase text-[#EFEFF1]">
+                      {t.worksHeading}
+                    </h2>
+                    <span className="font-mono text-xs text-[#A1A1AA]">{works.length}</span>
+                  </div>
+                  <WorksGallery
+                    works={works.map((work) => ({
+                      id: work.id,
+                      kind: work.kind,
+                      src: makerWorkSrc(work.id, work.mime),
+                      width: work.width,
+                      height: work.height,
+                      title: work.title,
+                      caption: work.caption,
+                      linkUrl: work.linkUrl,
+                    }))}
+                    labels={{
+                      viewOriginal: t.viewOriginal,
+                      close: t.close,
+                      previous: t.previous,
+                      next: t.next,
+                      workLabel: t.workLabel,
+                    }}
+                    theme="dark"
                   />
-                ))}
-              </div>
-            </section>
-          )}
+                </section>
+              )}
 
-          {works.length > 0 && (
-            <section
-              {...(blogEnabled ? { id: 'works' } : {})}
-              data-creative-works-section
-              className={blogEnabled ? 'mt-16 scroll-mt-24' : 'mt-16'}
-            >
-              <div className="mb-6 flex items-baseline justify-between gap-4">
-                <h2 className="font-display text-[clamp(1.4rem,2.6vw,2rem)] leading-[0.95] font-black uppercase">{t.worksHeading}</h2>
-                <span className="font-mono text-xs text-black/50">{works.length}</span>
-              </div>
-              <WorksGallery
-                works={works.map((work) => ({ id: work.id, kind: work.kind, src: makerWorkSrc(work.id, work.mime), width: work.width, height: work.height, title: work.title, caption: work.caption, linkUrl: work.linkUrl }))}
-                labels={{ viewOriginal: t.viewOriginal, close: t.close, previous: t.previous, next: t.next, workLabel: t.workLabel }}
-              />
-            </section>
-          )}
-
-          <a href={templatesHref(locale, 'video')} className="mt-12 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{t.browse} →</a>
-          {/* docs/PERSONAL-STUDIO.md §3.4.10 — the template style, only with the switch on. */}
-          {templateLookOpen() && <TemplateLookIsland copy={dict.templateLook} />}
+              <a
+                href={templatesHref(locale, 'video')}
+                className="mt-12 inline-flex min-h-11 items-center text-sm font-medium text-[#EFEFF1] underline underline-offset-4 hover:text-[#FF58AE]"
+              >
+                {t.browse} →
+              </a>
+              {/* docs/PERSONAL-STUDIO.md §3.4.10 — the template style, only with the switch on. */}
+              {templateLookOpen() && <TemplateLookIsland copy={dict.templateLook} />}
+            </div>
+          </div>
         </div>
       </main>
-      <MarketingFooter locale={locale} dict={dict} />
+      <MarketingFooter locale={locale} dict={dict} theme="dark" />
     </PersonalIdentity>
   );
 }
