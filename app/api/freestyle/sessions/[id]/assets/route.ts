@@ -3,6 +3,7 @@ import { freestyleErrorStatus, freestyleJson, requireFreestyleRoute } from '@/li
 import {
   attachRunOutputAsset,
   attachSavedSelfieAsset,
+  confirmFreestyleFashionMask,
   deleteFreestyleAsset,
   updateFreestyleAsset,
   uploadFreestyleAsset,
@@ -39,6 +40,8 @@ export async function POST(request: Request, { params }: Context) {
     const role = typeof roleRaw === 'string' ? roleRaw : undefined;
     const rightsRaw = formData.get('rightsConfirmed');
     const rightsConfirmed = rightsRaw === 'true' || rightsRaw === '1';
+    const autoMaskRaw = formData.get('autoMaskFashion');
+    const autoMaskFashion = autoMaskRaw === 'true' || autoMaskRaw === '1';
     const localeRaw = formData.get('locale');
     const locale = localeRaw === 'en' ? 'en' : 'ko';
 
@@ -47,6 +50,7 @@ export async function POST(request: Request, { params }: Context) {
       filename: file.name || 'upload',
       role,
       rightsConfirmed,
+      autoMaskFashion,
       locale,
     });
     if (!result.ok) {
@@ -101,6 +105,18 @@ export async function PATCH(request: Request, { params }: Context) {
   }
   if (typeof body.assetId !== 'string') {
     return freestyleJson({ ok: false, code: 'invalid' }, 400);
+  }
+
+  if (body.fashionMaskAction === 'mask' || body.fashionMaskAction === 'confirm_garment_only') {
+    const masked = await confirmFreestyleFashionMask(auth.deps, auth.viewer.userId, id, body.assetId, {
+      action: body.fashionMaskAction,
+      ...(typeof body.cropTopPercent === 'number' ? { cropTopPercent: body.cropTopPercent } : {}),
+      ...(body.maskMode === 'blur' ? { mode: 'blur' } : { mode: 'crop' }),
+    });
+    if (!masked.ok) {
+      return freestyleJson(masked, freestyleErrorStatus(masked.code));
+    }
+    return freestyleJson({ ok: true, asset: masked.asset });
   }
 
   const asset = await updateFreestyleAsset(auth.deps, auth.viewer.userId, id, body.assetId, {

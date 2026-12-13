@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { FREESTYLE_IMAGE_MODEL_IDS, FREESTYLE_VIDEO_MODEL_ID } from './models';
+import {
+  FREESTYLE_IMAGE_MODEL_IDS,
+  FREESTYLE_VIDEO_MODEL_ID,
+  FREESTYLE_VIDEO_MODEL_IDS,
+} from './models';
 
 export const FREESTYLE_ASPECTS = ['9:16', '3:4', '1:1', '4:3', '16:9'] as const;
 export type FreestyleAspect = (typeof FREESTYLE_ASPECTS)[number];
@@ -51,10 +55,12 @@ export const FreestyleSessionSettingsSchema = z.object({
   durationSeconds: z.number().int().min(4).max(15).default(5),
   videoResolution: z.enum(FREESTYLE_VIDEO_RESOLUTIONS).default('480p'),
   videoMode: z.enum(FREESTYLE_VIDEO_MODES).default('direct_reference'),
+  selectedVideoModel: z.enum(FREESTYLE_VIDEO_MODEL_IDS).default(FREESTYLE_VIDEO_MODEL_ID),
   imageModelMode: z.enum(['auto', 'manual']).default('auto'),
   selectedImageModel: z.enum(FREESTYLE_IMAGE_MODEL_IDS).default('seedream-5.5'),
   compareTwo: z.boolean().default(false),
   imageResolution: z.enum(FREESTYLE_IMAGE_RESOLUTIONS).default('2K'),
+  askBeforeGenerating: z.boolean().default(true),
 });
 
 export type FreestyleSessionSettings = z.infer<typeof FreestyleSessionSettingsSchema>;
@@ -65,10 +71,12 @@ export const DEFAULT_FREESTYLE_SETTINGS: FreestyleSessionSettings = {
   durationSeconds: 5,
   videoResolution: '480p',
   videoMode: 'direct_reference',
+  selectedVideoModel: FREESTYLE_VIDEO_MODEL_ID,
   imageModelMode: 'auto',
   selectedImageModel: 'seedream-5.5',
   compareTwo: false,
   imageResolution: '2K',
+  askBeforeGenerating: true,
 };
 
 export interface PdfBriefDigest {
@@ -108,7 +116,16 @@ export interface FreestyleDirectorPlan {
     videoDraft480Credits: number;
     video720Credits: number;
     video1080Credits: number;
+    happywanDraft480Credits?: number;
+    happywan720Credits?: number;
+    happywan1080Credits?: number;
   };
+}
+
+export interface FreestyleFashionMaskView {
+  status: 'uncertain' | 'masked' | 'clean_garment';
+  maskedUrl: string | null;
+  cropTopPercent: number;
 }
 
 export interface FreestyleAssetView {
@@ -123,6 +140,7 @@ export interface FreestyleAssetView {
   rightsConfirmed: boolean;
   analyzed: boolean;
   analysisSummary: string | null;
+  fashionMask?: FreestyleFashionMaskView | null;
   createdAt: string;
 }
 
@@ -150,6 +168,7 @@ export interface FreestyleRunView {
   canFinalize1080: boolean;
   finalizeCredits: number | null;
   draftExpiresAt: string | null;
+  draftExpired?: boolean;
   selected: boolean;
   createdAt: string;
   finishedAt: string | null;
@@ -220,6 +239,7 @@ export const GenerateRequestSchema = z.object({
   secondaryPrompt: z.string().trim().min(4).max(15_000).optional(),
   modelId: z.string().max(60).optional(),
   secondaryModelId: z.string().max(60).optional(),
+  videoModelId: z.enum(FREESTYLE_VIDEO_MODEL_IDS).optional(),
   aspect: z.enum(FREESTYLE_ASPECTS).optional(),
   imageResolution: z.enum(FREESTYLE_IMAGE_RESOLUTIONS).optional(),
   videoResolution: z.enum(FREESTYLE_VIDEO_RESOLUTIONS).optional(),
@@ -227,6 +247,8 @@ export const GenerateRequestSchema = z.object({
   videoMode: z.enum(['direct_reference', 'blueprint', 'image_to_video', 'text_to_video']).optional(),
   assetIds: z.array(z.string().uuid()).max(20).optional(),
   rightsConfirmed: z.boolean().optional(),
+  costConfirmed: z.boolean().optional(),
+  quotedCredits: z.number().int().min(1).max(100_000).optional(),
   messageId: z.string().uuid().optional(),
 });
 export type GenerateRequest = z.infer<typeof GenerateRequestSchema>;

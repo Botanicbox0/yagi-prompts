@@ -20,10 +20,13 @@ import {
   FREESTYLE_VIDEO_MODEL_ID,
   freestyleImageModels,
   freestyleVideoModel,
+  freestyleVideoModels,
+  happyWanPersonRefEnabled,
 } from '@/lib/freestyle/models';
 import {
   listFreestyleSessions,
   loadFreestyleSession,
+  resolveFreestyleFromRender,
 } from '@/lib/freestyle/runner';
 
 export const dynamic = 'force-dynamic';
@@ -44,6 +47,12 @@ export async function GET(request: Request) {
     explanation: FREESTYLE_MODEL_EXPLANATIONS[m.id] ?? null,
   }));
   const videoSpec = freestyleVideoModel();
+  const personRefAllowed = happyWanPersonRefEnabled();
+  const videoModels = freestyleVideoModels().map((m) => ({
+    ...m,
+    personRefAllowed: m.requiresPersonRefFlag ? personRefAllowed : true,
+    explanation: FREESTYLE_MODEL_EXPLANATIONS[m.id] ?? null,
+  }));
   const models = {
     image: imageModels,
     video: {
@@ -56,6 +65,7 @@ export async function GET(request: Request) {
       defaultSeconds: videoSpec.defaultSeconds,
       explanation: FREESTYLE_MODEL_EXPLANATIONS[FREESTYLE_VIDEO_MODEL_ID] ?? null,
     },
+    videoModels,
   };
   const creditPacksOpen = freestyleCreditPacksOpen();
 
@@ -79,13 +89,24 @@ export async function GET(request: Request) {
       publishedTemplates: [],
       sessions: [],
       activeSession: null,
+      fromRender: null,
     });
   }
 
   const gateway = getTossGateway();
   const env = freestyleBillingEnvironment(gateway?.kind ?? null);
   const { searchParams } = new URL(request.url);
-  const requestedSessionId = searchParams.get('sessionId');
+  const requestedSessionId = searchParams.get('project') ?? searchParams.get('sessionId');
+  const requestedFromRenderId = searchParams.get('fromRender');
+
+  const fromRenderResolved =
+    requestedFromRenderId && UUID_RE.test(requestedFromRenderId)
+      ? await resolveFreestyleFromRender(
+          { sql, gatewayKind: gateway?.kind ?? null },
+          viewer.userId,
+          requestedFromRenderId,
+        )
+      : { status: 'not_found' as const, sessionId: null, run: null };
 
   const [balance, selfie, sessions, templateRows] = await Promise.all([
     getFreestyleCreditBalance(sql, viewer.userId, env),
@@ -115,7 +136,7 @@ export async function GET(request: Request) {
   const targetSessionId =
     requestedSessionId && UUID_RE.test(requestedSessionId)
       ? requestedSessionId
-      : sessions[0]?.id ?? null;
+      : fromRenderResolved.sessionId ?? sessions[0]?.id ?? null;
 
   const activeSession = targetSessionId
     ? await loadFreestyleSession({ sql, gatewayKind: gateway?.kind ?? null }, viewer.userId, targetSessionId)
@@ -139,5 +160,14 @@ export async function GET(request: Request) {
     publishedTemplates: templateRows,
     sessions,
     activeSession,
+    fromRender:
+      requestedFromRenderId && fromRenderResolved.run
+        ? {
+            status: fromRenderResolved.status,
+            run: fromRenderResolved.run,
+          }
+        : requestedFromRenderId
+          ? { status: 'not_found', run: null }
+          : null,
   });
 }

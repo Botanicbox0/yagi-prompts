@@ -9,6 +9,7 @@ import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { DirectSceneStudio } from '@/components/audience/direct-scene-studio';
 import { FreestyleDirectPage } from '@/components/freestyle/freestyle-direct-page';
 import { freestyleStudioOpen } from '@/lib/freestyle/flags';
+import { loadRecreateFeed } from '@/lib/freestyle/recreate-feed';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { heroEvidence } from '@/lib/content/slots';
 
@@ -23,7 +24,7 @@ export async function generateMetadata({
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   const dict = getDictionary(locale);
   const ds = dict.creatorJourney.directScene;
-  const title = freestyleStudioOpen() ? `Freestyle Studio — ${dict.meta.siteName}` : ds.metaTitle;
+  const title = freestyleStudioOpen() ? `Twing Studio — ${dict.meta.siteName}` : ds.metaTitle;
   const description = ds.metaDescription;
   return {
     title,
@@ -53,15 +54,35 @@ export default async function DirectScenePage({
   const { locale: raw } = await params;
   const locale: Locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   const dict = getDictionary(locale);
-  const catalog = await getPromptCatalog();
-  const evidence = heroEvidence();
   const studioOpen = freestyleStudioOpen();
+  const [catalog, recreateItems] = await Promise.all([
+    getPromptCatalog(),
+    studioOpen ? loadRecreateFeed(locale).catch(() => []) : Promise.resolve([]),
+  ]);
+  const evidence = heroEvidence();
 
   return (
     <PersonalIdentity>
-      <MarketingNav locale={locale} dict={dict} rest="/direct" />
-      <main id="main" data-direct-scene-page>
-        <section data-section data-theme="light" className="section">
+      <MarketingNav
+        locale={locale}
+        dict={dict}
+        rest="/direct"
+        initialTheme={studioOpen ? 'dark' : 'light'}
+      />
+      <main
+        id="main"
+        data-direct-scene-page
+        style={studioOpen ? { backgroundColor: '#08080A', color: '#EFEFF1' } : undefined}
+      >
+        <section
+          data-section
+          data-theme={studioOpen ? 'dark' : 'light'}
+          className={
+            studioOpen
+              ? 'min-h-screen bg-[#08080A] text-[#EFEFF1]'
+              : 'section'
+          }
+        >
           {studioOpen ? (
             <FreestyleDirectPage
               locale={locale}
@@ -69,6 +90,7 @@ export default async function DirectScenePage({
               creatorWorkspaceHref={`${CREATOR_WORKSPACE_PATH}/formats/new`}
               catalog={catalog}
               evidence={evidence}
+              recreateItems={recreateItems}
             />
           ) : (
             <DirectSceneStudio
@@ -81,7 +103,7 @@ export default async function DirectScenePage({
           )}
         </section>
       </main>
-      <MarketingFooter locale={locale} dict={dict} />
+      <MarketingFooter locale={locale} dict={dict} theme={studioOpen ? 'dark' : undefined} />
     </PersonalIdentity>
   );
 }

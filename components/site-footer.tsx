@@ -41,17 +41,29 @@ export function SiteFooter({
   labels,
   links,
   legalLinks = [],
+  theme,
 }: {
   locale: string;
   labels: FooterLabels;
   /** §13.2 — the same resolved list the nav uses, so a denavigated route stays denavigated here. */
   links: FooterLink[];
   legalLinks?: LegalLink[];
+  theme?: 'light' | 'dark';
 }) {
   const year = 2026;
+  const obsidian = theme === 'dark';
 
   return (
-    <footer data-section data-theme="dark" className="section border-t border-hairline">
+    <footer
+      data-section
+      data-theme="dark"
+      className={
+        obsidian
+          ? 'section border-t border-white/[0.08] bg-[#08080A] text-[#EFEFF1]'
+          : 'section border-t border-hairline'
+      }
+      style={obsidian ? { backgroundColor: '#08080A', color: '#EFEFF1' } : undefined}
+    >
       <div className="audience-shell py-16 lg:py-20">
         <div className="max-w-detail">
             <a

@@ -102,3 +102,17 @@ Admin TWINGS (`admin.twings.app`) shares the monochrome neutral foundation with 
 - **Magnific Pink Exclusivity:** Active statuses, progress dots, unread inbox switches, and notification counters resolve to semantic emerald (`#4ADE80`) or obsidian monochrome (`#EFEFF1` / `#09090B`), preserving `#FF58AE` strictly for primary commission/approval creation CTAs.
 - **Hairline Action Queues:** Multi-item brand queues group rows inside one bordered obsidian surface separated by `1px` `rgba(255, 255, 255, 0.08)` hairlines with unified waiting counts across header, KPI strip, and queue rows.
 - **Pure-CSS Workflow Motion Explainers:** `CampaignModeExplainer`, `ProductionPipelineStrip`, and `TemplateSeatRing` communicate 1-to-N locked formats, multi-ratio freestyle bounds, winner funnels, pipeline playheads, and seat saturation using zero runtime animation overhead and full `prefers-reduced-motion` compliance.
+
+---
+
+## 8. Obsidian Personal Creation & Creator Profile Extension (`v2.4`)
+
+| Surface | Host / Route | Theme | Purpose |
+| --- | --- | --- | --- |
+| **Twing Studio** | `twings.app/[locale]/direct` | **Obsidian Dark (`v2.4`)** | Collapsible session rail, centered floating composer, below-composer `Recreate` / `My projects` showcase |
+| **My Profile & Public Profile** | `twings.app/account`, `twings.app/[locale]/makers/[handle]` | **Obsidian Dark (`v2.4`)** | Wide owner-editable cover banner, 2-column identity rail + segmented showcase with inline blog expand |
+| **Consumer Discovery & Reading** | `/[locale]`, `/video`, `/image`, `/t/*`, `/blog` | **Paper White (`#FFFFFF`)** | Editorial daylight gallery and full-page reading remain Paper White |
+
+1. **Obsidian 3-Step Dark Ladder:** Canvas `#08080A` -> Surface `#101013` -> Elevated Panel `#17171C`; Primary Ink `#EFEFF1`; Muted Ink `rgba(239, 239, 241, 0.52)`; Hairline `1px solid rgba(255, 255, 255, 0.08)`. Never use pure `#000000` canvas, pure `#FFFFFF` text on dark, legacy blues, YAGI red, or box-in-box nesting.
+2. **Magic Pink Restraint:** `#FF58AE` with `#09090B` Rich Ink is reserved strictly for the primary generative action (maximum 1 solid `#FF58AE` button per initial viewport). Secondary actions (`Recreate`, `Apply`, `펼쳐 보기`, tabs, chips) stay obsidian monochrome.
+3. **Zero Unconfirmed / Cluttered Claims:** Never surface unconfirmed revenue-share numbers (such as `80%`) or upfront closed pack price tables on Twing Studio, never show fake social follower counts on creator profiles, and never leak internal identifiers or hidden maker prompts.

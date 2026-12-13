@@ -33,6 +33,7 @@ import type {
   PromoteTemplateRequest,
 } from './contracts';
 import { createFreestyleMediaStore } from './media';
+import { readFashionMaskFromAnalysis } from './fashion-mask';
 import { freestyleModelLabel } from './models';
 import { freestyleTablesReady, type FreestyleDeps } from './runner';
 
@@ -148,6 +149,7 @@ export async function promoteSessionToTemplateDraft(
         | 'invalid'
         | 'too_large'
         | 'recipe_invalid'
+        | 'fashion_face_mask_required'
         | 'forbidden'
         | 'unavailable';
       issues?: RecipeIssue[];
@@ -219,7 +221,15 @@ export async function promoteSessionToTemplateDraft(
   for (const asset of prioritizedAssets) {
     if (keepableRefs.length >= 5) break; // Leave 1 input slot for {{selfie}} (MAX_STEP_INPUTS = 6)
     if (asset.role === 'person' || asset.kind === 'pdf') continue;
-    if (asset.role === 'outfit' && !input.lockOutfit) continue;
+    const assetMask = asset.kind === 'image' ? readFashionMaskFromAnalysis(asset.analysis) : null;
+    if (asset.role === 'outfit') {
+      if (!input.lockOutfit) continue;
+      if (!(assetMask?.status === 'masked' && assetMask.maskedStorageKey) && assetMask?.status !== 'clean_garment') {
+        return { ok: false, code: 'fashion_face_mask_required' };
+      }
+    } else if (assetMask?.status === 'uncertain') {
+      return { ok: false, code: 'fashion_face_mask_required' };
+    }
     if (asset.role === 'backdrop' && !input.lockBackdrop) continue;
     if (asset.kind === 'video') {
       if (
@@ -236,8 +246,19 @@ export async function promoteSessionToTemplateDraft(
 
   const refBytesList: Array<{ asset: AssetPromoteRow; bytes: Uint8Array }> = [];
   for (const ref of keepableRefs) {
+    const mask = ref.kind === 'image' ? readFashionMaskFromAnalysis(ref.analysis) : null;
+    let effectiveKey = ref.storage_key;
+    if (ref.role === 'outfit' || mask?.status === 'uncertain') {
+      if (mask?.status === 'masked' && mask.maskedStorageKey) {
+        effectiveKey = mask.maskedStorageKey;
+      } else if (mask?.status === 'clean_garment') {
+        effectiveKey = ref.storage_key;
+      } else {
+        return { ok: false, code: 'fashion_face_mask_required' };
+      }
+    }
     try {
-      const bytes = await media.read(ref.storage_key);
+      const bytes = await media.read(effectiveKey);
       refBytesList.push({ asset: ref, bytes });
     } catch {
       // Skip unreadable optional reference bytes cleanly.

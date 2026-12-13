@@ -1,14 +1,49 @@
 import {
   DEFAULT_IMAGE_MODEL,
-  DEFAULT_VIDEO_MODEL,
   selectableModels,
   studioModelOrLegacy,
   type StudioImageModel,
   type StudioVideoModel,
 } from '@/lib/brand-studio/models';
+import {
+  HAPPYWAN_POLICY_MAX_SECONDS,
+  HAPPYWAN_PROMPT_MAX_CHARS,
+  HAPPYWAN_SPECS,
+} from '@/lib/sunra/happywan';
 
 export const FREESTYLE_DEFAULT_IMAGE_MODEL_ID = DEFAULT_IMAGE_MODEL;
-export const FREESTYLE_VIDEO_MODEL_ID = DEFAULT_VIDEO_MODEL;
+
+/**
+ * Isolated Twing Studio video model registry (never mutates or reads
+ * `DEFAULT_VIDEO_MODEL` from `lib/brand-studio/models.ts`).
+ */
+export const FREESTYLE_VIDEO_MODEL_IDS = ['seedance-2.5', 'happywan'] as const;
+export type FreestyleVideoModelId = (typeof FREESTYLE_VIDEO_MODEL_IDS)[number];
+
+export const FREESTYLE_VIDEO_MODEL_ID: FreestyleVideoModelId = 'seedance-2.5';
+
+export function isFreestyleVideoModelId(id: string): id is FreestyleVideoModelId {
+  return (FREESTYLE_VIDEO_MODEL_IDS as readonly string[]).includes(id);
+}
+
+export function happyWanPersonRefEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.TWINGS_HAPPYWAN_PERSON_REF?.trim().toLowerCase() === 'on';
+}
+
+export interface FreestyleVideoModelSpec {
+  id: FreestyleVideoModelId;
+  label: string;
+  aspects: readonly string[];
+  resolutions: readonly ('480p' | '720p' | '1080p')[];
+  minSeconds: number;
+  maxSeconds: number;
+  defaultSeconds: number;
+  promptMaxChars: number;
+  supportsDraftFinalize: boolean;
+  requiresPersonRefFlag: boolean;
+}
 
 export const FREESTYLE_IMAGE_MODEL_IDS = [
   'seedream-5.5',
@@ -31,11 +66,48 @@ export function freestyleImageModels(): StudioImageModel[] {
 }
 
 export function freestyleVideoModel(): StudioVideoModel {
-  const model = studioModelOrLegacy(FREESTYLE_VIDEO_MODEL_ID);
+  const model = studioModelOrLegacy('seedance-2.5');
   if (!model || model.medium !== 'video') {
     throw new Error('Seedance 2.5 video model missing from studio registry');
   }
   return model;
+}
+
+export function freestyleVideoModelSpec(
+  id: FreestyleVideoModelId = FREESTYLE_VIDEO_MODEL_ID,
+): FreestyleVideoModelSpec {
+  if (id === 'happywan') {
+    const hw = HAPPYWAN_SPECS.happywan;
+    return {
+      id: 'happywan',
+      label: hw.label,
+      aspects: ['9:16', '3:4', '1:1', '4:3', '16:9'],
+      resolutions: ['480p', '720p', '1080p'],
+      minSeconds: hw.minSeconds,
+      maxSeconds: HAPPYWAN_POLICY_MAX_SECONDS,
+      defaultSeconds: 5,
+      promptMaxChars: HAPPYWAN_PROMPT_MAX_CHARS,
+      supportsDraftFinalize: false,
+      requiresPersonRefFlag: true,
+    };
+  }
+  const seedance = freestyleVideoModel();
+  return {
+    id: 'seedance-2.5',
+    label: seedance.label,
+    aspects: seedance.aspects,
+    resolutions: ['480p', '720p', '1080p'],
+    minSeconds: seedance.minSeconds,
+    maxSeconds: seedance.maxSeconds,
+    defaultSeconds: seedance.defaultSeconds,
+    promptMaxChars: 15_000,
+    supportsDraftFinalize: true,
+    requiresPersonRefFlag: false,
+  };
+}
+
+export function freestyleVideoModels(): FreestyleVideoModelSpec[] {
+  return FREESTYLE_VIDEO_MODEL_IDS.map((id) => freestyleVideoModelSpec(id));
 }
 
 export function freestyleModelLabel(id: string): string {
@@ -43,7 +115,7 @@ export function freestyleModelLabel(id: string): string {
 }
 
 export interface FreestyleModelExplanation {
-  id: FreestyleImageModelId | typeof FREESTYLE_VIDEO_MODEL_ID;
+  id: FreestyleImageModelId | FreestyleVideoModelId;
   label: string;
   taglineKo: string;
   taglineEn: string;
@@ -99,6 +171,14 @@ export const FREESTYLE_MODEL_EXPLANATIONS: Readonly<Record<string, FreestyleMode
     taglineEn: 'TWINGS video engine with 480p draft preview and 1080p finalize',
     bestForKo: '480p 초안 · 직접 참조 · 블루프린트 생성',
     bestForEn: '480p drafts, direct video reference, blueprint remakes',
+  },
+  happywan: {
+    id: 'happywan',
+    label: 'HappyWan',
+    taglineKo: '가벼운 시안 · 텍스트 및 장면 기반 영상 생성 엔진',
+    taglineEn: 'Fast scene and text-to-video generation engine',
+    bestForKo: '텍스트·배경 중심 영상 · 빠른 시안',
+    bestForEn: 'Text and scenery video, fast drafts',
   },
 };
 

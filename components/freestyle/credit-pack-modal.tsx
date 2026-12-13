@@ -19,6 +19,7 @@ export interface CreditPackModalProps {
   signedIn: boolean;
   sessionId: string | null;
   initialPackId?: FreestyleCreditPackId;
+  theme?: 'light' | 'dark';
   onClose: () => void;
 }
 
@@ -28,8 +29,10 @@ export function CreditPackModal({
   signedIn,
   sessionId,
   initialPackId = 'pack_3k',
+  theme = 'dark',
   onClose,
 }: CreditPackModalProps) {
+  const dark = theme === 'dark';
   const copy = getFreestyleCopy(locale);
   const initialUnits = parseFreestyleCreditPackId(initialPackId)?.units ?? 3;
   const [selectedUnits, setSelectedUnits] = useState<number>(initialUnits);
@@ -105,21 +108,33 @@ export function CreditPackModal({
       aria-modal="true"
       aria-labelledby="freestyle-topup-title"
       data-freestyle-topup-modal
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#09090B]/45 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#08080A]/75 p-0 backdrop-blur-[8px] sm:items-center sm:p-4"
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[20px] border border-[#E4E4E7] bg-white p-6 sm:rounded-[20px]">
+      <div
+        className={`max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[20px] border p-6 sm:rounded-[20px] ${
+          dark
+            ? 'border-white/[0.12] bg-[#101013] text-[#EFEFF1]'
+            : 'border-[#E4E4E7] bg-white text-[#09090B]'
+        }`}
+      >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="freestyle-topup-title" className="text-xl font-bold text-[#09090B]">
+            <h2 id="freestyle-topup-title" className={`text-xl font-bold ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>
               {copy.topupModalTitle}
             </h2>
-            <p className="mt-1 text-sm text-[#52525B]">{copy.topupModalSubtitle}</p>
+            <p className={`mt-1 text-sm ${dark ? 'text-[#EFEFF1]/65' : 'text-[#52525B]'}`}>
+              {copy.topupModalSubtitle}
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={copy.closeLabel}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F4F4F5] text-sm font-medium text-[#09090B] hover:bg-[#E4E4E7]"
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-medium ${
+              dark
+                ? 'bg-[#17171C] text-[#EFEFF1] hover:bg-white/[0.12]'
+                : 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
+            }`}
           >
             ✕
           </button>
@@ -143,22 +158,30 @@ export function CreditPackModal({
                 onClick={() => updateUnits(pack.units)}
                 className={[
                   'flex w-full flex-col items-start justify-between gap-1 rounded-[14px] border p-3.5 text-left transition-colors duration-[160ms]',
-                  active
-                    ? 'border-[#09090B] bg-[#F4F4F5]'
-                    : 'border-[#E4E4E7] bg-white hover:border-[#09090B]/30',
+                  dark
+                    ? active
+                      ? 'border-[#EFEFF1]/45 bg-[#17171C]'
+                      : 'border-white/[0.08] bg-[#17171C]/60 hover:border-white/[0.2]'
+                    : active
+                      ? 'border-[#09090B] bg-[#F4F4F5]'
+                      : 'border-[#E4E4E7] bg-white hover:border-[#09090B]/30',
                 ].join(' ')}
               >
                 <div className="flex w-full items-center justify-between gap-2">
-                  <span className="text-sm font-bold tabular-nums text-[#09090B]">
+                  <span className={`text-sm font-bold tabular-nums ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>
                     {pack.credits.toLocaleString(numLocale)} cr
                   </span>
                   {badgeText && (
-                    <span className="rounded-full bg-[#09090B] px-2 py-0.5 text-[10px] font-semibold text-white">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        dark ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
+                      }`}
+                    >
                       {badgeText}
                     </span>
                   )}
                 </div>
-                <span className="text-xs font-semibold tabular-nums text-[#52525B]">
+                <span className={`text-xs font-semibold tabular-nums ${dark ? 'text-[#EFEFF1]/65' : 'text-[#52525B]'}`}>
                   {formatKrw(pack.amountKrw, locale)}
                 </span>
               </button>
@@ -166,10 +189,18 @@ export function CreditPackModal({
           })}
         </div>
 
-        <div className="mt-4 rounded-[14px] border border-[#E4E4E7] bg-white p-4">
+        <div
+          className={`mt-4 rounded-[14px] border p-4 ${
+            dark ? 'border-white/[0.08] bg-[#17171C]' : 'border-[#E4E4E7] bg-white'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#09090B]">{copy.topupCustomLabel}</span>
-            <span className="text-[11px] tabular-nums text-[#71717A]">{copy.topupUnitRateHint}</span>
+            <span className={`text-xs font-semibold ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>
+              {copy.topupCustomLabel}
+            </span>
+            <span className={`text-[11px] tabular-nums ${dark ? 'text-[#EFEFF1]/55' : 'text-[#71717A]'}`}>
+              {copy.topupUnitRateHint}
+            </span>
           </div>
           <div className="mt-3 flex items-center gap-2">
             <button
@@ -177,11 +208,19 @@ export function CreditPackModal({
               data-credit-pack-decrement
               disabled={selectedUnits <= FREESTYLE_CREDIT_PACK_MIN_UNITS}
               onClick={() => updateUnits(selectedUnits - 1)}
-              className="inline-flex h-11 min-w-[76px] items-center justify-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 text-xs font-semibold tabular-nums text-[#09090B] hover:bg-[#E4E4E7] disabled:opacity-40"
+              className={`inline-flex h-11 min-w-[76px] items-center justify-center rounded-full border px-3 text-xs font-semibold tabular-nums disabled:opacity-40 ${
+                dark
+                  ? 'border-white/[0.12] bg-[#101013] text-[#EFEFF1] hover:border-white/[0.24]'
+                  : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
+              }`}
             >
               -1,000
             </button>
-            <div className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full border border-[#E4E4E7] bg-[#FAFAFA] px-3 py-1.5">
+            <div
+              className={`flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full border px-3 py-1.5 ${
+                dark ? 'border-white/[0.12] bg-[#08080A]' : 'border-[#E4E4E7] bg-[#FAFAFA]'
+              }`}
+            >
               <input
                 type="number"
                 min={FREESTYLE_CREDIT_PACK_MIN_UNITS}
@@ -194,9 +233,11 @@ export function CreditPackModal({
                   const parsed = Number.parseInt(e.target.value, 10);
                   if (!Number.isNaN(parsed)) updateUnits(parsed);
                 }}
-                className="w-14 bg-transparent text-center text-sm font-bold tabular-nums text-[#09090B] focus:outline-none"
+                className={`w-14 bg-transparent text-center text-sm font-bold tabular-nums focus:outline-none ${
+                  dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'
+                }`}
               />
-              <span className="text-xs font-medium tabular-nums text-[#52525B]">
+              <span className={`text-xs font-medium tabular-nums ${dark ? 'text-[#EFEFF1]/65' : 'text-[#52525B]'}`}>
                 × 1,000 cr = {selectedPack.credits.toLocaleString(numLocale)} cr
               </span>
             </div>
@@ -205,24 +246,32 @@ export function CreditPackModal({
               data-credit-pack-increment
               disabled={selectedUnits >= FREESTYLE_CREDIT_PACK_MAX_UNITS}
               onClick={() => updateUnits(selectedUnits + 1)}
-              className="inline-flex h-11 min-w-[76px] items-center justify-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 text-xs font-semibold tabular-nums text-[#09090B] hover:bg-[#E4E4E7] disabled:opacity-40"
+              className={`inline-flex h-11 min-w-[76px] items-center justify-center rounded-full border px-3 text-xs font-semibold tabular-nums disabled:opacity-40 ${
+                dark
+                  ? 'border-white/[0.12] bg-[#101013] text-[#EFEFF1] hover:border-white/[0.24]'
+                  : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]'
+              }`}
             >
               +1,000
             </button>
           </div>
-          <p className="mt-2.5 text-xs font-semibold tabular-nums text-[#09090B]">
+          <p className={`mt-2.5 text-xs font-semibold tabular-nums ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>
             {copy.topupSelectedSummaryPattern
               .replace('{credits}', selectedPack.credits.toLocaleString(numLocale))
               .replace('{amount}', formatKrw(selectedPack.amountKrw, locale))}
           </p>
         </div>
 
-        <p className="mt-4 rounded-[12px] bg-[#F4F4F5] p-3 text-xs leading-relaxed text-[#52525B]">
+        <p
+          className={`mt-4 rounded-[12px] p-3 text-xs leading-relaxed ${
+            dark ? 'bg-[#17171C] text-[#EFEFF1]/65' : 'bg-[#F4F4F5] text-[#52525B]'
+          }`}
+        >
           {copy.topupModalValidity} · {copy.topupModalDeductionNote}
         </p>
 
         {errorCode && (
-          <p role="alert" className="mt-3 text-xs font-medium text-[#B91C1C]">
+          <p role="alert" className={`mt-3 text-xs font-medium ${dark ? 'text-[#FF8CC6]' : 'text-[#B91C1C]'}`}>
             {copy.errors[errorCode] ?? copy.errors.unavailable}
           </p>
         )}
@@ -231,7 +280,11 @@ export function CreditPackModal({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] hover:bg-[#F4F4F5]"
+            className={`inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium ${
+              dark
+                ? 'border-white/[0.12] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.24]'
+                : 'border-[#E4E4E7] bg-white text-[#09090B] hover:bg-[#F4F4F5]'
+            }`}
           >
             {copy.cancelLabel}
           </button>

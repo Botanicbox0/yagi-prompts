@@ -3,9 +3,10 @@ import {
   pickDirectPageMedia,
 } from '@/components/audience/direct/pick-media';
 import type { EvidencePair } from '@/lib/content/slots';
+import type { RecreateItem } from '@/lib/freestyle/recreate-feed';
 import type { Locale } from '@/lib/i18n/config';
 import { EMPTY_PROMPT_CATALOG, type PromptCatalog } from '@/lib/prompts/catalog';
-import { getFreestyleCopy } from '@/messages/freestyle-studio';
+import { templateHref } from '@/lib/prompts/links';
 import { FreestyleStudio, type ShowcaseMediaItem } from './freestyle-studio';
 
 export interface FreestyleDirectPageProps {
@@ -14,6 +15,7 @@ export interface FreestyleDirectPageProps {
   creatorWorkspaceHref: string;
   catalog?: PromptCatalog;
   evidence?: EvidencePair | null;
+  recreateItems?: RecreateItem[];
 }
 
 export function FreestyleDirectPage({
@@ -22,8 +24,8 @@ export function FreestyleDirectPage({
   creatorWorkspaceHref,
   catalog = EMPTY_PROMPT_CATALOG,
   evidence = null,
+  recreateItems,
 }: FreestyleDirectPageProps) {
-  const copy = getFreestyleCopy(locale);
   const picked = pickDirectPageMedia(catalog, evidence);
   const heroCard = picked.hero;
   const posterSrc = heroCard?.poster?.src?.trim() ? heroCard.poster.src : null;
@@ -39,43 +41,45 @@ export function FreestyleDirectPage({
         }
       : null;
 
+  const fallbackRecreate: RecreateItem[] =
+    recreateItems && recreateItems.length > 0
+      ? recreateItems
+      : heroCard && posterSrc
+        ? [
+            {
+              id: `tpl:${heroCard.slug}`,
+              kind: 'template',
+              title: locale === 'ko' && heroCard.titleKo ? heroCard.titleKo : heroCard.title,
+              authorHandle: heroCard.authorHandle ?? 'twings',
+              authorName: heroCard.authorHandle ? `@${heroCard.authorHandle}` : 'TWINGS',
+              detailHref: templateHref(locale, heroCard.slug),
+              previewUrl: heroCard.video?.src ?? posterSrc,
+              posterUrl: posterSrc,
+              previewKind: heroCard.video?.src ? 'video' : 'image',
+              aspect: heroCard.aspectDefault ?? (heroCard.medium === 'video' ? '9:16' : '4:5'),
+              medium: heroCard.medium === 'video' ? 'video' : 'image',
+              referenceThumbs: [posterSrc],
+              safeDirectionHint:
+                locale === 'ko'
+                  ? `"${heroCard.titleKo ?? heroCard.title}" 분위기와 구도를 참고해 내 얼굴과 착장으로 새 장면을 만들어 보세요.`
+                  : `Recreate the visual mood of "${heroCard.title}" with your own look.`,
+              templateSlug: heroCard.slug,
+            },
+          ]
+        : [];
+
   return (
     <div
       data-direct-scene-studio
-      className="audience-shell space-y-8 pt-20 pb-16 lg:space-y-10 lg:pt-28 lg:pb-24"
+      data-theme="dark"
+      className="min-h-screen bg-[#08080A] pt-16 text-[#EFEFF1]"
     >
-      <header
-        data-direct-hero
-        className="flex flex-wrap items-end justify-between gap-6 border-b border-[#09090B]/[0.08] pb-8"
-      >
-        <div className="min-w-0 max-w-3xl">
-          <p className="text-[13px] font-semibold tracking-wide text-[#71717A]">
-            {copy.pageEyebrow}
-          </p>
-          <h1 className="audience-title mt-2.5 whitespace-pre-line text-[#09090B]">
-            {copy.pageHeading}
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#52525B] sm:text-base">
-            {copy.pageSubcopy}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <a
-            href={creatorWorkspaceHref}
-            data-direct-workspace-cta
-            className="inline-flex min-h-11 items-center rounded-full border border-[#09090B] bg-white px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]"
-          >
-            {copy.emptyDirectUploadCta}
-          </a>
-        </div>
-      </header>
-
       <FreestyleStudio
         locale={locale}
         creatorWorkspaceHref={creatorWorkspaceHref}
         videoCatalogHref={videoCatalogHref}
         showcaseMedia={showcaseMedia}
+        recreateItems={fallbackRecreate}
       />
     </div>
   );

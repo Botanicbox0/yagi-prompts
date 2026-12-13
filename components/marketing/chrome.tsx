@@ -109,7 +109,17 @@ export function accountSigninHref(locale: Locale): string {
   return `/auth/signin?next=${encodeURIComponent('/account')}&locale=${locale}`;
 }
 
-export function MarketingFooter({ locale, dict, audience = 'creator' }: { locale: Locale; dict: Dictionary; audience?: Audience }) {
+export function MarketingFooter({
+  locale,
+  dict,
+  audience = 'creator',
+  theme,
+}: {
+  locale: Locale;
+  dict: Dictionary;
+  audience?: Audience;
+  theme?: 'light' | 'dark';
+}) {
   const brand = audience === 'brand';
   const navigation = audienceNavigation(locale, dict, brand ? '/brands' : '/');
   const creatorFooterLink = makerBlogOpen()
@@ -120,6 +130,7 @@ export function MarketingFooter({ locale, dict, audience = 'creator' }: { locale
   return (
     <SiteFooter
       locale={locale}
+      theme={theme}
       // When the hub is on, the AI creative footer door is always shown and sends to /{locale}/direct.
       links={brand ? [...navigation.links, navigation.primary] : [...siteLinks(locale, dict), ...creatorFooterLink]}
       /* 전자상거래법 §21 and every payment provider's merchant review: the legal documents must be

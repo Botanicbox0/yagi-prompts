@@ -111,6 +111,7 @@ describe('Freestyle Studio promotion -> Recipe v2 template & blog post draft', (
       bytes: await makePngBytes(),
       filename: 'trench-look.png',
       role: 'outfit',
+      autoMaskFashion: true,
       locale: 'ko',
     });
     expect(outfitRes.ok).toBe(true);
@@ -120,6 +121,7 @@ describe('Freestyle Studio promotion -> Recipe v2 template & blog post draft', (
       mode: 'single',
       modelId: 'nano-banana-2.1',
       prompt: '@Image1 wearing @Image2 trench coat in rainy night alley',
+      costConfirmed: true,
     });
     expect(gen.ok).toBe(true);
     if (!gen.ok) return;
@@ -235,6 +237,7 @@ describe('Freestyle Studio promotion -> Recipe v2 template & blog post draft', (
       durationSeconds: 5,
       prompt: 'Follow @Video1 framing rhythm',
       rightsConfirmed: true,
+      costConfirmed: true,
     });
     expect(directRun.ok).toBe(true);
     if (!directRun.ok) return;
@@ -277,6 +280,7 @@ describe('Freestyle Studio promotion -> Recipe v2 template & blog post draft', (
       videoResolution: '480p',
       durationSeconds: 5,
       prompt: 'Clean blueprint remake motion',
+      costConfirmed: true,
     });
     expect(bpRun.ok).toBe(true);
     if (!bpRun.ok) return;
