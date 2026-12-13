@@ -76,6 +76,7 @@ export function QcVideoCompare({
 }: QcVideoCompareProps) {
   const leftRef = useRef<HTMLVideoElement | null>(null);
   const rightRef = useRef<HTMLVideoElement | null>(null);
+  const syncGuardRef = useRef(false);
   const [syncPlaying, setSyncPlaying] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -152,6 +153,57 @@ export function QcVideoCompare({
     void safePlay(left);
     void safePlay(right);
     setSyncPlaying(true);
+  };
+
+  const mirrorPauseFrom = (source: 'left' | 'right') => {
+    setSyncPlaying(false);
+    if (!bothVideos || syncGuardRef.current) return;
+    const peer = source === 'left' ? rightRef.current : leftRef.current;
+    if (!peer || peer.paused) return;
+    syncGuardRef.current = true;
+    peer.pause();
+    queueMicrotask(() => {
+      syncGuardRef.current = false;
+    });
+  };
+
+  const mirrorPlayFrom = (source: 'left' | 'right') => {
+    setSyncPlaying(true);
+    if (!bothVideos || syncGuardRef.current) return;
+    const self = source === 'left' ? leftRef.current : rightRef.current;
+    const peer = source === 'left' ? rightRef.current : leftRef.current;
+    if (!self || !peer) return;
+    syncGuardRef.current = true;
+    try {
+      if (Math.abs(peer.currentTime - self.currentTime) > 0.15) {
+        peer.currentTime = self.currentTime;
+      }
+    } catch {
+      // ignore unready seek
+    }
+    if (peer.paused) {
+      void safePlay(peer);
+    }
+    queueMicrotask(() => {
+      syncGuardRef.current = false;
+    });
+  };
+
+  const mirrorSeekFrom = (source: 'left' | 'right') => {
+    if (!bothVideos || syncGuardRef.current) return;
+    const self = source === 'left' ? leftRef.current : rightRef.current;
+    const peer = source === 'left' ? rightRef.current : leftRef.current;
+    if (!self || !peer) return;
+    if (Math.abs(peer.currentTime - self.currentTime) <= 0.15) return;
+    syncGuardRef.current = true;
+    try {
+      peer.currentTime = self.currentTime;
+    } catch {
+      // ignore unready seek
+    }
+    queueMicrotask(() => {
+      syncGuardRef.current = false;
+    });
   };
 
   const fullscreenLabel =
@@ -247,9 +299,10 @@ export function QcVideoCompare({
               muted
               playsInline
               preload="metadata"
-              onPlay={() => setSyncPlaying(true)}
-              onPause={() => setSyncPlaying(false)}
-              onEnded={() => setSyncPlaying(false)}
+              onPlay={() => mirrorPlayFrom('left')}
+              onPause={() => mirrorPauseFrom('left')}
+              onSeeked={() => mirrorSeekFrom('left')}
+              onEnded={() => mirrorPauseFrom('left')}
               className="max-h-72 w-full rounded-[8px] bg-black"
             />
           ) : displayOriginalPosterUrl ? (
@@ -335,6 +388,10 @@ export function QcVideoCompare({
                 controls
                 playsInline
                 preload="metadata"
+                onPlay={() => mirrorPlayFrom('right')}
+                onPause={() => mirrorPauseFrom('right')}
+                onSeeked={() => mirrorSeekFrom('right')}
+                onEnded={() => mirrorPauseFrom('right')}
                 className="max-h-72 w-full rounded-[8px] bg-black"
               />
             ) : slides.length > 0 ? (

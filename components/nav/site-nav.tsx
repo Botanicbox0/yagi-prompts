@@ -155,8 +155,8 @@ export function SiteNav({
                       ? 'bg-[#EFEFF1] text-[#09090B]'
                       : 'bg-[#09090B] text-white'
                     : isObsidian
-                      ? 'text-[#EFEFF1]/60 hover:text-[#EFEFF1]'
-                      : 'text-[#71717A] hover:text-[#09090B]'
+                      ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
+                      : 'text-[#52525B] hover:text-[#09090B]'
                 }`
               : `inline-flex min-h-10 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
                   mode.id === audience ? 'bg-black text-white' : 'hover:bg-black/5'
@@ -223,17 +223,17 @@ export function SiteNav({
                 aria-current={current(link) ? (link.href.includes('#') ? 'location' : 'page') : undefined}
                 className={
                   isCreator
-                    ? `inline-flex min-h-10 items-center text-xs transition-colors ${
+                    ? `relative inline-flex min-h-10 items-center text-xs transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-1.5 after:h-0.5 after:bg-current after:transition-opacity ${
                         current(link)
                           ? isObsidian
-                            ? 'font-semibold text-[#EFEFF1] underline decoration-2 underline-offset-8'
-                            : 'font-semibold text-[#09090B] underline decoration-2 underline-offset-8'
+                            ? 'font-semibold text-[#EFEFF1] after:opacity-100'
+                            : 'font-semibold text-[#09090B] after:opacity-100'
                           : isObsidian
-                            ? 'font-medium text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
-                            : 'font-medium text-[#52525B] hover:text-[#09090B]'
+                            ? 'font-medium text-[#EFEFF1]/65 after:opacity-0 hover:text-[#EFEFF1]'
+                            : 'font-medium text-[#52525B] after:opacity-0 hover:text-[#09090B]'
                       }`
-                    : `inline-flex min-h-10 items-center text-xs font-medium ${
-                        current(link) ? 'text-accent underline decoration-2 underline-offset-8' : 'hover:text-accent'
+                    : `relative inline-flex min-h-10 items-center text-xs font-medium after:pointer-events-none after:absolute after:inset-x-0 after:bottom-1.5 after:h-0.5 after:bg-current after:transition-opacity ${
+                        current(link) ? 'text-accent after:opacity-100' : 'after:opacity-0 hover:text-accent'
                       }`
                 }
               >

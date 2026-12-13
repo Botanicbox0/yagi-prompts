@@ -121,7 +121,8 @@ export function ObsidianCoverBanner({
       onDragLeave={editable ? onDragLeave : undefined}
       onDrop={editable ? onDrop : undefined}
       className={[
-        'group relative -mx-[var(--spacing-gutter)] aspect-[2/1] overflow-hidden sm:mx-0 sm:aspect-[3/1] sm:rounded-[1.75rem]',
+        'group relative -mx-[var(--spacing-gutter)] overflow-hidden sm:mx-0 sm:rounded-[1.75rem]',
+        activeSrc ? 'aspect-[2/1] sm:aspect-[3/1]' : 'h-28 sm:h-48',
         dragging
           ? 'ring-2 ring-[#FF58AE]'
           : 'sm:ring-1 sm:ring-white/[0.08]',
@@ -152,7 +153,13 @@ export function ObsidianCoverBanner({
             onChange={(event) => void uploadCoverFile(event.target.files?.[0])}
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08080A]/65 via-transparent to-transparent" />
-          <div className="absolute right-4 bottom-4 flex flex-wrap items-center justify-end gap-2 sm:right-6 sm:bottom-5">
+          <div
+            className={
+              activeSrc
+                ? 'absolute right-4 bottom-4 flex flex-wrap items-center justify-end gap-2 sm:right-6 sm:bottom-5'
+                : 'absolute inset-0 flex flex-col items-center justify-center gap-2 px-4'
+            }
+          >
             {dragging && (
               <span className="rounded-full bg-[#08080A]/85 px-3 py-1.5 text-xs font-medium text-[#EFEFF1] backdrop-blur-md">
                 {labels.dropHint}
@@ -165,6 +172,7 @@ export function ObsidianCoverBanner({
               onClick={() => inputRef.current?.click()}
               className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/15 bg-[#101013]/85 px-4 text-xs font-semibold text-[#EFEFF1] backdrop-blur-md transition-colors hover:border-[#FF58AE]/60 hover:bg-[#18181C] disabled:opacity-50"
             >
+              {!activeSrc && !uploading && <span aria-hidden="true">+</span>}
               {uploading ? labels.uploading : labels.uploadCta}
             </button>
           </div>

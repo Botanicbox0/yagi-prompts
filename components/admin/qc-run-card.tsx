@@ -448,6 +448,10 @@ export function QcRunCard({
       </div>
 
       {op && backUrl ? (
+        (() => {
+          const canPass = run.status === 'succeeded' && run.hasResult;
+          const initialVerdict = run.verdict ?? (canPass ? 'pass' : 'fail');
+          return (
         <OpForm
           op={op}
           back={backUrl}
@@ -460,11 +464,11 @@ export function QcRunCard({
             </span>
             <select
               name="verdict"
-              defaultValue={run.verdict ?? 'pass'}
+              defaultValue={initialVerdict}
               className="mt-1 w-full rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 py-1.5 text-[13px] text-[var(--admin-ink)]"
             >
               {QC_VERDICTS.map((v) => (
-                <option key={v} value={v}>
+                <option key={v} value={v} disabled={v === 'pass' && !canPass}>
                   {qc.verdicts[v]}
                 </option>
               ))}
@@ -505,6 +509,8 @@ export function QcRunCard({
             </button>
           </div>
         </OpForm>
+          );
+        })()
       ) : run.note || run.reviewedAt ? (
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] px-3.5 py-2 text-[12.5px]">
           <div className="min-w-0 flex-1">

@@ -106,6 +106,10 @@ export interface FreestyleStudioCopy {
   recreateActionCta: string;
   recreateDetailCta: string;
   recreateEmptyLabel: string;
+  recreateChipLabel: string;
+  recreateRestoreDraftCta: string;
+  askLockedVideoHint: string;
+  switchSeedanceCta: string;
   myProjectsEmptyLabel: string;
   bottomCreatorNote: string;
   mcpModalTitle: string;
@@ -291,6 +295,10 @@ const KO: FreestyleStudioCopy = {
   recreateActionCta: '다시 만들기',
   recreateDetailCta: '자세히 보기',
   recreateEmptyLabel: '공개된 다시 만들기 작품이 아직 없습니다.',
+  recreateChipLabel: '기준 작품',
+  recreateRestoreDraftCta: '이전 입력 복구',
+  askLockedVideoHint: '크레딧 소진을 막기 위해 영상 생성 전 확인 절차가 필요합니다.',
+  switchSeedanceCta: 'Seedance 2.5로 전환',
   myProjectsEmptyLabel: '아직 생성한 프로젝트가 없습니다. 위 입력창에서 첫 작업을 시작해 보세요.',
   bottomCreatorNote: '완성한 장면을 템플릿으로 공개해 수익을 만들 수 있어요.',
   mcpModalTitle: 'Twing Studio MCP 연결',
@@ -493,6 +501,10 @@ const EN: FreestyleStudioCopy = {
   recreateActionCta: 'Recreate',
   recreateDetailCta: 'View details',
   recreateEmptyLabel: 'No public Recreate items yet.',
+  recreateChipLabel: 'Reference',
+  recreateRestoreDraftCta: 'Restore prompt',
+  askLockedVideoHint: 'Confirm before generating videos to avoid wasting credits.',
+  switchSeedanceCta: 'Switch to Seedance 2.5',
   myProjectsEmptyLabel: 'No projects yet. Start creating from the prompt bar above.',
   bottomCreatorNote: 'Turn any creation you love into a published template on TWINGS.',
   mcpModalTitle: 'Connect Twing Studio via MCP',

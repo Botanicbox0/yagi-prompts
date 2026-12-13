@@ -43,10 +43,12 @@ export type SubscriptionComparisonCopy = Pick<Dictionary['pricing'],
   'subscriptionStart' | 'subscriptionEditingOpenStatus' | 'subscriptionEditRequestLimit' | 'subscriptionEditCountNotice'>;
 
 /** Only display values cross this boundary. This comparison cannot enroll or authorize a render. */
-export function SubscriptionPlanComparison({ plans, copy, browseHref, initialAvailability, oneTimeAvailable = false, imageBasis = 'catalog', storePlatform }: {
+export function SubscriptionPlanComparison({ plans, copy, browseHref, imageBrowseHref, locale, initialAvailability, oneTimeAvailable = false, imageBasis = 'catalog', storePlatform }: {
   plans: PublicCreatorPlan[];
   copy: SubscriptionComparisonCopy;
   browseHref: string;
+  imageBrowseHref?: string;
+  locale?: string;
   initialAvailability?: PublicSubscriptionAvailability;
   /** `storefrontOpen()`: while monthly plans are preparing, say single films can be bought now — not that generation is closed. */
   oneTimeAvailable?: boolean;
@@ -115,7 +117,12 @@ export function SubscriptionPlanComparison({ plans, copy, browseHref, initialAva
         const editingOpen = planOpen && supportsEditing && availability.editing === 'open';
         // In the iOS app the price is the store's; on the web it is the card price; in the Android app none is shown.
         const shownPrice = inApp ? (plan.appStoreProductId ? storePrices[plan.appStoreProductId] : undefined) ?? plan.appStorePrice ?? null : noSale ? null : plan.price;
-        const enrollHref = noSale ? null : inApp || planOpen ? `/billing/subscription?plan=${plan.id}` : null;
+        const enrollHref = noSale
+          ? null
+          : inApp || planOpen
+            ? `/billing/subscription?plan=${plan.id}${locale ? `&locale=${encodeURIComponent(locale)}` : ''}`
+            : null;
+        const planBrowseHref = plan.allowsVideo ? browseHref : (imageBrowseHref ?? browseHref);
         return <article key={plan.id} data-subscription-plan={plan.id} data-subscription-plan-status={planOpen ? 'open' : planAvailability.status === 'paused' ? 'paused' : 'preparing'} className={`flex min-w-0 flex-col rounded-[20px] border bg-white p-6 ${isPopular ? 'border-[#09090B] ring-1 ring-[#09090B]' : 'border-[#09090B]/[0.08]'}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="audience-subheading text-lg text-[#09090B]">{t.name}</h3>
@@ -162,7 +169,7 @@ export function SubscriptionPlanComparison({ plans, copy, browseHref, initialAva
           </div>}
           {supportsEditing && <a href="#customization" className="mt-1 inline-flex min-h-11 items-center self-start text-sm font-medium text-[#09090B] underline underline-offset-4">{copy.subscriptionMore}</a>}
           <div className="mt-auto pt-7">
-            <a href={enrollHref ?? browseHref} className={`${isPopular ? 'audience-button' : 'audience-button-quiet'} w-full`}>{enrollHref ? interpolate(copy.subscriptionStart, { plan: t.name }) : copy.subscriptionBrowse}<span aria-hidden="true">↗</span></a>
+            <a href={enrollHref ?? planBrowseHref} className={`${isPopular ? 'audience-button' : 'audience-button-quiet'} w-full`}>{enrollHref ? interpolate(copy.subscriptionStart, { plan: t.name }) : copy.subscriptionBrowse}<span aria-hidden="true">↗</span></a>
           </div>
         </article>;
       })}

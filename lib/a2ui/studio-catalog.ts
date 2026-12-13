@@ -95,7 +95,8 @@ export const StudioQuoteRequestSchema = z.object({
   videoMode: z.enum(['direct_reference', 'blueprint', 'image_to_video', 'text_to_video']).optional(),
   modelId: z.enum(FREESTYLE_IMAGE_MODEL_IDS).optional(),
   videoModelId: z.enum(FREESTYLE_VIDEO_MODEL_IDS).optional(),
-  note: z.string().max(2_000).optional(),
+  note: z.string().max(15_000).optional(),
+  prompt: z.string().max(15_000).optional(),
   fashionMode: z.enum(['keep', 'reference']).optional(),
 });
 export type StudioQuoteRequest = z.infer<typeof StudioQuoteRequestSchema>;
@@ -233,7 +234,9 @@ export function buildStudioA2UiSurface(input: {
   assets: readonly FreestyleAssetView[];
   settings: FreestyleSessionSettings;
   balance: FreestyleCreditBalanceView | null;
+  medium?: 'image' | 'video';
   note?: string;
+  prompt?: string;
   fashionMode?: 'keep' | 'reference';
   mode?: 'single' | 'compare_two' | 'video' | 'finalize';
   modelId?: FreestyleImageModelId;
@@ -272,12 +275,18 @@ export function buildStudioA2UiSurface(input: {
   const durationSeconds = input.durationSeconds ?? input.settings.durationSeconds;
   const extraStep: ExtraEditsStep = {
     kind: 'extra_edits',
-    note: (input.note ?? '').slice(0, 2_000),
+    note: (input.note ?? input.prompt ?? '').slice(0, 2_000),
     aspect,
     durationSeconds,
   };
 
-  const medium = input.mode === 'video' || input.mode === 'finalize' ? 'video' : input.settings.medium;
+  const medium: 'image' | 'video' =
+    input.medium ??
+    (input.mode === 'video' || input.mode === 'finalize'
+      ? 'video'
+      : input.mode === 'single' || input.mode === 'compare_two'
+        ? 'image'
+        : input.settings.medium);
   const effectiveVideoMode: FreestyleVideoQuoteMode =
     input.mode === 'finalize'
       ? 'finalize'
@@ -295,7 +304,7 @@ export function buildStudioA2UiSurface(input: {
       ? input.settings.selectedImageModel
       : input.preferredAutoImageModel ??
         pickAutoImageModels({
-          intent: input.note ?? '',
+          intent: input.prompt ?? input.note ?? '',
           hasPerson: Boolean(personAsset),
           referenceCount: imageCount,
         }).primary);

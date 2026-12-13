@@ -287,7 +287,9 @@ export function PostAiDock({
                   {copiedMcp ? blogCopy.aiDockMcpCopied : blogCopy.aiDockMcpCopy}
                 </button>
                 <a
-                  href={`${CREATOR_WORKSPACE_PATH}#mcp`}
+                  href={`${CREATOR_WORKSPACE_PATH}#connect`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex min-h-10 items-center text-xs font-medium text-[#CC1573] underline-offset-4 hover:underline"
                 >
                   {blogCopy.aiDockMcpManageTokens} →

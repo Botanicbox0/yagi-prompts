@@ -196,7 +196,8 @@ export default async function TemplatePage({ params }: RouteParams) {
     src: item.src,
     label: dict.templates.gallery.assetRoles[item.category],
   }));
-  const showcaseFaceUrl = publicExamples.find((ex) => ex.inputThumbUrl)?.inputThumbUrl ?? null;
+  // Public showcase face requires explicit pairing on the hero film record (never guess from unrelated examples).
+  const showcaseFaceUrl: string | null = null;
   // The column holds beats (the keyframe strip) and marks (docs/PERSONAL-STUDIO.md §3.4.4, T1a); a row without beats
   // keeps the default beats, as a row without keyframes always did.
   const { beats: storedBeats, marks } = splitKeyframes(storedKeyframes ?? []);
@@ -512,9 +513,16 @@ export default async function TemplatePage({ params }: RouteParams) {
                         ))}
                       </dl>
                       <p className="mt-3 text-sm leading-relaxed text-[#52525B]">{t.notForSaleBody}</p>
-                      <a href={templatesHref(locale, card.medium)} data-template-closed-browse className="audience-button-quiet mt-4 min-h-10 px-4 text-xs">
-                        {card.medium === 'image' ? t.closedBrowseImageCta : t.closedBrowseVideoCta} →
-                      </a>
+                      <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                        <a href={templatesHref(locale, card.medium)} data-template-closed-browse className="audience-button-quiet min-h-10 px-4 text-xs">
+                          {card.medium === 'image' ? t.closedBrowseImageCta : t.closedBrowseVideoCta} →
+                        </a>
+                        {!petOnly && (
+                          <a href={`/${locale}/direct?recreate=${encodeURIComponent(card.slug)}`} data-template-to-studio className="inline-flex min-h-10 items-center rounded-full border border-[#09090B]/15 px-4 text-xs font-semibold text-[#09090B] hover:border-[#09090B]">
+                            {dict.nav.direct} →
+                          </a>
+                        )}
+                      </div>
                     </section>
                   </>
                 ) : (
@@ -553,6 +561,17 @@ export default async function TemplatePage({ params }: RouteParams) {
                       {/* Founder, 2026-11-15: 720p is the default and it is enough — say so where the price is decided. */}
                       {resolutions.length > 0 && <p data-resolution-standard className="mt-1.5 text-xs text-black/65">{t.resolutionStandard}</p>}
                       {lookMismatch}
+                      {!petOnly && (
+                        <div className="mt-2.5">
+                          <a
+                            href={`/${locale}/direct?recreate=${encodeURIComponent(card.slug)}`}
+                            data-template-to-studio
+                            className="inline-flex min-h-9 items-center text-xs font-medium text-black/70 underline underline-offset-4 hover:text-black"
+                          >
+                            {dict.nav.direct} →
+                          </a>
+                        </div>
+                      )}
                     </MakeLauncher>
 
                     {/* The make card as a sheet: studio, refund and AI notes, the photo guide. Every `#make` opens it. */}

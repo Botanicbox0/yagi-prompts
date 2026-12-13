@@ -91,7 +91,7 @@ export function insertOrReplaceSlashBlock(
   context: EditorBlockContext = {},
 ): { blocks: PostBlock[]; nextIndex: number; changed: boolean } {
   const current = selectedIndex >= 0 && selectedIndex < blocks.length ? blocks[selectedIndex] : undefined;
-  const replacingSlash = current?.type === 'text' && current.text.trim() === '/';
+  const replacingSlash = current?.type === 'text' && /^\s*\/[^\n\r]{0,32}\s*$/.test(current.text);
   if (!replacingSlash && blocks.length >= POST_MAX_BLOCKS) {
     return { blocks: [...blocks], nextIndex: selectedIndex, changed: false };
   }

@@ -45,14 +45,20 @@ export function TemplatePublicExamples({
   const [active, setActive] = useState<PublicTemplateExample | null>(null);
   const [compareId, setCompareId] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const compareMainRef = useRef<HTMLVideoElement | null>(null);
+  const compareOtherRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (active && !dialog.open) {
+      compareMainRef.current?.pause();
+      compareOtherRef.current?.pause();
       dialog.showModal();
     } else if (!active && dialog.open) {
       dialog.close();
+      void compareMainRef.current?.play().catch(() => {});
+      void compareOtherRef.current?.play().catch(() => {});
     }
   }, [active]);
 
@@ -78,6 +84,7 @@ export function TemplatePublicExamples({
             <figure className="overflow-hidden rounded-xl border border-black/10 bg-[#0B0C0E]">
               <div className="relative w-full overflow-hidden bg-black" style={{ aspectRatio: compareRatio }}>
                 <video
+                  ref={compareMainRef}
                   src={mainShowcase.videoUrl}
                   poster={mainShowcase.posterUrl ?? undefined}
                   autoPlay
@@ -95,6 +102,7 @@ export function TemplatePublicExamples({
             <figure className="overflow-hidden rounded-xl border border-black/10 bg-[#0B0C0E]">
               <div className="relative w-full overflow-hidden bg-black" style={{ aspectRatio: compareRatio }}>
                 <video
+                  ref={compareOtherRef}
                   key={activeCompare.id}
                   src={activeCompare.resultUrl}
                   poster={activeCompare.posterUrl ?? undefined}
@@ -103,6 +111,15 @@ export function TemplatePublicExamples({
                   loop
                   playsInline
                   preload="metadata"
+                  onLoadedData={() => {
+                    if (compareMainRef.current) {
+                      try {
+                        compareMainRef.current.currentTime = 0;
+                      } catch {
+                        // ignore seek before metadata
+                      }
+                    }
+                  }}
                   className="h-full w-full object-cover"
                 />
                 <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
@@ -130,20 +147,30 @@ export function TemplatePublicExamples({
       ) : null}
 
       <div className="mt-2.5 flex flex-wrap gap-2.5">
-        {examples.map((item) => {
+        {examples.map((item, idx) => {
           const previewSrc = item.medium === 'video' ? item.posterUrl : item.resultUrl;
+          const canSwitchInline = Boolean(
+            item.medium === 'video' && mainShowcase?.medium === 'video' && mainShowcase.videoUrl,
+          );
+          const selected = canSwitchInline && activeCompare?.id === item.id;
           return (
-            <button
-              key={item.id}
-              type="button"
-              data-template-public-example={item.id}
-              onClick={() => {
-                if (item.medium === 'video') setCompareId(item.id);
-                setActive(item);
-              }}
-              aria-label={copy.openItem}
-              className="group relative flex h-24 w-[4.25rem] shrink-0 overflow-hidden rounded-xl border border-black/10 bg-[#0B0C0E] text-left transition hover:border-black/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-28 sm:w-20"
-            >
+            <div key={item.id} className="relative">
+              <button
+                type="button"
+                data-template-public-example={item.id}
+                aria-pressed={canSwitchInline ? selected : undefined}
+                onClick={() => {
+                  if (canSwitchInline) {
+                    setCompareId(item.id);
+                  } else {
+                    setActive(item);
+                  }
+                }}
+                aria-label={`${copy.openItem} ${idx + 1}`}
+                className={`group relative flex h-24 w-[4.25rem] shrink-0 overflow-hidden rounded-xl border bg-[#0B0C0E] text-left transition hover:border-black/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-28 sm:w-20 ${
+                  selected ? 'border-2 border-[#09090B]' : 'border-black/10'
+                }`}
+              >
               {previewSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element -- public R2/Supabase example preview
                 <img
@@ -186,7 +213,18 @@ export function TemplatePublicExamples({
                   />
                 </span>
               ) : null}
-            </button>
+              </button>
+              {canSwitchInline && (
+                <button
+                  type="button"
+                  onClick={() => setActive(item)}
+                  aria-label={`${copy.openItem} ${idx + 1} ↗`}
+                  className="absolute right-1 bottom-1 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-[10px] font-bold text-white hover:bg-black"
+                >
+                  ↗
+                </button>
+              )}
+            </div>
           );
         })}
       </div>

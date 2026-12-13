@@ -1756,7 +1756,14 @@ const qcReview: AdminOperation<z.infer<typeof QcReviewSchema>> = {
       reviewerId: ctx.viewer.userId,
     });
     if (!outcome.ok) {
-      return fail(outcome.code, outcome.code === 'not_available_yet' ? 'apply 0234 first' : NOT_FOUND_DETAIL);
+      return fail(
+        outcome.code === 'result_not_ready' ? 'invalid' : outcome.code,
+        outcome.code === 'not_available_yet'
+          ? 'apply 0234 first'
+          : outcome.code === 'result_not_ready'
+            ? 'pass verdict requires a completed render result'
+            : NOT_FOUND_DETAIL,
+      );
     }
     if (input.verdict === 'pass') {
       await markPromptQcPassed(ctx.sql, outcome.promptId, outcome.versionNumber).catch(() => false);

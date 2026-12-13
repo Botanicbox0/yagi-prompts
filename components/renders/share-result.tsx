@@ -57,11 +57,11 @@ export function ShareResult({
       >
         {labels.share}
       </button>
-      <p role="status" aria-live="polite" className="col-span-3 basis-full text-sm empty:hidden">
+      <p role="status" aria-live="polite" className="order-last col-span-full basis-full text-sm empty:hidden">
         {outcome === 'copied' ? labels.copied : outcome === 'failed' ? labels.failed : ''}
       </p>
       {outcome === 'failed' && (
-        <p data-share-link className="col-span-3 basis-full border border-hairline p-3 font-mono text-[0.78rem] break-all select-all">{url}</p>
+        <p data-share-link className="order-last col-span-full basis-full border border-hairline p-3 font-mono text-[0.78rem] break-all select-all">{url}</p>
       )}
     </>
   );

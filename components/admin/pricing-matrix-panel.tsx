@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StatusPill, type AdminTone } from '@/components/admin/patterns';
 import { interpolate } from '@/lib/i18n/format';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
@@ -82,6 +82,18 @@ export function PricingMatrixPanel({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [query, setQuery] = useState<string>('');
   const [copiedMd, setCopiedMd] = useState<boolean>(false);
+  const [activePopoverCell, setActivePopoverCell] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activePopoverCell || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActivePopoverCell(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activePopoverCell]);
 
   const activeFx =
     fxMode === '1380'
@@ -95,7 +107,13 @@ export function PricingMatrixPanel({
     return report.rows.filter((row) => {
       if (mediaFilter !== 'all' && row.medium !== mediaFilter) return false;
       if (statusFilter === 'issues') {
-        if (row.status === 'ok') return false;
+        if (
+          row.status !== 'deficit_live' &&
+          row.status !== 'below_1380_floor' &&
+          row.status !== 'below_1400_floor'
+        ) {
+          return false;
+        }
       } else if (statusFilter !== 'all' && row.status !== statusFilter) {
         return false;
       }
@@ -106,12 +124,10 @@ export function PricingMatrixPanel({
     });
   }, [report.rows, mediaFilter, statusFilter, query]);
 
-  const issueCount =
+  const riskCount =
     report.summary.deficitLiveRows +
     report.summary.below1380FloorRows +
-    report.summary.below1400FloorRows +
-    report.summary.unpricedRows +
-    report.summary.unquotableRows;
+    report.summary.below1400FloorRows;
 
   const belowFloorCount =
     report.summary.below1380FloorRows + report.summary.below1400FloorRows;
@@ -287,222 +303,7 @@ export function PricingMatrixPanel({
         </div>
       </section>
 
-      {/* Video Model Pricing Matrix (Per-Second + Hover/Focus 10s Popover) */}
-      <section className="rounded-[14px] bg-white shadow-[var(--admin-ring)]">
-        <header className="border-b border-[var(--admin-line)] px-4 py-3.5 md:px-5">
-          <h2 className="text-[14.5px] font-semibold text-[var(--admin-ink)]">
-            {copy.videoSectionTitle}
-          </h2>
-          <p className="mt-0.5 text-[12px] text-[var(--admin-muted)]">{copy.videoSectionHint}</p>
-        </header>
-        <div className="overflow-x-auto px-2 pb-3 pt-1 md:overflow-visible md:px-3">
-          <table
-            data-pricing-video-table
-            className="w-full border-collapse text-left text-[12.5px] tabular-nums"
-          >
-            <thead>
-              <tr className="h-[34px] border-b border-[var(--admin-line)] text-[11px] font-semibold text-[var(--admin-muted)]">
-                <th className="px-3 py-1.5">{copy.columns.model}</th>
-                <th className="px-3 py-1.5">{copy.columns.source}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.res480}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.res720}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.res1080}</th>
-                <th className="px-3 py-1.5">{copy.columns.refDiscount}</th>
-                <th className="hidden px-3 py-1.5 lg:table-cell">{copy.columns.notes}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matrix.videoModels.map((model, rowIndex) => {
-                const mapToUse =
-                  useRefVideoRate && model.usdPerSecondWithRefVideo
-                    ? model.usdPerSecondWithRefVideo
-                    : model.usdPerSecond;
-                return (
-                  <tr
-                    key={model.id}
-                    className="h-[38px] border-b border-[var(--admin-line)] last:border-b-0 hover:bg-[var(--admin-canvas)]/70"
-                  >
-                    <td className="px-3 py-2 align-middle">
-                      <div className="font-medium text-[var(--admin-ink)]">
-                        {locale === 'ko' ? model.labelKo : model.label}
-                      </div>
-                      <div className="font-mono text-[11px] text-[var(--admin-muted)]">
-                        {model.modelId}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 align-middle">
-                      <span
-                        data-pricing-source={model.source}
-                        className="inline-flex items-center rounded-full border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--admin-ink)]"
-                      >
-                        {model.source}
-                      </span>
-                    </td>
-                    {(['480p', '720p', '1080p'] as const satisfies readonly VideoMatrixResolution[]).map(
-                      (res) => {
-                        const baseUsd = mapToUse[res];
-                        if (baseUsd === undefined) {
-                          return (
-                            <td
-                              key={res}
-                              className="px-3 py-2 text-right align-middle text-[var(--admin-muted)]"
-                            >
-                              {copy.na}
-                            </td>
-                          );
-                        }
-                        const breakdown = computeVideo10sBreakdown({
-                          usdPerSecond: baseUsd,
-                          krwPerUsd: activeFx,
-                          isSunra: model.isSunra,
-                          includeSunraFee,
-                        });
-                        const popoverPos =
-                          rowIndex >= matrix.videoModels.length - 2
-                            ? 'bottom-full mb-1.5'
-                            : 'top-full mt-1.5';
-                        return (
-                          <td key={res} className="px-3 py-2 text-right align-middle">
-                            <div className="group relative inline-block">
-                              <button
-                                type="button"
-                                data-pricing-cell={`${model.id}-${res}`}
-                                className="rounded-[6px] px-1.5 py-0.5 font-medium text-[var(--admin-ink)] underline decoration-dotted decoration-[var(--admin-line-strong)] underline-offset-4 hover:bg-white hover:shadow-[var(--admin-ring)] focus-visible:outline-2 focus-visible:outline-[#09090b]"
-                              >
-                                {currency === 'krw'
-                                  ? formatKrw(breakdown.perSecondKrw)
-                                  : formatUsdRate(breakdown.perSecondUsd, 4)}
-                              </button>
-                              <div
-                                role="tooltip"
-                                data-pricing-10s-popover={`${model.id}-${res}`}
-                                className={`pointer-events-none absolute right-0 ${popoverPos} z-30 hidden w-[230px] rounded-[10px] border border-[var(--admin-line-strong)] bg-[#09090b] p-3 text-left text-[11.5px] text-white shadow-xl group-hover:block group-focus-within:block`}
-                              >
-                                <div className="font-semibold text-white">
-                                  {interpolate(copy.popover.title, { res })} ·{' '}
-                                  {locale === 'ko' ? model.labelKo : model.label}
-                                </div>
-                                <dl className="mt-2 space-y-1 text-[11px] text-white/85">
-                                  <div className="flex justify-between gap-2">
-                                    <dt>{copy.popover.apiCost}</dt>
-                                    <dd className="font-semibold tabular-nums text-white">
-                                      ${breakdown.tenSecondUsd.toFixed(2)} ·{' '}
-                                      {formatKrw(breakdown.tenSecondKrw)}
-                                    </dd>
-                                  </div>
-                                  <div className="flex justify-between gap-2">
-                                    <dt>{copy.popover.breakEven10s}</dt>
-                                    <dd className="tabular-nums text-white">
-                                      {formatKrw(breakdown.breakEven10sKrw)}
-                                    </dd>
-                                  </div>
-                                  <div className="flex justify-between gap-2">
-                                    <dt>{copy.popover.target10s}</dt>
-                                    <dd className="font-semibold tabular-nums text-white">
-                                      {formatKrw(breakdown.targetFloor10sKrw)}
-                                    </dd>
-                                  </div>
-                                </dl>
-                              </div>
-                            </div>
-                          </td>
-                        );
-                      },
-                    )}
-                    <td className="px-3 py-2 align-middle">
-                      <StatusPill tone={model.referenceVideoDiscount ? 'done' : 'hold'}>
-                        {model.referenceVideoDiscount ? copy.refYes : copy.refNo}
-                      </StatusPill>
-                    </td>
-                    <td className="hidden px-3 py-2 align-middle text-[11.5px] text-[var(--admin-muted)] lg:table-cell">
-                      {locale === 'ko' ? model.noteKo : model.noteEn}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Image Model Pricing Matrix */}
-      <section className="rounded-[14px] bg-white shadow-[var(--admin-ring)]">
-        <header className="border-b border-[var(--admin-line)] px-4 py-3.5 md:px-5">
-          <h2 className="text-[14.5px] font-semibold text-[var(--admin-ink)]">
-            {copy.imageSectionTitle}
-          </h2>
-          <p className="mt-0.5 text-[12px] text-[var(--admin-muted)]">{copy.imageSectionHint}</p>
-        </header>
-        <div className="overflow-x-auto px-2 pb-2 pt-1 md:px-3">
-          <table
-            data-pricing-image-table
-            className="w-full border-collapse text-left text-[12.5px] tabular-nums"
-          >
-            <thead>
-              <tr className="h-[34px] border-b border-[var(--admin-line)] text-[11px] font-semibold text-[var(--admin-muted)]">
-                <th className="px-3 py-1.5">{copy.columns.model}</th>
-                <th className="px-3 py-1.5">{copy.columns.source}</th>
-                <th className="px-3 py-1.5">{copy.columns.quality}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.baseUsd}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.oneRefCost}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.breakEven}</th>
-                <th className="px-3 py-1.5 text-right">{copy.columns.targetFloor}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matrix.imageModels.map((img) => {
-                const breakdown = computeImageRenderBreakdown({
-                  usdPerRender1Ref: img.usdPerRender1Ref,
-                  krwPerUsd: activeFx,
-                  isSunra: img.isSunra,
-                  includeSunraFee,
-                });
-                return (
-                  <tr
-                    key={img.id}
-                    className="h-[38px] border-b border-[var(--admin-line)] last:border-b-0 hover:bg-[var(--admin-canvas)]/70"
-                  >
-                    <td className="px-3 py-2 align-middle">
-                      <div className="font-medium text-[var(--admin-ink)]">{img.label}</div>
-                      <div className="font-mono text-[11px] text-[var(--admin-muted)]">
-                        {img.id} · {img.modelId}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2 align-middle">
-                      <span
-                        data-pricing-source={img.source}
-                        className="inline-flex items-center rounded-full border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--admin-ink)]"
-                      >
-                        {img.source}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 align-middle font-mono text-[11.5px] text-[var(--admin-body)]">
-                      {img.quality}
-                      {img.tierUsd1Ref ? ' (1K/1.5K/2K)' : ''}
-                    </td>
-                    <td className="px-3 py-2 text-right align-middle text-[var(--admin-body)]">
-                      {formatUsdRate(img.baseUsdPerRender, 4)}
-                    </td>
-                    <td className="px-3 py-2 text-right align-middle font-medium text-[var(--admin-ink)]">
-                      {currency === 'krw'
-                        ? formatKrw(breakdown.perRenderKrw)
-                        : formatUsdRate(breakdown.perRenderUsd, 4)}
-                    </td>
-                    <td className="px-3 py-2 text-right align-middle text-[var(--admin-body)]">
-                      {formatKrw(breakdown.breakEvenKrw)}
-                    </td>
-                    <td className="px-3 py-2 text-right align-middle font-semibold text-[var(--admin-ink)]">
-                      {formatKrw(breakdown.targetFloorKrw)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Template Price Consistency & FX-1380 Read-Only Simulation */}
+      {/* Template Price Consistency & FX-1380 Read-Only Simulation (Top Priority Verdict) */}
       <section className="rounded-[14px] bg-white shadow-[var(--admin-ring)]">
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--admin-line)] px-4 py-3.5 md:px-5">
           <div>
@@ -569,11 +370,18 @@ export function PricingMatrixPanel({
                 },
                 {
                   id: 'issues' as const,
-                  label: `${copy.summaryCards.deficit}/${copy.summaryCards.belowFloor} (${issueCount})`,
+                  label: `${copy.summaryCards.deficit}/${copy.summaryCards.belowFloor} (${riskCount})`,
                 },
                 { id: 'deficit_live' as const, label: copy.statusLabels.deficit_live },
                 { id: 'below_1400_floor' as const, label: copy.statusLabels.below_1400_floor },
-                { id: 'unpriced' as const, label: copy.statusLabels.unpriced },
+                {
+                  id: 'unpriced' as const,
+                  label: `${copy.statusLabels.unpriced} (${report.summary.unpricedRows})`,
+                },
+                {
+                  id: 'unquotable' as const,
+                  label: `${copy.statusLabels.unquotable} (${report.summary.unquotableRows})`,
+                },
               ] as const
             ).map((pill) => (
               <button
@@ -742,6 +550,234 @@ export function PricingMatrixPanel({
               </tbody>
             </table>
           )}
+        </div>
+      </section>
+
+      {/* Video Model Pricing Matrix (Per-Second + Hover/Focus 10s Popover) */}
+      <section className="rounded-[14px] bg-white shadow-[var(--admin-ring)]">
+        <header className="border-b border-[var(--admin-line)] px-4 py-3.5 md:px-5">
+          <h2 className="text-[14.5px] font-semibold text-[var(--admin-ink)]">
+            {copy.videoSectionTitle}
+          </h2>
+          <p className="mt-0.5 text-[12px] text-[var(--admin-muted)]">{copy.videoSectionHint}</p>
+        </header>
+        <div className="overflow-x-auto px-2 pb-3 pt-1 md:overflow-visible md:px-3">
+          <table
+            data-pricing-video-table
+            className="w-full border-collapse text-left text-[12.5px] tabular-nums"
+          >
+            <thead>
+              <tr className="h-[34px] border-b border-[var(--admin-line)] text-[11px] font-semibold text-[var(--admin-muted)]">
+                <th className="px-3 py-1.5">{copy.columns.model}</th>
+                <th className="px-3 py-1.5">{copy.columns.source}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.res480}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.res720}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.res1080}</th>
+                <th className="px-3 py-1.5">{copy.columns.refDiscount}</th>
+                <th className="hidden px-3 py-1.5 lg:table-cell">{copy.columns.notes}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matrix.videoModels.map((model, rowIndex) => {
+                const mapToUse =
+                  useRefVideoRate && model.usdPerSecondWithRefVideo
+                    ? model.usdPerSecondWithRefVideo
+                    : model.usdPerSecond;
+                return (
+                  <tr
+                    key={model.id}
+                    className="h-[38px] border-b border-[var(--admin-line)] last:border-b-0 hover:bg-[var(--admin-canvas)]/70"
+                  >
+                    <td className="px-3 py-2 align-middle">
+                      <div className="font-medium text-[var(--admin-ink)]">
+                        {locale === 'ko' ? model.labelKo : model.label}
+                      </div>
+                      <div className="font-mono text-[11px] text-[var(--admin-muted)]">
+                        {model.modelId}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 align-middle">
+                      <span
+                        data-pricing-source={model.source}
+                        className="inline-flex items-center rounded-full border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--admin-ink)]"
+                      >
+                        {model.source}
+                      </span>
+                    </td>
+                    {(['480p', '720p', '1080p'] as const satisfies readonly VideoMatrixResolution[]).map(
+                      (res) => {
+                        const baseUsd = mapToUse[res];
+                        if (baseUsd === undefined) {
+                          return (
+                            <td
+                              key={res}
+                              className="px-3 py-2 text-right align-middle text-[var(--admin-muted)]"
+                            >
+                              {copy.na}
+                            </td>
+                          );
+                        }
+                        const breakdown = computeVideo10sBreakdown({
+                          usdPerSecond: baseUsd,
+                          krwPerUsd: activeFx,
+                          isSunra: model.isSunra,
+                          includeSunraFee,
+                        });
+                        const cellId = `${model.id}-${res}`;
+                        const popoverOpen = activePopoverCell === cellId;
+                        const popoverPos =
+                          rowIndex >= matrix.videoModels.length - 2
+                            ? 'bottom-full mb-1.5'
+                            : 'top-full mt-1.5';
+                        return (
+                          <td key={res} className="px-3 py-2 text-right align-middle">
+                            <div
+                              className="relative inline-block"
+                              onMouseEnter={() => setActivePopoverCell(cellId)}
+                              onMouseLeave={() => setActivePopoverCell((prev) => (prev === cellId ? null : prev))}
+                            >
+                              <button
+                                type="button"
+                                data-pricing-cell={cellId}
+                                aria-describedby={`popover-${cellId}`}
+                                onFocus={() => setActivePopoverCell(cellId)}
+                                onBlur={() => setActivePopoverCell((prev) => (prev === cellId ? null : prev))}
+                                onClick={() => setActivePopoverCell((prev) => (prev === cellId ? null : cellId))}
+                                className="rounded-[6px] px-1.5 py-0.5 font-medium text-[var(--admin-ink)] underline decoration-dotted decoration-[var(--admin-line-strong)] underline-offset-4 hover:bg-white hover:shadow-[var(--admin-ring)] focus-visible:outline-2 focus-visible:outline-[#09090b]"
+                              >
+                                {currency === 'krw'
+                                  ? formatKrw(breakdown.perSecondKrw)
+                                  : formatUsdRate(breakdown.perSecondUsd, 4)}
+                              </button>
+                              <div
+                                id={`popover-${cellId}`}
+                                role="tooltip"
+                                data-pricing-10s-popover={cellId}
+                                className={`pointer-events-none absolute right-0 ${popoverPos} z-30 w-[min(230px,calc(100vw-2rem))] rounded-[10px] border border-[var(--admin-line-strong)] bg-[#09090b] p-3 text-left text-[11.5px] text-white shadow-xl ${
+                                  popoverOpen ? 'block' : 'hidden'
+                                }`}
+                              >
+                                <div className="font-semibold text-white">
+                                  {interpolate(copy.popover.title, { res })} ·{' '}
+                                  {locale === 'ko' ? model.labelKo : model.label}
+                                </div>
+                                <dl className="mt-2 space-y-1 text-[11px] text-white/85">
+                                  <div className="flex justify-between gap-2">
+                                    <dt>{copy.popover.apiCost}</dt>
+                                    <dd className="font-semibold tabular-nums text-white">
+                                      ${breakdown.tenSecondUsd.toFixed(2)} ·{' '}
+                                      {formatKrw(breakdown.tenSecondKrw)}
+                                    </dd>
+                                  </div>
+                                  <div className="flex justify-between gap-2">
+                                    <dt>{copy.popover.breakEven10s}</dt>
+                                    <dd className="tabular-nums text-white">
+                                      {formatKrw(breakdown.breakEven10sKrw)}
+                                    </dd>
+                                  </div>
+                                  <div className="flex justify-between gap-2">
+                                    <dt>{copy.popover.target10s}</dt>
+                                    <dd className="font-semibold tabular-nums text-white">
+                                      {formatKrw(breakdown.targetFloor10sKrw)}
+                                    </dd>
+                                  </div>
+                                </dl>
+                              </div>
+                            </div>
+                          </td>
+                        );
+                      },
+                    )}
+                    <td className="px-3 py-2 align-middle">
+                      <StatusPill tone={model.referenceVideoDiscount ? 'done' : 'hold'}>
+                        {model.referenceVideoDiscount ? copy.refYes : copy.refNo}
+                      </StatusPill>
+                    </td>
+                    <td className="hidden px-3 py-2 align-middle text-[11.5px] text-[var(--admin-muted)] lg:table-cell">
+                      {locale === 'ko' ? model.noteKo : model.noteEn}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Image Model Pricing Matrix */}
+      <section className="rounded-[14px] bg-white shadow-[var(--admin-ring)]">
+        <header className="border-b border-[var(--admin-line)] px-4 py-3.5 md:px-5">
+          <h2 className="text-[14.5px] font-semibold text-[var(--admin-ink)]">
+            {copy.imageSectionTitle}
+          </h2>
+          <p className="mt-0.5 text-[12px] text-[var(--admin-muted)]">{copy.imageSectionHint}</p>
+        </header>
+        <div className="overflow-x-auto px-2 pb-2 pt-1 md:px-3">
+          <table
+            data-pricing-image-table
+            className="w-full border-collapse text-left text-[12.5px] tabular-nums"
+          >
+            <thead>
+              <tr className="h-[34px] border-b border-[var(--admin-line)] text-[11px] font-semibold text-[var(--admin-muted)]">
+                <th className="px-3 py-1.5">{copy.columns.model}</th>
+                <th className="px-3 py-1.5">{copy.columns.source}</th>
+                <th className="px-3 py-1.5">{copy.columns.quality}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.baseUsd}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.oneRefCost}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.breakEven}</th>
+                <th className="px-3 py-1.5 text-right">{copy.columns.targetFloor}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matrix.imageModels.map((img) => {
+                const breakdown = computeImageRenderBreakdown({
+                  usdPerRender1Ref: img.usdPerRender1Ref,
+                  krwPerUsd: activeFx,
+                  isSunra: img.isSunra,
+                  includeSunraFee,
+                });
+                return (
+                  <tr
+                    key={img.id}
+                    className="h-[38px] border-b border-[var(--admin-line)] last:border-b-0 hover:bg-[var(--admin-canvas)]/70"
+                  >
+                    <td className="px-3 py-2 align-middle">
+                      <div className="font-medium text-[var(--admin-ink)]">{img.label}</div>
+                      <div className="font-mono text-[11px] text-[var(--admin-muted)]">
+                        {img.id} · {img.modelId}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 align-middle">
+                      <span
+                        data-pricing-source={img.source}
+                        className="inline-flex items-center rounded-full border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--admin-ink)]"
+                      >
+                        {img.source}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 align-middle font-mono text-[11.5px] text-[var(--admin-body)]">
+                      {img.quality}
+                      {img.tierUsd1Ref ? ' (1K/1.5K/2K)' : ''}
+                    </td>
+                    <td className="px-3 py-2 text-right align-middle text-[var(--admin-body)]">
+                      {formatUsdRate(img.baseUsdPerRender, 4)}
+                    </td>
+                    <td className="px-3 py-2 text-right align-middle font-medium text-[var(--admin-ink)]">
+                      {currency === 'krw'
+                        ? formatKrw(breakdown.perRenderKrw)
+                        : formatUsdRate(breakdown.perRenderUsd, 4)}
+                    </td>
+                    <td className="px-3 py-2 text-right align-middle text-[var(--admin-body)]">
+                      {formatKrw(breakdown.breakEvenKrw)}
+                    </td>
+                    <td className="px-3 py-2 text-right align-middle font-semibold text-[var(--admin-ink)]">
+                      {formatKrw(breakdown.targetFloorKrw)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </section>
     </div>

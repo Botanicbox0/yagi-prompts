@@ -120,7 +120,7 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   const textCopy = { lede: p.lede, subscriptionOpenLede: p.subscriptionOpenLede, singleLede: p.singleLede, filmsBody: p.filmsBody, filmsOpenBody: p.filmsOpenBody, singleOpenBody: p.singleOpenBody };
   const singleAvailable = singlePurchaseOpen();
   const shopOpen = storefrontOpen();
-  const singleFirst = shopOpen || (singleAvailable && availability.status !== 'open');
+  const singleFirst = shopOpen;
   const editingCopy = { subscriptionEditingStatus: p.subscriptionEditingStatus, subscriptionEditingOpenStatus: p.subscriptionEditingOpenStatus, subscriptionEditingTitle: p.subscriptionEditingTitle, subscriptionPromptEditingSoon: p.subscriptionPromptEditingSoon, subscriptionEditingOpenBody: p.subscriptionEditingOpenBody, subscriptionEditingExample: p.subscriptionEditingExample, subscriptionEditingBoundary: p.subscriptionEditingBoundary };
 
   // Single films: what a reader can buy today when the storefront is open — a card on top, then.
@@ -137,7 +137,7 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   // Monthly plans: below as a "준비 중" teaser while preparing; first only when they are the open offer.
   const monthlyBlock = (
     <section id="monthly" className={`${singleFirst ? 'mt-10' : ''} scroll-mt-24`}>
-      <SubscriptionPlanComparison plans={plans} copy={comparisonCopy} browseHref={templatesHref(locale)} oneTimeAvailable={shopOpen} imageBasis={imageBasis} />
+      <SubscriptionPlanComparison plans={plans} copy={comparisonCopy} browseHref={templatesHref(locale)} imageBrowseHref={templatesHref(locale, 'image')} locale={locale} oneTimeAvailable={shopOpen} imageBasis={imageBasis} />
       {/* Only the face line is common to every plan. Video is named by plan, and Starter's absence of it is its own line. */}
       <div data-starter-image-only="features" className="mt-6 space-y-2 text-sm text-[#09090B]">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">

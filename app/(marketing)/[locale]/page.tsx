@@ -14,7 +14,7 @@ import { SITE_TWITTER_CARD, siteOgImage } from '@/lib/seo/og';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { SequenceDispatchSection } from '@/components/audience/sequence-dispatch';
-import { pickHeroFeaturedTemplate } from '@/lib/prompts/sequence-curation';
+import { inferImageSeriesShotCount, pickHeroFeaturedTemplate } from '@/lib/prompts/sequence-curation';
 import { FaqSection } from '@/lib/seo/faq-section';
 import { PromptRail } from '@/components/prompts/rails';
 import { railOrder } from '@/components/prompts/card-frame';
@@ -88,11 +88,17 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
             <a href={templatesHref(locale,'video')} data-all-video className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{t.allVideo} ↗</a>
             {templates.image.length > 0 && (
               <a href="#image" data-jump-image-rail className="inline-flex min-h-11 items-center text-sm font-semibold text-[#09090B] underline underline-offset-4 transition-colors hover:opacity-70">
-                {locale === 'en' ? 'Jump to 5-Shot Photo Series ↓' : '5장 화보집 바로 보기 ↓'}
+                {(() => {
+                  const maxShots = templates.image.reduce((acc, c) => Math.max(acc, inferImageSeriesShotCount(c)), 0);
+                  if (maxShots > 0 && maxShots < 5) {
+                    return locale === 'en' ? `Jump to ${maxShots}-Shot Photo Series ↓` : `${maxShots}장 화보집 바로 보기 ↓`;
+                  }
+                  return locale === 'en' ? 'Jump to 5-Shot Photo Series ↓' : '5장 화보집 바로 보기 ↓';
+                })()}
               </a>
             )}
           </div>
-          {templates.image.length > 0 ? <PromptRail id="image" heading={t.image.rail} lede={t.image.railLede} cards={templates.image} locale={locale} labels={labels} useCaseLabels={useCaseLabels} emptyLabel={t.image.emptyTitle} filteredEmptyLabel={dict.prompts.filterEmpty} />
+          {templates.image.length > 0 ? <div id="image" className="scroll-mt-24"><PromptRail id="image" heading={t.image.rail} lede={t.image.railLede} cards={templates.image} locale={locale} labels={labels} useCaseLabels={useCaseLabels} emptyLabel={t.image.emptyTitle} filteredEmptyLabel={dict.prompts.filterEmpty} /></div>
             : <aside data-image-soon className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6"><p className="max-w-xl text-sm opacity-55">{t.imageSoonTitle}</p><a href={templatesHref(locale,'image')} className="text-sm underline underline-offset-4">{t.ctaImage} ↗</a></aside>}
         </div>
       </section>

@@ -50,9 +50,10 @@ export function MakeLauncher(props: MakeLauncherProps) {
 /** The launcher for a known (or not yet known: `null`) reader. */
 export function MakeLauncherView({ credits, price = null, signinHref, labels, children, lead, stickyAfter = false, access }: MakeLauncherProps & { access: ViewerAccess | null }) {
   const boxRef = useRef<HTMLElement>(null);
+  const ctaWrapRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<'in' | 'ahead' | 'passed'>('in');
   useEffect(() => {
-    const target = boxRef.current;
+    const target = ctaWrapRef.current ?? boxRef.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry) return;
@@ -81,7 +82,7 @@ export function MakeLauncherView({ credits, price = null, signinHref, labels, ch
           </div>
         )}
         <div className={cost || price ? 'mt-2.5' : ''}>{children}</div>
-        <div className="mt-4">{cta('launcher')}</div>
+        <div ref={ctaWrapRef} className="mt-4">{cta('launcher')}</div>
       </section>
       <div
         data-make-sticky

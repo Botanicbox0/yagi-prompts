@@ -1765,7 +1765,7 @@ export function TemplateDirectorPanel({
                     data-audio-mode-option={mode}
                     aria-pressed={active}
                     onClick={() => setAudioMode(mode)}
-                    className={`rounded-full px-3 py-1 text-[0.72rem] transition-colors ${
+                    className={`${editSheet ? 'min-h-11 ' : ''}rounded-full px-3 py-1 text-[0.72rem] transition-colors ${
                       active
                         ? mode === 'bgm'
                           ? 'bg-[#FF58AE] font-bold text-[#09090B]'

@@ -5,7 +5,7 @@ import { demand, PlatformError } from '@/lib/creator-platform/contract';
 import { lockUser } from '@/lib/creator-platform/service';
 import { IMAGE_ASPECTS, VIDEO_ASPECTS, type ImageAspect, type VideoAspect } from '@/lib/images/engines';
 import { activateOpenMaker } from '@/lib/makers/self-activate';
-import { storeMakerWork, WorkError } from '@/lib/makers/works';
+import { deleteMakerWork, storeMakerWork, WorkError } from '@/lib/makers/works';
 import { makerBlogOpen } from '@/lib/posts/flag';
 import { PostError, postsReady, resolvePublicTemplateIds } from '@/lib/posts/repo';
 import type { PostBlock } from '@/lib/posts/schema';
@@ -647,6 +647,7 @@ export async function createBlogDraftFromSession(
   if (postTitle.length < 3) return { ok: false, code: 'invalid' };
 
   let storedWorkId: string;
+  let storedWorkUnchanged = false;
   try {
     const stored = await storeMakerWork(deps.sql, renderStore, {
       userId,
@@ -654,6 +655,7 @@ export async function createBlogDraftFromSession(
       title: postTitle.slice(0, 80),
     });
     storedWorkId = stored.work.id;
+    storedWorkUnchanged = stored.unchanged;
   } catch (err) {
     if (err instanceof WorkError) {
       if (err.code === 'too_large') return { ok: false, code: 'too_large' };
@@ -752,6 +754,9 @@ export async function createBlogDraftFromSession(
       editorUrl: `/creators/workspace/posts/${saved.post.id}`,
     };
   } catch (err) {
+    if (!storedWorkUnchanged) {
+      await deleteMakerWork(deps.sql, renderStore, userId, storedWorkId).catch(() => undefined);
+    }
     if (err instanceof PostError) {
       if (err.code === 'not_open') return { ok: false, code: 'not_open' };
       if (err.code === 'limit_reached') return { ok: false, code: 'limit_reached' };

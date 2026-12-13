@@ -859,13 +859,16 @@ async function startLocalDevServer(
   proc.stdout?.on('data', (d) => logs.push(String(d)));
   proc.stderr?.on('data', (d) => logs.push(String(d)));
 
-  const deadline = Date.now() + 60000;
+  const deadline = Date.now() + 180000;
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) {
       throw new Error(`next dev exited early (${proc.exitCode}):\n${logs.slice(-10).join('')}`);
     }
     try {
-      const res = await fetch(`http://localhost:${port}/ko`, { redirect: 'manual' });
+      const res = await fetch(`http://localhost:${port}/ko`, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(20000),
+      });
       if (res.status > 0 && res.status < 500) return proc;
     } catch {
       // Server booting

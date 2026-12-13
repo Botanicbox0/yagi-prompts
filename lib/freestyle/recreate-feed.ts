@@ -71,6 +71,10 @@ function buildTemplateDirectionHint(card: PromptCard, locale: Locale): string {
  * (`PromptCard` never contains `textVisibility: 'hidden'` prompts). Never forwards maker
  * prompt recipes into Twing Studio.
  */
+function isImageThumbUrl(url: string): boolean {
+  return !/\.(mp4|mov|webm)(?:[?#]|$)/i.test(url);
+}
+
 export function buildRecreateFeed(input: {
   posts: readonly PublicFeedPost[];
   catalog: PromptCatalog;
@@ -87,10 +91,7 @@ export function buildRecreateFeed(input: {
       post.cover.height,
       post.cover.kind === 'video' ? '9:16' : '3:4',
     );
-    const refs = [post.cover.src];
-    if (post.author.avatar && refs.length < 3) {
-      refs.push(post.author.avatar);
-    }
+    const refs = isImageThumbUrl(post.cover.src) ? [post.cover.src] : [];
     blogItems.push({
       id: `blog:${post.author.handle}:${post.slug}`,
       kind: 'blog',
@@ -123,12 +124,9 @@ export function buildRecreateFeed(input: {
       input.locale === 'ko' && card.titleKo?.trim() ? card.titleKo.trim() : card.title;
     const thumbs: string[] = [];
     for (const frame of card.gallery ?? []) {
-      if (frame.src && thumbs.length < 3 && !thumbs.includes(frame.src)) {
+      if (frame.src && frame.src !== card.poster?.src && isImageThumbUrl(frame.src) && thumbs.length < 3 && !thumbs.includes(frame.src)) {
         thumbs.push(frame.src);
       }
-    }
-    if (thumbs.length === 0 && card.poster?.src) {
-      thumbs.push(card.poster.src);
     }
 
     templateItems.push({

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Dictionary } from '@/messages/en';
 import type { Locale } from '@/lib/i18n/config';
 import { formatPostDate, interpolate } from '@/lib/i18n/format';
@@ -41,6 +41,7 @@ export function InlineExpandablePostCard({
   badgeLabel,
   editHref,
   editLabel,
+  hideFullLink = false,
   initialFullPost = null,
 }: {
   post: PublicPostSummary;
@@ -55,12 +56,14 @@ export function InlineExpandablePostCard({
   badgeLabel?: string | null;
   editHref?: string | null;
   editLabel?: string;
+  hideFullLink?: boolean;
   initialFullPost?: InlineFullPostPayload | null;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [fetched, setFetched] = useState<InlineFullPostPayload | null>(null);
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
 
   const activeFullPost = initialFullPost ?? fetched;
   const href = hrefOverride ?? makerBlogPostHref(locale, handle, post.slug);
@@ -170,6 +173,7 @@ export function InlineExpandablePostCard({
               ) : null}
               {(!hrefOverride || activeFullPost) && (
                 <button
+                  ref={toggleRef}
                   type="button"
                   data-inline-blog-toggle
                   aria-expanded={expanded}
@@ -213,15 +217,21 @@ export function InlineExpandablePostCard({
                   recipeCopy={recipeCopy}
                   signinHref={signinHref}
                   theme="dark"
+                  idPrefix={`post-${post.slug}`}
                 />
               </PostAccessProvider>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#27272A] pt-4 text-xs">
-                <a href={href} className="font-semibold text-[#EFEFF1] underline underline-offset-4">
-                  {blogCopy.inlineOpenFull} →
-                </a>
+                {!hideFullLink ? (
+                  <a href={href} className="font-semibold text-[#EFEFF1] underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF58AE]">
+                    {blogCopy.inlineOpenFull} →
+                  </a>
+                ) : <span />}
                 <button
                   type="button"
-                  onClick={() => setExpanded(false)}
+                  onClick={() => {
+                    setExpanded(false);
+                    requestAnimationFrame(() => toggleRef.current?.focus());
+                  }}
                   className="inline-flex min-h-9 items-center rounded-full border border-[#27272A] bg-[#18181C] px-3.5 font-medium text-[#A1A1AA] hover:text-[#EFEFF1]"
                 >
                   {blogCopy.inlineCollapse}

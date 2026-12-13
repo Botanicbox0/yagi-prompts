@@ -27,6 +27,7 @@ import {
   FREESTYLE_VIDEO_MODEL_ID,
   FREESTYLE_VIDEO_MODEL_IDS,
   freestyleModelLabel,
+  pickAutoImageModels,
   secondaryImageModelFor,
   type FreestyleImageModelId,
   type FreestyleVideoModelId,
@@ -94,6 +95,31 @@ const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
 const VIDEO_DURATIONS = [5, 8, 10, 15] as const;
 
+function studioDraftStorageKey(sessionId: string | null | undefined): string {
+  return `twings:studio:draft:${sessionId ?? 'new'}`;
+}
+
+function readStudioDraft(key: string): string | null {
+  try {
+    const value = window.sessionStorage.getItem(key);
+    return value && value.length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStudioDraft(key: string, value: string): void {
+  try {
+    if (value.trim().length === 0) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage quota or private mode restrictions
+  }
+}
+
 export function FreestyleStudio({
   locale,
   creatorWorkspaceHref,
@@ -121,6 +147,9 @@ export function FreestyleStudio({
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [sessionSearch, setSessionSearch] = useState('');
   const [activeFeedTab, setActiveFeedTab] = useState<'recreate' | 'projects'>('recreate');
+  const [openPanel, setOpenPanel] = useState<'model' | 'settings' | null>(null);
+  const [recreateContext, setRecreateContext] = useState<RecreateItem | null>(null);
+  const [previousDraft, setPreviousDraft] = useState<string | null>(null);
 
   const [composerText, setComposerText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
@@ -147,8 +176,20 @@ export function FreestyleStudio({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const popoverContainerRef = useRef<HTMLDivElement | null>(null);
+  const didInitMountRef = useRef(false);
 
   const settings = activeSession?.settings ?? draftSettings;
+  const draftKey = studioDraftStorageKey(activeSession?.id);
+  const effectiveAskBeforeGenerating = settings.medium === 'video' || settings.askBeforeGenerating;
+
+  const updateComposerDraft = useCallback(
+    (nextText: string, overrideKey?: string) => {
+      setComposerText(nextText);
+      writeStudioDraft(overrideKey ?? draftKey, nextText);
+    },
+    [draftKey],
+  );
 
   const loadBootstrap = useCallback(
     async (opts?: { sessionId?: string | null; fromRenderId?: string | null }) => {
@@ -191,15 +232,83 @@ export function FreestyleStudio({
   );
 
   useEffect(() => {
+    if (didInitMountRef.current) return;
+    didInitMountRef.current = true;
     const params = new URLSearchParams(window.location.search);
     const sid = params.get('project') ?? params.get('session');
     const fromRenderId = params.get('fromRender');
+    const recreateParam = params.get('recreate');
     if (params.get('topup') === 'success') {
       setTopupBanner('success');
       window.history.replaceState(null, '', window.location.pathname);
     }
+    if (!fromRenderId && !recreateParam) {
+      const saved = readStudioDraft(studioDraftStorageKey(sid));
+      if (saved) setComposerText(saved);
+    }
+    if (recreateParam) {
+      const matched = recreateItems.find(
+        (item) =>
+          item.templateSlug === recreateParam ||
+          item.id === recreateParam ||
+          item.detailHref.endsWith(`/${recreateParam}`),
+      );
+      if (matched) {
+        const normalizedAspect = matched.aspect === '4:5' ? '3:4' : matched.aspect;
+        const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(normalizedAspect)
+          ? (normalizedAspect as (typeof FREESTYLE_ASPECTS)[number])
+          : DEFAULT_FREESTYLE_SETTINGS.aspect;
+        setRecreateContext(matched);
+        setComposerText(matched.safeDirectionHint);
+        writeStudioDraft(studioDraftStorageKey(sid), matched.safeDirectionHint);
+        setDraftSettings((prev) => ({
+          ...prev,
+          medium: matched.medium,
+          aspect: validAspect,
+          ...(matched.medium === 'video' ? { videoResolution: '480p' } : {}),
+        }));
+        setStatusNotice(
+          locale === 'ko'
+            ? `"${matched.title}" 구도로 시작합니다. 내 얼굴이나 의상 사진을 더해 바로 생성해 보세요.`
+            : `Ready to recreate "${matched.title}". Attach your face or outfit reference and generate.`,
+        );
+      }
+    }
     void loadBootstrap({ sessionId: sid, fromRenderId });
-  }, [loadBootstrap]);
+  }, [loadBootstrap, locale, recreateItems]);
+
+  useEffect(() => {
+    if (!openPanel && !mobileRailOpen && !mcpModalOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      if (mcpModalOpen) {
+        setMcpModalOpen(false);
+        return;
+      }
+      if (mobileRailOpen) {
+        setMobileRailOpen(false);
+        return;
+      }
+      if (openPanel) {
+        setOpenPanel(null);
+      }
+    }
+    function handlePointerDown(e: PointerEvent) {
+      if (
+        openPanel &&
+        popoverContainerRef.current &&
+        !popoverContainerRef.current.contains(e.target as Node)
+      ) {
+        setOpenPanel(null);
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
+  }, [openPanel, mobileRailOpen, mcpModalOpen]);
 
   // Poll queued/running jobs automatically
   useEffect(() => {
@@ -313,9 +422,12 @@ export function FreestyleStudio({
     setExpiredDraftBanner(false);
     setA2uiSurface(null);
     setPendingIntent(null);
+    setRecreateContext(null);
+    setPreviousDraft(null);
+    setOpenPanel(null);
     if (!signedIn) {
       setActiveSession(null);
-      setComposerText('');
+      updateComposerDraft('', studioDraftStorageKey(null));
       return;
     }
     const res = await fetch('/api/freestyle/sessions', {
@@ -328,18 +440,23 @@ export function FreestyleStudio({
     if (res.ok && data.ok && data.session) {
       setActiveSession(data.session);
       setDraftSettings(data.session.settings);
-      setComposerText('');
+      updateComposerDraft('', studioDraftStorageKey(data.session.id));
       void loadBootstrap({ sessionId: data.session.id });
     }
   }
 
   async function selectSession(id: string) {
+    writeStudioDraft(draftKey, composerText);
     setErrorBanner(null);
     setStatusNotice(null);
     setExpiredDraftBanner(false);
     setA2uiSurface(null);
     setPendingIntent(null);
+    setRecreateContext(null);
+    setPreviousDraft(null);
+    setOpenPanel(null);
     setMobileRailOpen(false);
+    setComposerText(readStudioDraft(studioDraftStorageKey(id)) ?? '');
     await loadBootstrap({ sessionId: id });
   }
 
@@ -495,7 +612,10 @@ export function FreestyleStudio({
         setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
         return;
       }
-      setComposerText('');
+      updateComposerDraft('', studioDraftStorageKey(session.id));
+      writeStudioDraft(studioDraftStorageKey(null), '');
+      setRecreateContext(null);
+      setPreviousDraft(null);
       setActiveSession(data.session);
       setDraftSettings(data.session.settings);
     } finally {
@@ -584,7 +704,7 @@ export function FreestyleStudio({
     if (generating) return;
 
     const mustConfirm =
-      opts.medium === 'video' || opts.mode === 'finalize' || settings.askBeforeGenerating;
+      opts.medium === 'video' || opts.mode === 'finalize' || effectiveAskBeforeGenerating;
     if (mustConfirm && !confirmedByUser) {
       await openConfirmationSurface(opts);
       return;
@@ -638,6 +758,10 @@ export function FreestyleStudio({
       }
       setA2uiSurface(null);
       setPendingIntent(null);
+      updateComposerDraft('', studioDraftStorageKey(session.id));
+      writeStudioDraft(studioDraftStorageKey(null), '');
+      setRecreateContext(null);
+      setPreviousDraft(null);
       if (data.balance) setBalance(data.balance);
       await loadBootstrap({ sessionId: session.id });
     } finally {
@@ -672,9 +796,18 @@ export function FreestyleStudio({
     } else if (run.draftExpired) {
       setExpiredDraftBanner(true);
     }
+    const normalizedAspect = run.aspect === '4:5' ? '3:4' : run.aspect;
+    const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(normalizedAspect)
+      ? (normalizedAspect as (typeof FREESTYLE_ASPECTS)[number])
+      : settings.aspect;
+    await patchSettings({
+      medium: run.medium,
+      aspect: validAspect,
+      ...(run.medium === 'video' ? { videoResolution: '480p' } : {}),
+    });
     setStatusNotice(copy.v2RefiningNotice);
-    setComposerText((prev) => prev || run.userPrompt);
-    composerInputRef.current?.focus();
+    updateComposerDraft(composerText || run.userPrompt);
+    composerInputRef.current?.focus({ preventScroll: true });
     composerInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
@@ -693,9 +826,9 @@ export function FreestyleStudio({
       return;
     }
     await patchSettings({ medium: 'video', videoResolution: '480p' });
-    setComposerText((prev) =>
-      prev.trim()
-        ? prev
+    updateComposerDraft(
+      composerText.trim()
+        ? composerText
         : locale === 'ko'
           ? '첨부한 이미지를 시작 장면으로 5초 480p 초안 영상을 만들어줘.'
           : 'Animate the attached image into a 5-second 480p draft video.',
@@ -705,27 +838,49 @@ export function FreestyleStudio({
 
   function handleRecreateItem(item: RecreateItem) {
     setErrorBanner(null);
+    const trimmed = composerText.trim();
+    if (trimmed && trimmed !== item.safeDirectionHint.trim()) {
+      setPreviousDraft(composerText);
+    } else if (!trimmed) {
+      setPreviousDraft(null);
+    }
+    setRecreateContext(item);
     setStatusNotice(
       locale === 'ko'
         ? `"${item.title}" 구도로 시작합니다. 내 얼굴이나 의상 사진을 더해 바로 생성해 보세요.`
         : `Ready to recreate "${item.title}". Attach your face or outfit reference and generate.`,
     );
-    setComposerText(item.safeDirectionHint);
-    const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(item.aspect)
-      ? (item.aspect as (typeof FREESTYLE_ASPECTS)[number])
+    updateComposerDraft(item.safeDirectionHint);
+    const normalizedAspect = item.aspect === '4:5' ? '3:4' : item.aspect;
+    const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(normalizedAspect)
+      ? (normalizedAspect as (typeof FREESTYLE_ASPECTS)[number])
       : settings.aspect;
     void patchSettings({
       medium: item.medium,
       aspect: validAspect,
       ...(item.medium === 'video' ? { videoResolution: '480p' } : {}),
     });
-    composerInputRef.current?.focus();
+    composerInputRef.current?.focus({ preventScroll: true });
     composerInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  const autoSelection = useMemo(
+    () =>
+      pickAutoImageModels({
+        intent: composerText,
+        hasPerson: hasPersonAsset,
+        referenceCount: imageAssets.length,
+      }),
+    [composerText, hasPersonAsset, imageAssets.length],
+  );
+
   const liveQuotes = useMemo(() => {
-    const primary = settings.selectedImageModel;
-    const secondary = secondaryImageModelFor(primary);
+    const primary =
+      settings.imageModelMode === 'auto' ? autoSelection.primary : settings.selectedImageModel;
+    const secondary =
+      settings.imageModelMode === 'auto'
+        ? autoSelection.secondary
+        : secondaryImageModelFor(primary);
     const singleImage = quoteFreestyleImageCredits({
       modelId: primary,
       resolution: settings.imageResolution,
@@ -766,7 +921,7 @@ export function FreestyleStudio({
             referenceVideoSeconds: refSec,
           });
     return { singleImage, compare, videoSelected };
-  }, [hasVideo, imageAssets.length, settings, videoAssets]);
+  }, [autoSelection, hasVideo, imageAssets.length, settings, videoAssets]);
 
   const activeQuoteCredits =
     settings.medium === 'video'
@@ -894,7 +1049,7 @@ export function FreestyleStudio({
       {sidebarOpen && (
         <aside
           aria-label={copy.sessionListLabel}
-          className="hidden w-64 shrink-0 border-r border-white/[0.08] bg-[#101013] lg:block"
+          className="hidden w-64 shrink-0 border-r border-white/[0.08] bg-[#101013] lg:sticky lg:top-16 lg:block lg:h-[calc(100dvh-4rem)] lg:overflow-y-auto"
         >
           {railContent}
         </aside>
@@ -1021,7 +1176,7 @@ export function FreestyleStudio({
             </div>
 
             {/* Single Centered Floating Obsidian Prompt Composer */}
-            <div className="rounded-[24px] border border-white/[0.08] bg-[#101013] p-4 sm:p-5">
+            <div className="rounded-[24px] border border-white/[0.08] bg-[#101013] p-4 transition-colors duration-[160ms] focus-within:border-white/[0.24] sm:p-5">
               {/* Attached Assets & Inline Outfit Mask Warning */}
               {assets.length > 0 && (
                 <div className="mb-3 space-y-2">
@@ -1154,11 +1309,54 @@ export function FreestyleStudio({
                 </div>
               )}
 
+              {recreateContext && (
+                <div
+                  data-freestyle-recreate-chip
+                  className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/[0.1] bg-[#17171C] px-3 py-1.5 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="shrink-0 rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]/75">
+                      {copy.recreateChipLabel}
+                    </span>
+                    <span className="truncate font-medium text-[#EFEFF1]">
+                      {recreateContext.title}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {previousDraft !== null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateComposerDraft(previousDraft);
+                          setPreviousDraft(null);
+                          setRecreateContext(null);
+                        }}
+                        className="rounded-full border border-white/[0.14] px-2.5 py-0.5 text-[11px] font-medium text-[#EFEFF1]/85 hover:border-white/[0.28]"
+                      >
+                        {copy.recreateRestoreDraftCta}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={copy.closeLabel}
+                      onClick={() => {
+                        setRecreateContext(null);
+                        setPreviousDraft(null);
+                      }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-[#EFEFF1]/65 hover:bg-white/[0.08] hover:text-[#EFEFF1]"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 ref={composerInputRef}
                 rows={3}
                 value={composerText}
-                onChange={(e) => setComposerText(e.target.value)}
+                aria-label={copy.composerPlaceholder}
+                onChange={(e) => updateComposerDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                     e.preventDefault();
@@ -1170,7 +1368,7 @@ export function FreestyleStudio({
               />
 
               {/* Compact Bottom Composer Toolbar */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.08] pt-3">
+              <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.08] pt-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     ref={fileInputRef}
@@ -1219,264 +1417,310 @@ export function FreestyleStudio({
                     ))}
                   </div>
 
-                  {/* Compact Model Popover (<details> keeps all choices accessible in SSR & closed visually until clicked) */}
-                  <details className="relative">
-                    <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1] hover:border-white/[0.26] [&::-webkit-details-marker]:hidden">
-                      <span>
-                        {settings.medium === 'video'
-                          ? freestyleModelLabel(settings.selectedVideoModel)
-                          : settings.imageModelMode === 'auto'
-                            ? copy.imageModelAuto
-                            : freestyleModelLabel(settings.selectedImageModel)}
-                      </span>
-                      <span aria-hidden className="text-[10px] text-[#EFEFF1]/55">
-                        ⌄
-                      </span>
-                    </summary>
-                    <div className="absolute left-0 top-full z-30 mt-2 w-72 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl">
-                      {settings.medium === 'image' ? (
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-[#EFEFF1]">
-                              {copy.imageModelModeLabel}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void patchSettings({ imageModelMode: 'auto' })}
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                settings.imageModelMode === 'auto'
-                                  ? 'bg-[#EFEFF1] text-[#09090B]'
-                                  : 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
-                              }`}
-                            >
-                              {copy.imageModelAuto}
-                            </button>
-                          </div>
-                          {FREESTYLE_IMAGE_MODEL_IDS.map((modelId: FreestyleImageModelId) => {
-                            const info = FREESTYLE_MODEL_EXPLANATIONS[modelId];
-                            const selected =
-                              settings.imageModelMode === 'manual' &&
-                              settings.selectedImageModel === modelId;
-                            return (
-                              <button
-                                key={modelId}
-                                type="button"
-                                data-freestyle-model={modelId}
-                                onClick={() =>
-                                  void patchSettings({
-                                    imageModelMode: 'manual',
-                                    selectedImageModel: modelId,
-                                  })
-                                }
-                                className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
-                                  selected
-                                    ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
-                                    : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
-                                }`}
-                              >
-                                <span className="block font-semibold text-[#EFEFF1]">
-                                  {info?.label ?? modelId}
+                  {/* Controlled Popovers (Model & Settings) with mobile 0px overflow & Escape/outside dismiss */}
+                  <div ref={popoverContainerRef} className="flex flex-wrap items-center gap-1.5">
+                    <div className="sm:relative">
+                      <button
+                        type="button"
+                        aria-expanded={openPanel === 'model'}
+                        aria-haspopup="dialog"
+                        onClick={() => setOpenPanel((prev) => (prev === 'model' ? null : 'model'))}
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1] hover:border-white/[0.26]"
+                      >
+                        <span>
+                          {settings.medium === 'video'
+                            ? freestyleModelLabel(settings.selectedVideoModel)
+                            : settings.imageModelMode === 'auto'
+                              ? copy.imageModelAuto
+                              : freestyleModelLabel(settings.selectedImageModel)}
+                        </span>
+                        <span aria-hidden className="text-[10px] text-[#EFEFF1]/55">
+                          ⌄
+                        </span>
+                      </button>
+                      <div
+                        hidden={openPanel !== 'model'}
+                        className={
+                          openPanel === 'model'
+                            ? 'absolute left-0 right-0 top-full z-30 mt-2 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl sm:right-auto sm:w-72'
+                            : 'hidden'
+                        }
+                      >
+                          {settings.medium === 'image' ? (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-[#EFEFF1]">
+                                  {copy.imageModelModeLabel}
                                 </span>
-                                <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
-                                  {locale === 'ko' ? info?.bestForKo : info?.bestForEn}
-                                </span>
-                              </button>
-                            );
-                          })}
-                          <label className="flex cursor-pointer items-center justify-between border-t border-white/[0.08] pt-2">
-                            <span className="text-[11px] text-[#EFEFF1]/85">
-                              {copy.compareTwoLabel}
-                            </span>
-                            <input
-                              type="checkbox"
-                              data-freestyle-compare-toggle
-                              checked={settings.compareTwo}
-                              onChange={(e) =>
-                                void patchSettings({ compareTwo: e.target.checked })
-                              }
-                              className="h-4 w-4 accent-[#EFEFF1]"
-                            />
-                          </label>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <span className="block font-semibold text-[#EFEFF1]">
-                            {copy.videoEngineLabel}
-                          </span>
-                          {FREESTYLE_VIDEO_MODEL_IDS.map((vidId) => {
-                            const info = FREESTYLE_MODEL_EXPLANATIONS[vidId];
-                            const selected = settings.selectedVideoModel === vidId;
-                            return (
-                              <button
-                                key={vidId}
-                                type="button"
-                                data-freestyle-model={vidId}
-                                onClick={() =>
-                                  void patchSettings({ selectedVideoModel: vidId })
-                                }
-                                className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
-                                  selected
-                                    ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
-                                    : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
-                                }`}
-                              >
-                                <span className="block font-semibold text-[#EFEFF1]">
-                                  {info?.label ?? vidId}
-                                </span>
-                                <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
-                                  {locale === 'ko' ? info?.taglineKo : info?.taglineEn}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </details>
-
-                  {/* Aspect / Resolution / Duration Popover */}
-                  <details className="relative">
-                    <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium tabular-nums text-[#EFEFF1]/85 hover:border-white/[0.26] [&::-webkit-details-marker]:hidden">
-                      <span>
-                        {settings.aspect} ·{' '}
-                        {settings.medium === 'video'
-                          ? `${settings.videoResolution} · ${settings.durationSeconds}s`
-                          : settings.imageResolution}
-                      </span>
-                    </summary>
-                    <div className="absolute left-0 top-full z-30 mt-2 w-72 space-y-3 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl">
-                      <div>
-                        <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                          {copy.imageAspectLabel}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {FREESTYLE_ASPECTS.map((aspect) => (
-                            <button
-                              key={aspect}
-                              type="button"
-                              onClick={() => void patchSettings({ aspect })}
-                              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
-                                settings.aspect === aspect
-                                  ? 'bg-[#EFEFF1] text-[#09090B]'
-                                  : 'bg-[#101013] text-[#EFEFF1]/70 hover:text-[#EFEFF1]'
-                              }`}
-                            >
-                              {aspect}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      {settings.medium === 'image' ? (
-                        <div>
-                          <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                            {copy.imageResolutionLabel}
-                          </p>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {FREESTYLE_IMAGE_RESOLUTIONS.map((res) => (
-                              <button
-                                key={res}
-                                type="button"
-                                onClick={() => void patchSettings({ imageResolution: res })}
-                                className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
-                                  settings.imageResolution === res
-                                    ? 'bg-[#EFEFF1] text-[#09090B]'
-                                    : 'bg-[#101013] text-[#EFEFF1]/70'
-                                }`}
-                              >
-                                {res}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div>
-                            <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                              {copy.videoResolutionLabel}
-                            </p>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {FREESTYLE_VIDEO_RESOLUTIONS.map((res) => (
                                 <button
-                                  key={res}
                                   type="button"
-                                  data-freestyle-video-res={res}
-                                  onClick={() => void patchSettings({ videoResolution: res })}
-                                  className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
-                                    settings.videoResolution === res
+                                  onClick={() => {
+                                    void patchSettings({ imageModelMode: 'auto' });
+                                    setOpenPanel(null);
+                                  }}
+                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                    settings.imageModelMode === 'auto'
                                       ? 'bg-[#EFEFF1] text-[#09090B]'
-                                      : 'bg-[#101013] text-[#EFEFF1]/70'
+                                      : 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
                                   }`}
                                 >
-                                  {res === '480p' ? '480p Draft' : res}
+                                  {copy.imageModelAuto}
                                 </button>
-                              ))}
+                              </div>
+                              {settings.imageModelMode === 'auto' && (
+                                <p className="text-[11px] text-[#EFEFF1]/55">
+                                  {freestyleModelLabel(autoSelection.primary)}
+                                  {settings.compareTwo
+                                    ? ` · ${freestyleModelLabel(autoSelection.secondary)}`
+                                    : ''}
+                                </p>
+                              )}
+                              {FREESTYLE_IMAGE_MODEL_IDS.map((modelId: FreestyleImageModelId) => {
+                                const info = FREESTYLE_MODEL_EXPLANATIONS[modelId];
+                                const selected =
+                                  settings.imageModelMode === 'manual' &&
+                                  settings.selectedImageModel === modelId;
+                                return (
+                                  <button
+                                    key={modelId}
+                                    type="button"
+                                    data-freestyle-model={modelId}
+                                    onClick={() => {
+                                      void patchSettings({
+                                        imageModelMode: 'manual',
+                                        selectedImageModel: modelId,
+                                      });
+                                      setOpenPanel(null);
+                                    }}
+                                    className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
+                                      selected
+                                        ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
+                                        : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
+                                    }`}
+                                  >
+                                    <span className="block font-semibold text-[#EFEFF1]">
+                                      {info?.label ?? modelId}
+                                    </span>
+                                    <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
+                                      {locale === 'ko' ? info?.bestForKo : info?.bestForEn}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                              <label className="flex cursor-pointer items-center justify-between border-t border-white/[0.08] pt-2">
+                                <span className="text-[11px] text-[#EFEFF1]/85">
+                                  {copy.compareTwoLabel}
+                                </span>
+                                <input
+                                  type="checkbox"
+                                  data-freestyle-compare-toggle
+                                  checked={settings.compareTwo}
+                                  onChange={(e) =>
+                                    void patchSettings({ compareTwo: e.target.checked })
+                                  }
+                                  className="h-4 w-4 accent-[#EFEFF1]"
+                                />
+                              </label>
                             </div>
-                          </div>
-                          <div>
-                            <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                              {copy.videoDurationLabel}
-                            </p>
-                            <div className="grid grid-cols-4 gap-1.5">
-                              {VIDEO_DURATIONS.map((sec) => (
-                                <button
-                                  key={sec}
-                                  type="button"
-                                  onClick={() => void patchSettings({ durationSeconds: sec })}
-                                  className={`rounded-[8px] py-1.5 text-[11px] font-semibold tabular-nums ${
-                                    settings.durationSeconds === sec
-                                      ? 'bg-[#EFEFF1] text-[#09090B]'
-                                      : 'bg-[#101013] text-[#EFEFF1]/70'
-                                  }`}
-                                >
-                                  {sec}s
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                          {hasVideo && (
-                            <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
-                              <p className="font-semibold text-[#EFEFF1]">{copy.videoModeLabel}</p>
-                              {(['direct_reference', 'blueprint'] as const).map((vm) => (
-                                <button
-                                  key={vm}
-                                  type="button"
-                                  onClick={() => void patchSettings({ videoMode: vm })}
-                                  className={`block w-full rounded-[8px] border px-2.5 py-1.5 text-left text-[11px] ${
-                                    settings.videoMode === vm
-                                      ? 'border-[#EFEFF1]/40 bg-white/[0.08] text-[#EFEFF1]'
-                                      : 'border-white/[0.06] bg-[#101013] text-[#EFEFF1]/65'
-                                  }`}
-                                >
-                                  {vm === 'direct_reference'
-                                    ? copy.videoModeDirectTitle
-                                    : copy.videoModeBlueprintTitle}
-                                </button>
-                              ))}
+                          ) : (
+                            <div className="space-y-2">
+                              <span className="block font-semibold text-[#EFEFF1]">
+                                {copy.videoEngineLabel}
+                              </span>
+                              {FREESTYLE_VIDEO_MODEL_IDS.map((vidId) => {
+                                const info = FREESTYLE_MODEL_EXPLANATIONS[vidId];
+                                const selected = settings.selectedVideoModel === vidId;
+                                return (
+                                  <button
+                                    key={vidId}
+                                    type="button"
+                                    data-freestyle-model={vidId}
+                                    onClick={() => {
+                                      void patchSettings({ selectedVideoModel: vidId });
+                                      setOpenPanel(null);
+                                    }}
+                                    className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
+                                      selected
+                                        ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
+                                        : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
+                                    }`}
+                                  >
+                                    <span className="block font-semibold text-[#EFEFF1]">
+                                      {info?.label ?? vidId}
+                                    </span>
+                                    <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
+                                      {locale === 'ko' ? info?.taglineKo : info?.taglineEn}
+                                    </span>
+                                  </button>
+                                );
+                              })}
                             </div>
                           )}
-                        </>
-                      )}
+                        </div>
                     </div>
-                  </details>
 
-                  {/* Ask before generating toggle */}
+                    {/* Aspect / Resolution / Duration Popover */}
+                    <div className="sm:relative">
+                      <button
+                        type="button"
+                        aria-expanded={openPanel === 'settings'}
+                        aria-haspopup="dialog"
+                        onClick={() =>
+                          setOpenPanel((prev) => (prev === 'settings' ? null : 'settings'))
+                        }
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium tabular-nums text-[#EFEFF1]/85 hover:border-white/[0.26]"
+                      >
+                        <span>
+                          {settings.aspect} ·{' '}
+                          {settings.medium === 'video'
+                            ? `${settings.videoResolution} · ${settings.durationSeconds}s`
+                            : settings.imageResolution}
+                        </span>
+                      </button>
+                      <div
+                        hidden={openPanel !== 'settings'}
+                        className={
+                          openPanel === 'settings'
+                            ? 'absolute left-0 right-0 top-full z-30 mt-2 space-y-3 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl sm:right-auto sm:w-72'
+                            : 'hidden'
+                        }
+                      >
+                          <div>
+                            <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                              {copy.imageAspectLabel}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {FREESTYLE_ASPECTS.map((aspect) => (
+                                <button
+                                  key={aspect}
+                                  type="button"
+                                  onClick={() => void patchSettings({ aspect })}
+                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
+                                    settings.aspect === aspect
+                                      ? 'bg-[#EFEFF1] text-[#09090B]'
+                                      : 'bg-[#101013] text-[#EFEFF1]/70 hover:text-[#EFEFF1]'
+                                  }`}
+                                >
+                                  {aspect}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {settings.medium === 'image' ? (
+                            <div>
+                              <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                                {copy.imageResolutionLabel}
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {FREESTYLE_IMAGE_RESOLUTIONS.map((res) => (
+                                  <button
+                                    key={res}
+                                    type="button"
+                                    onClick={() => void patchSettings({ imageResolution: res })}
+                                    className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
+                                      settings.imageResolution === res
+                                        ? 'bg-[#EFEFF1] text-[#09090B]'
+                                        : 'bg-[#101013] text-[#EFEFF1]/70'
+                                    }`}
+                                  >
+                                    {res}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div>
+                                <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                                  {copy.videoResolutionLabel}
+                                </p>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {FREESTYLE_VIDEO_RESOLUTIONS.map((res) => (
+                                    <button
+                                      key={res}
+                                      type="button"
+                                      data-freestyle-video-res={res}
+                                      onClick={() => void patchSettings({ videoResolution: res })}
+                                      className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
+                                        settings.videoResolution === res
+                                          ? 'bg-[#EFEFF1] text-[#09090B]'
+                                          : 'bg-[#101013] text-[#EFEFF1]/70'
+                                      }`}
+                                    >
+                                      {res === '480p' ? '480p Draft' : res}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <div>
+                                <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                                  {copy.videoDurationLabel}
+                                </p>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {VIDEO_DURATIONS.map((sec) => (
+                                    <button
+                                      key={sec}
+                                      type="button"
+                                      onClick={() => void patchSettings({ durationSeconds: sec })}
+                                      className={`rounded-[8px] py-1.5 text-[11px] font-semibold tabular-nums ${
+                                        settings.durationSeconds === sec
+                                          ? 'bg-[#EFEFF1] text-[#09090B]'
+                                          : 'bg-[#101013] text-[#EFEFF1]/70'
+                                      }`}
+                                    >
+                                      {sec}s
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              {hasVideo && (
+                                <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
+                                  <p className="font-semibold text-[#EFEFF1]">{copy.videoModeLabel}</p>
+                                  {(['direct_reference', 'blueprint'] as const).map((vm) => (
+                                    <button
+                                      key={vm}
+                                      type="button"
+                                      onClick={() => void patchSettings({ videoMode: vm })}
+                                      className={`block w-full rounded-[8px] border px-2.5 py-1.5 text-left text-[11px] ${
+                                        settings.videoMode === vm
+                                          ? 'border-[#EFEFF1]/40 bg-white/[0.08] text-[#EFEFF1]'
+                                          : 'border-white/[0.06] bg-[#101013] text-[#EFEFF1]/65'
+                                      }`}
+                                    >
+                                      {vm === 'direct_reference'
+                                        ? copy.videoModeDirectTitle
+                                        : copy.videoModeBlueprintTitle}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                    </div>
+                  </div>
+
+                  {/* Ask before generating toggle (locked ON for video mode) */}
                   <button
                     type="button"
                     data-freestyle-ask-toggle
-                    aria-pressed={settings.askBeforeGenerating}
-                    onClick={() =>
-                      void patchSettings({ askBeforeGenerating: !settings.askBeforeGenerating })
-                    }
+                    disabled={settings.medium === 'video'}
+                    title={settings.medium === 'video' ? copy.askLockedVideoHint : undefined}
+                    aria-pressed={effectiveAskBeforeGenerating}
+                    onClick={() => {
+                      if (settings.medium === 'video') return;
+                      void patchSettings({ askBeforeGenerating: !settings.askBeforeGenerating });
+                    }}
                     className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors duration-[160ms] ${
-                      settings.askBeforeGenerating
+                      effectiveAskBeforeGenerating
                         ? 'border-white/[0.24] bg-white/[0.08] text-[#EFEFF1]'
                         : 'border-white/[0.08] bg-[#17171C] text-[#EFEFF1]/55'
-                    }`}
+                    } ${settings.medium === 'video' ? 'cursor-not-allowed opacity-85' : ''}`}
                   >
                     <span
                       aria-hidden
                       className={`size-1.5 rounded-full ${
-                        settings.askBeforeGenerating ? 'bg-[#4ADE80]' : 'bg-[#EFEFF1]/35'
+                        effectiveAskBeforeGenerating ? 'bg-[#4ADE80]' : 'bg-[#EFEFF1]/35'
                       }`}
                     />
                     <span>{copy.askBeforeGeneratingLabel}</span>
@@ -1615,6 +1859,84 @@ export function FreestyleStudio({
                   </div>
                 </div>
 
+                {/* Actionable Blocker Alert Strip */}
+                {a2uiBlockers.length > 0 && (
+                  <div
+                    role="alert"
+                    data-freestyle-a2ui-blockers
+                    className="mt-4 space-y-2 rounded-[14px] border border-[#FF58AE]/35 bg-[#1B1218] p-3.5 text-xs text-[#EFEFF1]"
+                  >
+                    {a2uiBlockers.map((blockerCode) => (
+                      <div
+                        key={blockerCode}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <p className="text-[#FF8CC6]">
+                          {copy.errors[blockerCode] ?? copy.errors.unavailable ?? blockerCode}
+                        </p>
+                        {blockerCode === 'insufficient_credits' && creditPacksOpen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTopupInitialPack('pack_3k');
+                              setTopupModalOpen(true);
+                            }}
+                            className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B]"
+                          >
+                            {copy.creditsTopupCta}
+                          </button>
+                        )}
+                        {blockerCode === 'happywan_person_ref_gated' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void (async () => {
+                                await patchSettings({ selectedVideoModel: 'seedance-2.5' });
+                                await openConfirmationSurface({
+                                  ...pendingIntent,
+                                  videoModelId: 'seedance-2.5',
+                                });
+                              })();
+                            }}
+                            className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B]"
+                          >
+                            {copy.switchSeedanceCta}
+                          </button>
+                        )}
+                        {blockerCode === 'fashion_face_mask_required' &&
+                          a2uiSurface.steps[1].referenceAssetId && (
+                            <div className="flex shrink-0 flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleFashionMaskConfirm(
+                                    a2uiSurface.steps[1].referenceAssetId!,
+                                    'mask',
+                                  )
+                                }
+                                className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B]"
+                              >
+                                {copy.outfitMaskActionMask}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleFashionMaskConfirm(
+                                    a2uiSurface.steps[1].referenceAssetId!,
+                                    'confirm_garment_only',
+                                  )
+                                }
+                                className="inline-flex min-h-8 items-center rounded-full border border-white/[0.16] px-3 text-[11px] font-semibold text-[#EFEFF1]"
+                              >
+                                {copy.outfitMaskActionGarmentOnly}
+                              </button>
+                            </div>
+                          )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* Server Cost Confirmation Bar (Monochrome primary so initial viewport keeps <= 1 #FF58AE) */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-white/[0.08] bg-[#17171C] px-4 py-3">
                   <div>
@@ -1641,21 +1963,23 @@ export function FreestyleStudio({
               </section>
             )}
 
-            {/* Quick Starter Pills (shown before first run/message) */}
+            {/* Quick Starter Pills (shown before first run/message; compact horizontal scroll on mobile) */}
             {!hasThreadActivity && (
-              <div className="grid gap-2.5 sm:grid-cols-3">
+              <div className="flex gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible sm:pb-0">
                 {copy.starters.map((starter) => (
                   <button
                     key={starter.id}
                     type="button"
                     onClick={() => {
-                      setComposerText(starter.prompt);
+                      updateComposerDraft(starter.prompt);
+                      setRecreateContext(null);
+                      setPreviousDraft(null);
                       void patchSettings({
                         medium: starter.medium,
                         compareTwo: starter.compareTwo,
                       });
                     }}
-                    className="rounded-[16px] border border-white/[0.08] bg-[#101013] p-3.5 text-left transition-colors duration-[160ms] hover:border-white/[0.2]"
+                    className="min-w-[13.5rem] shrink-0 rounded-[16px] border border-white/[0.08] bg-[#101013] p-3.5 text-left transition-colors duration-[160ms] hover:border-white/[0.2] sm:min-w-0"
                   >
                     <span className="block text-[11px] font-medium text-[#EFEFF1]/55">
                       {starter.badge}
@@ -1934,7 +2258,9 @@ export function FreestyleStudio({
                   {copy.myProjectsTabLabel}
                 </button>
               </div>
-              <p className="text-xs text-[#EFEFF1]/55">{copy.recreateSectionDesc}</p>
+              {activeFeedTab === 'recreate' && (
+                <p className="text-xs text-[#EFEFF1]/55">{copy.recreateSectionDesc}</p>
+              )}
             </div>
 
             {activeFeedTab === 'recreate' ? (
