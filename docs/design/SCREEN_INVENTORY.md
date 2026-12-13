@@ -5,10 +5,10 @@
 
 ## Summary
 
-- **Total screens**: 142
-- **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 47
-- **By status**: `live` 91 · `flag_off` 46 · `legacy` 5
-- **Captured WebP shots**: 284 (captured 2026-12-13 11:02)
+- **Total screens**: 143
+- **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 48
+- **By status**: `live` 92 · `flag_off` 46 · `legacy` 5
+- **Captured WebP shots**: 284 (captured 2026-12-13 20:51)
 
 ## 1. 진입 · 포맷 탐색 (`consumer-public`, 6)
 
@@ -215,7 +215,7 @@ brand.twings.app 진입 후 브랜드 DNA, 에셋 보관함, 알림함, 멤버, 
 | 4 | `admin-renders` | `/admin/renders` | 렌더 작업 보드 | `live` | 최근 7일 렌더량, 실패율, 제공사 원가, 대기·실패 작업을 검색하고 상세를 점검한다. | 렌더 상세 열기 / 필터 검색 | `app/(admin)/admin/renders/page.tsx` | `admin`, `renders` |
 | 5 | `admin-render-detail` | `/admin/renders/[id]` | 렌더 작업 상세 · 재시도 | `live` | 단일 렌더 타임라인, 원가 실측, 결제 연동, 실패 사유를 확인하고 일시 오류 재시도·알림 재발송을 실행한다. | 일시 오류 재시도 / 알림 재발송 | `app/(admin)/admin/renders/[id]/page.tsx` | `admin`, `billing`, `template-director`, `renders` |
 
-## 16. 템플릿 · QC · 디자인/화면 지도 (`admin`, 9)
+## 16. 템플릿 · QC · 디자인/화면 지도 (`admin`, 10)
 
 템플릿 카탈로그 등록·상세 검수·자동 QC·랜딩 미디어 교체 및 디자인·화면 거버넌스
 
@@ -230,6 +230,7 @@ brand.twings.app 진입 후 브랜드 DNA, 에셋 보관함, 알림함, 멤버, 
 | 7 | `admin-landing-media` | `/admin/landing-media` | 마케팅 랜딩 미디어 슬롯 | `live` | 코드 배포 없이 소비자/브랜드 랜딩의 히어로 릴과 증거 이미지를 교체·관리한다. | 랜딩 슬롯 미디어 저장 | `app/(admin)/admin/landing-media/page.tsx` | `content`, `routing`, `admin` |
 | 8 | `admin-design-system` | `/admin/design-system` | 디자인 시스템 QA 보드 | `live` | TWINGS v2.1/v2.2 토큰(tokens.json)과 10종 UI 프리미티브·미디어 비율을 Light/Dark/Split으로 검수한다. | 테마·뷰포트 전환 및 토큰 복사 | `app/(admin)/admin/design-system/page.tsx` | `design`, `admin` |
 | 9 | `admin-screen-atlas` | `/admin/screen-atlas` | 전체 웹 화면 지도 (Screen Atlas) | `live` | 개인·브랜드·어드민 전 웹 화면의 실제 캡처, 기획 의도, 운영 상태, 코드 경로를 한눈에 검수하고 리뷰한다. | 화면 검수 판정 · AI 작업 지시서 복사 | `app/(admin)/admin/screen-atlas/page.tsx` | `design`, `admin` |
+| 10 | `admin-pricing` | `/admin/pricing` | 모델 단가 · FX 1,380원 시뮬레이션 | `live` | 제공사별 영상·이미지 원가 단일 소스와 실시간 환율을 대조하고, FX 1,400→1,380원 적정가 시뮬레이션 리포트를 읽기 전용으로 검토한다. | 환율·수수료 조건 전환 및 CSV/MD 내보내기 | `app/(admin)/admin/pricing/page.tsx` | `twings`, `prompts`, `admin` |
 
 ## 17. 브랜드 · 스튜디오 · 프로젝트 룸 · 과금 (`admin`, 20)
 
