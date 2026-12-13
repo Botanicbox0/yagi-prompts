@@ -9,7 +9,7 @@ import { brandRoomsOpen } from "@/lib/flags";
  */
 export const ADMIN_NAV_PRIMARY_GROUPS = [
   { key: "operations", items: ["home", "inquiries", "payments", "renders"] },
-  { key: "service", items: ["prompts", "promptsQc", "pricing", "users", "landingMedia", "designSystem"] },
+  { key: "service", items: ["prompts", "promptsQc", "pricing", "users", "landingMedia", "designSystem", "screenAtlas"] },
   { key: "brands", items: ["brandWorkspace", "brandRooms", "brandStudio", "brandBilling"] },
 ] as const;
 
@@ -48,6 +48,7 @@ export const ADMIN_NAV_PATHS = {
   accountDeletions: "/admin/account-deletions",
   landingMedia: "/admin/landing-media",
   designSystem: "/admin/design-system",
+  screenAtlas: "/admin/screen-atlas",
 } as const;
 export type AdminNavKey = keyof typeof ADMIN_NAV_PATHS;
 export type AdminNavGroupKey = (typeof ADMIN_NAV_GROUPS)[number]["key"];
@@ -77,6 +78,7 @@ export const ADMIN_CHORD_SHORTCUTS: Readonly<Record<string, AdminNavKey>> = {
   u: "users",
   b: "brandWorkspace",
   d: "designSystem",
+  a: "screenAtlas",
 };
 
 const ADMIN_KEY_TO_CHORD = new Map<AdminNavKey, string>(

@@ -2199,8 +2199,8 @@ html[data-workspace-admin]
   }
 }
 
-/* Full-bleed flush layout for the isolated /admin/design-system preview board (sticky control bar top: 0). */
-html[data-admin-console] .admin-main:has([data-ds-board]) {
+/* Full-bleed flush layout for isolated /admin/design-system and /admin/screen-atlas boards (sticky control bar top: 0). */
+html[data-admin-console] .admin-main:has([data-ds-board], [data-screen-atlas]) {
   max-width: none;
   padding: 0 20px 64px;
 }
