@@ -23,6 +23,8 @@ import {
 } from '@/lib/recipes/schema';
 import { getRenderStore } from '@/lib/renders/store';
 import { videoEngineSpec } from '@/lib/video/models';
+import { analyzeFreestyleVideo, hasMp4AudioTrack } from './analyze';
+import { freestyleAstraConfig } from './astra-video';
 import type {
   BlogDraftRequest,
   FreestyleAssetKind,
@@ -70,6 +72,7 @@ interface AssetPromoteRow {
   mime: string;
   storage_key: string;
   duration_seconds: string | number | null;
+  analysis: unknown;
 }
 
 interface MessagePromoteRow {
@@ -183,7 +186,7 @@ export async function promoteSessionToTemplateDraft(
   }
 
   const assetsRes = await deps.sql.query<AssetPromoteRow>(
-    'select id, kind, role, filename, mime, storage_key, duration_seconds from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
+    'select id, kind, role, filename, mime, storage_key, duration_seconds, analysis from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
     [sessionId, userId],
   );
   const allAssets = assetsRes.rows;
@@ -250,6 +253,32 @@ export async function promoteSessionToTemplateDraft(
   const orderedRunImages = prioritizedAssets.filter((a) => a.kind === 'image');
   const orderedRunAudios = prioritizedAssets.filter((a) => a.kind === 'audio');
   const orderedRunVideos = prioritizedAssets.filter((a) => a.kind === 'video');
+
+  // Best-effort Tier 2 Astra High blueprint refresh for audio-bearing reference video before transaction lock.
+  const effectiveEnv = deps.env ?? process.env;
+  if (run.medium === 'video' && orderedRunVideos.length > 0 && freestyleAstraConfig(effectiveEnv)) {
+    const refVideo = orderedRunVideos[0]!;
+    const videoBytes = await media.read(refVideo.storage_key).catch(() => null);
+    if (videoBytes && hasMp4AudioTrack(videoBytes)) {
+      const upgraded = await analyzeFreestyleVideo({
+        bytes: videoBytes,
+        mime: refVideo.mime,
+        locale: session.locale,
+        mode: 'audio_precision',
+        timeoutMs: 60_000,
+        fetchImpl: deps.fetch,
+        env: effectiveEnv,
+      }).catch(() => null);
+      if (upgraded) {
+        await deps.sql
+          .query(
+            'update freestyle_assets set analysis = $2::jsonb where id = $1 and user_id = $3',
+            [refVideo.id, JSON.stringify(upgraded), userId],
+          )
+          .catch(() => undefined);
+      }
+    }
+  }
 
   try {
     const result = await deps.sql.transaction(async (tx) => {
