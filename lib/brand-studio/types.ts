@@ -159,6 +159,8 @@ export interface StudioDeps {
   now?: () => Date;
   /** Server log line; never shown to a customer. */
   log?: (event: string, detail?: Record<string, unknown>) => void;
+  /** Optional Media Renderer client override (defaults to `createMediaRendererClient(intelDeps.env, intelDeps.fetch)`). */
+  mediaRenderer?: import('@/lib/renders/media-renderer-client').MediaRendererClient | null;
   /**
    * Work that runs after the answer is sent (Next's `after()` in the runtime). Absent means such work is not
    * scheduled at all (tests, scripts): today only the upload's category check (asset-role.ts).
@@ -317,6 +319,18 @@ export interface StudioJobWork {
   blockRetry?: { source: 'model' | 'same' };
   /** The text that was blocked, kept for support (internal). */
   blockedPrompt?: string;
+  /** TWINGS-Remix preprocessing state & audio stems carried from draft preparation to final mastering. */
+  remixPrep?: {
+    submode: 'person_only' | 'full_body';
+    sourceVideoUrl: string;
+    guideKey?: string | null;
+    guideSwapped?: boolean;
+    vocalsKey?: string | null;
+    noVocalsKey?: string | null;
+    cutTimestampsSec: number[];
+    sourceDurationSec?: number | null;
+    sourceFps?: number | null;
+  };
 }
 
 export interface JobRow {

@@ -858,7 +858,7 @@ function remakePriceAt(recipe: RevisionRecipe): ((seconds: number) => number) | 
   const model = run ? (studioModel(run.model) as StudioVideoModel | null) : null;
   if (!run || !model || model.medium !== 'video') return null;
   const resolution = revisionResolution(recipe, model);
-  return (seconds: number) => usageKrw(videoRunUsd({ resolution, seconds }), 'video');
+  return (seconds: number) => usageKrw(videoRunUsd({ model: model.id, resolution, seconds }), 'video');
 }
 
 export async function talkStudioRevise(deps: StudioDeps, viewer: Viewer, raw: unknown): Promise<StudioReviseTalk | StudioFailure> {

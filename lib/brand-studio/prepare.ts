@@ -19,6 +19,14 @@ import { describeSelection, selectionLine } from './region-edit/window';
 import { clarifiedOf, withClarified } from './revision/clarify';
 import { addedRefsOf, refKey, renumberRequest, revisionChain } from './revision/recipe';
 import { renderPresetPrompt } from './workflows/presets';
+import {
+  REMIX_GUIDE_PROMPT_DIRECTIVE,
+  detectRemixSubmode,
+  isRemixCutSyncEligible,
+  remixPrepConfigured,
+  remixPrepSwapGuideEnabled,
+  requestRemixPrep,
+} from './remix-prep';
 import type { EnhanceInput, EnhanceResult, JobRow, RegionPlan, StudioDeps, StudioJobParams, StudioJobWork } from './types';
 
 export class PrepareFailure extends Error {
@@ -34,9 +42,20 @@ export function providerUrl(deps: Pick<StudioDeps, 'env'>, url: string): string 
 }
 
 /** What is sent when the enhancer is off (or was never asked): the customer's words, then the change note. */
-export function sendPrompt(job: Pick<JobRow, 'final_prompt' | 'prompt' | 'params'>): string {
-  if (job.final_prompt) return job.final_prompt;
-  return [job.prompt, job.params?.change ?? ''].map((s) => s.trim()).filter(Boolean).join('\n');
+export function sendPrompt(
+  job: Pick<JobRow, 'final_prompt' | 'prompt' | 'params'> & { model?: string; work?: JobRow['work'] },
+): string {
+  const base = job.final_prompt
+    ? job.final_prompt
+    : [job.prompt, job.params?.change ?? ''].map((s) => s.trim()).filter(Boolean).join('\n');
+  if (!job.work?.remixPrep?.guideSwapped) return base;
+  const directive = REMIX_GUIDE_PROMPT_DIRECTIVE;
+  const limit = promptCharLimit(job.model ?? '');
+  if (!base) return directive.slice(0, limit);
+  const sep = `\n\n${directive}`;
+  if (base.length + sep.length <= limit) return `${base}${sep}`;
+  const head = base.slice(0, Math.max(0, limit - sep.length)).trimEnd();
+  return head ? `${head}${sep}` : directive.slice(0, limit);
 }
 
 /** Long side of the close-up of the customer's box the prompt writer sees (region edit v2). */
@@ -482,14 +501,26 @@ export async function prepareJob(deps: StudioDeps, job: JobRow): Promise<{ final
 
   if (job.kind === 'video_final') {
     const draft = (
-      await deps.sql.query<{ draft_task_id: string | null; final_prompt: string | null; prompt: string; params: StudioJobParams }>(
-        `select o.draft_task_id, j.final_prompt, j.prompt, j.params
+      await deps.sql.query<{ draft_task_id: string | null; final_prompt: string | null; prompt: string; params: StudioJobParams; work: StudioJobWork }>(
+        `select o.draft_task_id, j.final_prompt, j.prompt, j.params, j.work
            from brand_studio_outputs o join brand_studio_jobs j on j.id = o.job_id
           where o.id = $1 and o.organization_id = $2 and o.status = 'ready'`,
         [job.parent_output_id, job.organization_id],
       )
     ).rows[0];
     if (!draft?.draft_task_id) throw new PrepareFailure('reference_missing', 'the draft is gone');
+    if (draft.work?.remixPrep) {
+      const rp = draft.work.remixPrep;
+      work.remixPrep = {
+        submode: rp.submode,
+        sourceVideoUrl: rp.sourceVideoUrl,
+        ...(rp.vocalsKey ? { vocalsKey: rp.vocalsKey } : {}),
+        ...(rp.noVocalsKey ? { noVocalsKey: rp.noVocalsKey } : {}),
+        cutTimestampsSec: rp.cutTimestampsSec,
+        sourceDurationSec: rp.sourceDurationSec ?? null,
+        sourceFps: rp.sourceFps ?? null,
+      };
+    }
     // The API lane finishes a draft by its id alone; the account lane's `create_video` also requires a prompt,
     // so the final carries the text its draft was made from (the API lane never reads it).
     return { finalPrompt: sendPrompt(draft) || null, work: { ...work, draftTaskId: draft.draft_task_id, prepared: true } };
@@ -558,6 +589,55 @@ export async function prepareJob(deps: StudioDeps, job: JobRow): Promise<{ final
     sheet = remix.sheet;
     toEnhance = remix.resolved;
     work.sheet = sheet;
+  }
+
+  if (isRemixCutSyncEligible(job)) {
+    const videoInput = work.inputs?.find((i) => i.kind === 'video');
+    if (videoInput) {
+      const submode = detectRemixSubmode({ prompt: job.prompt, change: job.params?.change, sheet });
+      work.remixPrep = {
+        submode,
+        sourceVideoUrl: videoInput.url,
+        guideSwapped: false,
+        cutTimestampsSec: [],
+      };
+      if (remixPrepConfigured(deps.intelDeps.env)) {
+        try {
+          const prep = await requestRemixPrep(
+            {
+              videoUrl: videoInput.url,
+              submode,
+              extractAudio: job.params?.audio !== 'silent',
+            },
+            { env: deps.intelDeps.env, fetch: deps.intelDeps.fetch },
+          );
+          const swapGuide = remixPrepSwapGuideEnabled(deps.intelDeps.env);
+          const guideStored = swapGuide ? await deps.media.put(prep.guideBytes, 'video/mp4') : null;
+          const vocalsKey = prep.vocalsBytes ? (await deps.media.put(prep.vocalsBytes, 'audio/wav')).key : null;
+          const noVocalsKey = prep.noVocalsBytes ? (await deps.media.put(prep.noVocalsBytes, 'audio/wav')).key : null;
+          work.remixPrep = {
+            submode: prep.submodeUsed,
+            sourceVideoUrl: videoInput.url,
+            ...(guideStored ? { guideKey: guideStored.key, guideSwapped: true } : { guideSwapped: false }),
+            ...(vocalsKey ? { vocalsKey } : {}),
+            ...(noVocalsKey ? { noVocalsKey } : {}),
+            cutTimestampsSec: prep.cutTimestampsSec,
+            sourceDurationSec: prep.durationSec,
+            sourceFps: prep.fps,
+          };
+          if (guideStored) {
+            work.inputs = work.inputs?.map((item) =>
+              item.kind === 'video' ? { ...item, url: providerUrl(deps, deps.media.url(guideStored.key)), mime: 'video/mp4' } : item,
+            );
+          }
+        } catch (error) {
+          deps.log?.('studio_remix_prep_fallback', {
+            jobId: job.id,
+            message: error instanceof Error ? error.message.slice(0, 180) : 'unknown',
+          });
+        }
+      }
+    }
   }
 
   // A preset run (lib/brand-studio/workflows/presets): its text is assembled here from the server-only original.

@@ -244,7 +244,7 @@ export async function editWay(
       parentOutputId: base.outputId,
       estimateUsd: usd,
       estimateKrw: usageKrw(usd, 'video'),
-      outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video_remix', { resolution, method: 'edit', seconds: null }) },
+      outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video_remix', { resolution, method: 'edit', seconds: null }, model.id) },
       stickLane: null,
     },
   };
@@ -289,8 +289,8 @@ export async function reshootWay(
   // The version's own resolution, not the recipe run's: a reshoot of a 1080p final (whose recipe is its draft)
   // is made at 1080p, and one of a 480p version that is no draft is no draft either (`revisionResolution`).
   const asked = revisionResolution(recipe, model);
-  // The same rule as a first run (../plan.ts): one that follows its reference's length is never a draft.
-  const resolution = followsReferenceLength(run.kind, { method: p.method, seconds }) ? billedResolution(asked) : asked;
+  // Models without draft support resolve to concrete output resolutions; Seedance preserves eligible drafts.
+  const resolution = model.supportsDraft ? asked : billedResolution(asked);
   const shared = {
     model,
     prompt: request.prompt,
@@ -298,7 +298,7 @@ export async function reshootWay(
     refs,
     resolved: freshResolved,
     parentOutputId: recipe.base.outputId,
-    outputs: { count: 1, kind: 'video' as const, isDraft: isDraftRun(run.kind, { resolution, method: p.method, seconds }) },
+    outputs: { count: 1, kind: 'video' as const, isDraft: isDraftRun(run.kind, { resolution, method: p.method, seconds }, model.id) },
     stickLane: null,
   };
   const params: StudioJobParams = {
@@ -311,7 +311,7 @@ export async function reshootWay(
     revision: revisionParams(recipe, 'reshoot', fresh.length, request.marks, request.materials, request.clarified, request.dialogue),
   };
   if (run.kind === 'video') {
-    const usd = videoRunUsd({ resolution, seconds: seconds ?? model.defaultSeconds });
+    const usd = videoRunUsd({ model: model.id, resolution, seconds: seconds ?? model.defaultSeconds });
     return { ok: true, plan: { ...shared, kind: 'video', params, estimateUsd: usd, estimateKrw: usageKrw(usd, 'video') } };
   }
   const video = freshResolved.find((r) => r.kind === 'video');
@@ -320,7 +320,7 @@ export async function reshootWay(
   const referenceSeconds = video.durationMs != null ? video.durationMs / 1000 : (p.referenceVideoSeconds ?? null);
   const usd =
     method === 'blueprint'
-      ? videoRunUsd({ resolution, seconds: seconds ?? model.defaultSeconds })
+      ? videoRunUsd({ model: model.id, resolution, seconds: seconds ?? model.defaultSeconds })
       : remixRunUsd({ model, resolution, method, seconds, referenceSeconds, referenceMs: msOf(referenceSeconds) }).usd;
   return {
     ok: true,

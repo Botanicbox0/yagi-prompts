@@ -26,6 +26,7 @@ import {
   DEFAULT_VIDEO_MODEL,
   estimateImageUsd,
   normalizeLegacyStudioModelId,
+  remixVideoModels,
   selectableModels,
   studioModel,
   studioModelOrLegacy,
@@ -84,8 +85,10 @@ export interface DockDraft {
 /** The 480p first pass a final is made from (contracts.ts `VideoBase.resolution`). */
 export const DRAFT_RESOLUTION = "draft";
 
-function modelFor(medium: StudioMedium, id?: string): StudioModel {
-  const live = selectableModels(medium);
+export type DockVideoModeOption = "basic" | "re_architect" | "motion_transfer" | null;
+
+function modelFor(medium: StudioMedium, id?: string, options?: { allowRemix?: boolean }): StudioModel {
+  const live = options?.allowRemix && medium === "video" ? remixVideoModels() : selectableModels(medium);
   const wanted = id ? live.find((m) => m.id === id) : undefined;
   const fallback = live.find((m) => m.id === (medium === "image" ? DEFAULT_IMAGE_MODEL : DEFAULT_VIDEO_MODEL));
   const model = wanted ?? fallback ?? live[0];
@@ -104,8 +107,18 @@ export interface DockControls {
   seconds: number[];
 }
 
-export function dockControls(draft: Pick<DockDraft, "medium" | "model">): DockControls {
-  const model = modelFor(draft.medium, draft.model);
+export function dockControls(
+  draft: Pick<DockDraft, "medium" | "model"> & Partial<Pick<DockDraft, "method">>,
+  options?: { videoMode?: DockVideoModeOption },
+): DockControls {
+  const inRemix = draft.medium === "video" && options?.videoMode === "motion_transfer";
+  const allowRemix =
+    inRemix ||
+    (draft.medium === "video" &&
+      (options?.videoMode === undefined || options?.videoMode === null) &&
+      draft.model === "happywan" &&
+      draft.method !== "blueprint");
+  const model = modelFor(draft.medium, draft.model, { allowRemix });
   const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
   if (model.medium === "image")
     return {
@@ -119,7 +132,7 @@ export function dockControls(draft: Pick<DockDraft, "medium" | "model">): DockCo
     };
   const video = model as StudioVideoModel;
   return {
-    models: selectableModels("video"),
+    models: inRemix ? remixVideoModels() : selectableModels("video"),
     model,
     aspects: video.aspects,
     resolutions: video.supportsDraft ? [DRAFT_RESOLUTION, ...video.resolutions] : video.resolutions,
@@ -130,8 +143,9 @@ export function dockControls(draft: Pick<DockDraft, "medium" | "model">): DockCo
 }
 
 /** Keeps every value the current model allows and replaces the rest with that model's defaults. */
-export function normalizeDraft(draft: DockDraft): DockDraft {
-  const controls = dockControls(draft);
+export function normalizeDraft(draft: DockDraft, options?: { videoMode?: DockVideoModeOption }): DockDraft {
+  const rawPrev = draft.medium === "video" ? studioModelOrLegacy(draft.model) : null;
+  const controls = dockControls(draft, options);
   const model = controls.model;
   const aspect = controls.aspects.includes(draft.aspect) ? draft.aspect : controls.aspects.includes("1:1") ? "1:1" : controls.aspects[0]!;
   // A video starts as the 480p draft when the model has one: the cheap first pass, finished at 1080p once it looks right.
@@ -141,7 +155,10 @@ export function normalizeDraft(draft: DockDraft): DockDraft {
       : (model as StudioVideoModel).supportsDraft
         ? DRAFT_RESOLUTION
         : (model as StudioVideoModel).defaultResolution;
-  const resolution = controls.resolutions.includes(draft.resolution) ? draft.resolution : fallbackResolution;
+  const switchedFromNonDraftVideo =
+    Boolean(rawPrev && rawPrev.medium === "video" && !(rawPrev as StudioVideoModel).supportsDraft && model.id !== rawPrev.id);
+  const resolution =
+    !switchedFromNonDraftVideo && controls.resolutions.includes(draft.resolution) ? draft.resolution : fallbackResolution;
   const video = model.medium === "video" ? (model as StudioVideoModel) : null;
   const seconds = video ? Math.min(video.maxSeconds, Math.max(video.minSeconds, draft.seconds || video.defaultSeconds)) : draft.seconds;
   const count = Math.min(STUDIO_LIMITS.imageCountMax, Math.max(1, Math.round(draft.count) || 1));
@@ -182,9 +199,15 @@ export function withMedium(draft: DockDraft, medium: StudioMedium): DockDraft {
 }
 
 /** One model for the bar (it replaces a pick of several, ./group-model.ts). */
-export function withModel(draft: DockDraft, id: string): DockDraft {
+export function withModel(draft: DockDraft, id: string, options?: { videoMode?: DockVideoModeOption }): DockDraft {
   const { models: _picked, ...bar } = draft;
-  return normalizeDraft({ ...bar, model: id });
+  const prev = bar.medium === "video" ? studioModelOrLegacy(bar.model) : null;
+  const switchingFromNonDraftVideo =
+    Boolean(prev && prev.medium === "video" && !(prev as StudioVideoModel).supportsDraft && id !== prev.id);
+  return normalizeDraft(
+    { ...bar, model: id, ...(switchingFromNonDraftVideo ? { resolution: DRAFT_RESOLUTION } : {}) },
+    options,
+  );
 }
 
 /**
@@ -231,7 +254,14 @@ export function draftAfterAttach(
   }
 
   if (item.kind === "image" && !base.methodPinned && nextTray?.some((t) => t.kind === "video")) {
-    return { ...base, method: "blueprint" };
+    return normalizeDraft(
+      {
+        ...base,
+        method: "blueprint",
+        ...(base.model === "happywan" ? { model: DEFAULT_VIDEO_MODEL, resolution: DRAFT_RESOLUTION } : {}),
+      },
+      { videoMode: "re_architect" },
+    );
   }
   return base;
 }
@@ -266,6 +296,7 @@ export function resolveUnifiedRemixMethod(
     (draft.clipCount ?? 1) >= 2 ||
     (typeof draft.targetTotalSeconds === "number" && draft.targetTotalSeconds > model.maxSeconds);
   if (overRawLimit || multiClip) return "blueprint";
+  if (model.id === "happywan") return "edit";
   if (!draft.methodPinned && tray.some((item) => item.kind === "image")) return "blueprint";
   return draft.method;
 }
@@ -384,7 +415,15 @@ export function buildJob(
   ids: { organizationId: string; requestId: string },
   options: { ownWords?: string | null; shielded?: ShieldedDockDesign | null } = {},
 ): { ok: true; input: StudioJobCreate & StudioShieldedReuse } | { ok: false; problem: DockProblem } {
-  const clean = normalizeDraft(draft);
+  const inferredVideoMode: DockVideoModeOption | undefined =
+    draft.medium === "video"
+      ? remixActive(draft, tray)
+        ? resolveUnifiedRemixMethod(draft, tray) === "blueprint"
+          ? "re_architect"
+          : "motion_transfer"
+        : "basic"
+      : undefined;
+  const clean = normalizeDraft(draft, { videoMode: inferredVideoMode });
   const problem = dockProblem(clean, tray);
   if (problem) return { ok: false, problem };
   const remix = remixActive(clean, tray);
@@ -640,7 +679,7 @@ export function dockEstimateKrw(draft: DockDraft, tray: readonly TrayItem[]): nu
       "video",
     );
   }
-  return usageKrw(videoRunUsd({ resolution: clean.resolution, seconds: clean.seconds }), "video");
+  return usageKrw(videoRunUsd({ model: model.id, resolution: clean.resolution, seconds: clean.seconds }), "video");
 }
 
 /** This press in credits (the number on the "만들기" button). */

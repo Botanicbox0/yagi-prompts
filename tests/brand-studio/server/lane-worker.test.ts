@@ -53,18 +53,37 @@ const job = (over: Partial<Job> & { params?: Record<string, unknown> } = {}): Jo
 });
 
 describe('the CLI call for a video', () => {
-  it('an edit follows its source: duration -1, no ratio, and at 480p a standard video, never a preview', () => {
+  it('an edit follows its source: duration -1, no ratio, and supports 480p draft preview on Seedance 2.5', () => {
     const { tool, input } = toolCall(job(), 'project-1');
     expect(tool).toBe('create_video');
     expect(input).toMatchObject({ project_id: 'project-1', model: 'seedance-2.5', duration: -1, draft: false, resolution: '480p', reference_videos: [FILM], reference_images: [PICTURE] });
     expect(input).not.toHaveProperty('aspect_ratio');
-    // Even a job still marked as a draft (planned before the rule) is not sent as one.
-    expect(toolCall(job({ params: { draft: true } }), 'p').input.draft).toBe(false);
+    expect(toolCall(job({ params: { draft: true } }), 'p').input.draft).toBe(true);
   });
 
-  it('a new take without a length of its own follows the reference too, keeping its ratio', () => {
+  it('a new take without a length of its own follows the reference too, keeping its ratio and draft flag', () => {
     const { input } = toolCall(job({ params: { method: 'reference', aspect: '9:16', draft: true } }), 'p');
-    expect(input).toMatchObject({ duration: -1, aspect_ratio: '9:16', draft: false });
+    expect(input).toMatchObject({ duration: -1, aspect_ratio: '9:16', draft: true });
+  });
+
+  it('routes happywan to source_video without duration, aspect_ratio, draft, or reference_videos', () => {
+    const { tool, input } = toolCall(job({ model: 'happywan', params: { resolution: '720p', audio: 'native', method: 'edit' } }), 'project-hw');
+    expect(tool).toBe('create_video');
+    expect(input).toEqual({
+      project_id: 'project-hw',
+      model: 'happywan',
+      prompt: 'turn the bottle blue',
+      count: 1,
+      auto_confirm: true,
+      source_video: FILM,
+      reference_images: [PICTURE],
+      resolution: '720p',
+      generate_audio: true,
+    });
+    expect(input).not.toHaveProperty('duration');
+    expect(input).not.toHaveProperty('aspect_ratio');
+    expect(input).not.toHaveProperty('draft');
+    expect(input).not.toHaveProperty('reference_videos');
   });
 
   it('a draft with a length of its own is a preview, and its task id is reported as the draft id', () => {

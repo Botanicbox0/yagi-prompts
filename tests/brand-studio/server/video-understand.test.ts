@@ -891,7 +891,7 @@ describe('1. settleUnderstanding deterministic code rules', () => {
     expect(UNDERSTAND_SYSTEM).toContain('on the make button once the plan is ready');
     expect(UNDERSTAND_SYSTEM).not.toContain('right below the card');
 
-    // Clamping: Motion Transfer forces clipCount=1, seconds clamped to 4..15, swaps IMAGES only (audio/video/missing dropped), notes cut to noteMax
+    // Clamping: TWINGS-Remix forces clipCount=1, seconds clamped to 4..15, swaps IMAGES only (audio/video/missing dropped), notes cut to noteMax
     const longNote = 'x'.repeat(STUDIO_LIMITS.noteMax + 50);
     const longText = 'y'.repeat(STUDIO_LIMITS.promptMax + 50);
     const clamped = settleUnderstanding({
@@ -1183,7 +1183,7 @@ describe('3. video.understand server operation: cold cache, seat matrix, rate li
     );
     expect(contextPartText).toContain('"filmSummary":null');
 
-    // S3: Forged `previous.card` on Motion Transfer (`clipCount: 4, seconds: 60, swaps: [{ refIndex: 9 }]`) -> clamped!
+    // S3: Forged `previous.card` on TWINGS-Remix (`clipCount: 4, seconds: 60, swaps: [{ refIndex: 9 }]`) -> clamped!
     const confirmFake = fakeGeminiFetch(
       makeReading({
         kind: 'confirm',
@@ -1271,7 +1271,7 @@ describe('3. video.understand server operation: cold cache, seat matrix, rate li
     expect(forgedSchemeRes).toMatchObject({ ok: true, openQuestion: 0, readyToMake: false, countingScheme: null });
   });
 
-  it('Motion Transfer proceeds WITHOUT any cached film reading', async () => {
+  it('TWINGS-Remix proceeds WITHOUT any cached film reading', async () => {
     const fake = fakeGeminiFetch(
       makeReading({
         reply: '@image1 제품으로 교체해 만들게요.',

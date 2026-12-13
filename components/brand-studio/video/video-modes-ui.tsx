@@ -593,7 +593,6 @@ function VideoModeInfoDialog({
       </ul>
       {activeMode === "motion_transfer" && (
         <ul className="bs-vmode-info-notes" data-video-mode-honest-notes>
-          <li>{copy.tip.motionHonestNotes.faceColor}</li>
           <li>{copy.tip.motionHonestNotes.extraCredits}</li>
         </ul>
       )}
@@ -1032,41 +1031,52 @@ export function VideoConfirmCard({
           )}
         </div>
 
-        <div className="bs-vmode-card-row" data-confirm-row="length">
-          <button
-            ref={(el) => {
-              lineRefs.current.length = el;
-            }}
-            type="button"
-            className="bs-vmode-card-row-btn"
-            aria-expanded={openLine === "length"}
-            aria-label={fill(c.editLine, { field: c.length })}
-            data-confirm-line-btn="length"
-            onClick={() => setOpenLine((cur) => (cur === "length" ? null : "length"))}
-          >
+        {mode === "motion_transfer" && draft.model === "happywan" ? (
+          <div className="bs-vmode-card-row bs-vmode-card-row-static" data-confirm-row="length">
             <span className="bs-vmode-card-label">{c.length}</span>
-            <span className="bs-vmode-card-val bs-num">{lengthSummary}</span>
-            <StudioIcon name="chevron" />
-          </button>
-          {openLine === "length" && (
-            <ConfirmLinePopover
-              label={c.length}
-              doneLabel={c.done}
-              onClose={(refocus) => closeLine("length", refocus)}
+            <span className="bs-vmode-card-val bs-vmode-card-static bs-num">
+              {typeof videoSeconds === "number" && Number.isFinite(videoSeconds) && videoSeconds > 0
+                ? fill(c.lengthSingle, { seconds: Math.max(2, Math.ceil(videoSeconds)) })
+                : lengthSummary}
+            </span>
+          </div>
+        ) : (
+          <div className="bs-vmode-card-row" data-confirm-row="length">
+            <button
+              ref={(el) => {
+                lineRefs.current.length = el;
+              }}
+              type="button"
+              className="bs-vmode-card-row-btn"
+              aria-expanded={openLine === "length"}
+              aria-label={fill(c.editLine, { field: c.length })}
+              data-confirm-line-btn="length"
+              onClick={() => setOpenLine((cur) => (cur === "length" ? null : "length"))}
             >
-              <VideoLengthOptions
-                mode={mode}
-                draft={draft}
-                model={model}
-                plannedClips={plannedClips}
-                plannedTotal={plannedTotal}
-                videoSeconds={videoSeconds}
-                copy={c}
-                onDraft={onDraft}
-              />
-            </ConfirmLinePopover>
-          )}
-        </div>
+              <span className="bs-vmode-card-label">{c.length}</span>
+              <span className="bs-vmode-card-val bs-num">{lengthSummary}</span>
+              <StudioIcon name="chevron" />
+            </button>
+            {openLine === "length" && (
+              <ConfirmLinePopover
+                label={c.length}
+                doneLabel={c.done}
+                onClose={(refocus) => closeLine("length", refocus)}
+              >
+                <VideoLengthOptions
+                  mode={mode}
+                  draft={draft}
+                  model={model}
+                  plannedClips={plannedClips}
+                  plannedTotal={plannedTotal}
+                  videoSeconds={videoSeconds}
+                  copy={c}
+                  onDraft={onDraft}
+                />
+              </ConfirmLinePopover>
+            )}
+          </div>
+        )}
 
         <div className="bs-vmode-card-row" data-confirm-row="sound">
           <button

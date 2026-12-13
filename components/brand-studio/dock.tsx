@@ -260,7 +260,8 @@ export function Dock(props: DockProps) {
   const [caretStart, setCaretStart] = useState<number | null>(null);
   const [thumbKey, setThumbKey] = useState<string | null>(null);
   const [tip, setTip] = useState<MentionTip | null>(null);
-  const controls = dockControls(draft);
+  const activeVideoMode = mode === "video" ? (props.videoModes?.activeMode ?? null) : null;
+  const controls = dockControls(draft, { videoMode: activeVideoMode });
   // Several image models at once: shared options are what every picked model has; count is per model.
   const multi = Boolean(props.onModels) && mode === "image";
   const picked = pickedModels(draft);
@@ -551,7 +552,7 @@ export function Dock(props: DockProps) {
       copy={copy}
       locale={locale}
       initialOpen={props.initialModelMenu}
-      onChange={(value) => (multi ? props.onModels!([value]) : onDraft(withModel(draft, value)))}
+      onChange={(value) => (multi ? props.onModels!([value]) : onDraft(withModel(draft, value, { videoMode: activeVideoMode })))}
       {...(multi
         ? {
             picked,
@@ -973,15 +974,17 @@ export function Dock(props: DockProps) {
           ) : (
             modelMenuEl
           )}
-          <ChipSelect
-            label={d.aspect}
-            value={draft.aspect}
-            options={(common?.aspects ?? controls.aspects).map((aspect) => ({ value: aspect, label: aspect, icon: <AspectShape ratio={aspect} /> }))}
-            onChange={(aspect) => set({ aspect })}
-            data="aspect"
-            mono
-            initialOpen={opens("aspect")}
-          />
+          {controls.model.id !== "happywan" && (
+            <ChipSelect
+              label={d.aspect}
+              value={draft.aspect}
+              options={(common?.aspects ?? controls.aspects).map((aspect) => ({ value: aspect, label: aspect, icon: <AspectShape ratio={aspect} /> }))}
+              onChange={(aspect) => set({ aspect })}
+              data="aspect"
+              mono
+              initialOpen={opens("aspect")}
+            />
+          )}
           <ChipSelect
             label={d.resolution}
             value={draft.resolution}
@@ -1024,7 +1027,7 @@ export function Dock(props: DockProps) {
               mono={!grouped}
               initialOpen={opens("count")}
             />
-          ) : mode === "video" && props.videoModes && remix && isConfirmVideoMode(props.videoModes.activeMode) && controls.model.medium === "video" ? (
+          ) : mode === "video" && props.videoModes && remix && isConfirmVideoMode(props.videoModes.activeMode) && controls.model.medium === "video" && controls.model.id !== "happywan" ? (
             <VideoLengthChip
               mode={props.videoModes.activeMode}
               draft={effectiveDraft}
@@ -1037,6 +1040,7 @@ export function Dock(props: DockProps) {
               onDraft={onDraft}
             />
           ) : (
+            controls.model.id !== "happywan" &&
             !(remix && (effectiveMethod === "edit" || (draft.clipCount ?? 1) >= 2)) && (
               <ChipSelect
                 label={d.seconds}

@@ -539,3 +539,219 @@ export async function runFfmpeg(args, timeoutMs = 150_000) {
     maxBuffer: 10 * 1024 * 1024,
   });
 }
+
+/**
+ * Detects interior shot cut timestamps (seconds) via FFmpeg `scene` filter + `showinfo`.
+ */
+export async function detectVideoCuts(filePath, options = {}) {
+  const threshold = Number.isFinite(Number(options.threshold)) ? Number(options.threshold) : 0.32;
+  const minGapSec = Number.isFinite(Number(options.minGapSec)) ? Number(options.minGapSec) : 0.5;
+  try {
+    const { stderr } = await execFileAsync(
+      FFMPEG_BIN,
+      ['-hide_banner', '-i', filePath, '-vf', `select='gt(scene,${threshold})',showinfo`, '-f', 'null', '-'],
+      { timeout: 60_000, maxBuffer: 10 * 1024 * 1024 },
+    );
+    const cuts = [];
+    let last = -1e9;
+    for (const line of String(stderr || '').split(/\r?\n/)) {
+      const m = /pts_time:([0-9]+(?:\.[0-9]+)?)/.exec(line);
+      if (!m) continue;
+      const t = Number(m[1]);
+      if (!Number.isFinite(t) || t < 0.25) continue;
+      if (t - last >= minGapSec) {
+        cuts.push(Math.round(t * 1000) / 1000);
+        last = t;
+      }
+    }
+    return cuts;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Computes monotonic per-shot `setpts` retime segments so generated cuts align to the source
+ * video's exact cut timestamps (correcting typical -5f..-11f Seedance drift cleanly).
+ */
+export function planPerShotRetimeSegments(input) {
+  const minScale = Number.isFinite(Number(input.minScale)) ? Number(input.minScale) : 0.75;
+  const maxScale = Number.isFinite(Number(input.maxScale)) ? Number(input.maxScale) : 1.35;
+  const tol = Number.isFinite(Number(input.matchToleranceSec)) ? Number(input.matchToleranceSec) : 0.65;
+  const safeGenDur = Math.max(0.2, Number(input.generatedDurationSec) || 5);
+  const safeSrcDur =
+    Number.isFinite(Number(input.sourceDurationSec)) && Number(input.sourceDurationSec) > 0.2
+      ? Number(input.sourceDurationSec)
+      : safeGenDur;
+  const clampScale = (s) => Math.max(minScale, Math.min(maxScale, s));
+
+  const sCuts = (Array.isArray(input.sourceCuts) ? input.sourceCuts : [])
+    .map(Number)
+    .filter((t) => Number.isFinite(t) && t > 0.25 && t < safeSrcDur - 0.25)
+    .sort((a, b) => a - b);
+  const gCuts = (Array.isArray(input.generatedCuts) ? input.generatedCuts : [])
+    .map(Number)
+    .filter((t) => Number.isFinite(t) && t > 0.25 && t < safeGenDur - 0.25)
+    .sort((a, b) => a - b);
+
+  const matchedSrc = [];
+  const matchedGen = [];
+  let prevG = 0.2;
+  let prevS = 0.2;
+
+  for (const sCut of sCuts) {
+    if (sCut <= prevS + 0.15) continue;
+    let bestG = null;
+    let bestDiff = Infinity;
+    for (const gCut of gCuts) {
+      if (gCut <= prevG + 0.15) continue;
+      const diff = Math.abs(gCut - sCut);
+      if (diff <= tol && diff < bestDiff) {
+        bestDiff = diff;
+        bestG = gCut;
+      }
+    }
+    if (bestG !== null) {
+      matchedSrc.push(sCut);
+      matchedGen.push(bestG);
+      prevS = sCut;
+      prevG = bestG;
+    }
+  }
+
+  const srcBounds = [0, ...matchedSrc, safeSrcDur];
+  const genBounds = [0, ...matchedGen, safeGenDur];
+  const segments = [];
+
+  for (let i = 0; i < srcBounds.length - 1; i += 1) {
+    const genStart = Math.round(genBounds[i] * 1000) / 1000;
+    const genEnd = Math.round(genBounds[i + 1] * 1000) / 1000;
+    const genDur = Math.max(0.05, genEnd - genStart);
+    const rawTarget = Math.max(0.05, srcBounds[i + 1] - srcBounds[i]);
+    const ratio = rawTarget / genDur;
+    const snapped = segments.length === 0 && srcBounds.length === 2 && Math.abs(ratio - 1) < 0.006 ? 1 : ratio;
+    const ptsScale = Math.round(clampScale(snapped) * 10000) / 10000;
+    segments.push({
+      genStart,
+      genEnd,
+      targetDuration: Math.round(genDur * ptsScale * 1000) / 1000,
+      ptsScale,
+    });
+  }
+
+  return segments;
+}
+
+/**
+ * Builds FFmpeg argv for TWINGS-Remix per-shot time alignment + 48kHz stereo AAC 256k mastering.
+ */
+export function buildRemixMasterFfmpegArgs(options) {
+  const {
+    generatedPath,
+    sourcePath = null,
+    vocalsPath = null,
+    noVocalsPath = null,
+    segments = [],
+    outputPath,
+    targetDurationSec,
+    audioMode = 'native',
+    loudness = 'dialogue_14lufs',
+    generatedHasAudio = false,
+    sourceHasAudio = false,
+    fps = 24,
+  } = options;
+
+  const args = ['-y', '-i', generatedPath];
+  let nextIdx = 1;
+  let sourceIdx = null;
+  let vocalsIdx = null;
+  let noVocalsIdx = null;
+
+  const hasSeparatedStems = Boolean(vocalsPath && noVocalsPath && audioMode !== 'silent');
+  if (hasSeparatedStems) {
+    vocalsIdx = nextIdx++;
+    noVocalsIdx = nextIdx++;
+    args.push('-i', vocalsPath, '-i', noVocalsPath);
+  } else if (audioMode === 'native' && sourcePath && sourceHasAudio) {
+    sourceIdx = nextIdx++;
+    args.push('-i', sourcePath);
+  }
+
+  const safeDur = Math.max(0.2, Number(targetDurationSec) || 5);
+  const segs =
+    Array.isArray(segments) && segments.length > 0
+      ? segments
+      : [{ genStart: 0, genEnd: safeDur, targetDuration: safeDur, ptsScale: 1 }];
+  const identitySingle = segs.length === 1 && Math.abs((segs[0].ptsScale ?? 1) - 1) < 0.005;
+
+  const chains = [];
+  if (!identitySingle) {
+    const vLabels = [];
+    for (let i = 0; i < segs.length; i += 1) {
+      const seg = segs[i];
+      chains.push(
+        `[0:v]trim=start=${seg.genStart.toFixed(4)}:end=${seg.genEnd.toFixed(4)},setpts=(PTS-STARTPTS)*${seg.ptsScale.toFixed(6)}[vs_${i}]`,
+      );
+      vLabels.push(`[vs_${i}]`);
+    }
+    chains.push(`${vLabels.join('')}concat=n=${segs.length}:v=1:a=0,fps=${fps},format=yuv420p[v_out]`);
+  }
+
+  let hasAudioMap = false;
+  if (audioMode !== 'silent') {
+    let rawAudioLabel = null;
+    if (hasSeparatedStems && vocalsIdx !== null && noVocalsIdx !== null) {
+      if (audioMode === 'ambient') {
+        if (generatedHasAudio) {
+          chains.push(`[0:a]aresample=48000,aformat=channel_layouts=stereo[a_gen]`);
+          chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_bg]`);
+          chains.push(`[a_gen][a_bg]amix=inputs=2:duration=first:normalize=0[a_raw]`);
+          rawAudioLabel = 'a_raw';
+        } else {
+          chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_raw]`);
+          rawAudioLabel = 'a_raw';
+        }
+      } else {
+        chains.push(`[${vocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_vox]`);
+        chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_bg]`);
+        chains.push(`[a_vox][a_bg]amix=inputs=2:duration=first:normalize=0[a_raw]`);
+        rawAudioLabel = 'a_raw';
+      }
+    } else if (audioMode === 'native' && sourceIdx !== null && sourceHasAudio) {
+      chains.push(`[${sourceIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_raw]`);
+      rawAudioLabel = 'a_raw';
+    } else if (generatedHasAudio) {
+      chains.push(`[0:a]aresample=48000,aformat=channel_layouts=stereo[a_raw]`);
+      rawAudioLabel = 'a_raw';
+    }
+
+    if (rawAudioLabel) {
+      const loud = buildLoudnessFilter(loudness);
+      if (loud) {
+        chains.push(`[${rawAudioLabel}]${loud},apad,atrim=0:${safeDur.toFixed(3)}[a_out]`);
+      } else {
+        chains.push(`[${rawAudioLabel}]apad,atrim=0:${safeDur.toFixed(3)}[a_out]`);
+      }
+      hasAudioMap = true;
+    }
+  }
+
+  if (chains.length > 0) {
+    args.push('-filter_complex', chains.join(';'));
+  }
+
+  if (identitySingle) {
+    args.push('-map', '0:v:0', '-c:v', 'copy');
+  } else {
+    args.push('-map', '[v_out]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p');
+  }
+
+  if (hasAudioMap) {
+    args.push('-map', '[a_out]', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2');
+  } else {
+    args.push('-an');
+  }
+
+  args.push('-movflags', '+faststart', '-t', safeDur.toFixed(3), outputPath);
+  return args;
+}

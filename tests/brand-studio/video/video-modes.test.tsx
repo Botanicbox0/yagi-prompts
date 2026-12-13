@@ -331,7 +331,7 @@ describe("1. Global ambient sound default, flag gating & server page", () => {
     const serialized = JSON.stringify(openEl, (_k, v) => (typeof v === "function" ? "[fn]" : v));
     expect(serialized).toContain('"videoModes":true');
     expect(serialized).toContain("Re-Architect");
-    expect(serialized).toContain("Motion Transfer");
+    expect(serialized).toContain("TWINGS-Remix");
     expect(serialized).toContain(KO_MODES.cta.review);
 
     pageState.org = { ...pageState.org, role: "viewer" };
@@ -1139,7 +1139,7 @@ describe("4. [모드 ▾] listbox and (i) info popover (keyboard, a11y, visuals)
     expect(outlineShifts(mtBefore)).toEqual(["translateX(-2px)", "0", "translateX(2px)"]);
     expect(outlineShifts(mtAfter)).toEqual(outlineShifts(mtBefore));
     expect(mtHtml).toContain("data-video-mode-honest-notes");
-    expect(mtHtml).toContain(KO_MODES.tip.motionHonestNotes.faceColor);
+    expect(mtHtml).not.toContain("색감이 결과에 남을 수 있어요");
     expect(mtHtml).toContain(KO_MODES.tip.motionHonestNotes.extraCredits);
 
     // Every `<img src>` across BOTH pictures is one of the 3 allowed stills
@@ -1650,7 +1650,7 @@ describe("5. Inline Confirm Card (truthful non-editable 따라갈 것, image-onl
     };
     const domEditOpen = await mountDom(<VideoStudioWorkspace {...editProps} videoModes videoModesCopy={KO_MODES} />);
     try {
-      expect(domEditOpen.query("[data-video-mode-trigger]")?.getAttribute("aria-label")).toBe("모드: Motion Transfer");
+      expect(domEditOpen.query("[data-video-mode-trigger]")?.getAttribute("aria-label")).toBe("모드: TWINGS-Remix");
       expect(domEditOpen.query('[data-studio-remix-method="edit"]')).toBeNull();
     } finally {
       await domEditOpen.unmount();

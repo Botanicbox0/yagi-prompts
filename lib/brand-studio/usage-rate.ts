@@ -20,7 +20,7 @@ import {
   REGION_V2_MODEL,
   billedUsd,
   estimateImageUsd,
-  estimateVideoUsd,
+  estimateVideoUsdForModel,
   studioModel,
   type StudioImageModel,
   type StudioMedium,
@@ -145,30 +145,25 @@ export function billedResolution(resolution: string): StudioVideoResolution {
   return resolution === 'draft' ? '480p' : (resolution as StudioVideoResolution);
 }
 
-export function videoRunUsd(input: { resolution: string; seconds: number }): number {
-  return estimateVideoUsd({ resolution: billedResolution(input.resolution), seconds: input.seconds, referenceVideoSeconds: 0 });
+export function videoRunUsd(input: { model?: string; resolution: string; seconds: number }): number {
+  return estimateVideoUsdForModel(input.model, { resolution: billedResolution(input.resolution), seconds: input.seconds, referenceVideoSeconds: 0 });
 }
 
 /**
  * The length a run that follows its reference video (`duration: -1`) is priced at: the reference's length
- * rounded up, 4 to 30 s (Sunra CLI help for `create_video.duration`; quoted free 2026-11-18: an 11.1 s source
- * is 12 s out, a 20.07 s one 21 s). Only Seedance 2.5 takes -1. The studio refuses longer references itself.
+ * rounded up, 4 to 30 s for Seedance 2.5 (or 2 to 45 s for HappyWan).
  */
 export const FOLLOW_SOURCE_SECONDS = { min: 4, max: 30 } as const;
 
 /**
  * A run with a reference video. An edit, or a new take with no length of its own, follows the source
- * (`FOLLOW_SOURCE_SECONDS`); a new take otherwise uses the seconds asked for. The source is billed for at
- * least one second. A blueprint run never attaches the video (docs/BRAND-STUDIO-V3.md §6), so it is billed
- * as a plain video run at a length of its own, inside the model's range, from the tenths a screen shows
+ * (`FOLLOW_SOURCE_SECONDS` for Seedance, 2–45 s for HappyWan); a new take otherwise uses the seconds asked for.
+ * The source is billed for at least one second. A blueprint run never attaches the video (docs/BRAND-STUDIO-V3.md §6),
+ * so it is billed as a plain video run at a length of its own, inside the model's range, from the tenths a screen shows
  * (as reference-video.ts `remakeSeconds` plans it).
- *
- * The source is priced from its exact length (`referenceMs`, the stored `duration_ms`) whenever the caller
- * has it: every clip we generate is 24n + 1 frames (5.04 s, 15.04 s), which the tenths show as 5.0 and 15.0
- * while the provider counts 6 and 16 s out. Only without it does the tenths value stand in.
  */
 export function remixRunUsd(input: {
-  model: Pick<StudioVideoModel, 'minSeconds' | 'maxSeconds' | 'defaultSeconds'>;
+  model: Pick<StudioVideoModel, 'minSeconds' | 'maxSeconds' | 'defaultSeconds'> & { id?: string };
   resolution: string;
   method: StudioRemixMethod;
   seconds: number | null;
@@ -183,12 +178,14 @@ export function remixRunUsd(input: {
   if (input.method === 'blueprint') {
     const tenths = shown ?? tenthsOfSeconds(exactSeconds(input.referenceMs));
     const outputSeconds = asked ?? Math.min(model.maxSeconds, Math.max(model.minSeconds, Math.round(tenths ?? model.defaultSeconds)));
-    return { usd: videoRunUsd({ resolution: input.resolution, seconds: outputSeconds }), outputSeconds };
+    return { usd: videoRunUsd({ model: model.id, resolution: input.resolution, seconds: outputSeconds }), outputSeconds };
   }
   const ref = exactSeconds(input.referenceMs) ?? shown;
-  const followed = Math.min(FOLLOW_SOURCE_SECONDS.max, Math.max(FOLLOW_SOURCE_SECONDS.min, Math.ceil((ref ?? model.defaultSeconds) - 1e-6)));
+  const minFollow = model.id === 'happywan' ? model.minSeconds : FOLLOW_SOURCE_SECONDS.min;
+  const maxFollow = model.id === 'happywan' ? model.maxSeconds : FOLLOW_SOURCE_SECONDS.max;
+  const followed = Math.min(maxFollow, Math.max(minFollow, Math.ceil((ref ?? model.defaultSeconds) - 1e-6)));
   const outputSeconds = asked ?? followed;
-  const usd = estimateVideoUsd({
+  const usd = estimateVideoUsdForModel(model.id, {
     resolution: billedResolution(input.resolution),
     seconds: outputSeconds,
     // The input is billed for its real length, not a whole number of seconds (a 15,042 ms source is 15.042 s).

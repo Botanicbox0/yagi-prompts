@@ -5,9 +5,12 @@
  * touches outputs still `pending`.
  */
 import { adjustOrganizationStorageBytes } from '@/lib/brands/storage-quota';
+import { createMediaRendererClient } from '@/lib/renders/media-renderer-client';
 import type { StudioErrorCode } from './contracts';
 import { kindOfMime, imageInfo, sha256Hex, sniffMime, thumbnailWebp, videoInfo } from './files';
 import { dropWorkingFiles, failPendingOutputs, saveJob } from './job-store';
+import { isRemixCutSyncEligible } from './remix-prep';
+import { providerUrl } from './prepare';
 import { downloadResult } from './provider/download';
 import { scheduleClipReading } from './revision/clip';
 import { loadRevisionRecipe } from './revision/recipe';
@@ -50,6 +53,41 @@ async function storeOne(deps: StudioDeps, job: JobRow, output: OutputRow, result
         : mime !== 'video/mp4' && mime !== 'video/quicktime';
   if (wrongKind) {
     throw new Error(`result is not ${output.kind} (${fetched.mime ?? 'unknown'})`);
+  }
+  const remixEligible =
+    output.kind === 'video' &&
+    Boolean(job.work.remixPrep?.sourceVideoUrl) &&
+    !job.params?.revision &&
+    (job.kind === 'video_final' || isRemixCutSyncEligible(job));
+  if (remixEligible && (deps.mediaRenderer !== undefined || deps.env.provider === 'live')) {
+    const renderer =
+      deps.mediaRenderer === undefined
+        ? createMediaRendererClient(deps.intelDeps.env, deps.intelDeps.fetch)
+        : deps.mediaRenderer;
+    const rp = job.work.remixPrep;
+    if (renderer?.remixMaster && rp?.sourceVideoUrl) {
+      try {
+        const vocalsUrl = rp.vocalsKey ? providerUrl(deps, deps.media.url(rp.vocalsKey)) : null;
+        const noVocalsUrl = rp.noVocalsKey ? providerUrl(deps, deps.media.url(rp.noVocalsKey)) : null;
+        const mastered = await renderer.remixMaster({
+          requestId: `${job.id}-${output.idx}`,
+          generatedUrl: result.url,
+          sourceUrl: rp.sourceVideoUrl,
+          vocalsUrl,
+          noVocalsUrl,
+          cutTimestampsSec: rp.cutTimestampsSec,
+          audioMode: job.params.audio === 'silent' ? 'silent' : job.params.audio === 'ambient' ? 'ambient' : 'native',
+        });
+        bytes = mastered.bytes;
+        mime = mastered.mime;
+      } catch (error) {
+        deps.log?.('studio_remix_master_fallback', {
+          jobId: job.id,
+          idx: output.idx,
+          message: error instanceof Error ? error.message.slice(0, 180) : 'unknown',
+        });
+      }
+    }
   }
   const region = job.kind === 'region_edit' ? job.work.region : undefined;
   let patchPng: Buffer | undefined;
@@ -242,7 +280,9 @@ async function settleJob(deps: StudioDeps, job: JobRow, token: string, work: Job
   const ready = outputs.filter((o) => o.status === 'ready');
   const failures = Object.entries(work.failures ?? {});
   const detail = failures.map(([idx, f]) => `#${idx} ${f.code}: ${f.detail}`).join(' | ').slice(0, 1000) || null;
-  await dropWorkingFiles(deps.media, work);
+  await dropWorkingFiles(deps.media, work, {
+    keepDraftDeps: ready.some((o) => o.is_draft) || (job.kind === 'video_final' && ready.length === 0),
+  });
   if (ready.length === 0) {
     const rawCode: StudioErrorCode = failures.find(([, f]) => f.code !== 'failed')?.[1].code ?? 'failed';
     const dbCode: StudioErrorCode = rawCode === 'region_misaligned' ? 'failed' : rawCode;
@@ -323,7 +363,7 @@ export async function failJob(deps: StudioDeps, job: JobRow, token: string, code
   if (saved) {
     noteEngineRefusal(deps, job, code, detail);
     await failPendingOutputs(deps.sql, job.id);
-    await dropWorkingFiles(deps.media, saved.work);
+    await dropWorkingFiles(deps.media, saved.work, { keepDraftDeps: job.kind === 'video_final' });
   }
   return saved;
 }

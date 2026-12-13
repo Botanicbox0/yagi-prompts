@@ -41,11 +41,12 @@ pythonw.exe D:/dev/agent-harnesses/windows-background/agent-harness/quiet_run.py
 
 - 계정 크레딧 1 = 정가 1센트로 계산해 사용량에 반영한다(2026-11-10 견적: Seedream 5.0 Pro 1K 5, 2K 9 · Nano Banana Pro 2K 14 ·
   Seedance 2.5 480p 4초 42, 720p 5초 117, 1080p 10초 571).
-- 480p 시안은 `draft: true`, 1080p 완성은 시안의 작업 id를 `draft_source_task_id`로 넘긴다. 원본 길이를 따르는 실행
-  (`duration: -1`: "영상을 고친다"(edit), 길이를 고르지 않은 레퍼런스 새로 찍기)은 시안이 될 수 없다(CLI 설명: "Duration -1 cannot
-  be a preview"). 그래서 두 경로 모두 이런 실행은 같은 값의 일반 480p로 계획하고 보낸다(`lib/brand-studio/reference-video.ts`
-  `isDraftRun`). 결과에 "1080p로 완성"이 붙지 않고, 앱은 시안으로 계획된 실행의 시안 id만 저장한다(`lane-api.ts`, `finish.ts`).
-  API 경로에서 `duration: -1` 시안이 되는지는 문서에 없고 시험한 적도 없다.
+- 480p 시안은 `draft: true`, 1080p 완성은 시안의 작업 id를 `draft_source_task_id`로 넘긴다. Sunra `create_video` · `seedance-2.5`
+  규칙(2026-12-13 확인: `"Duration -1 is a preview only with a reference video (an edit)."`, `ReferenceToVideoInput.draft`)에
+  따라 Seedance 2.5의 480p 참고 영상 실행은 `duration: -1`에서도 `draft: true`로 시안 ID를 발급한다(`lib/brand-studio/reference-video.ts`
+  `isDraftRun`, `scripts/brand-studio-lane-mapping.mjs` `toolCall`). `scripts/brand-studio-lane-mapping.mjs` 반영 후
+  워크스테이션 워커를 재시작해야 하며, 이전 워커가 시안 ID를 주지 못하면 `lib/brand-studio/repo.ts`(`is_draft && draft_task_id`)가
+  1080p 완성 버튼을 숨겨 안전하게 동작한다. `happywan`은 시안을 지원하지 않는다(`supportsDraft: false`).
 - 레퍼런스 영상은 계정이 직접 받은 파일만 받는다(바깥 주소는 "Reference video must be an uploaded asset", 2026-11-18). 워커는 생성
   전에 영상마다 한 번 `get_upload_url`로 자리를 받아, 앱 주소에서 내려받은 파일을 돌려받은 헤더 그대로 PUT하고 `asset_url`로
   바꿔 보낸다(무료, 50 MB 상한 = 스튜디오 업로드 상한, 받기 2분·올리기 3분 제한). 레퍼런스 이미지·오디오는 바깥 주소를 그대로 받는다.

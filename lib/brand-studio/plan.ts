@@ -256,33 +256,36 @@ export async function planJob(
   if (resolved.filter((r) => r.frame === 'start').length > 1 || resolved.filter((r) => r.frame === 'end').length > 1) throw new StudioDenied('invalid');
 
   if (input.kind === 'video') {
+    if (model.remixOnly) throw new StudioDenied('invalid');
     if (count(resolved, 'video') > 0) throw new StudioDenied('invalid');
     if (!(model.aspects as readonly string[]).includes(input.aspect)) throw new StudioDenied('invalid');
     const secs = videoSecondsOf(model, input.seconds);
-    const usd = videoRunUsd({ resolution: input.resolution, seconds: secs });
+    const usd = videoRunUsd({ model: model.id, resolution: input.resolution, seconds: secs });
     return {
       ...shared, kind: 'video', model,
       ...(reviewed ? { enhance: reviewed.enhance } : {}),
       params: { ...base, aspect: input.aspect, resolution: input.resolution, seconds: secs, audio: input.audio, ...reviewed?.params },
       estimateUsd: usd, estimateKrw: usageKrw(usd, 'video'),
-      outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video', { resolution: input.resolution, seconds: secs }) },
+      outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video', { resolution: input.resolution, seconds: secs }, model.id) },
     };
   }
 
   // video_remix
   const videos = resolved.filter((r) => r.kind === 'video');
   if (videos.length !== 1 || videos.length > model.maxReferenceVideos) throw new StudioDenied(videos.length === 0 ? 'reference_missing' : 'invalid');
-  if (input.method !== 'edit' && !(model.aspects as readonly string[]).includes(input.aspect)) throw new StudioDenied('invalid');
+  if (input.method === 'blueprint' && model.remixOnly) throw new StudioDenied('invalid');
+  const effectiveMethod = model.id === 'happywan' && input.method === 'reference' ? 'edit' : input.method;
+  if (effectiveMethod !== 'edit' && !(model.aspects as readonly string[]).includes(input.aspect)) throw new StudioDenied('invalid');
   const refSeconds = videos[0]!.durationMs != null ? videos[0]!.durationMs / 1000 : null;
-  const shots = input.method !== 'edit' && input.shots?.length ? normalizeShots(input.shots, refSeconds) : [];
+  const shots = effectiveMethod !== 'edit' && input.shots?.length ? normalizeShots(input.shots, refSeconds) : [];
 
-  if (input.method === 'blueprint') {
+  if (effectiveMethod === 'blueprint') {
     // The video is only read (./prepare.ts never sends it), so the provider's limits on an attached video do
     // not apply: only the length the shot plan works with. It is billed as the text/image run it is, with
     // no reference-video input, and it always goes through the prompt writer (the blueprint is the prompt).
     if (!blueprintFit(model, { seconds: refSeconds }).readable) throw new StudioDenied('invalid');
     const secs = input.seconds === undefined ? remakeSeconds(model, refSeconds) : videoSecondsOf(model, input.seconds);
-    const usd = videoRunUsd({ resolution: input.resolution, seconds: secs });
+    const usd = videoRunUsd({ model: model.id, resolution: input.resolution, seconds: secs });
     return {
       ...shared, kind: 'video_remix', model, enhance: true,
       params: {
@@ -291,23 +294,23 @@ export async function planJob(
         ...(shots.length ? { shots } : {}),
       },
       estimateUsd: usd, estimateKrw: usageKrw(usd, 'video'),
-      outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video_remix', { resolution: input.resolution, method: 'blueprint', seconds: secs }) },
+      outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video_remix', { resolution: input.resolution, method: 'blueprint', seconds: secs }, model.id) },
     };
   }
 
   // The provider's limits on a reference video (length, size, and the longer minimum for an edit):
   // refused here, before anything is reserved, exactly as the dock warns about them.
   const fit = referenceVideoFit(model, { seconds: refSeconds, width: videos[0]!.width, height: videos[0]!.height });
-  if (fit.problem || (input.method === 'edit' && !fit.editable)) throw new StudioDenied('invalid');
-  const secs = input.method === 'edit' ? null : input.seconds === undefined ? null : videoSecondsOf(model, input.seconds);
-  // A run that follows its reference's length is never a draft (./reference-video.ts `isDraftRun`): asked for
-  // as one, it is the standard 480p run at the same price, and its result offers no 1080p final.
-  const resolution = followsReferenceLength('video_remix', { method: input.method, seconds: secs }) ? billedResolution(input.resolution) : input.resolution;
+  if (fit.problem || (effectiveMethod === 'edit' && !fit.editable)) throw new StudioDenied('invalid');
+  const secs = effectiveMethod === 'edit' ? null : input.seconds === undefined ? null : videoSecondsOf(model, input.seconds);
+  // Seedance 2.5 preserves 480p Draft preview even when following reference length (`duration: -1`);
+  // models without draft support resolve to concrete output resolutions (`480p`/`720p`/`1080p`).
+  const resolution = model.supportsDraft ? input.resolution : billedResolution(input.resolution);
   // The exact stored length, as the dock has it too (StudioAssetView.durationMs): the quote is the reserve.
-  const { usd } = remixRunUsd({ model, resolution, method: input.method, seconds: secs, referenceSeconds: refSeconds, referenceMs: videos[0]!.durationMs });
+  const { usd } = remixRunUsd({ model, resolution, method: effectiveMethod, seconds: secs, referenceSeconds: refSeconds, referenceMs: videos[0]!.durationMs });
   const params: StudioJobParams = {
-    ...base, aspect: input.method === 'edit' ? null : input.aspect, resolution, seconds: secs, audio: input.audio,
-    method: input.method, keep: [...new Set(input.keep)], change: input.change,
+    ...base, aspect: effectiveMethod === 'edit' ? null : input.aspect, resolution, seconds: secs, audio: input.audio,
+    method: effectiveMethod, keep: [...new Set(input.keep)], change: input.change,
     ...(refSeconds !== null ? { referenceVideoSeconds: refSeconds } : {}),
     ...(shots.length ? { shots } : {}),
   };
@@ -315,7 +318,7 @@ export async function planJob(
     ...shared, kind: 'video_remix', model,
     params,
     estimateUsd: usd, estimateKrw: usageKrw(usd, 'video'),
-    outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video_remix', params) },
+    outputs: { count: 1, kind: 'video', isDraft: isDraftRun('video_remix', params, model.id) },
   };
 }
 

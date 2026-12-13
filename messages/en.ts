@@ -2704,6 +2704,7 @@ export const en = {
       gptImageFlare: 'Fast, and takes up to 16 reference images',
       gptImageSunburst: 'Slower than Flare, aimed at fine detail',
       seedance25: 'Video from text, pictures or a reference',
+      happywan: 'Follows up to 45 s reference motion and timing to swap the subject',
     },
     errors: {
       sign_in_required: 'Sign in again to continue.',

@@ -10,7 +10,7 @@
  * Client-safe: no db, no env, no server imports.
  */
 import { STUDIO_SHOT_LIMITS, type FilmShot } from './contracts';
-import type { StudioVideoModel } from './models';
+import { studioModel, type StudioVideoModel } from './models';
 
 export type ReferenceVideoProblem = 'length' | 'small' | 'large';
 
@@ -138,13 +138,20 @@ export function followsReferenceLength(kind: string, params: { method?: string |
 }
 
 /**
- * A 480p draft that a 1080p final can be made from: asked for as a draft, at a length of its own. The account
- * lane's CLI says a run that follows its reference (`duration: -1`) cannot be a preview; the API's documentation
- * does not say either way and it has never been tried. So neither lane makes one: such a run is asked for as the
- * standard 480p run at the same price, and no final is offered for it (docs/BRAND-STUDIO-LANE-WORKER.md).
+ * A 480p draft that a 1080p final can be made from (`supportsDraft: true` models such as Seedance 2.5):
+ * asked for as a draft, even when following the reference video's duration (`duration: -1`).
+ * Models without draft mode (e.g. HappyWan) never produce a draft run.
  */
-export function isDraftRun(kind: string, params: { resolution?: string | null; method?: string | null; seconds?: number | null }): boolean {
-  return (kind === 'video' || kind === 'video_remix') && params.resolution === 'draft' && !followsReferenceLength(kind, params);
+export function isDraftRun(
+  kind: string,
+  params: { resolution?: string | null; method?: string | null; seconds?: number | null },
+  modelId?: string,
+): boolean {
+  if (modelId) {
+    const model = studioModel(modelId);
+    if (model && model.medium === 'video' && !model.supportsDraft) return false;
+  }
+  return (kind === 'video' || kind === 'video_remix') && params.resolution === 'draft';
 }
 
 /**
