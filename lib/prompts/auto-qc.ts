@@ -17,6 +17,7 @@ import {
   notifyTemplatesAutoQcSlack,
   type TemplatesAutoQcSlackStage,
 } from '@/lib/prompts/qc-slack';
+import { notifyMakerOfQcAutoClose } from '@/lib/prompts/qc-close-notify';
 import type { QcVerdict } from '@/lib/prompts/qc-types';
 import { upsertTemplateQcReview } from '@/lib/prompts/qc-versions';
 import {
@@ -491,6 +492,7 @@ export async function enqueueAutoQcForPrompt(
     viewer?: Viewer | null;
     autoPublishOnPass?: boolean;
     env?: Record<string, string | undefined>;
+    dailyCaps?: { globalCap: number; makerCap: number; ownerId: string | null };
   },
 ): Promise<
   | {
@@ -511,6 +513,9 @@ export async function enqueueAutoQcForPrompt(
         | 'missing_subject'
         | 'missing_partner_subject'
         | 'missing_staff_admin'
+        | 'maker_daily_cap'
+        | 'daily_cost_cap'
+        | 'already_queued'
         | 'render_refused';
       detail?: string;
     }
@@ -534,29 +539,6 @@ export async function enqueueAutoQcForPrompt(
   const subject = await selectQcSubjectForLook(deps.sql, look, args.subjectSlug);
   if (!subject) {
     return { ok: false, reason: 'missing_subject' };
-  }
-
-  // Deduplicate active jobs for the same (prompt, version, subject).
-  const existing = await deps.sql.query<{ id: string; render_id: string | null; target_resolution: string }>(
-    `select id, render_id, target_resolution
-       from template_qc_auto_jobs
-      where prompt_id = $1
-        and version_number = $2
-        and subject_id = $3
-        and status in ('queued', 'rendering', 'awaiting_ai_review', 'ai_reviewing')
-      order by created_at desc
-      limit 1`,
-    [prompt.id, versionNumber, subject.id],
-  );
-  if (existing.rows[0]?.render_id) {
-    return {
-      ok: true,
-      deduplicated: true,
-      autoJobId: existing.rows[0].id,
-      renderId: existing.rows[0].render_id,
-      subjectSlug: subject.slug,
-      targetResolution: existing.rows[0].target_resolution,
-    };
   }
 
   const staffViewer = await resolveInternalAdminViewer(deps.sql, args.viewer);
@@ -602,82 +584,178 @@ export async function enqueueAutoQcForPrompt(
         : '720p';
   const targetResolution = resolutionArg ?? 'image';
 
-  const renderOutcome = await createRenderJob(
-    {
-      sql: deps.sql,
-      store: deps.store,
-      ...(deps.partnerCheck ? { partnerCheck: deps.partnerCheck } : {}),
-    },
-    staffViewer,
-    {
-      templateSlug: prompt.slug,
-      aspect: prompt.aspectDefault ?? defaultAspect(prompt.medium),
-      photo: { bytes: primaryBytes, mime: subject.mime },
-      ...(partnerSlot ? { slots: { partner: partnerSlot }, partnerConsent: true } : {}),
-      locale: 'ko',
-      holdForIdentity: false,
-      resolution: resolutionArg,
-      customTextInputs: buildFallbackTextInputs(prompt.textInputs),
-    },
-  );
-  if (!renderOutcome.ok) {
-    return { ok: false, reason: 'render_refused', detail: renderOutcome.code };
-  }
-
   const env = args.env ?? process.env;
   const autoPublish =
     args.autoPublishOnPass !== undefined
       ? args.autoPublishOnPass
       : templateAutoQcAutoPublishEnabled(env);
 
-  try {
-    const { rows } = await deps.sql.query<{ id: string }>(
+  type Reservation =
+    | { kind: 'reserved'; autoJobId: string }
+    | { kind: 'existing'; autoJobId: string; renderId: string | null; targetResolution: string }
+    | { kind: 'cap'; reason: 'daily_cost_cap' | 'maker_daily_cap' };
+
+  const reservation = await deps.sql.transaction(async (tx): Promise<Reservation> => {
+    await tx.query('select pg_advisory_xact_lock(7200245)');
+
+    const existing = await tx.query<{ id: string; render_id: string | null; target_resolution: string }>(
+      `select id, render_id, target_resolution
+         from template_qc_auto_jobs
+        where prompt_id = $1
+          and version_number = $2
+          and subject_id = $3
+          and status in ('queued', 'rendering', 'awaiting_ai_review', 'ai_reviewing')
+        order by created_at desc
+        limit 1`,
+      [prompt.id, versionNumber, subject.id],
+    );
+    if (existing.rows[0]) {
+      return {
+        kind: 'existing',
+        autoJobId: existing.rows[0].id,
+        renderId: existing.rows[0].render_id,
+        targetResolution: existing.rows[0].target_resolution,
+      };
+    }
+
+    if (args.dailyCaps) {
+      const { rows: globalCapRows } = await tx.query<{ n: number }>(
+        `select count(*)::int as n
+           from template_qc_auto_jobs
+          where created_at >= now() - interval '24 hours'
+            and status <> 'cancelled'`,
+      );
+      if ((globalCapRows[0]?.n ?? 0) >= args.dailyCaps.globalCap) {
+        return { kind: 'cap', reason: 'daily_cost_cap' };
+      }
+
+      if (args.dailyCaps.ownerId) {
+        const { rows: makerCapRows } = await tx.query<{ n: number }>(
+          `select count(*)::int as n
+             from template_qc_auto_jobs j
+             join prompt_items p on p.id = j.prompt_id
+            where p.author_id = $1
+              and j.created_at >= now() - interval '24 hours'
+              and j.status <> 'cancelled'`,
+          [args.dailyCaps.ownerId],
+        );
+        if ((makerCapRows[0]?.n ?? 0) >= args.dailyCaps.makerCap) {
+          return { kind: 'cap', reason: 'maker_daily_cap' };
+        }
+      }
+    }
+
+    const inserted = await tx.query<{ id: string }>(
       `insert into template_qc_auto_jobs (
          prompt_id, version_number, subject_id, render_id, status,
          trigger_source, target_resolution, auto_publish_on_pass
        )
-       values ($1, $2, $3, $4, 'rendering', $5, $6, $7)
+       values ($1, $2, $3, null, 'queued', $4, $5, $6)
+       on conflict (prompt_id, version_number, subject_id)
+         where status in ('queued', 'rendering', 'awaiting_ai_review', 'ai_reviewing')
+         do nothing
        returning id`,
       [
         prompt.id,
         versionNumber,
         subject.id,
-        renderOutcome.id,
         args.triggerSource,
         targetResolution,
         autoPublish,
       ],
     );
-    return {
-      ok: true,
-      deduplicated: false,
-      autoJobId: rows[0]!.id,
-      renderId: renderOutcome.id,
-      subjectSlug: subject.slug,
-      targetResolution,
-    };
-  } catch (error) {
-    if ((error as { code?: string }).code === '23505') {
-      const winner = await deps.sql.query<{ id: string; render_id: string | null }>(
-        `select id, render_id from template_qc_auto_jobs
-          where prompt_id = $1 and version_number = $2 and subject_id = $3
-            and status in ('queued', 'rendering', 'awaiting_ai_review', 'ai_reviewing')
-          order by created_at desc limit 1`,
-        [prompt.id, versionNumber, subject.id],
-      );
-      if (winner.rows[0]?.render_id) {
-        return {
-          ok: true,
-          deduplicated: true,
-          autoJobId: winner.rows[0].id,
-          renderId: winner.rows[0].render_id,
-          subjectSlug: subject.slug,
-          targetResolution,
-        };
-      }
+    if (inserted.rows[0]?.id) {
+      return { kind: 'reserved', autoJobId: inserted.rows[0].id };
     }
+
+    const winner = await tx.query<{ id: string; render_id: string | null; target_resolution: string }>(
+      `select id, render_id, target_resolution
+         from template_qc_auto_jobs
+        where prompt_id = $1
+          and version_number = $2
+          and subject_id = $3
+          and status in ('queued', 'rendering', 'awaiting_ai_review', 'ai_reviewing')
+        order by created_at desc
+        limit 1`,
+      [prompt.id, versionNumber, subject.id],
+    );
+    return {
+      kind: 'existing',
+      autoJobId: winner.rows[0]!.id,
+      renderId: winner.rows[0]?.render_id ?? null,
+      targetResolution: winner.rows[0]?.target_resolution ?? targetResolution,
+    };
+  });
+
+  if (reservation.kind === 'cap') {
+    return { ok: false, reason: reservation.reason };
+  }
+  if (reservation.kind === 'existing') {
+    if (reservation.renderId) {
+      return {
+        ok: true,
+        deduplicated: true,
+        autoJobId: reservation.autoJobId,
+        renderId: reservation.renderId,
+        subjectSlug: subject.slug,
+        targetResolution: reservation.targetResolution,
+      };
+    }
+    return { ok: false, reason: 'already_queued' };
+  }
+
+  const autoJobId = reservation.autoJobId;
+  let renderOutcome: Awaited<ReturnType<typeof createRenderJob>>;
+  try {
+    renderOutcome = await createRenderJob(
+      {
+        sql: deps.sql,
+        store: deps.store,
+        ...(deps.partnerCheck ? { partnerCheck: deps.partnerCheck } : {}),
+      },
+      staffViewer,
+      {
+        templateSlug: prompt.slug,
+        aspect: prompt.aspectDefault ?? defaultAspect(prompt.medium),
+        photo: { bytes: primaryBytes, mime: subject.mime },
+        ...(partnerSlot ? { slots: { partner: partnerSlot }, partnerConsent: true } : {}),
+        locale: 'ko',
+        holdForIdentity: false,
+        resolution: resolutionArg,
+        customTextInputs: buildFallbackTextInputs(prompt.textInputs),
+      },
+    );
+  } catch (error) {
+    await deps.sql
+      .query(`delete from template_qc_auto_jobs where id = $1 and status = 'queued' and render_id is null`, [autoJobId])
+      .catch(() => {});
     throw error;
   }
+
+  if (!renderOutcome.ok) {
+    await deps.sql
+      .query(`delete from template_qc_auto_jobs where id = $1 and status = 'queued' and render_id is null`, [autoJobId])
+      .catch(() => {});
+    return { ok: false, reason: 'render_refused', detail: renderOutcome.code };
+  }
+
+  await deps.sql.query(
+    `update template_qc_auto_jobs
+        set render_id = $2,
+            status = 'rendering',
+            updated_at = now()
+      where id = $1`,
+    [autoJobId, renderOutcome.id],
+  );
+
+  return {
+    ok: true,
+    deduplicated: false,
+    autoJobId,
+    renderId: renderOutcome.id,
+    subjectSlug: subject.slug,
+    targetResolution,
+  };
 }
 
 export interface AutoQcTickReport {
@@ -704,6 +782,16 @@ export async function advanceTemplateAutoQcPass(
     autoClosed: 0,
   };
   if (!(await templateAutoQcSchemaReady(sql))) return report;
+
+  await sql.query(
+    `update template_qc_auto_jobs
+        set status = 'cancelled',
+            error_message = 'stale_queued_reservation',
+            updated_at = now()
+      where status = 'queued'
+        and render_id is null
+        and created_at < now() - interval '5 minutes'`,
+  ).catch(() => {});
 
   const readyRows = await sql.query<{ id: string }>(
     `update template_qc_auto_jobs j
@@ -814,6 +902,10 @@ export async function advanceTemplateAutoQcPass(
       if (closeRes.closed) {
         report.autoClosed += 1;
         slackStage = 'auto_closed';
+        await notifyMakerOfQcAutoClose(
+          { sql, env: options?.env },
+          { promptId: row.prompt_id, slug: closeRes.slug, reasonCode: decision.reasonCode, autoJobId: row.id },
+        ).catch(() => {});
       } else if (closeRes.reason === 'circuit_breaker_open') {
         slackStage = 'needs_human';
         slackSummary = `${errSummary} · 시간당 자동 닫기 한도 도달로 사람 검수 전환`.slice(0, 1000);
@@ -1447,6 +1539,10 @@ export async function completeAutoQcJob(
     if (closeRes.closed) {
       closedByAutoQc = true;
       stageOverride = 'auto_closed';
+      await notifyMakerOfQcAutoClose(
+        { sql: deps.sql, env: deps.env },
+        { promptId: job.prompt_id, slug: closeRes.slug, reasonCode: decision.reasonCode, autoJobId: job.id },
+      ).catch(() => {});
     } else if (closeRes.reason === 'circuit_breaker_open') {
       stageOverride = 'needs_human';
       slackSummary = `${cleanSummary}${cleanSummary ? ' · ' : ''}시간당 자동 닫기 한도 도달로 사람 검수 전환`.slice(0, 1000);

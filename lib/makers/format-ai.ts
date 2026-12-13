@@ -17,6 +17,12 @@ import {
   type MakerCopilotReply,
   type MakerCopilotRequest,
 } from './format-ai-contract';
+import {
+  MakerPostCopilotReplySchema,
+  sanitizeMakerPostPatch,
+  type MakerPostCopilotReply,
+  type MakerPostCopilotRequest,
+} from './post-ai-contract';
 
 const MAKER_AI_HOURLY_LIMIT = 60;
 
@@ -112,6 +118,7 @@ const COPILOT_RESPONSE_SCHEMA: Record<string, unknown> = {
       type: 'object',
       nullable: true,
       properties: {
+        mode: { type: 'string', enum: ['append', 'replace'] },
         title: { type: 'string' },
         titleKo: { type: 'string' },
         medium: { type: 'string', enum: ['video', 'image', 'carousel'] },
@@ -232,6 +239,103 @@ export async function assistMakerWorkflow(
       assistantMessage: checked.data.assistantMessage,
       warnings: checked.data.warnings,
       patch: sanitizedPatch,
+    },
+  };
+}
+
+const POST_COPILOT_RESPONSE_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  required: ['assistantMessage'],
+  properties: {
+    assistantMessage: { type: 'string' },
+    patch: {
+      type: 'object',
+      nullable: true,
+      properties: {
+        mode: { type: 'string', enum: ['append', 'replace'] },
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        coverWorkId: { type: 'string', nullable: true },
+        blocks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['type'],
+            properties: {
+              type: { type: 'string', enum: ['heading', 'text', 'list', 'media', 'prompt', 'template'] },
+              text: { type: 'string' },
+              items: { type: 'array', items: { type: 'string' } },
+              workId: { type: 'string' },
+              caption: { type: 'string' },
+              title: { type: 'string' },
+              kind: { type: 'string', enum: ['image', 'video'] },
+              meta: { type: 'string' },
+              prompt: { type: 'string' },
+              note: { type: 'string' },
+              slug: { type: 'string' },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+/**
+ * Reuses `runMakerFormatGemini` so all Creator Format / Post Studio Gemini calls share one
+ * single-site gateway (`tests/ai-guard/inventory.ts`).
+ */
+export async function assistMakerBlogPost(
+  request: MakerPostCopilotRequest,
+  options?: {
+    allowedWorkIds?: ReadonlySet<string>;
+    allowedTemplateSlugs?: ReadonlySet<string>;
+  },
+): Promise<
+  | { ok: true; model: string; reply: MakerPostCopilotReply }
+  | { ok: false; code: 'api_key_missing' | 'provider_error'; detail?: string }
+> {
+  const workIds = options?.allowedWorkIds ?? new Set(request.works.map((w) => w.id));
+  const templateSlugs = options?.allowedTemplateSlugs ?? new Set(request.templates.map((t) => t.slug));
+
+  const system = [
+    'You are the TWINGS Community Blog Writing Assistant helping creators draft authentic making notes.',
+    `Write \`assistantMessage\` and draft text cleanly in natural, human ${request.locale === 'ko' ? 'Korean' : 'English'}—clear, specific, and free of hype adjectives or robotic transitions.`,
+    'You may freely name AI models or creative workflows inside post blocks (`text`, `heading`, `list`, `media`, `prompt`) when helpful.',
+    'ONLY use exact `workId` values from the provided `works` list for `coverWorkId` and `media` blocks.',
+    'ONLY use exact `slug` values from the provided `templates` list for `template` blocks, and when templates exist, prefer placing the linked `template` card near the bottom of `blocks` so readers can make it immediately.',
+    'Inspect `draft.blocks` before proposing `patch`: when adding new sections or a template card onto an existing draft, set `patch.mode: "append"` and return ONLY the new blocks to add; use `patch.mode: "replace"` only when authoring an initial draft or explicitly rewriting all blocks.',
+    'If the user only asks a short question with no draft changes requested, set `patch: null`.',
+  ].join('\n');
+
+  const res = await runMakerFormatGemini({
+    system,
+    parts: [
+      {
+        text: JSON.stringify({
+          draft: request.draft,
+          works: request.works,
+          templates: request.templates,
+          history: request.history,
+          instruction: request.instruction,
+        }),
+      },
+    ],
+    schema: POST_COPILOT_RESPONSE_SCHEMA,
+    thinking: 'LOW',
+    timeoutMs: 30_000,
+  });
+  if (!res.ok) return res;
+
+  const checked = MakerPostCopilotReplySchema.safeParse(res.data);
+  if (!checked.success) return { ok: false, code: 'provider_error', detail: 'Malformed post copilot reply' };
+
+  return {
+    ok: true,
+    model: res.model,
+    reply: {
+      assistantMessage: checked.data.assistantMessage,
+      patch: sanitizeMakerPostPatch(checked.data.patch, workIds, templateSlugs),
     },
   };
 }

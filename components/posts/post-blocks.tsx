@@ -172,8 +172,18 @@ export function PostBlocks({
               );
             }
             const card = templatesBySlug.get(block.slug);
-            // Quietly omit unpublished or missing templates.
-            if (!card) return null;
+            // Archived / closed / unpublished templates replace the make CTA with a neutral status note.
+            if (!card) {
+              return (
+                <div
+                  key={index}
+                  data-maker-blog-template-closed={block.slug}
+                  className="max-w-md rounded-[16px] border border-[#09090B]/[0.08] bg-[#F4F4F5] px-4 py-3.5 text-sm text-[#52525B]"
+                >
+                  {blogCopy.templateUnavailableNotice}
+                </div>
+              );
+            }
             return (
               <div
                 key={index}

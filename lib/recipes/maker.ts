@@ -17,6 +17,7 @@ import {
   UPLOAD_TTL_SECONDS,
   makerWorkUploadsReady,
 } from '@/lib/makers/works';
+import { markPromptQcNeedsHuman, markPromptQcPending } from '@/lib/prompts/qc-gate';
 import { savePromptPostProcessSpec, setPromptCast, setPromptLook } from '@/lib/prompts/repo';
 import { defaultTimelineKeyframes, parseVideoKeyframes, type VideoKeyframe } from '@/lib/prompts/keyframes';
 import { createRecipeSandboxRender } from '@/lib/renders/service';
@@ -274,7 +275,7 @@ export async function makerAction(
   viewer: Viewer,
   raw: unknown,
   access: MakerAccess,
-): Promise<{ id: string; renderId?: string; skipped?: string[]; templateId?: string; slug?: string; priceKrw?: number }> {
+): Promise<{ id: string; renderId?: string; skipped?: string[]; templateId?: string; slug?: string; priceKrw?: number; recipeChanged?: boolean }> {
   const parsed = MakerActionInput.safeParse(raw);
   demand(parsed.success, 'invalid');
   const input = parsed.data;
@@ -509,11 +510,19 @@ export async function makerAction(
       const { rows: promptRows } = await tx.query<{
         id: string;
         slug: string;
+        title: string;
+        title_ko: string | null;
         prompt_text: string;
+        medium: string;
+        engine: string | null;
+        aspect_default: string | null;
+        runtime_seconds: number | null;
         media: unknown;
         recipe: unknown;
       }>(
-        "select id, slug, prompt_text, media, to_jsonb(p.*)->'recipe' as recipe from prompt_items p where p.id=$1 for update",
+        `select id, slug, title, title_ko, prompt_text, medium, engine, aspect_default, runtime_seconds, media,
+                to_jsonb(p.*)->'recipe' as recipe
+           from prompt_items p where p.id=$1 for update`,
         [templateId],
       );
       const existingPrompt = promptRows[0];
@@ -632,9 +641,104 @@ export async function makerAction(
             input.presentation,
           ],
         );
-        await setPromptCast(tx, templateId, recipeCast(recipe));
+        const cast = recipeCast(recipe);
+        await setPromptCast(tx, templateId, cast);
         await setPromptLook(tx, templateId, look);
         await savePromptPostProcessSpec(tx, templateId, postProcessSpec);
+        if (recipeChanged) {
+          const { rows: schemaFlags } = await tx.query<{
+            has_version: boolean;
+            versions_table: boolean;
+          }>(
+            `select exists (
+               select 1 from information_schema.columns
+                where table_schema = 'public'
+                  and table_name = 'prompt_items'
+                  and column_name = 'version_number'
+             ) as has_version,
+             (to_regclass('public.prompt_item_versions') is not null) as versions_table`,
+          );
+          let targetVersion = 1;
+          if (schemaFlags[0]?.has_version === true) {
+            const { rows: curRows } = await tx.query<{ version_number: number }>(
+              `select coalesce(version_number, 1)::int as version_number from prompt_items where id = $1`,
+              [templateId],
+            );
+            const curVer = Math.max(1, Number(curRows[0]?.version_number ?? 1));
+            const nextVer = curVer + 1;
+            if (schemaFlags[0]?.versions_table === true) {
+              await tx.query(
+                `insert into prompt_item_versions (
+                   prompt_id, version_number, title, title_ko, prompt_text,
+                   medium, engine, runtime_seconds, aspect_default,
+                   recipe, fixed_references, post_process_spec, spec_hash, change_note, created_by
+                 )
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, '[]'::jsonb, null, $11, null, $12)
+                 on conflict (prompt_id, version_number) do nothing`,
+                [
+                  templateId,
+                  curVer,
+                  existingPrompt.title,
+                  existingPrompt.title_ko,
+                  existingPrompt.prompt_text,
+                  existingPrompt.medium === 'image' ? 'image' : 'video',
+                  existingPrompt.engine,
+                  existingPrompt.runtime_seconds,
+                  existingPrompt.aspect_default,
+                  JSON.stringify(oldRecipe),
+                  beforeSha256,
+                  userId,
+                ],
+              );
+              await tx.query(
+                `insert into prompt_item_versions (
+                   prompt_id, version_number, title, title_ko, prompt_text,
+                   medium, engine, runtime_seconds, aspect_default,
+                   recipe, fixed_references, post_process_spec, spec_hash, change_note, created_by
+                 )
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, '[]'::jsonb, null, $11, $12, $13)
+                 on conflict (prompt_id, version_number) do update set
+                   title = excluded.title,
+                   title_ko = excluded.title_ko,
+                   prompt_text = excluded.prompt_text,
+                   medium = excluded.medium,
+                   engine = excluded.engine,
+                   runtime_seconds = excluded.runtime_seconds,
+                   aspect_default = excluded.aspect_default,
+                   recipe = excluded.recipe,
+                   spec_hash = excluded.spec_hash,
+                   change_note = excluded.change_note,
+                   created_by = excluded.created_by,
+                   created_at = now()`,
+                [
+                  templateId,
+                  nextVer,
+                  input.title,
+                  input.titleKo || null,
+                  nextPromptText,
+                  primary.kind,
+                  primary.engine,
+                  runtimeSeconds,
+                  primary.params.aspect,
+                  JSON.stringify(recipe),
+                  afterSha256,
+                  'Creator updated published format',
+                  userId,
+                ],
+              );
+            }
+            await tx.query(
+              `update prompt_items set version_number = $2 where id = $1`,
+              [templateId, nextVer],
+            );
+            targetVersion = nextVer;
+          }
+          if (cast === 'solo' || cast === 'couple') {
+            await markPromptQcPending(tx, templateId);
+          } else {
+            await markPromptQcNeedsHuman(tx, templateId, targetVersion);
+          }
+        }
         if (runtimeSeconds !== null) {
           try {
             const { rows: kfRows } = await tx.query<{ keyframes: unknown }>(
@@ -653,7 +757,7 @@ export async function makerAction(
         await tx.query('select set_config($1, $2, true)', [FORMAT_REVISION_SETTING, '']);
       }
 
-      return { id: row.id, templateId, slug: existingPrompt.slug, priceKrw };
+      return { id: row.id, templateId, slug: existingPrompt.slug, priceKrw, recipeChanged };
     });
   }
 

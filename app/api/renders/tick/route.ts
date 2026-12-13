@@ -16,6 +16,7 @@ import { getRenderStore } from '@/lib/renders/store';
 import { getStorage } from '@/lib/storage';
 import { deleteUnreferencedPublicObject } from '@/lib/prompts/purge-media';
 import { advanceTemplateAutoQcPass, type AutoQcTickReport } from '@/lib/prompts/auto-qc';
+import { recoverPendingAutoQcPrompts } from '@/lib/prompts/maker-auto-qc';
 import { runPromptPurgePass, type PromptPurgePassReport } from '@/lib/prompts/trash';
 
 /**
@@ -52,6 +53,12 @@ async function tick(request: Request): Promise<NextResponse> {
   let report: RenderPassReport | null = null;
   try { report = await runLiveRenderPass(sql, { limit: 5 }); }
   catch (error) { console.error(`[renders] ${JSON.stringify({ event: 'render_pass_failed', code: error instanceof Error ? error.name : 'unknown' })}`); }
+  let autoQcRecovery: { scanned: number; enqueued: number; skipped: number } | null = null;
+  try {
+    autoQcRecovery = await recoverPendingAutoQcPrompts({ sql, store: await getRenderStore() }, { limit: 3 });
+  } catch {
+    console.warn('[auto-qc] pending recovery failed');
+  }
   let autoQc: AutoQcTickReport | null = null;
   try {
     autoQc = await advanceTemplateAutoQcPass(sql, {
@@ -117,7 +124,7 @@ async function tick(request: Request): Promise<NextResponse> {
   const { errors, ...counts } = report;
   // Presence only, never a value: which engines this deployment can actually reach.
   const config = { openai: openAiConfigFromEnv() !== null, ark: arkConfigFromEnv() !== null, arkAssets: arkAssetsConfigFromEnv() !== null };
-  return NextResponse.json({ ok: true, summary: formatPassReport(report), report: counts, errorCount: errors.length, config, autoQc, brandUsage, fxAlert, uploadSweep, accountDeletion, promptPurge, accountDeletionSkipped }, { headers: HEADERS });
+  return NextResponse.json({ ok: true, summary: formatPassReport(report), report: counts, errorCount: errors.length, config, autoQc, autoQcRecovery, brandUsage, fxAlert, uploadSweep, accountDeletion, promptPurge, accountDeletionSkipped }, { headers: HEADERS });
 }
 
 export const GET = tick;

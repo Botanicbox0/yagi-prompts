@@ -6,6 +6,7 @@ import type { StorageDriver } from '@/lib/storage';
 import { demand } from '@/lib/creator-platform/contract';
 import { lockUser } from '@/lib/creator-platform/service';
 import { assertNoTestMarkersForCloudPublish } from '@/lib/prompts/public-guard';
+import { markPromptQcNeedsHuman, markPromptQcPending } from '@/lib/prompts/qc-gate';
 import { catalogListedReady, insertPrompt, savePromptPostProcessSpec, setPromptLook } from '@/lib/prompts/repo';
 import { probeVideoDurationSeconds, promptStagingKey, publishPromptMedia, sha256Hex } from '@/lib/prompts/media';
 import { toTemplateAudience } from '@/lib/template-look/look';
@@ -154,6 +155,12 @@ export async function selfPublishFormat(
   // Written before the format links to the row, so 0059's guard freezes it from then on (as at acceptance).
   await tx.query('update prompt_items set recipe=$2::jsonb,disclosure=$3::jsonb,presentation=$4 where id=$1',
     [templateId, JSON.stringify(recipe), JSON.stringify(parseDisclosure(row.disclosure)), parsePresentation(row.presentation)]);
+  const cast = recipeCast(recipe);
+  if (cast === 'solo' || cast === 'couple') {
+    await markPromptQcPending(tx, templateId);
+  } else {
+    await markPromptQcNeedsHuman(tx, templateId, 1);
+  }
   const audienceLook = toTemplateAudience(row.look);
   if (audienceLook !== 'any') {
     await setPromptLook(tx, templateId, audienceLook);

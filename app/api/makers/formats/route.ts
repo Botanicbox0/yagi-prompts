@@ -13,6 +13,7 @@ import { runLiveRenderPass } from '@/lib/renders/runtime';
 import { getStorage } from '@/lib/storage';
 import { revalidateMakerProfile } from '@/lib/cache';
 import { loadMakerSettings } from '@/lib/makers/profile';
+import { schedulePostPublishAutoQc } from '@/lib/prompts/maker-auto-qc';
 
 /**
  * `POST /api/makers/formats` — the recipe editor's JSON actions (lib/recipes/maker.ts): save a draft,
@@ -55,7 +56,8 @@ export async function POST(request: Request) {
     const sql = await getSqlRunner();
     if (!sql) return json({ code: 'unavailable' }, 503);
     const [access, openMaker] = await Promise.all([platformAccess(sql), openMakerEnabled(sql)]);
-    const result = await makerAction({ sql, store: await getRenderStore(), storage: await getStorage() }, viewer, raw, { creators: access.creators || openMaker });
+    const store = await getRenderStore();
+    const result = await makerAction({ sql, store, storage: await getStorage() }, viewer, raw, { creators: access.creators || openMaker });
     // §20.6: a published or updated template is live now — the catalogue, the rails, the detail page, and the creative page move with it.
     if (result.templateId) {
       const handle = (await loadMakerSettings(sql, viewer.userId).catch(() => null))?.handle;
@@ -63,6 +65,21 @@ export async function POST(request: Request) {
       if (result.slug) {
         revalidatePath(`/en/t/${result.slug}`);
         revalidatePath(`/ko/t/${result.slug}`);
+      }
+      if (result.recipeChanged !== false) {
+        const templateId = result.templateId;
+        const authorId = viewer.userId;
+        try {
+          after(async () => {
+            try {
+              await schedulePostPublishAutoQc({ sql, store }, { promptId: templateId, authorId });
+            } catch {
+              /* Pending QC rows remain recoverable by /api/renders/tick. */
+            }
+          });
+        } catch {
+          /* Ignore missing Next request scope during direct route tests. */
+        }
       }
     }
     if (result.renderId) {

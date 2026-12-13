@@ -5,6 +5,7 @@ import { readBoundedBody } from '@/lib/creator-subscriptions/http';
 import { resolveMakerToken } from '@/lib/makers/tokens';
 import { handleMcp } from '@/lib/mcp/server';
 import { getRenderStore } from '@/lib/renders/store';
+import { schedulePostPublishAutoQc } from '@/lib/prompts/maker-auto-qc';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
 import { resolveRequestUrl, resolveSurface } from '@/lib/routing/surfaces';
 import { getStorage } from '@/lib/storage';
@@ -443,10 +444,11 @@ async function handleCreativeMcpPost(request: Request): Promise<NextResponse> {
         { status: 400, headers: CREATIVE_HEADERS },
       );
     }
+    const store = await getRenderStore();
     const response = await handleMcp(
       {
         sql,
-        store: await getRenderStore(),
+        store,
         storage: await getStorage(),
         userId,
         origin: url.origin,
@@ -458,6 +460,19 @@ async function handleCreativeMcpPost(request: Request): Promise<NextResponse> {
               /* the next pass recovers it */
             }
           }),
+        afterTemplatePublish: (templateId, authorId) => {
+          try {
+            after(async () => {
+              try {
+                await schedulePostPublishAutoQc({ sql, store }, { promptId: templateId, authorId });
+              } catch {
+                /* Pending QC rows remain recoverable by /api/renders/tick. */
+              }
+            });
+          } catch {
+            /* Ignore missing Next request scope during direct route tests. */
+          }
+        },
       },
       body,
     );
