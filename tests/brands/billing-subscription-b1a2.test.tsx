@@ -365,6 +365,7 @@ const NON_WRITER_OPS: readonly string[] = [
   'prompt.feature',
   'prompt.marks',
   'prompt.qcExampleToggle',
+  'prompt.qcReopen',
   'prompt.qcReview',
   'prompt.reject',
   'prompt.restore',

@@ -4,6 +4,7 @@ import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast
 import { templateLookOpen } from '@/lib/flags';
 import { isTemplateLook, toTemplateAudience, type TemplateAudience, type TemplateLook } from '@/lib/template-look/look';
 import { PostProcessSpecSchema, type PostProcessSpec } from '@/lib/renders/post-process-contract';
+import { isPromptQcStatus, type PromptQcStatus } from './qc-gate';
 import { parseTemplateTextInputs, type TemplateTextInputSpec } from './text-inputs';
 
 /**
@@ -80,6 +81,10 @@ export interface PromptRow {
   deletedFromStatus?: PromptStatus | null;
   deletedBy?: string | null;
   purgedAt?: string | null;
+  /** Async 720p QC gate status & close metadata (0243). */
+  qcStatus?: PromptQcStatus;
+  qcClosedAt?: string | null;
+  qcClosedReason?: string | null;
 }
 
 interface RawRow {
@@ -125,6 +130,9 @@ interface RawRow {
   deleted_from_status?: PromptStatus | null;
   deleted_by?: string | null;
   purged_at?: Date | string | null;
+  qc_status?: string | null;
+  qc_closed_at?: Date | string | null;
+  qc_closed_reason?: string | null;
 }
 
 /**
@@ -157,6 +165,9 @@ function baseColumns(hasCatalogListed: boolean): string {
                  to_jsonb(prompt_items.*)->>'deleted_from_status' as deleted_from_status,
                  to_jsonb(prompt_items.*)->>'deleted_by' as deleted_by,
                  to_jsonb(prompt_items.*)->>'purged_at' as purged_at,
+                 to_jsonb(prompt_items.*)->>'qc_status' as qc_status,
+                 to_jsonb(prompt_items.*)->>'qc_closed_at' as qc_closed_at,
+                 to_jsonb(prompt_items.*)->>'qc_closed_reason' as qc_closed_reason,
                  ${catalogCol},
                  coalesce((to_jsonb(prompt_items.*)->>'version_number')::int, 1) as version_number,
                  reject_reason, created_at, published_at, announced_at`;
@@ -255,6 +266,9 @@ function toRow(raw: RawRow): PromptRow {
     deletedFromStatus: raw.deleted_from_status ?? null,
     deletedBy: raw.deleted_by ?? null,
     purgedAt: toIso(raw.purged_at ?? null),
+    ...(isPromptQcStatus(raw.qc_status) ? { qcStatus: raw.qc_status } : {}),
+    qcClosedAt: toIso(raw.qc_closed_at ?? null),
+    qcClosedReason: raw.qc_closed_reason ?? null,
   };
 }
 

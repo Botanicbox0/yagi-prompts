@@ -6,6 +6,14 @@ import type { SqlRunner } from '@/lib/db/sql-runner';
 import { promptLengthRefusal } from '@/lib/prompts/prompt-length';
 import { publishPromptMedia, promptStagingKey, publishedKeyFor, sha256Hex } from '@/lib/prompts/media';
 import {
+  AUTO_CLOSE_CONFIDENCE_THRESHOLD,
+  TEMPLATE_BLAMED_RENDER_ERROR_CODES,
+  markPromptQcNeedsHuman,
+  markPromptQcPassed,
+  shouldAutoClosePublishedTemplate,
+  tryAutoClosePublishedPrompt,
+} from '@/lib/prompts/qc-gate';
+import {
   notifyTemplatesAutoQcSlack,
   type TemplatesAutoQcSlackStage,
 } from '@/lib/prompts/qc-slack';
@@ -45,7 +53,7 @@ import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contr
  *    sanitized verdict alerts to Slack `#templates-qc` (`C0CR4QG48G3`).
  */
 
-export const AUTO_QC_CONFIDENCE_THRESHOLD = 0.85;
+export const AUTO_QC_CONFIDENCE_THRESHOLD = AUTO_CLOSE_CONFIDENCE_THRESHOLD;
 export const AUTO_QC_MAX_ATTEMPTS = 3;
 const LEASE_MINUTES = 15;
 const SUBJECT_MAX_SIDE = 2048;
@@ -677,6 +685,7 @@ export interface AutoQcTickReport {
   markedFailed: number;
   reclaimedLeases: number;
   escalatedToHuman: number;
+  autoClosed: number;
 }
 
 export async function advanceTemplateAutoQcPass(
@@ -684,6 +693,7 @@ export async function advanceTemplateAutoQcPass(
   options?: {
     env?: Record<string, string | undefined>;
     fetcher?: typeof fetch;
+    revalidatePrompts?: () => void;
   },
 ): Promise<AutoQcTickReport> {
   const report: AutoQcTickReport = {
@@ -691,6 +701,7 @@ export async function advanceTemplateAutoQcPass(
     markedFailed: 0,
     reclaimedLeases: 0,
     escalatedToHuman: 0,
+    autoClosed: 0,
   };
   if (!(await templateAutoQcSchemaReady(sql))) return report;
 
@@ -711,6 +722,7 @@ export async function advanceTemplateAutoQcPass(
     prompt_id: string;
     subject_id: string | null;
     version_number: number;
+    attempts: number;
     target_resolution: string;
     error_code: string | null;
     error_message: string | null;
@@ -732,7 +744,7 @@ export async function advanceTemplateAutoQcPass(
       where j.render_id = r.id
         and j.status = 'rendering'
         and r.status = 'failed'
-      returning j.id, j.render_id, j.prompt_id, j.subject_id, j.version_number, j.target_resolution,
+      returning j.id, j.render_id, j.prompt_id, j.subject_id, j.version_number, j.attempts, j.target_resolution,
                 r.error_code, r.error_message, coalesce(p.slug, r.template_slug) as slug,
                 p.title, p.title_ko, p.source, coalesce(p.medium, r.medium) as medium`,
   );
@@ -761,6 +773,59 @@ export async function advanceTemplateAutoQcPass(
       authorLabel: 'Auto QC Render Pipeline',
     }).catch(() => {});
 
+    const blamedCodes = [...TEMPLATE_BLAMED_RENDER_ERROR_CODES];
+    const { rows: blamedCountRows } =
+      row.error_code && TEMPLATE_BLAMED_RENDER_ERROR_CODES.has(row.error_code)
+        ? await sql.query<{ n: number }>(
+            `select count(*)::int as n
+               from template_qc_auto_jobs j
+               join render_jobs r on r.id = j.render_id
+              where j.prompt_id = $1
+                and j.version_number = $2
+                and j.status = 'failed'
+                and r.error_code = any($3::text[])
+                and j.subject_id is not distinct from $4`,
+            [row.prompt_id, row.version_number, blamedCodes, row.subject_id],
+          )
+        : { rows: [{ n: 0 }] };
+    const effectiveAttempts = blamedCountRows[0]?.n ?? 0;
+    const decision = shouldAutoClosePublishedTemplate({
+      verdict: null,
+      confidence: null,
+      renderErrorCode: row.error_code,
+      attempts: effectiveAttempts,
+    });
+
+    let slackStage: TemplatesAutoQcSlackStage = 'render_failed';
+    let slackSummary = errSummary;
+    if (decision.close) {
+      const closeRes = await tryAutoClosePublishedPrompt(
+        { sql, revalidatePrompts: options?.revalidatePrompts, env: options?.env },
+        {
+          promptId: row.prompt_id,
+          versionNumber: row.version_number,
+          autoJobId: row.id,
+          reason: errSummary,
+          reasonCode: decision.reasonCode,
+          confidence: null,
+          aiModel: 'Auto QC Render Pipeline',
+        },
+      ).catch(() => ({ closed: false as const, reason: 'version_or_status_mismatch' as const }));
+      if (closeRes.closed) {
+        report.autoClosed += 1;
+        slackStage = 'auto_closed';
+      } else if (closeRes.reason === 'circuit_breaker_open') {
+        slackStage = 'needs_human';
+        slackSummary = `${errSummary} · 시간당 자동 닫기 한도 도달로 사람 검수 전환`.slice(0, 1000);
+      } else if (closeRes.reason === 'human_reopened_version') {
+        slackStage = 'render_failed';
+      } else {
+        await markPromptQcNeedsHuman(sql, row.prompt_id, row.version_number).catch(() => false);
+      }
+    } else {
+      await markPromptQcNeedsHuman(sql, row.prompt_id, row.version_number).catch(() => false);
+    }
+
     const notifyRes = await notifyTemplatesAutoQcSlack(
       {
         autoJobId: row.id,
@@ -774,17 +839,17 @@ export async function advanceTemplateAutoQcPass(
         versionNumber: row.version_number,
         resolution: row.target_resolution,
         subjectLabelKo: row.subject_id ? (failedSubjectLabels.get(row.subject_id) ?? null) : null,
-        stage: 'render_failed',
+        stage: slackStage,
         confidence: null,
         aiModel: 'Auto QC Render Pipeline',
-        summary: errSummary,
+        summary: slackSummary,
       },
       options,
     ).catch(() => ({ status: 'failed' as const }));
     if (notifyRes.status === 'sent') {
       await sql.query(
-        `update template_qc_auto_jobs set slack_notified_status = 'render_failed' where id = $1`,
-        [row.id],
+        `update template_qc_auto_jobs set slack_notified_status = $2 where id = $1`,
+        [row.id, slackStage],
       );
     }
   }
@@ -815,6 +880,7 @@ export async function advanceTemplateAutoQcPass(
   for (const r of reclaimed.rows) {
     if (r.new_status === 'needs_human') {
       report.escalatedToHuman += 1;
+      await markPromptQcNeedsHuman(sql, r.prompt_id, r.version_number).catch(() => false);
       const p = await loadPromptById(sql, r.prompt_id);
       if (p) {
         await notifyTemplatesAutoQcSlack(
@@ -1057,6 +1123,7 @@ async function tryAutoPublishPendingPrompt(
   if (!moved) {
     return { published: false, skippedReason: 'approve_conflict' };
   }
+  await markPromptQcPassed(deps.sql, row.id, row.versionNumber ?? 1).catch(() => false);
 
   const auditReg = (await deps.sql.query<{ t: string | null }>("select to_regclass('public.platform_audit')::text as t")).rows[0];
   if (auditReg?.t) {
@@ -1102,61 +1169,45 @@ export async function promoteQcRunToPublicExample(
     subjectId = linked.rows[0]?.subject_id ?? null;
   }
 
-  if (subjectId) {
-    const { rows: subRows } = await deps.sql.query<{
-      allow_public_example: boolean;
-      public_thumb_key: string | null;
-      storage_key: string;
-      slug: string;
-    }>(
-      `select allow_public_example, public_thumb_key, storage_key, slug
-         from template_qc_subjects
-        where id = $1`,
-      [subjectId],
-    );
-    const sub = subRows[0];
-    if (sub) {
-      if (!sub.allow_public_example) {
-        return { ok: false, code: 'subject_disallowed' };
-      }
-      if (sub.public_thumb_key) {
-        inputPublishedKey = sub.public_thumb_key;
-      } else {
-        try {
-          const rawBytes = await deps.store.read(sub.storage_key);
-          const thumbBytes = await sharp(rawBytes)
-            .rotate()
-            .resize({ width: THUMB_MAX_SIDE, height: THUMB_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 82 })
-            .toBuffer();
-          inputPublishedKey = await publishPublicMediaBytes(
-            deps.storage,
-            `qc-subject-${sub.slug}`,
-            new Uint8Array(thumbBytes),
-            'image/webp',
-          );
-          await deps.sql.query(
-            `update template_qc_subjects set public_thumb_key = $2, updated_at = now() where id = $1`,
-            [subjectId, inputPublishedKey],
-          );
-        } catch {
-          inputPublishedKey = null;
-        }
-      }
-    }
-  } else if (job.inputKey) {
+  if (!subjectId) {
+    return { ok: false, code: 'subject_disallowed' };
+  }
+
+  const { rows: subRows } = await deps.sql.query<{
+    allow_public_example: boolean;
+    public_thumb_key: string | null;
+    storage_key: string;
+    slug: string;
+  }>(
+    `select allow_public_example, public_thumb_key, storage_key, slug
+       from template_qc_subjects
+      where id = $1
+        and active = true`,
+    [subjectId],
+  );
+  const sub = subRows[0];
+  if (!sub || !sub.allow_public_example) {
+    return { ok: false, code: 'subject_disallowed' };
+  }
+  if (sub.public_thumb_key) {
+    inputPublishedKey = sub.public_thumb_key;
+  } else {
     try {
-      const inputBytes = await deps.store.read(job.inputKey);
-      const thumbBytes = await sharp(inputBytes)
+      const rawBytes = await deps.store.read(sub.storage_key);
+      const thumbBytes = await sharp(rawBytes)
         .rotate()
         .resize({ width: THUMB_MAX_SIDE, height: THUMB_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
         .webp({ quality: 82 })
         .toBuffer();
       inputPublishedKey = await publishPublicMediaBytes(
         deps.storage,
-        `qc-example-in-${job.templateId}`,
+        `qc-subject-${sub.slug}`,
         new Uint8Array(thumbBytes),
         'image/webp',
+      );
+      await deps.sql.query(
+        `update template_qc_subjects set public_thumb_key = $2, updated_at = now() where id = $1`,
+        [subjectId, inputPublishedKey],
       );
     } catch {
       inputPublishedKey = null;
@@ -1285,6 +1336,7 @@ export async function completeAutoQcJob(
       status: 'passed' | 'needs_human' | 'failed';
       publishedByAutoQc: boolean;
       examplePromoted: boolean;
+      closedByAutoQc: boolean;
     }
   | { ok: false; code: 'not_available_yet' | 'notFound' | 'lease_mismatch' }
 > {
@@ -1302,9 +1354,10 @@ export async function completeAutoQcJob(
     target_resolution: string;
     lease_token: string | null;
     auto_publish_on_pass: boolean;
+    attempts: number;
   }>(
     `select id, prompt_id, version_number, subject_id, render_id, status,
-            target_resolution, lease_token, auto_publish_on_pass
+            target_resolution, lease_token, auto_publish_on_pass, attempts
        from template_qc_auto_jobs
       where id = $1`,
     [args.autoJobId],
@@ -1318,11 +1371,18 @@ export async function completeAutoQcJob(
   const boundedConfidence = Math.min(1, Math.max(0, Math.round(args.confidence * 1000) / 1000));
   const cleanModel = args.aiModel.trim().slice(0, 80) || 'gemini-4-hydrogen-high';
   const cleanSummary = args.summary.trim().slice(0, 1000);
+  const decision = shouldAutoClosePublishedTemplate({
+    verdict: args.verdict,
+    confidence: boundedConfidence,
+    renderErrorCode: null,
+    attempts: Number(job.attempts) || 1,
+  });
+
   const finalStatus: 'passed' | 'needs_human' | 'failed' =
-    args.verdict === 'pass' && boundedConfidence >= AUTO_QC_CONFIDENCE_THRESHOLD
-      ? 'passed'
-      : args.verdict === 'fail'
-        ? 'failed'
+    decision.close
+      ? 'failed'
+      : decision.routeTo === 'passed'
+        ? 'passed'
         : 'needs_human';
 
   const noteVerdict: QcVerdict =
@@ -1340,6 +1400,10 @@ export async function completeAutoQcJob(
 
   let examplePromoted = false;
   let publishedByAutoQc = false;
+  let closedByAutoQc = false;
+  let stageOverride: TemplatesAutoQcSlackStage | null = null;
+  let slackSummary = cleanSummary;
+
   if (finalStatus === 'passed') {
     if (deps.store && deps.storage) {
       const exRes = await promoteQcRunToPublicExample(
@@ -1366,6 +1430,33 @@ export async function completeAutoQcJob(
       ).catch(() => ({ published: false }));
       publishedByAutoQc = pubRes.published;
     }
+    await markPromptQcPassed(deps.sql, job.prompt_id, job.version_number).catch(() => false);
+  } else if (decision.close) {
+    const closeRes = await tryAutoClosePublishedPrompt(
+      { sql: deps.sql, revalidatePrompts: deps.revalidatePrompts, env: deps.env },
+      {
+        promptId: job.prompt_id,
+        versionNumber: job.version_number,
+        autoJobId: job.id,
+        reason: cleanSummary || '자동 720p QC 고신뢰도 불합격',
+        reasonCode: decision.reasonCode,
+        confidence: boundedConfidence,
+        aiModel: cleanModel,
+      },
+    ).catch(() => ({ closed: false as const, reason: 'version_or_status_mismatch' as const }));
+    if (closeRes.closed) {
+      closedByAutoQc = true;
+      stageOverride = 'auto_closed';
+    } else if (closeRes.reason === 'circuit_breaker_open') {
+      stageOverride = 'needs_human';
+      slackSummary = `${cleanSummary}${cleanSummary ? ' · ' : ''}시간당 자동 닫기 한도 도달로 사람 검수 전환`.slice(0, 1000);
+    } else if (closeRes.reason === 'human_reopened_version') {
+      stageOverride = 'auto_failed';
+    } else {
+      await markPromptQcNeedsHuman(deps.sql, job.prompt_id, job.version_number).catch(() => false);
+    }
+  } else {
+    await markPromptQcNeedsHuman(deps.sql, job.prompt_id, job.version_number).catch(() => false);
   }
 
   await deps.sql.query(
@@ -1395,13 +1486,14 @@ export async function completeAutoQcJob(
   );
 
   const stage: TemplatesAutoQcSlackStage =
-    finalStatus === 'passed'
+    stageOverride ??
+    (finalStatus === 'passed'
       ? publishedByAutoQc
         ? 'auto_passed_live'
         : 'auto_passed_ready'
       : finalStatus === 'failed'
         ? 'auto_failed'
-        : 'needs_human';
+        : 'needs_human');
 
   const { rows: subjectRows } = job.subject_id
     ? await deps.sql.query<{ label_ko: string }>(`select label_ko from template_qc_subjects where id = $1`, [
@@ -1427,7 +1519,7 @@ export async function completeAutoQcJob(
       stage,
       confidence: boundedConfidence,
       aiModel: cleanModel,
-      summary: cleanSummary,
+      summary: slackSummary,
     },
     { env: deps.env, fetcher: deps.fetcher },
   ).catch(() => ({ status: 'failed' as const }));
@@ -1444,6 +1536,7 @@ export async function completeAutoQcJob(
     status: finalStatus,
     publishedByAutoQc,
     examplePromoted,
+    closedByAutoQc,
   };
 }
 
@@ -1498,6 +1591,7 @@ export async function failAutoQcWorkerJob(
   );
 
   if (nextStatus === 'needs_human') {
+    await markPromptQcNeedsHuman(sql, job.prompt_id, job.version_number).catch(() => false);
     const p = await loadPromptById(sql, job.prompt_id);
     if (p) {
       await notifyTemplatesAutoQcSlack(

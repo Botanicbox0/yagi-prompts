@@ -268,6 +268,7 @@ describe('/api/admin/prompts/qc/auto-worker & worker-logic', () => {
       status: 'passed',
       publishedByAutoQc: false,
       examplePromoted: true,
+      closedByAutoQc: false,
     });
   });
 });

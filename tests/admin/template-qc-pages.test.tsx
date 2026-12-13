@@ -624,5 +624,59 @@ describe('Admin QC Board & Read-Only Inspector pages SSR', () => {
     expect(autoHtml).toContain('data-qc-auto-badge="passed"');
     expect(autoHtml).toContain(`data-qc-example-toggle="${render480Id}"`);
     expect(autoHtml.slice(autoHtml.indexOf('data-prompt-qc-board'))).not.toContain('#FF58AE');
+
+    // Auto-closed template renders gate status badge, closed reason, and one-click prompt.qcReopen action.
+    const closedPromptId = randomUUID();
+    await insertPrompt(sql, {
+      id: closedPromptId,
+      slug: 'qc-auto-closed-demo',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'archived',
+      publishedAt: 'now',
+      models: ['seedance-2.5'],
+      title: 'Closed QC Demo',
+      titleKo: '자동 비공개 데모',
+      promptText: `Closed prompt.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['lifestyle'],
+      featured: false,
+      medium: 'video',
+      engine: 'seedance-2.5',
+      aspectDefault: '9:16',
+      runtimeSeconds: 5,
+      priceCents: 690,
+      priceKrw: 9900,
+    });
+    await sql.query(
+      `update prompt_items
+          set qc_status = 'closed',
+              qc_closed_at = now(),
+              qc_closed_reason = '얼굴 유사도 급락으로 자동 비공개'
+        where id = $1`,
+      [closedPromptId],
+    );
+    const closedRunId = randomUUID();
+    await sql.query(
+      `insert into render_jobs (
+         id, user_id, template_id, template_slug, medium, engine, aspect, resolution, locale,
+         status, input_key, input_mime, result_key, result_mime, result_bytes, share_token,
+         share_expires_at, started_at, finished_at, is_internal_test, template_version
+       )
+       values ($1, $2, $3, 'qc-auto-closed-demo', 'video', 'seedance-2.5', '9:16', '720p', 'ko',
+               'succeeded', 'rc/in.jpg', 'image/jpeg', 'rc/out.mp4', 'video/mp4', 1024, 'tok-c-1',
+               now() + interval '7 days', now() - interval '1 minute', now(), true, 1)`,
+      [closedRunId, ADMIN_VIEWER.userId, closedPromptId],
+    );
+    const closedHtml = await new Response(
+      (await prerender(await TemplateQcBoardPage({ searchParams: Promise.resolve({}) }))).prelude,
+    ).text();
+    expect(closedHtml).toContain('data-qc-gate-status="closed"');
+    expect(closedHtml).toContain('data-qc-closed-reason="qc-auto-closed-demo"');
+    expect(closedHtml).toContain('얼굴 유사도 급락으로 자동 비공개');
+    expect(closedHtml).toContain('data-qc-reopen="qc-auto-closed-demo"');
+    expect(closedHtml).toContain('value="prompt.qcReopen"');
   });
 });
