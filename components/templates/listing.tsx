@@ -9,7 +9,7 @@ import { TextSwap } from '@/components/ui/text-swap';
 import { PromptRail } from '@/components/prompts/rails';
 import { ListFilter, type FilterFacetView } from '@/components/prompts/filter-chips';
 import { promptLabels, useCaseLabel } from '@/components/prompts/labels';
-import { pillClassName } from '@/components/prompts/pill';
+import { mediumTabClassName } from '@/components/prompts/pill';
 import { templateLookOpen } from '@/lib/flags';
 import { TemplateLookIsland } from '@/components/template-look/look-island';
 
@@ -34,14 +34,14 @@ import { TemplateLookIsland } from '@/components/template-look/look-island';
  */
 export function MediumTabs({ locale, dict, active }: { locale: Locale; dict: Dictionary; active: TemplateMedium }) {
   return (
-    <nav aria-label={dict.templates.tabsLabel} data-medium-tabs className="flex gap-2">
+    <nav aria-label={dict.templates.tabsLabel} data-medium-tabs className="flex items-center gap-7 border-b border-[#09090B]/[0.08]">
       {TEMPLATE_MEDIA.map((medium) => (
         <a
           key={medium}
           href={templatesHref(locale, medium)}
           data-medium-tab={medium}
           aria-current={medium === active ? 'page' : undefined}
-          className={pillClassName(medium === active)}
+          className={mediumTabClassName(medium === active)}
         >
           {dict.nav[medium]}
         </a>
@@ -92,7 +92,7 @@ export function TemplatesListing({
     <div data-template-catalog={medium} className="audience-shell pt-24 pb-20 lg:pt-28">
       <h1 className="audience-title">{t.rail}</h1>
 
-      <div className="mt-5 space-y-4">
+      <div className="mt-6 space-y-4">
         <MediumTabs locale={locale} dict={dict} active={medium} />
         {cards.length > 0 && (
           <ListFilter rail={medium} facets={facets} total={cards.length} labels={{ heading: p.filterRowLabel, all: p.filterAll, count: p.filterCount, reset: p.filterReset }} {...(look ? { look: { few: dict.templateLook.few } } : {})} />
@@ -124,7 +124,7 @@ export function TemplatesListing({
           emptyLabel={t.emptyTitle}
           filteredEmptyLabel={p.filterNone}
           hideHeading
-          topClassName="mt-4"
+          topClassName="mt-5"
           {...(now === undefined ? {} : { now })}
         />
       )}

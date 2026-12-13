@@ -5,14 +5,14 @@ import { USE_CASES } from './use-cases';
 import { isTemplateLook, lookHides, toTemplateAudience, type TemplateAudience, type TemplateLook } from '@/lib/template-look/look';
 
 /**
- * What a buyer can sort the template lists by (founder, 2026-11-24, said for the second time).
+ * What a buyer can sort the template lists by (founder, 2026-11-24, revised 2026-12-13).
  *
  * The video list used the image side's genre chips (시네마틱 · 단편 · 뮤직비디오 …). They told a
  * buyer nothing: nineteen of twenty-four published videos were "cinematic". A video is chosen by facts
- * about the film you get, so the video list groups by those — its length band, whether it is new, and
- * (docs/PERSONAL-STUDIO.md §3.4.9, S2) whether the template keeps the buyer's own hair and makeup or
- * styles them. "A speaking scene" joins once templates declare it. The image list keeps its use-case
- * chips exactly as before.
+ * about the film you get, so as of 2026-12-13 (founder decision) the video list filters strictly by
+ * `new` and `length` (the `mine`/`styled` split was removed from `listFacets` because templates will
+ * support flexible edits on the user's photo at make time). The image list keeps its use-case chips
+ * exactly as before. The pure `styleFacet` helpers remain exported for template-director parity checks.
  *
  * Pure: the server derives the offered options from the cards (`listFacets`), the rail writes each
  * card's facets onto its `<li>` (`cardFacets`), and the client filter reads them back
@@ -142,8 +142,8 @@ export function lookAttribute(facets: Pick<CardFacets, 'look'>): TemplateAudienc
 
 /**
  * The groups a list offers. A group with fewer than two populated options is not a choice and is
- * dropped; `new` (one option) is offered only when some, but not all, cards are new, and `style` only
- * when it splits the list (two populated options, or one that some but not all cards have).
+ * dropped; `new` (one option) is offered only when some, but not all, cards are new.
+ * Video listings filter by `new` and `length` only (`style` removed 2026-12-13 by founder decision).
  */
 export function listFacets(cards: readonly FacetCard[], medium: TemplateMedium, now?: Date | number): ListFacet[] {
   if (cards.length === 0) return [];
@@ -165,11 +165,6 @@ export function listFacets(cards: readonly FacetCard[], medium: TemplateMedium, 
     .map((value) => ({ value: value as string, count: facets.filter((facet) => facet.length === value).length }))
     .filter((option) => option.count > 0);
   if (length.length >= 2) out.push({ group: 'length', options: length });
-
-  const style = STYLE_OPTIONS
-    .map((value) => ({ value: value as string, count: facets.filter((facet) => facet.style === value).length }))
-    .filter((option) => option.count > 0);
-  if (style.length >= 2 || (style.length === 1 && style[0]!.count < facets.length)) out.push({ group: 'style', options: style });
 
   return out;
 }
