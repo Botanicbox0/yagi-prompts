@@ -61,6 +61,7 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
   const [locale, params, sql] = await Promise.all([getLocaleFromHeaders(), searchParams, getSqlRunner()]);
   const dict = getDictionary(locale);
   const a = dict.admin;
+  const ac = dict.adminConsole;
   const now = new Date();
 
   const rows: CampaignRow[] = sql === null ? [] : await loadAllCampaigns(sql);
@@ -87,6 +88,15 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
         {...(one(params, 'detail') ? { detail: one(params, 'detail')! } : {})}
       />
 
+      <div data-campaign-brand-links className="mb-4 flex flex-wrap items-center gap-2 text-[12.5px]">
+        <a href="/admin/inquiries?kind=brand" className={BUTTON} data-size="sm">
+          {ac.nav.inquiries}
+        </a>
+        <a href="/admin/brand-workspace" className={BUTTON} data-size="sm">
+          {ac.nav.brandWorkspace}
+        </a>
+      </div>
+
       {/* Money waiting: holds that have ended. The pay button is here so settlement day is one screen. */}
       {payoutQueue.length > 0 && (
         <Panel title={`${a.payoutQueueHeading} (${payoutQueue.length})`}>
@@ -100,7 +110,17 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
               return (
                 <li key={app.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--admin-line)] px-4 py-3 text-[13px]">
                   <span>
-                    {campaign ? <a href={adminCampaignPath(campaign.id)} className="font-semibold text-[var(--admin-ink)] underline underline-offset-2">{campaign.slug}</a> : app.campaignId}
+                    {campaign ? (
+                      <a
+                        href={adminCampaignPath(campaign.id)}
+                        title={campaign.slug}
+                        className="font-semibold text-[var(--admin-ink)] underline underline-offset-2"
+                      >
+                        {localize(campaign.title, locale).replace(/\s+/g, ' ')}
+                      </a>
+                    ) : (
+                      app.campaignId
+                    )}
                     {' · '}
                     <a href={app.snsUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--admin-muted)] hover:underline">
                       {app.snsUrl.replace(/^https?:\/\/(www\.)?/, '')}
@@ -160,10 +180,16 @@ export default async function AdminCampaignsPage({ searchParams }: { searchParam
                         <span data-campaign-status-chip={row.status} className="mr-3 inline-block align-middle">
                           <StatusPill tone={campaignTone(row.status)}>{a.campaignStatuses[row.status]}</StatusPill>
                         </span>
-                        <a href={adminCampaignPath(row.id)} className="font-mono text-[13px] font-semibold text-[var(--admin-ink)] hover:underline">
-                          {row.slug}
+                        <a
+                          href={adminCampaignPath(row.id)}
+                          data-campaign-title-link={row.slug}
+                          className="text-[13.5px] font-semibold text-[var(--admin-ink)] hover:underline"
+                        >
+                          {localize(row.title, locale).replace(/\s+/g, ' ')}
                         </a>
-                        <span className="ml-3 text-[13px] text-[var(--admin-body)]">{localize(row.title, locale).replace(/\s+/g, ' ')}</span>
+                        <span data-campaign-slug={row.slug} className="ml-2 font-mono text-[11.5px] text-[var(--admin-muted)]">
+                          {row.slug}
+                        </span>
                         <p className="mt-1 text-[12px] text-[var(--admin-muted)]">
                           {row.hostName}
                           {row.applicationsCloseAt ? ` · ${interpolate(dict.campaigns.applyBy, { date: formatCampaignDateTime(row.applicationsCloseAt, locale) ?? '' })}` : ''}

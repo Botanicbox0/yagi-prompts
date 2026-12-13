@@ -10,12 +10,13 @@ import {
   PAYMENT_PAGE_SIZE,
   PAYMENT_STATUS_FILTERS,
   loadPaymentLedger,
+  loadRecentRecheckCandidates,
   paymentLedgerFilter,
   paymentLedgerHref,
   paymentTone,
   type PaymentEnvironment,
 } from "@/lib/admin/render-board";
-import { formatAdminTime, formatCount, formatKrw, shortId } from "@/lib/admin/format";
+import { formatAdminTime, formatCount, formatKrw, formatUsd, shortId } from "@/lib/admin/format";
 import { CopyIdButton } from "@/components/admin/copy-text-button";
 
 /**
@@ -62,7 +63,13 @@ export default async function PaymentChecksPage(props?: {
   const currentHref = paymentLedgerHref(filter);
   const gatewayKind = activeGatewayKind();
 
-  const ledger = sql === null ? null : await loadPaymentLedger(sql, filter);
+  const [ledger, recheckCandidates] =
+    sql === null
+      ? [null, []]
+      : await Promise.all([
+          loadPaymentLedger(sql, filter),
+          gatewayKind !== null ? loadRecentRecheckCandidates(sql, gatewayKind, 6) : Promise.resolve([]),
+        ]);
   const pillOrder = [filter.defaultEnvironment, otherEnv] as const;
   const first = ledger && ledger.total > 0 ? (filter.page - 1) * PAYMENT_PAGE_SIZE + 1 : 0;
   const last = ledger ? Math.min(filter.page * PAYMENT_PAGE_SIZE, ledger.total) : 0;
@@ -91,6 +98,20 @@ export default async function PaymentChecksPage(props?: {
         err={one(query, "err")}
         detail={one(query, "detail")}
       />
+
+      <div
+        data-payment-env-banner={filter.defaultEnvironment}
+        role="status"
+        className={
+          filter.defaultEnvironment === "live"
+            ? "mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[#09090b] bg-[#09090b] px-4 py-2.5 text-[13px] font-medium text-white"
+            : "mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-amber-400 bg-amber-50 px-4 py-2.5 text-[13px] font-medium text-amber-950"
+        }
+      >
+        <span>
+          {filter.defaultEnvironment === "live" ? p.envBannerLive : p.envBannerTest}
+        </span>
+      </div>
 
       {ledger ? (
         <div data-admin-payment-summary>
@@ -264,7 +285,16 @@ export default async function PaymentChecksPage(props?: {
                   ) : (
                     "—"
                   ),
-                  amount: formatKrw(row.amountKrw, locale),
+                  amount: (
+                    <div className="flex flex-col gap-0.5 tabular-nums">
+                      <span>{formatKrw(row.amountKrw, locale)}</span>
+                      {row.renderCostUsd !== null ? (
+                        <span className="admin-cell-sub" data-payment-unit-cost={row.id}>
+                          {interpolate(p.providerCostSub, { usd: formatUsd(row.renderCostUsd) })}
+                        </span>
+                      ) : null}
+                    </div>
+                  ),
                   status: (
                     <span>
                       <StatusPill tone={paymentTone(row.status, row.isManual ? row.failureCode : null)}>
@@ -333,6 +363,51 @@ export default async function PaymentChecksPage(props?: {
       {sql !== null && gatewayKind !== null ? (
         <Panel title={p.recheckByIdHeading} id="payment-recheck">
           <p className="admin-lede">{p.recheckByIdHint}</p>
+          <div
+            data-payment-quick-recheck
+            className="mt-4 rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-surface-subtle,#f6f6f7)] p-3.5"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-[13px] font-semibold text-[var(--admin-ink)]">{p.quickRecheckHeading}</h3>
+              <span className="text-[11.5px] text-[var(--admin-muted)]">{p.quickRecheckHint}</span>
+            </div>
+            {recheckCandidates.length === 0 ? (
+              <p className="mt-2 text-[12px] text-[var(--admin-muted)]">{p.quickRecheckEmpty}</p>
+            ) : (
+              <ul className="mt-3 flex flex-col divide-y divide-[var(--admin-line)] rounded-[8px] border border-[var(--admin-line)] bg-white">
+                {recheckCandidates.map((item) => (
+                  <li
+                    key={item.id}
+                    data-quick-recheck-row={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-[12.5px]"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <StatusPill tone={paymentTone(item.status, item.isManual ? item.failureCode : null)}>
+                        {p.statuses[item.status as keyof typeof p.statuses] ?? item.status}
+                      </StatusPill>
+                      <span className="font-medium text-[var(--admin-ink)]">{item.orderName}</span>
+                      <span className="tabular-nums text-[var(--admin-muted)]">{formatKrw(item.amountKrw, locale)}</span>
+                      <code className="text-[11px] text-[var(--admin-muted)]">{shortId(item.id)}</code>
+                      {item.failureCode ? (
+                        <code className="text-[11px] text-[var(--admin-muted)]">{item.failureCode}</code>
+                      ) : null}
+                      {item.renderStatus ? (
+                        <span className="text-[11px] text-[var(--admin-muted)]">
+                          · {a.renderStatuses[item.renderStatus as keyof typeof a.renderStatuses] ?? item.renderStatus}
+                        </span>
+                      ) : null}
+                    </div>
+                    <OpForm op="billing.payment.recheck" back={currentHref}>
+                      <input type="hidden" name="paymentId" value={item.id} />
+                      <button type="submit" className={BUTTON} data-size="sm">
+                        {p.recheckButton}
+                      </button>
+                    </OpForm>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <OpForm op="billing.payment.recheck" back={currentHref} className="mt-4 flex flex-wrap items-end gap-3">
             <div className="min-w-[260px] flex-1">
               <Field label={p.recheckByIdLabel}>

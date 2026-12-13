@@ -6071,7 +6071,7 @@ export const en = {
     announcedAt: 'Alert sent {date}.',
     campaignsStatusStrip: 'By status',
     campaignsHeading: 'Campaigns',
-    campaignsLede: 'What is live on top, drafts below. Holds that have ended gather at the very top as the payout queue.',
+    campaignsLede: 'Creator campaigns grouped by status — live on top, drafts below, and ended holds in the payout queue. Brand requests live in Inbox, and active brand commissions live in Brand workspace.',
     campaignListEmpty: 'No campaigns yet. Start the first one top right.',
     newCampaign: 'New campaign',
     newCampaignHeading: 'New campaign',
@@ -6526,7 +6526,7 @@ export const en = {
 
     // --- §13.2/F prompts CMS -------------------------------------------------
     promptsHeading: 'Templates',
-    promptsLede: 'The catalogue at a glance. New templates start from the button, top right.',
+    promptsLede: 'All templates in review, live, archived, and rejected states. New templates start from the button, top right.',
     /** The board (2026-08-15): a wall of cards, with ADD in the header. */
     promptsNew: 'Register a new template',
     promptsCount: '{count} total',

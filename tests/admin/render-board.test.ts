@@ -59,7 +59,7 @@ describe('render board read model', () => {
     expect(board.rows.map((row) => row.id)).toEqual([ids.failed, ids.paid, ids.image, ids.done, ids.old]);
     expect(board.total).toBe(5);
     expect(board.byStatus).toMatchObject({ failed: 3, queued: 1, succeeded: 1, held: 0, running: 0 });
-    expect(board.summary).toMatchObject({ recent: 4, failed: 2, queued: 1, held: 0, running: 0 });
+    expect(board.summary).toMatchObject({ recent: 4, failed: 2, queued: 1, held: 0, running: 0, recentPaidKrw: 0 });
     expect(board.summary.costUsd).toBeCloseTo(3.25);
   });
 
@@ -95,6 +95,10 @@ describe('render board read model', () => {
     expect(byName.total).toBe(5);
     const wildcard = await loadRenderBoard(h.sql, renderBoardFilter({ q: '%' }), NOW);
     expect(wildcard.total).toBe(0);
+    const byTimeout = await loadRenderBoard(h.sql, renderBoardFilter({ error: 'timeout' }), NOW);
+    expect(byTimeout.rows.map((row) => row.id)).toEqual([ids.failed, ids.old]);
+    const byProvider = await loadRenderBoard(h.sql, renderBoardFilter({ error: 'provider' }), NOW);
+    expect(byProvider.rows.map((row) => row.id)).toEqual([ids.paid]);
     const page2 = await loadRenderBoard(h.sql, renderBoardFilter({ page: '2' }), NOW);
     expect(page2.rows).toEqual([]);
     expect(page2.total).toBe(5);
@@ -122,9 +126,10 @@ describe('render board read model', () => {
 
 describe('render board addresses and tones', () => {
   it('drops unknown filter values and keeps the page in range', () => {
-    expect(renderBoardFilter({ status: 'deleted', medium: 'gif', page: '-3', q: 'a'.repeat(200) })).toEqual({
+    expect(renderBoardFilter({ status: 'deleted', medium: 'gif', error: 'bogus', page: '-3', q: 'a'.repeat(200) })).toEqual({
       status: null,
       medium: null,
+      errorGroup: null,
       query: 'a'.repeat(80),
       page: 1,
     });
@@ -134,6 +139,9 @@ describe('render board addresses and tones', () => {
     const filter = renderBoardFilter({ status: 'failed', medium: 'video', q: 'neon', page: '3' });
     expect(renderBoardHref(filter, { page: 4 })).toBe('/admin/renders?status=failed&medium=video&q=neon&page=4');
     expect(renderBoardHref(filter, { status: null })).toBe('/admin/renders?medium=video&q=neon');
+    const errFilter = renderBoardFilter({ status: 'failed', error: 'timeout', medium: 'video' });
+    expect(renderBoardHref(errFilter, { page: 2 })).toBe('/admin/renders?status=failed&medium=video&error=timeout&page=2');
+    expect(renderBoardHref(errFilter, { status: 'succeeded' })).toBe('/admin/renders?status=succeeded&medium=video');
     expect(renderBoardHref(renderBoardFilter({}))).toBe('/admin/renders');
   });
 

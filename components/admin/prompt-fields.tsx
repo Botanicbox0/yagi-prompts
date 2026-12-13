@@ -37,7 +37,7 @@ import { visibilityLabel, visibilityOptions } from '@/components/admin/labels';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import type { PromptRow } from '@/lib/prompts/repo';
 import { TEMPLATE_AUDIENCES, type TemplateAudience } from '@/lib/template-look/look';
-import { adminMediaPath, promptAdminRef } from '@/lib/media/admin-authorize';
+import { adminMediaPath, promptAdminRef, promptGalleryAdminRef } from '@/lib/media/admin-authorize';
 import type { TemplateQcSummary } from '@/lib/prompts/qc-versions';
 import {
   AUDIO_MAX_BYTES,
@@ -729,6 +729,15 @@ export function PromptCard({
   const p = dict.adminConsole.prompts;
   const media = parsePromptMedia(row.media);
   const poster = media.poster ? adminMediaPath(promptAdminRef(row.id, 'poster')) : null;
+  const galleryThumb =
+    poster === null && media.gallery && media.gallery.length > 0
+      ? adminMediaPath(promptGalleryAdminRef(row.id, 1))
+      : null;
+  const thumbImage = poster ?? galleryThumb;
+  const videoPreviewSrc =
+    thumbImage === null && media.video
+      ? `${adminMediaPath(promptAdminRef(row.id, 'video'))}#t=0.1`
+      : null;
   const cardTitle = row.titleKo || row.title;
   const displayKrw =
     row.priceKrw > 0 ? row.priceKrw : suggestedKrw(row.priceCents ?? 0);
@@ -743,17 +752,27 @@ export function PromptCard({
       {...marker}
       data-prompt-card={row.id}
       data-status={row.status}
-      className="flex flex-col overflow-hidden rounded-[14px] bg-white shadow-[var(--admin-ring)]"
+      className="flex flex-col overflow-visible rounded-[14px] bg-white shadow-[var(--admin-ring)]"
     >
       <a
         href={href}
-        className="block border-b border-hairline bg-black"
+        className="block overflow-hidden rounded-t-[14px] border-b border-hairline bg-black"
         aria-label={cardTitle}
-        aria-hidden={poster === null}
-        tabIndex={poster === null ? -1 : undefined}
+        aria-hidden={thumbImage === null && videoPreviewSrc === null}
+        tabIndex={thumbImage === null && videoPreviewSrc === null ? -1 : undefined}
       >
-        {poster ? (
-          <AdminPosterFrame src={poster} focus={media.posterFocus} />
+        {thumbImage ? (
+          <AdminPosterFrame src={thumbImage} focus={media.posterFocus} />
+        ) : videoPreviewSrc ? (
+          <div data-poster-frame="square" className="aspect-square overflow-hidden bg-black">
+            <video
+              src={videoPreviewSrc}
+              muted
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-cover"
+            />
+          </div>
         ) : (
           <div className="flex aspect-square items-center justify-center overflow-hidden">
             <span className="px-4 text-center font-mono text-[0.7rem] break-all text-white/45">
@@ -782,7 +801,7 @@ export function PromptCard({
           >
             v{versionNum} · {visibilityLabel(a, row.textVisibility)}
           </span>
-          {qcSummary && qcSummary.testCount > 0 && (
+          {qcSummary && qcSummary.testCount > 0 ? (
             <StatusPill
               tone={
                 qcSummary.latestVerdict === 'pass'
@@ -803,6 +822,15 @@ export function PromptCard({
                     : p.qcBadgePending}
               {qcSummary.latestResolution ? ` · ${qcSummary.latestResolution}` : ''}
             </StatusPill>
+          ) : row.status === 'pending' || row.status === 'published' ? (
+            <span data-card-qc-untested className="admin-pill" data-tone="warn">
+              {p.cardQcUntested}
+            </span>
+          ) : null}
+          {row.status === 'published' && displayKrw <= 0 && (
+            <span data-card-price-missing className="admin-pill" data-tone="warn">
+              {p.cardPriceMissing}
+            </span>
           )}
           {row.featured && <span className="font-semibold text-[var(--admin-ink)]">★</span>}
           {overLimit !== undefined && (
@@ -836,52 +864,99 @@ export function PromptCard({
         </p>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--admin-line)] pt-2 text-[11.5px] font-medium">
-          <div className="flex flex-wrap items-center gap-2.5 text-[var(--admin-body)]">
-            {inspectHref && (
+          <div className="flex items-center gap-1.5">
+            {row.status === 'pending' ? (
+              <>
+                <a
+                  href={href}
+                  data-card-review={row.slug}
+                  data-card-edit={row.slug}
+                  data-size="sm"
+                  className="admin-btn admin-btn-primary"
+                >
+                  {p.cardReview}
+                </a>
+                <a
+                  href={`/admin/prompts/qc?q=${encodeURIComponent(row.slug)}`}
+                  data-card-qc={row.slug}
+                  data-size="sm"
+                  className="admin-btn"
+                >
+                  {p.cardQcLink}
+                </a>
+              </>
+            ) : (
               <a
-                href={inspectHref}
-                data-card-inspect={row.slug}
-                className="hover:text-[var(--admin-ink)] hover:underline"
+                href={href}
+                data-card-edit={row.slug}
+                data-size="sm"
+                className="admin-btn"
               >
-                {p.cardInspect}
+                {p.cardEdit}
               </a>
             )}
-            <a
-              href={href}
-              data-card-edit={row.slug}
-              className="hover:text-[var(--admin-ink)] hover:underline"
-            >
-              {p.cardEdit}
-            </a>
-            {row.status === 'published' && (
-              <PublicLink
-                href={promptHref(locale, row.slug)}
-                className="hover:text-[var(--admin-ink)] hover:underline"
-                data-card-live={row.slug}
-              >
-                {a.viewLive} →
-              </PublicLink>
-            )}
           </div>
-          {row.status === 'published' && (
-            <OpForm op="prompt.feature" back="/admin/prompts">
-              <input type="hidden" name="id" value={row.id} />
-              <input
-                type="hidden"
-                name="featured"
-                value={row.featured ? 'false' : 'true'}
-              />
-              <button
-                type="submit"
-                data-card-feature={row.slug}
-                className="admin-btn"
-                data-size="sm"
-                data-variant={row.featured ? undefined : 'ghost'}
-              >
-                {row.featured ? a.unfeature : a.feature}
-              </button>
-            </OpForm>
-          )}
+          <details className="admin-overflow relative" data-card-overflow={row.slug}>
+            <summary
+              data-size="sm"
+              data-variant="ghost"
+              className="admin-btn cursor-pointer list-none"
+            >
+              {p.cardMoreActions} ▾
+            </summary>
+            <ul className="admin-overflow-menu min-w-[205px]">
+              {inspectHref ? (
+                <li>
+                  <a href={inspectHref} data-card-inspect={row.slug}>
+                    {p.cardInspect}
+                  </a>
+                </li>
+              ) : null}
+              <li>
+                <a href={`/admin/prompts/qc?q=${encodeURIComponent(row.slug)}`}>
+                  {p.cardQcLink}
+                </a>
+              </li>
+              {row.status === 'published' ? (
+                <li>
+                  <PublicLink href={promptHref(locale, row.slug)} data-card-live={row.slug}>
+                    {a.viewLive} →
+                  </PublicLink>
+                </li>
+              ) : null}
+              {row.status === 'published' ? (
+                <li className="border-t border-[var(--admin-line)] px-2.5 py-2">
+                  <OpForm op="prompt.feature" back="/admin/prompts" className="flex flex-col gap-1.5">
+                    <input type="hidden" name="id" value={row.id} />
+                    <input
+                      type="hidden"
+                      name="featured"
+                      value={row.featured ? 'false' : 'true'}
+                    />
+                    <label className="flex items-center gap-1.5 text-[11px] font-normal text-[var(--admin-body)]">
+                      <input
+                        type="checkbox"
+                        name="confirmFeature"
+                        value="true"
+                        required
+                        className="h-3.5 w-3.5"
+                        style={{ accentColor: '#09090b' }}
+                      />
+                      <span>{p.cardFeatureConfirm}</span>
+                    </label>
+                    <button
+                      type="submit"
+                      data-card-feature={row.slug}
+                      className="admin-btn"
+                      data-size="sm"
+                    >
+                      {row.featured ? a.unfeature : a.feature} · {p.cardFeatureApply}
+                    </button>
+                  </OpForm>
+                </li>
+              ) : null}
+            </ul>
+          </details>
         </div>
       </div>
     </li>

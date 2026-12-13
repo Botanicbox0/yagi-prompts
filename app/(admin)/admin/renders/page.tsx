@@ -12,6 +12,7 @@ import {
   StatusPill,
 } from "@/components/admin/patterns";
 import {
+  RENDER_ERROR_GROUPS,
   RENDER_MEDIA,
   RENDER_PAGE_SIZE,
   RENDER_STATUSES,
@@ -71,6 +72,7 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                   [
                     [r.summary.recent, formatCount(board.summary.recent, locale), renderBoardHref(filter, { status: null })],
                     [r.summary.failed, formatCount(board.summary.failed, locale), renderBoardHref(filter, { status: "failed" })],
+                    [r.summary.revenueKrw, formatKrw(board.summary.recentPaidKrw, locale), "/admin/payments?status=paid"],
                     [r.summary.cost, formatUsd(board.summary.costUsd), null],
                   ],
                 ],
@@ -132,9 +134,29 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
                 })),
               ]}
             />
+            <div data-render-error-filters>
+              <FilterPills
+                label={r.errorGroupFilter}
+                pills={[
+                  {
+                    key: "all-errors",
+                    label: r.errorGroups.all,
+                    href: renderBoardHref(filter, { errorGroup: null }),
+                    current: filter.errorGroup === null,
+                  },
+                  ...RENDER_ERROR_GROUPS.map((group) => ({
+                    key: group,
+                    label: r.errorGroups[group],
+                    href: renderBoardHref(filter, { status: "failed", errorGroup: group }),
+                    current: filter.errorGroup === group,
+                  })),
+                ]}
+              />
+            </div>
             <form method="get" action="/admin/renders" className="admin-search" role="search">
               {filter.status ? <input type="hidden" name="status" value={filter.status} /> : null}
               {filter.medium ? <input type="hidden" name="medium" value={filter.medium} /> : null}
+              {filter.errorGroup ? <input type="hidden" name="error" value={filter.errorGroup} /> : null}
               <input
                 type="search"
                 name="q"
@@ -145,7 +167,7 @@ export default async function RenderBoardPage({ searchParams }: { searchParams: 
               <button type="submit" className="admin-btn">
                 {c.list.find}
               </button>
-              {filter.query || filter.status || filter.medium ? (
+              {filter.query || filter.status || filter.medium || filter.errorGroup ? (
                 <a href="/admin/renders" className="admin-btn">
                   {c.list.clear}
                 </a>

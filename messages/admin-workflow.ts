@@ -41,6 +41,26 @@ export const adminWorkflowEn = {
       hint: "Organizations created with a usage/plan request and no plan assigned yet.",
       action: "Open waiting orgs",
     },
+    brandCampaignsActionable: {
+      title: "Review brand commissions and revision requests",
+      hint: "Requested brand projects or active campaigns with pending studio revisions.",
+      action: "Open brand workspace",
+    },
+    brandRoomsAwaiting: {
+      title: "Answer brand project rooms",
+      hint: "New room requests or client threads with unread messages waiting on the studio.",
+      action: "Open brand rooms",
+    },
+    brandStudioReviewsOpen: {
+      title: "Check open studio asset reviews",
+      hint: "Brand studio deliverables open or requesting changes.",
+      action: "Open studio reviews",
+    },
+    brandUninvoicedCycles: {
+      title: "Issue pending B2B billing invoices",
+      hint: "Active paid-plan billing periods without an issued invoice yet.",
+      action: "Open brand billing",
+    },
     accountDeletions: {
       title: "Finish account deletions",
       hint: "A request something holds, or a cleanup that did not finish. The privacy policy promises deletion within 7 days.",
@@ -223,6 +243,26 @@ export const adminWorkflowKo: typeof adminWorkflowEn = {
       title: "플랜 배정을 기다리는 조직을 확인하세요",
       hint: "이용 신청을 보냈지만 아직 B2B 플랜이 배정되지 않은 조직입니다.",
       action: "대기 조직 열기",
+    },
+    brandCampaignsActionable: {
+      title: "처리할 브랜드 의뢰·수정 요청을 확인하세요",
+      hint: "접수된 브랜드 의뢰 또는 수정 요청이 열린 진행 중 캠페인입니다.",
+      action: "브랜드 작업공간 열기",
+    },
+    brandRoomsAwaiting: {
+      title: "답변 대기 중인 프로젝트 룸을 확인하세요",
+      hint: "새로 생성된 룸 의뢰나 브랜드가 미읽음 메시지를 남긴 대화방입니다.",
+      action: "프로젝트 룸 열기",
+    },
+    brandStudioReviewsOpen: {
+      title: "열린 스튜디오 시안 리뷰를 확인하세요",
+      hint: "검수 중이거나 수정 요청이 걸린 스튜디오 리뷰 건입니다.",
+      action: "스튜디오 리뷰 열기",
+    },
+    brandUninvoicedCycles: {
+      title: "미발행 B2B 청구서를 발행하세요",
+      hint: "현재 청구 주기에 아직 청구서가 발행되지 않은 활성 유료 조직입니다.",
+      action: "B2B 과금·정산 열기",
     },
     accountDeletions: {
       title: "계정 삭제를 마무리하세요",

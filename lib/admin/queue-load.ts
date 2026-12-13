@@ -8,6 +8,11 @@ import {
 import { countBrandInquiries } from "@/lib/brands/repo";
 import { countRenderFeedback } from "@/lib/renders/feedback";
 import { loadStudioInbox } from "@/lib/brands/workspace/inbox";
+import { loadStudioWorkspace } from "@/lib/brands/workspace/service";
+import { staffRoomOverview } from "@/lib/brand-rooms/messages";
+import { studioEnv } from "@/lib/brand-studio/env";
+import { billingPeriodParam, loadBrandBillingOverview } from "@/lib/admin/brand-billing-console";
+import { brandRoomsOpen } from "@/lib/flags";
 import { loadRiskQueueSummary } from "@/lib/campaigns/risk/admin";
 import { countSocialQueue } from "@/lib/influencers/admin";
 import { platformReady } from "@/lib/creator-platform/service";
@@ -104,6 +109,10 @@ export async function loadAdminQueues(
     supportAwaitingReply,
     brandOverdueInvoices,
     brandWaitingForPlan,
+    brandCampaignsActionable,
+    brandRoomsAwaiting,
+    brandStudioReviewsOpen,
+    brandUninvoicedCycles,
     studio,
     inquiries,
     work,
@@ -209,6 +218,41 @@ export async function loadAdminQueues(
                  )
             )`,
       );
+    }),
+    counted(async () => {
+      const workspace = await loadStudioWorkspace({ sql }, viewer);
+      if (!workspace) throw new Error("studio workspace unavailable");
+      return workspace.projects.filter(
+        (p) => p.status === "requested" || (p.status === "active" && (p.overview?.changes ?? 0) > 0),
+      ).length;
+    }),
+    counted(async () => {
+      if (!brandRoomsOpen(env as NodeJS.ProcessEnv)) return 0;
+      const overview = await staffRoomOverview({ sql }, viewer);
+      if (!overview.ok) throw new Error("brand room overview unavailable");
+      const fresh = new Set(overview.newRequests.map((p) => `${p.organizationId}:${p.channel}`));
+      const waitingChannels = overview.channels.filter(
+        (ch) => !fresh.has(`${ch.organizationId}:${ch.channel}`) && ch.teamUnread > 0,
+      ).length;
+      return overview.newRequests.length + waitingChannels;
+    }),
+    counted(async () => {
+      if (!(await tableExists(sql, "brand_studio_reviews"))) {
+        throw new Error("brand_studio_reviews unavailable");
+      }
+      return countRows(
+        sql,
+        "select count(*)::int as n from brand_studio_reviews where deleted_at is null and status in ('open', 'changes_requested')",
+      );
+    }),
+    counted(async () => {
+      const overview = await loadBrandBillingOverview(sql, viewer, {
+        period: billingPeriodParam({}, now),
+        env: studioEnv(env),
+        now,
+      });
+      if (!overview || !overview.available) throw new Error("brand billing overview unavailable");
+      return overview.uninvoicedCycles.length;
     }),
     counted(async () => {
       const inbox = await loadStudioInbox({ sql }, viewer);
@@ -322,6 +366,10 @@ export async function loadAdminQueues(
       supportAwaitingReply,
       brandOverdueInvoices,
       brandWaitingForPlan,
+      brandCampaignsActionable,
+      brandRoomsAwaiting,
+      brandStudioReviewsOpen,
+      brandUninvoicedCycles,
       studio,
       inquiries,
       posts: work?.posts ?? null,
