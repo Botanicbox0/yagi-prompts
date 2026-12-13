@@ -40,6 +40,7 @@ export function SiteNav({
   links,
   signInNext,
   localeToggle,
+  initialTheme = 'light',
   audience = 'creator', modes = [], audienceLabel, signInHref: explicitSignInHref, primary, accountLabels,
 }: {
   locale: string;
@@ -124,6 +125,8 @@ export function SiteNav({
   }, [open]);
 
   const isCreator = audience === 'creator';
+  const isObsidian = isCreator && initialTheme === 'dark';
+  const navTheme: 'light' | 'dark' = isObsidian ? 'dark' : 'light';
   const signInHref = explicitSignInHref ?? `/auth/signin?next=${encodeURIComponent(signInNext)}&locale=${locale}`;
   const modeLinks = (
     <div
@@ -132,7 +135,9 @@ export function SiteNav({
       data-audience-switch
       className={
         isCreator
-          ? 'flex shrink-0 items-center gap-0.5 rounded-full bg-[#F4F4F5] p-1 text-[0.6875rem] font-semibold sm:text-xs'
+          ? `flex shrink-0 items-center gap-0.5 rounded-full p-1 text-[0.6875rem] font-semibold sm:text-xs ${
+              isObsidian ? 'border border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
+            }`
           : 'flex shrink-0 items-center gap-0.5 rounded-full border border-hairline p-0.5 text-[0.6875rem] font-medium sm:text-xs'
       }
     >
@@ -146,8 +151,12 @@ export function SiteNav({
             isCreator
               ? `inline-flex h-8 min-h-8 items-center justify-center rounded-full px-3 transition-colors sm:px-3.5 ${
                   mode.id === audience
-                    ? 'bg-[#09090B] text-white'
-                    : 'text-[#71717A] hover:text-[#09090B]'
+                    ? isObsidian
+                      ? 'bg-[#EFEFF1] text-[#09090B]'
+                      : 'bg-[#09090B] text-white'
+                    : isObsidian
+                      ? 'text-[#EFEFF1]/60 hover:text-[#EFEFF1]'
+                      : 'text-[#71717A] hover:text-[#09090B]'
                 }`
               : `inline-flex min-h-10 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
                   mode.id === audience ? 'bg-black text-white' : 'hover:bg-black/5'
@@ -164,23 +173,27 @@ export function SiteNav({
     <>
       <a
         href="#main"
-        className={`${isCreator ? 'text-[#09090B]' : 'text-accent'} sr-only bg-white px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60]`}
+        className={`${isCreator ? (isObsidian ? 'bg-[#101013] text-[#EFEFF1]' : 'bg-white text-[#09090B]') : 'bg-white text-accent'} sr-only px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60]`}
       >
         {labels.skipToContent}
       </a>
 
       <header
-        data-theme="light"
+        data-theme={navTheme}
         data-audience-nav={audience}
         className={[
-          'fixed inset-x-0 top-0 z-50 h-16 text-on-surface',
+          'fixed inset-x-0 top-0 z-50 h-16',
           isCreator
-            ? scrolled
-              ? 'border-b border-[#09090B]/[0.08] bg-white/84 backdrop-blur-[16px] backdrop-saturate-[1.4]'
-              : 'border-b border-transparent bg-white/84 backdrop-blur-[16px] backdrop-saturate-[1.4]'
+            ? isObsidian
+              ? scrolled
+                ? 'border-b border-white/[0.08] bg-[#08080A]/90 text-[#EFEFF1] backdrop-blur-[16px] backdrop-saturate-[1.4]'
+                : 'border-b border-white/[0.06] bg-[#08080A]/90 text-[#EFEFF1] backdrop-blur-[16px] backdrop-saturate-[1.4]'
+              : scrolled
+                ? 'border-b border-[#09090B]/[0.08] bg-white/84 text-on-surface backdrop-blur-[16px] backdrop-saturate-[1.4]'
+                : 'border-b border-transparent bg-white/84 text-on-surface backdrop-blur-[16px] backdrop-saturate-[1.4]'
             : scrolled
-              ? 'border-b border-hairline bg-surface'
-              : 'border-b border-transparent bg-surface',
+              ? 'border-b border-hairline bg-surface text-on-surface'
+              : 'border-b border-transparent bg-surface text-on-surface',
         ].join(' ')}
       >
         <nav
@@ -191,7 +204,11 @@ export function SiteNav({
               the mark became the logotype, so the text beside it would have been the same word
               twice). */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-5">
-            <a href={audience === 'brand' ? `/${locale}/brands` : `/${locale}`} className="flex min-h-10 shrink-0 items-center" title={labels.brand}>
+            <a
+              href={audience === 'brand' ? `/${locale}/brands` : `/${locale}`}
+              className={`flex min-h-10 shrink-0 items-center ${isObsidian ? 'text-[#EFEFF1]' : ''}`}
+              title={labels.brand}
+            >
               <TwingsLogo size={16} className="[&_[data-twings-mark]]:hidden min-[440px]:[&_[data-twings-mark]]:inline-block" />
             </a>
             {modeLinks}
@@ -208,8 +225,12 @@ export function SiteNav({
                   isCreator
                     ? `inline-flex min-h-10 items-center text-xs transition-colors ${
                         current(link)
-                          ? 'font-semibold text-[#09090B] underline decoration-2 underline-offset-8'
-                          : 'font-medium text-[#52525B] hover:text-[#09090B]'
+                          ? isObsidian
+                            ? 'font-semibold text-[#EFEFF1] underline decoration-2 underline-offset-8'
+                            : 'font-semibold text-[#09090B] underline decoration-2 underline-offset-8'
+                          : isObsidian
+                            ? 'font-medium text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
+                            : 'font-medium text-[#52525B] hover:text-[#09090B]'
                       }`
                     : `inline-flex min-h-10 items-center text-xs font-medium ${
                         current(link) ? 'text-accent underline decoration-2 underline-offset-8' : 'hover:text-accent'
@@ -233,7 +254,11 @@ export function SiteNav({
               <a
                 href="/renders"
                 data-nav-results
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]/35"
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  isObsidian
+                    ? 'border-white/[0.12] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.28]'
+                    : 'border-[#09090B]/15 bg-[#F4F4F5] text-[#09090B] hover:border-[#09090B]/35'
+                }`}
               >
                 {(creatorSession.activeRenders ?? 0) > 0 && (
                   <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-[#FF58AE] motion-reduce:animate-none" />
@@ -248,12 +273,12 @@ export function SiteNav({
                   </span>
                 )}
               </a>
-              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} />
+              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} theme={navTheme} />
             </div>
           )}
           {audience === 'creator' && !creatorSession.signedIn && accountLabels && (
             <div className="hidden lg:block">
-              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} />
+              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} theme={navTheme} />
             </div>
           )}
 
@@ -261,7 +286,11 @@ export function SiteNav({
             <a
               href="/renders"
               data-nav-results-mobile
-              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] px-2.5 py-1 text-xs font-semibold text-[#09090B] lg:hidden"
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold lg:hidden ${
+                isObsidian
+                  ? 'border-white/[0.12] bg-[#17171C] text-[#EFEFF1]'
+                  : 'border-[#09090B]/15 bg-[#F4F4F5] text-[#09090B]'
+              }`}
             >
               {(creatorSession.activeRenders ?? 0) > 0 && (
                 <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-[#FF58AE] motion-reduce:animate-none" />
@@ -286,11 +315,17 @@ export function SiteNav({
           >
             {audience === 'creator' && creatorSession.signedIn && accountLabels
               ? (
-                <span data-creator-mobile-account aria-hidden="true" className="inline-flex items-center gap-1.5 rounded-full border border-[#09090B]/15 bg-[#F4F4F5] py-1 pr-2.5 pl-1">
+                <span
+                  data-creator-mobile-account
+                  aria-hidden="true"
+                  className={`inline-flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1 ${
+                    isObsidian ? 'border-white/[0.12] bg-[#17171C]' : 'border-[#09090B]/15 bg-[#F4F4F5]'
+                  }`}
+                >
                   <span className="flex size-7 items-center justify-center rounded-full bg-[#FF58AE] text-xs font-bold text-[#09090B]">
                     {Array.from(creatorSession.displayName ?? accountLabels.fallbackName)[0]?.toUpperCase()}
                   </span>
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className="size-3.5 text-[#09090B]">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className={`size-3.5 ${isObsidian ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}>
                     <path d="M2.5 5h11M2.5 8h11M2.5 11h11" />
                   </svg>
                 </span>
@@ -308,11 +343,13 @@ export function SiteNav({
           role="dialog"
           aria-modal="true"
           aria-label={labels.primary}
-          data-theme="light"
-          className="fixed inset-0 z-[55] flex flex-col overflow-y-auto bg-surface text-on-surface lg:hidden"
+          data-theme={navTheme}
+          className={`fixed inset-0 z-[55] flex flex-col overflow-y-auto lg:hidden ${
+            isObsidian ? 'bg-[#08080A] text-[#EFEFF1]' : 'bg-surface text-on-surface'
+          }`}
         >
           <div className="flex h-16 items-center justify-between px-gutter">
-            <span className={isCreator ? 'text-base font-bold tracking-tight text-[#09090B]' : 'font-display text-[1.05rem] leading-none font-black uppercase'}>
+            <span className={isCreator ? `text-base font-bold tracking-tight ${isObsidian ? 'text-[#EFEFF1]' : 'text-[#09090B]'}` : 'font-display text-[1.05rem] leading-none font-black uppercase'}>
               {labels.brand}
             </span>
             <button
@@ -321,7 +358,9 @@ export function SiteNav({
               onClick={() => setOpen(false)}
               className={
                 isCreator
-                  ? 'inline-flex min-h-9 items-center rounded-full bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-semibold text-[#09090B]'
+                  ? `inline-flex min-h-9 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                      isObsidian ? 'bg-[#17171C] text-[#EFEFF1]' : 'bg-[#F4F4F5] text-[#09090B]'
+                    }`
                   : 'font-label text-eyebrow uppercase'
               }
             >
@@ -331,7 +370,11 @@ export function SiteNav({
 
           <div className="flex flex-1 flex-col justify-between px-gutter pt-10 pb-12">
             <div className="mb-8 self-start" onClick={() => setOpen(false)}>{modeLinks}</div>
-            {audience === 'creator' && creatorSession.signedIn && accountLabels && <p className="mb-6 break-words text-sm font-semibold text-[#52525B]">{creatorSession.displayName ?? accountLabels.fallbackName}</p>}
+            {audience === 'creator' && creatorSession.signedIn && accountLabels && (
+              <p className={`mb-6 break-words text-sm font-semibold ${isObsidian ? 'text-[#EFEFF1]/65' : 'text-[#52525B]'}`}>
+                {creatorSession.displayName ?? accountLabels.fallbackName}
+              </p>
+            )}
             <ul className="flex flex-col gap-6">
               {links.map((link) => (
                 <li key={link.href}>
@@ -342,10 +385,10 @@ export function SiteNav({
                     className={`text-[clamp(1.7rem,7vw,3rem)] leading-tight font-semibold tracking-tight ${
                       current(link)
                         ? isCreator
-                          ? 'text-[#09090B] underline decoration-2 underline-offset-8'
+                          ? `${isObsidian ? 'text-[#EFEFF1]' : 'text-[#09090B]'} underline decoration-2 underline-offset-8`
                           : 'text-accent'
                         : isCreator
-                          ? 'text-[#52525B]'
+                          ? isObsidian ? 'text-[#EFEFF1]/65' : 'text-[#52525B]'
                           : ''
                     }`}
                   >

@@ -12,12 +12,15 @@ export function AppAccountMenu({
   signInHref,
   rendersCurrent = false,
   mobileLocaleToggle,
+  theme = 'light',
 }: {
   labels: CreatorAccountLabels;
   signInHref: string;
   rendersCurrent?: boolean;
   mobileLocaleToggle?: ReactNode;
+  theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   const session = useCreatorSession(true);
   const activeCount = session.signedIn ? (session.activeRenders ?? 0) : 0;
   return (
@@ -28,8 +31,12 @@ export function AppAccountMenu({
         aria-current={rendersCurrent ? 'page' : undefined}
         className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
           rendersCurrent
-            ? 'border-[#09090B] bg-[#09090B] text-white'
-            : 'border-[#09090B]/15 bg-[#F4F4F5] text-[#09090B] hover:border-[#09090B]/35'
+            ? dark
+              ? 'border-[#EFEFF1] bg-[#EFEFF1] text-[#09090B]'
+              : 'border-[#09090B] bg-[#09090B] text-white'
+            : dark
+              ? 'border-white/[0.12] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.28]'
+              : 'border-[#09090B]/15 bg-[#F4F4F5] text-[#09090B] hover:border-[#09090B]/35'
         }`}
       >
         {activeCount > 0 ? (
@@ -50,6 +57,7 @@ export function AppAccountMenu({
         labels={labels}
         signInHref={signInHref}
         mobileLocaleToggle={mobileLocaleToggle}
+        theme={theme}
       />
     </div>
   );

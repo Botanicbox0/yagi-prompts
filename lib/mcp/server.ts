@@ -24,6 +24,17 @@ import { GUIDE_META_MAX, GUIDE_NOTE_MAX, GUIDE_PROMPT_MAX, GUIDE_PROMPT_MIN, GUI
 import { isVideoEngine } from '@/lib/images/engines';
 import { DEFAULT_PROMPT_CHARS, SEEDANCE_25_PROMPT_CHARS, formatPromptChars, promptCharLimit } from '@/lib/engines/prompt-limits';
 import { guideTokenWarnings } from './guide-warnings';
+import { buildStudioCostConfirmCard } from '@/lib/a2ui/studio-catalog';
+import { getTossGateway } from '@/lib/billing/toss-gateway';
+import { freestyleBillingEnvironment, getFreestyleCreditBalance } from '@/lib/freestyle/credits';
+import { freestyleStudioOpen } from '@/lib/freestyle/flags';
+import { FREESTYLE_VIDEO_MODEL_ID, FREESTYLE_VIDEO_MODEL_IDS, isFreestyleVideoModelId } from '@/lib/freestyle/models';
+import {
+  createFreestyleSession,
+  forkFreestyleSession,
+  listFreestyleSessions,
+  postFreestyleChatTurn,
+} from '@/lib/freestyle/runner';
 import { makerBlogOpen } from '@/lib/posts/flag';
 import { PostError } from '@/lib/posts/repo';
 import { makerBlogPostHref, postEditorHref } from '@/lib/posts/links';
@@ -164,6 +175,25 @@ export const MCP_TOOLS = [
   }),
   tool('remove_work', 'Remove a work', 'Removes one work (wrk_ id) from your profile.', { id: str }, ['id']),
   tool('get_stats', 'My stats', 'How many signed-in members opened each of your published recipes, in total and in the last 7 days.', {}, [], true),
+  tool('create_studio_project', 'Create Twing Studio project', 'Creates a new Twing Studio creative project owned by you and returns its web URL.', {
+    title: { type: 'string', description: 'Optional project title (up to 120 characters).' },
+    locale: { type: 'string', enum: ['ko', 'en'] },
+  }),
+  tool('list_studio_projects', 'List Twing Studio projects', 'Lists your recent Twing Studio projects with web URLs and run counts.', {
+    limit: { type: 'integer', minimum: 1, maximum: 30 },
+  }, [], true),
+  tool('run_studio_turn', 'Run Twing Studio chat & compile turn', 'Sends a prompt turn to Twing Studio engine, returns compiled visual direction and a server-computed cost confirmation card. Paid generation and selfie consent must be confirmed in the web UI.', {
+    project_id: { type: 'string', description: 'Owned Twing Studio project UUID.' },
+    message: { type: 'string', description: 'Creative prompt or refinement instruction.' },
+    locale: { type: 'string', enum: ['ko', 'en'] },
+    medium: { type: 'string', enum: ['image', 'video'] },
+    video_model: { type: 'string', enum: [...FREESTYLE_VIDEO_MODEL_IDS] },
+  }, ['project_id', 'message']),
+  tool('fork_studio_version', 'Fork Twing Studio project or v1 result', 'Forks an owned Twing Studio project (and optional v1 image run output) into a new owned v2 project without copying hidden template prompts.', {
+    project_id: { type: 'string', description: 'Owned source project UUID.' },
+    source_run_id: { type: 'string', description: 'Optional owned v1 run UUID within the project.' },
+    title: { type: 'string', description: 'Optional title for the forked v2 project.' },
+  }, ['project_id']),
 ];
 
 export const MCP_POST_TOOLS = [
@@ -491,6 +521,121 @@ async function callTool(deps: McpDeps, name: string, args: Record<string, unknow
       return { removed: true };
     case 'get_stats':
       return makerStats(deps.sql, deps.userId);
+    case 'create_studio_project': {
+      if (!freestyleStudioOpen()) throw new ToolFailure('not_open');
+      const locale = args.locale === 'en' ? 'en' : 'ko';
+      const title = typeof args.title === 'string' ? args.title.trim().slice(0, 120) : '';
+      const session = await createFreestyleSession(deps.sql, deps.userId, { locale, title });
+      if (!session) throw new ToolFailure('unavailable');
+      return {
+        projectId: session.id,
+        title: session.title,
+        locale: session.locale,
+        webUrl: `${deps.origin}/${session.locale}/direct?project=${session.id}`,
+      };
+    }
+    case 'list_studio_projects': {
+      if (!freestyleStudioOpen()) throw new ToolFailure('not_open');
+      const limit =
+        typeof args.limit === 'number' && Number.isInteger(args.limit)
+          ? Math.max(1, Math.min(30, args.limit))
+          : 20;
+      const sessions = await listFreestyleSessions(deps.sql, deps.userId);
+      return {
+        projects: sessions.slice(0, limit).map((s) => ({
+          ...s,
+          webUrl: `${deps.origin}/${s.locale}/direct?project=${s.id}`,
+        })),
+      };
+    }
+    case 'run_studio_turn': {
+      if (!freestyleStudioOpen()) throw new ToolFailure('not_open');
+      const projectId = typeof args.project_id === 'string' ? args.project_id : '';
+      const message = typeof args.message === 'string' ? args.message : '';
+      const locale = args.locale === 'en' ? 'en' : 'ko';
+      const mediumPatch =
+        args.medium === 'video' || args.medium === 'image' ? args.medium : undefined;
+      const videoModelPatch =
+        typeof args.video_model === 'string' && isFreestyleVideoModelId(args.video_model)
+          ? args.video_model
+          : undefined;
+      const turn = await postFreestyleChatTurn(
+        { sql: deps.sql, storage: deps.storage },
+        deps.userId,
+        projectId,
+        {
+          message,
+          locale,
+          ...(mediumPatch || videoModelPatch
+            ? {
+                settings: {
+                  ...(mediumPatch ? { medium: mediumPatch } : {}),
+                  ...(videoModelPatch ? { selectedVideoModel: videoModelPatch } : {}),
+                },
+              }
+            : {}),
+        },
+      );
+      if (!turn.ok) throw new ToolFailure(turn.code);
+
+      const gateway = getTossGateway();
+      const envKind = freestyleBillingEnvironment(gateway?.kind ?? null);
+      const balance = await getFreestyleCreditBalance(deps.sql, deps.userId, envKind);
+      const targetMedium = mediumPatch ?? turn.session.settings.medium;
+      const videoAsset = turn.session.assets.find((a) => a.kind === 'video');
+      const costConfirmCard = buildStudioCostConfirmCard({
+        medium: targetMedium,
+        mode: targetMedium === 'video' ? 'video' : turn.session.settings.compareTwo ? 'compare_two' : 'single',
+        imageModelId: turn.plan.recommendedImageModel,
+        videoModelId:
+          videoModelPatch ??
+          turn.session.settings.selectedVideoModel ??
+          FREESTYLE_VIDEO_MODEL_ID,
+        aspect: turn.plan.suggestedAspect,
+        imageResolution: turn.session.settings.imageResolution,
+        videoResolution: turn.plan.suggestedVideoResolution,
+        durationSeconds: turn.plan.suggestedDurationSeconds,
+        videoMode:
+          turn.plan.recommendedVideoMode === 'direct_reference'
+            ? 'direct_reference'
+            : turn.plan.recommendedVideoMode === 'blueprint'
+              ? 'blueprint'
+              : 'text_to_video',
+        referenceVideoSeconds: videoAsset?.durationSeconds ?? turn.plan.suggestedDurationSeconds,
+        imageReferenceCount: turn.session.assets.filter((a) => a.kind === 'image').length,
+        askBeforeGenerating: true,
+        balance,
+      });
+
+      return {
+        projectId,
+        assistantReply: turn.assistantMessage.content,
+        plan: turn.plan,
+        costConfirmCard,
+        requiresWebConfirmation: true,
+        selfieConsentRequiredInWeb: true,
+        confirmWebUrl: `${deps.origin}/${turn.session.locale}/direct?project=${projectId}`,
+      };
+    }
+    case 'fork_studio_version': {
+      if (!freestyleStudioOpen()) throw new ToolFailure('not_open');
+      const projectId = typeof args.project_id === 'string' ? args.project_id : '';
+      const sourceRunId =
+        typeof args.source_run_id === 'string' && args.source_run_id ? args.source_run_id : undefined;
+      const title = typeof args.title === 'string' ? args.title : undefined;
+      const forked = await forkFreestyleSession(
+        { sql: deps.sql, storage: deps.storage },
+        deps.userId,
+        { projectId, sourceRunId, title },
+      );
+      if (!forked.ok) throw new ToolFailure(forked.code);
+      return {
+        projectId: forked.session.id,
+        forkedFromProjectId: projectId,
+        sourceRunId: sourceRunId ?? null,
+        webUrl: `${deps.origin}/${forked.session.locale}/direct?project=${forked.session.id}`,
+      };
+    }
     case 'get_post_guide':
       if (!makerBlogOpen()) throw new PostError('not_open');
       return postGuide();

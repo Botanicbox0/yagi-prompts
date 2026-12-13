@@ -1,4 +1,9 @@
 import { estimateImageUsd, estimateVideoUsd } from '@/lib/brand-studio/models';
+import {
+  HAPPYWAN_MIN_SECONDS,
+  HAPPYWAN_POLICY_MAX_SECONDS,
+  estimateHappyWanUsd,
+} from '@/lib/sunra/happywan';
 
 /**
  * Freestyle Studio unified credit pricing & flexible 1,000-credit top-up packs (2026-12-08 founder approved).
@@ -169,6 +174,28 @@ export function quoteFreestyleVideoCredits(input: {
     resolution: effectiveResolution,
     seconds: Math.max(4, Math.min(15, Math.round(input.seconds))),
     referenceVideoSeconds: refSeconds,
+  });
+  return creditsFromProviderUsd(providerUsd, 'video');
+}
+
+export function quoteFreestyleHappyWanCredits(input: {
+  resolution: '480p' | '720p' | '1080p';
+  seconds: number;
+  referenceVideoSeconds?: number;
+}): number {
+  const clampedSeconds = Math.max(
+    HAPPYWAN_MIN_SECONDS,
+    Math.min(HAPPYWAN_POLICY_MAX_SECONDS, Math.round(input.seconds)),
+  );
+  const providerUsd = estimateHappyWanUsd({
+    model: 'happywan',
+    resolution: input.resolution,
+    seconds: clampedSeconds,
+    referenceVideoSeconds:
+      typeof input.referenceVideoSeconds === 'number' && input.referenceVideoSeconds > 0
+        ? input.referenceVideoSeconds
+        : undefined,
+    includeTopupFee: true,
   });
   return creditsFromProviderUsd(providerUsd, 'video');
 }

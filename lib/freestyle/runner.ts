@@ -47,6 +47,7 @@ import {
   type PdfBriefDigest,
 } from './contracts';
 import {
+  quoteFreestyleHappyWanCredits,
   quoteFreestyleImageCredits,
   quoteFreestyleVideoCredits,
   type FreestyleVideoQuoteMode,
@@ -59,6 +60,12 @@ import {
 } from './credits';
 import { analyzePdfBrief, runFreestyleDirectorTurn } from './director';
 import {
+  analyzeFashionAssetMask,
+  applyFashionHeadMask,
+  readFashionMaskFromAnalysis,
+  writeFashionMaskToAnalysis,
+} from './fashion-mask';
+import {
   createFreestyleMediaStore,
   freestyleProviderMediaUrl,
   isStudioMediaKey,
@@ -66,11 +73,19 @@ import {
 import {
   FREESTYLE_VIDEO_MODEL_ID,
   freestyleModelLabel,
+  happyWanPersonRefEnabled,
   isFreestyleImageModelId,
   pickAutoImageModels,
   secondaryImageModelFor,
   type FreestyleImageModelId,
 } from './models';
+import {
+  HAPPYWAN_MIN_SECONDS,
+  HAPPYWAN_POLICY_MAX_SECONDS,
+  HAPPYWAN_PROMPT_MAX_CHARS,
+  HappyWanRequestError,
+  happyWanRequest,
+} from '@/lib/sunra/happywan';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHAT_TURNS_PER_HOUR = 30;
@@ -215,6 +230,7 @@ function summarizeAnalysis(analysis: unknown): string | null {
 }
 
 function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView {
+  const mask = row.role === 'outfit' ? readFashionMaskFromAnalysis(row.analysis) : null;
   return {
     id: row.id,
     kind: row.kind,
@@ -227,6 +243,13 @@ function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView
     rightsConfirmed: row.rights_confirmed_at !== null,
     analyzed: row.analysis !== null,
     analysisSummary: summarizeAnalysis(row.analysis),
+    fashionMask: mask
+      ? {
+          status: mask.status,
+          maskedUrl: mask.maskedStorageKey ? media.url(mask.maskedStorageKey) : null,
+          cropTopPercent: mask.cropTopPercent,
+        }
+      : null,
     createdAt: iso(row.created_at),
   };
 }
@@ -255,10 +278,12 @@ function toRunView(
   const draftExp = row.draft_expires_at ? new Date(row.draft_expires_at) : null;
   const canFinalize1080 =
     row.medium === 'video' &&
+    row.model_id !== 'happywan' &&
     row.resolution === '480p' &&
     row.status === 'succeeded' &&
     Boolean(row.draft_task_id) &&
     Boolean(draftExp && draftExp > now);
+  const draftExpired = Boolean(row.resolution === '480p' && draftExp && draftExp <= now);
 
   let finalizeCredits: number | null = null;
   if (canFinalize1080) {
@@ -300,6 +325,7 @@ function toRunView(
     canFinalize1080,
     finalizeCredits,
     draftExpiresAt: draftExp ? draftExp.toISOString() : null,
+    draftExpired,
     selected: row.selected,
     createdAt: iso(row.created_at),
     finishedAt: row.finished_at ? iso(row.finished_at) : null,
@@ -361,6 +387,11 @@ export async function createFreestyleSession(
   media?: StudioMediaStore,
 ): Promise<FreestyleSessionView | null> {
   if (!UUID_RE.test(userId) || !(await freestyleTablesReady(sql))) return null;
+  const countRes = await sql.query<{ total: number }>(
+    'select count(*)::int as total from freestyle_sessions where user_id = $1',
+    [userId],
+  );
+  if ((countRes.rows[0]?.total ?? 0) >= 120) return null;
   const id = randomUUID();
   const locale = input.locale === 'en' ? 'en' : 'ko';
   const title = (input.title ?? '').trim().slice(0, 120);
@@ -497,8 +528,8 @@ export async function deleteFreestyleSession(
   if (!(await freestyleTablesReady(deps.sql))) return false;
 
   const [assets, runs] = await Promise.all([
-    deps.sql.query<{ storage_key: string }>(
-      'select storage_key from freestyle_assets where session_id = $1 and user_id = $2',
+    deps.sql.query<{ storage_key: string; analysis: unknown }>(
+      'select storage_key, analysis from freestyle_assets where session_id = $1 and user_id = $2',
       [sessionId, userId],
     ),
     deps.sql.query<{ output_storage_key: string | null }>(
@@ -516,6 +547,10 @@ export async function deleteFreestyleSession(
   const media = resolveMediaStore(deps);
   for (const a of assets.rows) {
     await media.delete(a.storage_key).catch(() => undefined);
+    const mask = readFashionMaskFromAnalysis(a.analysis);
+    if (mask?.maskedStorageKey) {
+      await media.delete(mask.maskedStorageKey).catch(() => undefined);
+    }
   }
   for (const r of runs.rows) {
     if (r.output_storage_key) {
@@ -553,6 +588,7 @@ export async function uploadFreestyleAsset(
     filename: string;
     role?: string | null;
     rightsConfirmed?: boolean;
+    autoMaskFashion?: boolean;
     locale?: 'ko' | 'en';
   },
 ): Promise<
@@ -678,6 +714,25 @@ export async function uploadFreestyleAsset(
   const now = deps.now?.() ?? new Date();
   const expiresAt = new Date(now.getTime() + FREESTYLE_LIMITS.draftExpiryDays * 86_400_000);
   const role = defaultRoleForKind(kind, input.role);
+  let assetAnalysis: unknown = analysis;
+  if (kind === 'image' && role === 'outfit') {
+    if (input.autoMaskFashion === true) {
+      const masked = await applyFashionHeadMask(finalBytes, finalMime);
+      const maskedStored = await media.put(masked.bytes, masked.mime);
+      assetAnalysis = writeFashionMaskToAnalysis(assetAnalysis, {
+        status: 'masked',
+        cropTopPercent: masked.cropTopPercent,
+        mode: 'crop',
+        maskedStorageKey: maskedStored.key,
+        confirmedAt: now.toISOString(),
+      });
+    } else {
+      const checked = await analyzeFashionAssetMask(finalBytes, finalMime, role);
+      if (checked) {
+        assetAnalysis = writeFashionMaskToAnalysis(assetAnalysis, checked);
+      }
+    }
+  }
   const filename = sanitizeFilename(input.filename, `upload-${kind}`);
   const id = randomUUID();
 
@@ -699,7 +754,7 @@ export async function uploadFreestyleAsset(
       stored.key,
       durationSeconds,
       input.rightsConfirmed ? now : null,
-      analysis ? JSON.stringify(analysis) : null,
+      assetAnalysis ? JSON.stringify(assetAnalysis) : null,
       expiresAt,
       now,
     ],
@@ -852,19 +907,111 @@ export async function updateFreestyleAsset(
   if (!existing) return null;
 
   const nextRole = patch.role ? defaultRoleForKind(existing.kind, patch.role) : existing.role;
+  const existingMask = existing.kind === 'image' ? readFashionMaskFromAnalysis(existing.analysis) : null;
+  if (
+    existing.kind === 'image' &&
+    existing.role === 'outfit' &&
+    nextRole !== 'outfit' &&
+    existingMask?.status !== 'masked' &&
+    existingMask?.status !== 'clean_garment'
+  ) {
+    return null;
+  }
   const now = deps.now?.() ?? new Date();
   const nextRights =
     patch.rightsConfirmed === true ? existing.rights_confirmed_at ?? now : existing.rights_confirmed_at;
+  let nextAnalysis = existing.analysis;
+  if (existing.kind === 'image' && nextRole === 'outfit' && !existingMask) {
+    nextAnalysis = writeFashionMaskToAnalysis(existing.analysis, {
+      status: 'uncertain',
+      cropTopPercent: 30,
+      reason: 'human_head_region_unverified',
+    });
+  }
 
   const { rows } = await deps.sql.query<AssetRow>(
     `update freestyle_assets
         set role = $4,
-            rights_confirmed_at = $5
+            rights_confirmed_at = $5,
+            analysis = $6::jsonb
       where id = $1 and session_id = $2 and user_id = $3
       returning *`,
-    [assetId, sessionId, userId, nextRole, nextRights],
+    [assetId, sessionId, userId, nextRole, nextRights, nextAnalysis ? JSON.stringify(nextAnalysis) : null],
   );
   return rows[0] ? toAssetView(rows[0], resolveMediaStore(deps)) : null;
+}
+
+export async function confirmFreestyleFashionMask(
+  deps: FreestyleDeps,
+  userId: string,
+  sessionId: string,
+  assetId: string,
+  input: {
+    action: 'mask' | 'confirm_garment_only';
+    cropTopPercent?: number;
+    mode?: 'crop' | 'blur';
+  },
+): Promise<{ ok: true; asset: FreestyleAssetView } | { ok: false; code: 'not_found' | 'invalid' | 'unavailable' }> {
+  if (!UUID_RE.test(userId) || !UUID_RE.test(sessionId) || !UUID_RE.test(assetId)) {
+    return { ok: false, code: 'not_found' };
+  }
+  if (!(await freestyleTablesReady(deps.sql))) return { ok: false, code: 'unavailable' };
+
+  const existing = (
+    await deps.sql.query<AssetRow>(
+      'select * from freestyle_assets where id = $1 and session_id = $2 and user_id = $3',
+      [assetId, sessionId, userId],
+    )
+  ).rows[0];
+  if (!existing) return { ok: false, code: 'not_found' };
+  if (existing.kind !== 'image' || existing.role !== 'outfit') {
+    return { ok: false, code: 'invalid' };
+  }
+
+  const media = resolveMediaStore(deps);
+  const now = deps.now?.() ?? new Date();
+  const prevMask = readFashionMaskFromAnalysis(existing.analysis);
+
+  let nextAnalysis: Record<string, unknown>;
+  if (input.action === 'confirm_garment_only') {
+    if (prevMask?.maskedStorageKey) {
+      await media.delete(prevMask.maskedStorageKey).catch(() => undefined);
+    }
+    nextAnalysis = writeFashionMaskToAnalysis(existing.analysis, {
+      status: 'clean_garment',
+      cropTopPercent: 30,
+      maskedStorageKey: null,
+      confirmedAt: now.toISOString(),
+    });
+  } else {
+    const rawBytes = await media.read(existing.storage_key);
+    const masked = await applyFashionHeadMask(rawBytes, existing.mime, {
+      cropTopPercent: input.cropTopPercent,
+      mode: input.mode,
+    });
+    const storedMask = await media.put(masked.bytes, masked.mime);
+    if (prevMask?.maskedStorageKey) {
+      await media.delete(prevMask.maskedStorageKey).catch(() => undefined);
+    }
+    nextAnalysis = writeFashionMaskToAnalysis(existing.analysis, {
+      status: 'masked',
+      cropTopPercent: masked.cropTopPercent,
+      mode: input.mode === 'blur' ? 'blur' : 'crop',
+      maskedStorageKey: storedMask.key,
+      confirmedAt: now.toISOString(),
+    });
+  }
+
+  const { rows } = await deps.sql.query<AssetRow>(
+    `update freestyle_assets
+        set analysis = $4::jsonb
+      where id = $1 and session_id = $2 and user_id = $3
+      returning *`,
+    [assetId, sessionId, userId, JSON.stringify(nextAnalysis)],
+  );
+  if (!rows[0]) return { ok: false, code: 'not_found' };
+  await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
+  return { ok: true, asset: toAssetView(rows[0], media) };
 }
 
 export async function deleteFreestyleAsset(
@@ -875,12 +1022,17 @@ export async function deleteFreestyleAsset(
 ): Promise<boolean> {
   if (!UUID_RE.test(userId) || !UUID_RE.test(sessionId) || !UUID_RE.test(assetId)) return false;
   if (!(await freestyleTablesReady(deps.sql))) return false;
-  const { rows } = await deps.sql.query<{ storage_key: string }>(
-    'delete from freestyle_assets where id = $1 and session_id = $2 and user_id = $3 returning storage_key',
+  const { rows } = await deps.sql.query<{ storage_key: string; analysis: unknown }>(
+    'delete from freestyle_assets where id = $1 and session_id = $2 and user_id = $3 returning storage_key, analysis',
     [assetId, sessionId, userId],
   );
   if (rows.length === 0) return false;
-  await resolveMediaStore(deps).delete(rows[0]!.storage_key).catch(() => undefined);
+  const media = resolveMediaStore(deps);
+  await media.delete(rows[0]!.storage_key).catch(() => undefined);
+  const mask = readFashionMaskFromAnalysis(rows[0]!.analysis);
+  if (mask?.maskedStorageKey) {
+    await media.delete(mask.maskedStorageKey).catch(() => undefined);
+  }
   return true;
 }
 
@@ -893,7 +1045,10 @@ export async function verifyFreestyleMediaOwnership(
   if (!(await freestyleTablesReady(sql))) return null;
 
   const assetRes = await sql.query<{ mime: string; filename: string }>(
-    'select mime, filename from freestyle_assets where user_id = $1 and storage_key = $2 limit 1',
+    `select mime, filename from freestyle_assets
+      where user_id = $1
+        and (storage_key = $2 or (analysis->'fashionMask'->>'maskedStorageKey') = $2)
+      limit 1`,
     [userId, storageKey],
   );
   if (assetRes.rows[0]) return assetRes.rows[0];
@@ -1038,17 +1193,20 @@ export async function postFreestyleChatTurn(
       let thumbBytes: Uint8Array | undefined;
       let thumbMime: string | undefined;
       if (asset.kind === 'image' && idx < 6) {
-        try {
-          const raw = await media.read(asset.storage_key);
-          const resized = await sharp(raw, { limitInputPixels: 40_000_000 })
-            .rotate()
-            .resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true })
-            .jpeg({ quality: 78 })
-            .toBuffer();
-          thumbBytes = new Uint8Array(resized);
-          thumbMime = 'image/jpeg';
-        } catch {
-          // Ignore thumbnail error; director still sees metadata and text context.
+        const providerResolution = resolveOutfitProviderStorageKey(asset);
+        if (providerResolution.ok) {
+          try {
+            const raw = await media.read(providerResolution.key);
+            const resized = await sharp(raw, { limitInputPixels: 40_000_000 })
+              .rotate()
+              .resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true })
+              .jpeg({ quality: 78 })
+              .toBuffer();
+            thumbBytes = new Uint8Array(resized);
+            thumbMime = 'image/jpeg';
+          } catch {
+            // Ignore thumbnail error; director still sees metadata and text context.
+          }
         }
       }
       return {
@@ -1103,6 +1261,125 @@ export async function postFreestyleChatTurn(
   };
 }
 
+export async function resolveFreestyleFromRender(
+  deps: FreestyleDeps,
+  userId: string,
+  runId: string,
+): Promise<{
+  status: 'ok' | 'expired_draft' | 'not_found';
+  sessionId: string | null;
+  run: FreestyleRunView | null;
+}> {
+  if (!UUID_RE.test(userId) || !UUID_RE.test(runId)) {
+    return { status: 'not_found', sessionId: null, run: null };
+  }
+  if (!(await freestyleTablesReady(deps.sql))) {
+    return { status: 'not_found', sessionId: null, run: null };
+  }
+
+  const runRow = (
+    await deps.sql.query<RunRow>(
+      'select * from freestyle_runs where id = $1 and user_id = $2 limit 1',
+      [runId, userId],
+    )
+  ).rows[0];
+  if (!runRow) return { status: 'not_found', sessionId: null, run: null };
+
+  const media = resolveMediaStore(deps);
+  const assets = (
+    await deps.sql.query<AssetRow>(
+      'select * from freestyle_assets where session_id = $1 and user_id = $2',
+      [runRow.session_id, userId],
+    )
+  ).rows;
+  const assetById = new Map(assets.map((a) => [a.id, a]));
+  const now = deps.now?.() ?? new Date();
+  const view = toRunView(runRow, media, assetById, now);
+  return {
+    status: view.draftExpired ? 'expired_draft' : 'ok',
+    sessionId: runRow.session_id,
+    run: view,
+  };
+}
+
+export async function forkFreestyleSession(
+  deps: FreestyleDeps,
+  userId: string,
+  input: { projectId: string; sourceRunId?: string; title?: string },
+): Promise<
+  | { ok: true; session: FreestyleSessionView }
+  | { ok: false; code: 'not_found' | 'invalid' | 'unavailable' }
+> {
+  if (!UUID_RE.test(userId) || !UUID_RE.test(input.projectId)) {
+    return { ok: false, code: 'not_found' };
+  }
+  if (input.sourceRunId && !UUID_RE.test(input.sourceRunId)) {
+    return { ok: false, code: 'not_found' };
+  }
+  if (!(await freestyleTablesReady(deps.sql))) return { ok: false, code: 'unavailable' };
+
+  const originSession = (
+    await deps.sql.query<SessionRow>(
+      'select * from freestyle_sessions where id = $1 and user_id = $2',
+      [input.projectId, userId],
+    )
+  ).rows[0];
+  if (!originSession) return { ok: false, code: 'not_found' };
+
+  let sourceRun: RunRow | null = null;
+  if (input.sourceRunId) {
+    sourceRun =
+      (
+        await deps.sql.query<RunRow>(
+          'select * from freestyle_runs where id = $1 and session_id = $2 and user_id = $3',
+          [input.sourceRunId, input.projectId, userId],
+        )
+      ).rows[0] ?? null;
+    if (!sourceRun) return { ok: false, code: 'not_found' };
+  }
+
+  const baseSettings = parseSettings(originSession.settings);
+  const title = (input.title?.trim() || (originSession.title ? `${originSession.title} v2` : 'Remix v2')).slice(0, 120);
+  const forked = await createFreestyleSession(
+    deps.sql,
+    userId,
+    { locale: originSession.locale, title, settings: baseSettings },
+    deps.media,
+  );
+  if (!forked) return { ok: false, code: 'unavailable' };
+
+  if (sourceRun && sourceRun.status === 'succeeded' && sourceRun.medium === 'image' && sourceRun.output_storage_key) {
+    const media = resolveMediaStore(deps);
+    const bytes = await media.read(sourceRun.output_storage_key).catch(() => null);
+    if (bytes) {
+      const mime = sourceRun.output_mime || 'image/png';
+      const stored = await media.put(bytes, mime);
+      const now = deps.now?.() ?? new Date();
+      const expiresAt = new Date(now.getTime() + FREESTYLE_LIMITS.draftExpiryDays * 86_400_000);
+      await deps.sql.query(
+        `insert into freestyle_assets(
+           id, session_id, user_id, kind, role, filename, mime, size_bytes,
+           storage_key, duration_seconds, rights_confirmed_at, analysis, expires_at, created_at
+         ) values($1, $2, $3, 'image', 'reference', $4, $5, $6, $7, null, $8, null, $9, $8)`,
+        [
+          randomUUID(),
+          forked.id,
+          userId,
+          `v1-${sourceRun.id.slice(0, 8)}.${mime === 'image/jpeg' ? 'jpg' : 'png'}`,
+          mime,
+          bytes.byteLength,
+          stored.key,
+          now,
+          expiresAt,
+        ],
+      );
+    }
+  }
+
+  const loaded = await loadFreestyleSession(deps, userId, forked.id);
+  return loaded ? { ok: true, session: loaded } : { ok: false, code: 'unavailable' };
+}
+
 function asAspect(raw: string | undefined, fallback: FreestyleAspect): FreestyleAspect {
   return raw && (FREESTYLE_ASPECTS as readonly string[]).includes(raw) ? (raw as FreestyleAspect) : fallback;
 }
@@ -1113,6 +1390,30 @@ function defaultPromptForAssets(assets: AssetRow[], fallback: string): string {
   return hasPerson
     ? 'Preserve exact facial identity and natural skin texture from attached person photo in clean editorial daylight.'
     : 'Create a high-craft photograph or cinematic scene faithful to the attached references with natural lighting.';
+}
+
+function resolveOutfitProviderStorageKey(asset: AssetRow): { ok: true; key: string } | { ok: false } {
+  const mask = asset.kind === 'image' ? readFashionMaskFromAnalysis(asset.analysis) : null;
+  if (asset.role !== 'outfit' && mask?.status !== 'uncertain') {
+    return { ok: true, key: asset.storage_key };
+  }
+  if (mask?.status === 'masked' && mask.maskedStorageKey) {
+    return { ok: true, key: mask.maskedStorageKey };
+  }
+  if (mask?.status === 'clean_garment') {
+    return { ok: true, key: asset.storage_key };
+  }
+  return { ok: false };
+}
+
+function resolveMaskedImageProviderKeys(assets: readonly AssetRow[]): string[] | null {
+  const keys: string[] = [];
+  for (const asset of assets) {
+    const resolved = resolveOutfitProviderStorageKey(asset);
+    if (!resolved.ok) return null;
+    keys.push(resolved.key);
+  }
+  return keys;
 }
 
 export async function startFreestyleGeneration(
@@ -1136,6 +1437,10 @@ export async function startFreestyleGeneration(
         | 'draft_expired'
         | 'insufficient_credits'
         | 'provider_unavailable'
+        | 'happywan_person_ref_gated'
+        | 'fashion_face_mask_required'
+        | 'cost_confirmation_required'
+        | 'starter_video_blocked'
         | 'unavailable';
       needed?: number;
       available?: number;
@@ -1162,6 +1467,14 @@ export async function startFreestyleGeneration(
   const now = deps.now?.() ?? new Date();
   const settings = parseSettings(session.settings);
 
+  const isVideoGeneration = input.medium === 'video' || input.mode === 'video' || input.mode === 'finalize';
+  if (isVideoGeneration && input.costConfirmed !== true) {
+    return { ok: false, code: 'cost_confirmation_required' };
+  }
+  if (!isVideoGeneration && settings.askBeforeGenerating && input.costConfirmed !== true) {
+    return { ok: false, code: 'cost_confirmation_required' };
+  }
+
   const allAssets = (
     await deps.sql.query<AssetRow>(
       'select * from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
@@ -1169,10 +1482,9 @@ export async function startFreestyleGeneration(
     )
   ).rows;
   const assetById = new Map(allAssets.map((a) => [a.id, a]));
-  const selectedAssets =
-    input.assetIds && input.assetIds.length > 0
-      ? allAssets.filter((a) => input.assetIds!.includes(a.id))
-      : allAssets;
+  const selectedAssets = Array.isArray(input.assetIds)
+    ? allAssets.filter((a) => input.assetIds!.includes(a.id))
+    : allAssets;
 
   const latestPlanRow = (
     await deps.sql.query<MessageRow>(
@@ -1193,6 +1505,9 @@ export async function startFreestyleGeneration(
     ).rows[0];
     if (!sourceRun || sourceRun.status !== 'succeeded' || sourceRun.medium !== 'video') {
       return { ok: false, code: 'not_found' };
+    }
+    if (sourceRun.model_id === 'happywan') {
+      return { ok: false, code: 'invalid' };
     }
     if (
       !sourceRun.draft_task_id ||
@@ -1215,6 +1530,9 @@ export async function startFreestyleGeneration(
       referenceVideoSeconds: refSec,
       finalizeFromDirectReference: sourceRun.video_mode === 'direct_reference',
     });
+    if (typeof input.quotedCredits === 'number' && creditsNeeded > input.quotedCredits) {
+      return { ok: false, code: 'cost_confirmation_required', needed: creditsNeeded };
+    }
 
     const req = buildStudioRequest({
       kind: 'video_final',
@@ -1329,8 +1647,12 @@ export async function startFreestyleGeneration(
       const spec = studioModel(primaryModel);
       const maxRefs = spec && spec.medium === 'image' ? spec.maxReferences : 10;
       const usedImageAssets = imageAssets.slice(0, maxRefs);
-      const imageUrls = usedImageAssets.map((a) => ({
-        url: freestyleProviderMediaUrl(media, a.storage_key, appOrigin),
+      const usedKeys = resolveMaskedImageProviderKeys(usedImageAssets);
+      if (!usedKeys) {
+        return { ok: false, code: 'fashion_face_mask_required' };
+      }
+      const imageUrls = usedKeys.map((key) => ({
+        url: freestyleProviderMediaUrl(media, key, appOrigin),
       }));
       const creditsNeeded = quoteFreestyleImageCredits({
         modelId: primaryModel,
@@ -1338,6 +1660,9 @@ export async function startFreestyleGeneration(
         references: usedImageAssets.length,
         aspect,
       });
+      if (typeof input.quotedCredits === 'number' && creditsNeeded > input.quotedCredits) {
+        return { ok: false, code: 'cost_confirmation_required', needed: creditsNeeded };
+      }
       const req = buildStudioRequest({
         kind: 'image',
         model: primaryModel,
@@ -1442,6 +1767,11 @@ export async function startFreestyleGeneration(
     const specB = studioModel(secondaryModel);
     const assetsA = imageAssets.slice(0, specA && specA.medium === 'image' ? specA.maxReferences : 10);
     const assetsB = imageAssets.slice(0, specB && specB.medium === 'image' ? specB.maxReferences : 10);
+    const keysA = resolveMaskedImageProviderKeys(assetsA);
+    const keysB = resolveMaskedImageProviderKeys(assetsB);
+    if (!keysA || !keysB) {
+      return { ok: false, code: 'fashion_face_mask_required' };
+    }
 
     const creditsA = quoteFreestyleImageCredits({
       modelId: primaryModel,
@@ -1455,13 +1785,16 @@ export async function startFreestyleGeneration(
       references: assetsB.length,
       aspect,
     });
+    if (typeof input.quotedCredits === 'number' && creditsA + creditsB > input.quotedCredits) {
+      return { ok: false, code: 'cost_confirmation_required', needed: creditsA + creditsB };
+    }
 
     const reqA = buildStudioRequest({
       kind: 'image',
       model: primaryModel,
       prompt: compiledPrimary,
       params: { aspect, resolution, seconds: null, audio: null, count: 1, locale: session.locale },
-      images: assetsA.map((a) => ({ url: freestyleProviderMediaUrl(media, a.storage_key, appOrigin) })),
+      images: keysA.map((key) => ({ url: freestyleProviderMediaUrl(media, key, appOrigin) })),
       videos: [],
     });
     const reqB = buildStudioRequest({
@@ -1469,7 +1802,7 @@ export async function startFreestyleGeneration(
       model: secondaryModel,
       prompt: compiledSecondary,
       params: { aspect, resolution, seconds: null, audio: null, count: 1, locale: session.locale },
-      images: assetsB.map((a) => ({ url: freestyleProviderMediaUrl(media, a.storage_key, appOrigin) })),
+      images: keysB.map((key) => ({ url: freestyleProviderMediaUrl(media, key, appOrigin) })),
       videos: [],
     });
 
@@ -1592,17 +1925,44 @@ export async function startFreestyleGeneration(
     };
   }
 
-  // --- Video Generation (Seedance 2.5 fixed) ---
+  // --- Video Generation (Seedance 2.5 or HappyWan) ---
   if (input.medium === 'video' || input.mode === 'video') {
+    const selectedVideoModel =
+      input.videoModelId ?? settings.selectedVideoModel ?? FREESTYLE_VIDEO_MODEL_ID;
     const aspect = asAspect(input.aspect ?? latestPlan?.suggestedAspect, settings.aspect);
+    const maxSec =
+      selectedVideoModel === 'happywan'
+        ? HAPPYWAN_POLICY_MAX_SECONDS
+        : FREESTYLE_LIMITS.maxVideoSeconds;
+    const minSec =
+      selectedVideoModel === 'happywan'
+        ? HAPPYWAN_MIN_SECONDS
+        : FREESTYLE_LIMITS.minVideoSeconds;
     const duration = Math.max(
-      FREESTYLE_LIMITS.minVideoSeconds,
-      Math.min(FREESTYLE_LIMITS.maxVideoSeconds, input.durationSeconds ?? latestPlan?.suggestedDurationSeconds ?? settings.durationSeconds),
+      minSec,
+      Math.min(maxSec, input.durationSeconds ?? latestPlan?.suggestedDurationSeconds ?? settings.durationSeconds),
     );
     const videoRes = input.videoResolution ?? settings.videoResolution;
     const videoAssets = selectedAssets.filter((a) => a.kind === 'video');
     const imageAssets = selectedAssets.filter((a) => a.kind === 'image').slice(0, 9);
     const audioAssets = selectedAssets.filter((a) => a.kind === 'audio').slice(0, 3);
+
+    if (selectedVideoModel === 'happywan' && !happyWanPersonRefEnabled(env)) {
+      const hasGatedPersonOrUnvettedRef = selectedAssets.some(
+        (a) =>
+          a.role === 'person' ||
+          a.kind === 'video' ||
+          (a.kind === 'image' && a.role === 'reference'),
+      );
+      if (hasGatedPersonOrUnvettedRef) {
+        return { ok: false, code: 'happywan_person_ref_gated' };
+      }
+    }
+
+    const resolvedImageKeys = resolveMaskedImageProviderKeys(imageAssets);
+    if (!resolvedImageKeys) {
+      return { ok: false, code: 'fashion_face_mask_required' };
+    }
 
     let effectiveMode: Exclude<FreestyleRunView['videoMode'], 'finalize' | null>;
     let refVideoSec = 0;
@@ -1649,12 +2009,22 @@ export async function startFreestyleGeneration(
             ? 'image_to_video'
             : 'text_to_video';
 
-    const creditsNeeded = quoteFreestyleVideoCredits({
-      resolution: videoRes,
-      seconds: duration,
-      videoMode: quoteMode,
-      referenceVideoSeconds: refVideoSec,
-    });
+    const creditsNeeded =
+      selectedVideoModel === 'happywan'
+        ? quoteFreestyleHappyWanCredits({
+            resolution: videoRes,
+            seconds: duration,
+            referenceVideoSeconds: effectiveMode === 'direct_reference' ? refVideoSec : undefined,
+          })
+        : quoteFreestyleVideoCredits({
+            resolution: videoRes,
+            seconds: duration,
+            videoMode: quoteMode,
+            referenceVideoSeconds: refVideoSec,
+          });
+    if (typeof input.quotedCredits === 'number' && creditsNeeded > input.quotedCredits) {
+      return { ok: false, code: 'cost_confirmation_required', needed: creditsNeeded };
+    }
 
     let compiledPrompt = defaultPromptForAssets(
       selectedAssets,
@@ -1685,10 +2055,14 @@ export async function startFreestyleGeneration(
       }
     }
 
+    if (selectedVideoModel === 'happywan') {
+      compiledPrompt = compiledPrompt.slice(0, HAPPYWAN_PROMPT_MAX_CHARS).trim();
+    }
+
     const requestImages: Array<{ url: string; frame?: 'start' | 'end' }> =
-      effectiveMode === 'image_to_video' && imageAssets.length === 1 && audioAssets.length === 0
-        ? [{ url: freestyleProviderMediaUrl(media, imageAssets[0]!.storage_key, appOrigin), frame: 'start' }]
-        : imageAssets.map((a) => ({ url: freestyleProviderMediaUrl(media, a.storage_key, appOrigin) }));
+      effectiveMode === 'image_to_video' && resolvedImageKeys.length === 1 && audioAssets.length === 0
+        ? [{ url: freestyleProviderMediaUrl(media, resolvedImageKeys[0]!, appOrigin), frame: 'start' }]
+        : resolvedImageKeys.map((key) => ({ url: freestyleProviderMediaUrl(media, key, appOrigin) }));
 
     const requestVideos =
       effectiveMode === 'direct_reference' && videoAssets[0]
@@ -1699,42 +2073,79 @@ export async function startFreestyleGeneration(
       url: freestyleProviderMediaUrl(media, a.storage_key, appOrigin),
     }));
 
-    const providerResolution = videoRes === '480p' ? 'draft' : videoRes;
-    const req =
-      effectiveMode === 'direct_reference' || effectiveMode === 'blueprint'
-        ? buildStudioRequest({
-            kind: 'video_remix',
-            model: FREESTYLE_VIDEO_MODEL_ID,
-            prompt: compiledPrompt,
-            params: {
-              aspect,
-              resolution: providerResolution,
-              seconds: duration,
-              audio: 'native',
-              count: 1,
-              locale: session.locale,
-              method: effectiveMode === 'direct_reference' ? 'reference' : 'blueprint',
-            },
-            images: requestImages,
-            videos: requestVideos,
-            audios: requestAudios,
-          })
-        : buildStudioRequest({
-            kind: 'video',
-            model: FREESTYLE_VIDEO_MODEL_ID,
-            prompt: compiledPrompt,
-            params: {
-              aspect,
-              resolution: providerResolution,
-              seconds: duration,
-              audio: 'native',
-              count: 1,
-              locale: session.locale,
-            },
-            images: requestImages,
-            videos: [],
-            audios: requestAudios,
-          });
+    let req;
+    if (selectedVideoModel === 'happywan') {
+      const hasImageTokenInPrompt = /\bImage\s+\d+|@Image\d+/i.test(compiledPrompt);
+      const useFirstFrame =
+        effectiveMode === 'image_to_video' &&
+        resolvedImageKeys.length === 1 &&
+        requestVideos.length === 0 &&
+        requestAudios.length === 0 &&
+        !hasImageTokenInPrompt;
+
+      try {
+        req = happyWanRequest({
+          model: 'happywan',
+          prompt: compiledPrompt,
+          resolution: videoRes,
+          ratio: aspect,
+          seconds: duration,
+          audio: true,
+          ...(useFirstFrame
+            ? { firstFrameUrl: requestImages[0]!.url }
+            : {
+                referenceImages: requestImages.map((img) => img.url),
+                referenceVideos: requestVideos.map((v) => v.url),
+                referenceAudios: requestAudios.map((a) => a.url),
+                ...(requestImages.length > 0 || requestVideos.length > 0 || requestAudios.length > 0
+                  ? { referenceTaskType: 'reference' as const }
+                  : { referenceTaskType: 'auto' as const }),
+              }),
+        });
+      } catch (err) {
+        if (err instanceof HappyWanRequestError) {
+          return { ok: false, code: 'invalid' };
+        }
+        throw err;
+      }
+    } else {
+      const providerResolution = videoRes === '480p' ? 'draft' : videoRes;
+      req =
+        effectiveMode === 'direct_reference' || effectiveMode === 'blueprint'
+          ? buildStudioRequest({
+              kind: 'video_remix',
+              model: FREESTYLE_VIDEO_MODEL_ID,
+              prompt: compiledPrompt,
+              params: {
+                aspect,
+                resolution: providerResolution,
+                seconds: duration,
+                audio: 'native',
+                count: 1,
+                locale: session.locale,
+                method: effectiveMode === 'direct_reference' ? 'reference' : 'blueprint',
+              },
+              images: requestImages,
+              videos: requestVideos,
+              audios: requestAudios,
+            })
+          : buildStudioRequest({
+              kind: 'video',
+              model: FREESTYLE_VIDEO_MODEL_ID,
+              prompt: compiledPrompt,
+              params: {
+                aspect,
+                resolution: providerResolution,
+                seconds: duration,
+                audio: 'native',
+                count: 1,
+                locale: session.locale,
+              },
+              images: requestImages,
+              videos: [],
+              audios: requestAudios,
+            });
+    }
 
     const runId = randomUUID();
     const reserve = await reserveFreestyleCredits(deps.sql, {
@@ -1743,7 +2154,7 @@ export async function startFreestyleGeneration(
       environment,
       credits: creditsNeeded,
       medium: 'video',
-      reason: `freestyle_video_${effectiveMode}_${videoRes}`,
+      reason: `freestyle_video_${selectedVideoModel}_${effectiveMode}_${videoRes}`,
       isStaff: deps.isStaff,
       now,
     });
@@ -1781,7 +2192,7 @@ export async function startFreestyleGeneration(
         input.messageId ?? null,
         userId,
         dbKind,
-        FREESTYLE_VIDEO_MODEL_ID,
+        selectedVideoModel,
         effectiveMode,
         aspect,
         videoRes,

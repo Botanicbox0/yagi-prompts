@@ -36,6 +36,7 @@ import {
 } from './contracts';
 import {
   quoteFreestyleCompareCredits,
+  quoteFreestyleHappyWanCredits,
   quoteFreestyleImageCredits,
   quoteFreestyleVideoCredits,
 } from './credit-packs';
@@ -351,6 +352,21 @@ function attachLiveQuotes(
         seconds: duration,
         videoMode: quoteVideoMode,
         referenceVideoSeconds: videoRefSec,
+      }),
+      happywanDraft480Credits: quoteFreestyleHappyWanCredits({
+        resolution: '480p',
+        seconds: duration,
+        referenceVideoSeconds: quoteVideoMode === 'direct_reference' ? videoRefSec : undefined,
+      }),
+      happywan720Credits: quoteFreestyleHappyWanCredits({
+        resolution: '720p',
+        seconds: duration,
+        referenceVideoSeconds: quoteVideoMode === 'direct_reference' ? videoRefSec : undefined,
+      }),
+      happywan1080Credits: quoteFreestyleHappyWanCredits({
+        resolution: '1080p',
+        seconds: duration,
+        referenceVideoSeconds: quoteVideoMode === 'direct_reference' ? videoRefSec : undefined,
       }),
     },
   };

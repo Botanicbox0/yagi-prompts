@@ -125,6 +125,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       bytes: selfiePng,
       filename: 'coat.png',
       role: 'outfit',
+      autoMaskFashion: true,
       locale: 'ko',
     });
     expect(uploadedOutfit.ok).toBe(true);
@@ -152,6 +153,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       medium: 'image',
       mode: 'compare_two',
       prompt: 'Editorial portrait in warm daylight',
+      costConfirmed: true,
     });
     expect(compare.ok).toBe(true);
     if (!compare.ok) return;
@@ -214,6 +216,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       modelId: 'seedream-5.5',
       secondaryModelId: 'nano-banana-2.1',
       prompt: 'Clean daylight portrait',
+      costConfirmed: true,
     });
     expect(compareFail.ok).toBe(false);
     if (!compareFail.ok) expect(compareFail.code).toBe('insufficient_credits');
@@ -264,6 +267,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       durationSeconds: 5,
       prompt: 'Mirror @Video1 camera track in rain',
       rightsConfirmed: false,
+      costConfirmed: true,
     });
     expect(refused).toEqual({ ok: false, code: 'rights_required' });
 
@@ -276,6 +280,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       videoResolution: '480p',
       durationSeconds: 5,
       prompt: 'Recreate the editorial pacing cleanly',
+      costConfirmed: true,
     });
     expect(bp.ok).toBe(true);
     expect(submitSpy).toHaveBeenCalledTimes(1);
@@ -298,6 +303,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       durationSeconds: 5,
       prompt: 'Mirror @Video1 dolly motion',
       rightsConfirmed: true,
+      costConfirmed: true,
     });
     expect(direct.ok).toBe(true);
     expect(submitSpy).toHaveBeenCalledTimes(1);
@@ -308,6 +314,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       medium: 'video',
       mode: 'finalize',
       sourceRunId: polledDraft!.id,
+      costConfirmed: true,
     });
     expect(finalized.ok).toBe(true);
     if (finalized.ok) {
@@ -321,6 +328,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
       medium: 'video',
       mode: 'finalize',
       sourceRunId: polledDraft!.id,
+      costConfirmed: true,
     });
     expect(expired).toEqual({ ok: false, code: 'draft_expired' });
   });

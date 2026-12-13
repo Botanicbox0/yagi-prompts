@@ -28,10 +28,15 @@ export function freestyleErrorStatus(code: string): number {
     case 'forbidden':
     case 'rights_required':
     case 'store_checkout_unavailable':
+    case 'happywan_person_ref_gated':
+    case 'starter_video_blocked':
       return 403;
     case 'not_found':
     case 'not_open':
       return 404;
+    case 'fashion_face_mask_required':
+    case 'cost_confirmation_required':
+      return 409;
     case 'too_large':
       return 413;
     case 'rate_limited':

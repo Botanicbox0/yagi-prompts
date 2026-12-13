@@ -640,6 +640,7 @@ describe('3-tier adaptive routing & SHA-256 memory + cross-session DB cache', ()
       durationSeconds: 5,
       prompt: 'Follow @Video1 beat-synced cut timing',
       rightsConfirmed: true,
+      costConfirmed: true,
     });
     expect(runRes.ok).toBe(true);
     if (!runRes.ok) return;

@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { simulateMakerTemplateRevenue } from '@/lib/twings/template-price';
+import type { StudioA2UiSurface } from '@/lib/a2ui/studio-catalog';
 import {
+  DEFAULT_FREESTYLE_SETTINGS,
   FREESTYLE_ASPECTS,
   FREESTYLE_IMAGE_RESOLUTIONS,
   FREESTYLE_VIDEO_RESOLUTIONS,
-  DEFAULT_FREESTYLE_SETTINGS,
   type FreestyleAssetRole,
   type FreestyleCreditBalanceView,
   type FreestyleRunView,
@@ -15,8 +15,8 @@ import {
   type FreestyleSessionView,
 } from '@/lib/freestyle/contracts';
 import {
-  FREESTYLE_CREDIT_PACKS,
   quoteFreestyleCompareCredits,
+  quoteFreestyleHappyWanCredits,
   quoteFreestyleImageCredits,
   quoteFreestyleVideoCredits,
   type FreestyleCreditPackId,
@@ -25,12 +25,14 @@ import {
   FREESTYLE_IMAGE_MODEL_IDS,
   FREESTYLE_MODEL_EXPLANATIONS,
   FREESTYLE_VIDEO_MODEL_ID,
+  FREESTYLE_VIDEO_MODEL_IDS,
   freestyleModelLabel,
   secondaryImageModelFor,
   type FreestyleImageModelId,
+  type FreestyleVideoModelId,
 } from '@/lib/freestyle/models';
+import type { RecreateItem } from '@/lib/freestyle/recreate-feed';
 import type { Locale } from '@/lib/i18n/config';
-import { formatKrw } from '@/lib/i18n/format';
 import { getFreestyleCopy } from '@/messages/freestyle-studio';
 import { CreditPackModal } from './credit-pack-modal';
 import { PromoteModal, type PublishedTemplateChoice } from './promote-modal';
@@ -48,6 +50,13 @@ export interface FreestyleStudioProps {
   creatorWorkspaceHref: string;
   videoCatalogHref: string;
   showcaseMedia?: ShowcaseMediaItem | null;
+  recreateItems?: RecreateItem[];
+}
+
+interface VideoModelCapability {
+  id: FreestyleVideoModelId;
+  label: string;
+  personRefAllowed: boolean;
 }
 
 interface BootstrapResponse {
@@ -59,16 +68,37 @@ interface BootstrapResponse {
   publishedTemplates: PublishedTemplateChoice[];
   sessions: FreestyleSessionSummary[];
   activeSession: FreestyleSessionView | null;
+  fromRender?: {
+    status: 'ok' | 'expired_draft' | 'not_found';
+    run: FreestyleRunView | null;
+  } | null;
+  models?: {
+    videoModels?: VideoModelCapability[];
+  };
 }
 
-const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
+interface PendingGenerateIntent {
+  medium: 'image' | 'video';
+  mode: 'single' | 'compare_two' | 'video' | 'finalize';
+  prompt?: string;
+  secondaryPrompt?: string;
+  modelId?: string;
+  secondaryModelId?: string;
+  videoModelId?: FreestyleVideoModelId;
+  videoResolution?: '480p' | '720p' | '1080p';
+  videoMode?: 'direct_reference' | 'blueprint' | 'image_to_video' | 'text_to_video';
+  sourceRunId?: string;
+}
+
+const IMAGE_ACCEPT =
+  'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
 const VIDEO_DURATIONS = [5, 8, 10, 15] as const;
 
 export function FreestyleStudio({
   locale,
   creatorWorkspaceHref,
-  videoCatalogHref,
   showcaseMedia = null,
+  recreateItems = [],
 }: FreestyleStudioProps) {
   const copy = getFreestyleCopy(locale);
   const numLocale = locale === 'en' ? 'en-US' : 'ko-KR';
@@ -80,17 +110,34 @@ export function FreestyleStudio({
   const [publishedTemplates, setPublishedTemplates] = useState<PublishedTemplateChoice[]>([]);
   const [sessions, setSessions] = useState<FreestyleSessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<FreestyleSessionView | null>(null);
-  const [draftSettings, setDraftSettings] = useState<FreestyleSessionSettings>(DEFAULT_FREESTYLE_SETTINGS);
+  const [draftSettings, setDraftSettings] =
+    useState<FreestyleSessionSettings>(DEFAULT_FREESTYLE_SETTINGS);
+  const [videoCapabilities, setVideoCapabilities] = useState<VideoModelCapability[]>([
+    { id: 'seedance-2.5', label: 'Seedance 2.5', personRefAllowed: true },
+    { id: 'happywan', label: 'HappyWan', personRefAllowed: false },
+  ]);
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [activeFeedTab, setActiveFeedTab] = useState<'recreate' | 'projects'>('recreate');
 
   const [composerText, setComposerText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState(false);
+  const [maskingAssetId, setMaskingAssetId] = useState<string | null>(null);
+  const [quotingCost, setQuotingCost] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [topupBanner, setTopupBanner] = useState<'success' | null>(null);
+  const [expiredDraftBanner, setExpiredDraftBanner] = useState(false);
 
-  const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
+  const [a2uiSurface, setA2uiSurface] = useState<StudioA2UiSurface | null>(null);
+  const [a2uiBlockers, setA2uiBlockers] = useState<string[]>([]);
+  const [pendingIntent, setPendingIntent] = useState<PendingGenerateIntent | null>(null);
+
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [topupModalOpen, setTopupModalOpen] = useState(false);
   const [topupInitialPack, setTopupInitialPack] = useState<FreestyleCreditPackId>('pack_3k');
   const [promoteState, setPromoteState] = useState<{
@@ -99,42 +146,59 @@ export function FreestyleStudio({
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const settings = activeSession?.settings ?? draftSettings;
 
-  const loadBootstrap = useCallback(async (sessionId?: string | null) => {
-    try {
-      const qs = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
-      const res = await fetch(`/api/freestyle/bootstrap${qs}`, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as BootstrapResponse;
-      if (!data.ok) return;
-      setSignedIn(data.signedIn);
-      setCreditPacksOpen(data.creditPacksOpen);
-      setBalance(data.balance);
-      setHasSavedSelfie(data.hasSavedSelfie);
-      setPublishedTemplates(data.publishedTemplates ?? []);
-      setSessions(data.sessions ?? []);
-      setActiveSession(data.activeSession ?? null);
-      if (data.activeSession?.settings) {
-        setDraftSettings(data.activeSession.settings);
+  const loadBootstrap = useCallback(
+    async (opts?: { sessionId?: string | null; fromRenderId?: string | null }) => {
+      try {
+        const sp = new URLSearchParams();
+        if (opts?.sessionId) sp.set('project', opts.sessionId);
+        if (opts?.fromRenderId) sp.set('fromRender', opts.fromRenderId);
+        const qs = sp.toString() ? `?${sp.toString()}` : '';
+        const res = await fetch(`/api/freestyle/bootstrap${qs}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as BootstrapResponse;
+        if (!data.ok) return;
+        setSignedIn(data.signedIn);
+        setCreditPacksOpen(data.creditPacksOpen);
+        setBalance(data.balance);
+        setHasSavedSelfie(data.hasSavedSelfie);
+        setPublishedTemplates(data.publishedTemplates ?? []);
+        setSessions(data.sessions ?? []);
+        setActiveSession(data.activeSession ?? null);
+        if (data.activeSession?.settings) {
+          setDraftSettings(data.activeSession.settings);
+        }
+        if (data.models?.videoModels && data.models.videoModels.length > 0) {
+          setVideoCapabilities(data.models.videoModels);
+        }
+        if (data.fromRender?.status === 'expired_draft') {
+          setExpiredDraftBanner(true);
+        }
+        if (data.fromRender?.run && data.fromRender.run.userPrompt) {
+          setComposerText((prev) => prev || data.fromRender!.run!.userPrompt);
+        }
+      } catch {
+        // Ignore transient network errors on initial hydration
       }
-    } catch {
-      // Ignore transient network errors on initial hydration
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const sid = params.get('session');
+    const sid = params.get('project') ?? params.get('session');
+    const fromRenderId = params.get('fromRender');
     if (params.get('topup') === 'success') {
       setTopupBanner('success');
       window.history.replaceState(null, '', window.location.pathname);
     }
-    void loadBootstrap(sid);
+    void loadBootstrap({ sessionId: sid, fromRenderId });
   }, [loadBootstrap]);
 
   // Poll queued/running jobs automatically
@@ -201,7 +265,11 @@ export function FreestyleStudio({
       window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
       return null;
     }
-    const data = (await res.json()) as { ok?: boolean; session?: FreestyleSessionView; code?: string };
+    const data = (await res.json()) as {
+      ok?: boolean;
+      session?: FreestyleSessionView;
+      code?: string;
+    };
     if (!res.ok || !data.ok || !data.session) {
       setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
       return null;
@@ -227,6 +295,8 @@ export function FreestyleStudio({
   async function patchSettings(patch: Partial<FreestyleSessionSettings>) {
     const next = { ...settings, ...patch };
     setDraftSettings(next);
+    setA2uiSurface(null);
+    setPendingIntent(null);
     if (!activeSession) return;
     setActiveSession((prev) => (prev ? { ...prev, settings: next } : prev));
     await fetch(`/api/freestyle/sessions/${activeSession.id}`, {
@@ -240,6 +310,9 @@ export function FreestyleStudio({
   async function createNewSession() {
     setErrorBanner(null);
     setStatusNotice(null);
+    setExpiredDraftBanner(false);
+    setA2uiSurface(null);
+    setPendingIntent(null);
     if (!signedIn) {
       setActiveSession(null);
       setComposerText('');
@@ -255,14 +328,19 @@ export function FreestyleStudio({
     if (res.ok && data.ok && data.session) {
       setActiveSession(data.session);
       setDraftSettings(data.session.settings);
-      void loadBootstrap(data.session.id);
+      setComposerText('');
+      void loadBootstrap({ sessionId: data.session.id });
     }
   }
 
   async function selectSession(id: string) {
     setErrorBanner(null);
     setStatusNotice(null);
-    await loadBootstrap(id);
+    setExpiredDraftBanner(false);
+    setA2uiSurface(null);
+    setPendingIntent(null);
+    setMobileRailOpen(false);
+    await loadBootstrap({ sessionId: id });
   }
 
   async function handleFileUpload(fileList: FileList | null) {
@@ -293,7 +371,7 @@ export function FreestyleStudio({
           break;
         }
       }
-      await loadBootstrap(session.id);
+      await loadBootstrap({ sessionId: session.id });
     } finally {
       setUploadingAsset(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -327,13 +405,16 @@ export function FreestyleStudio({
         return;
       }
       setStatusNotice(copy.attachSelfieAdded);
-      await loadBootstrap(session.id);
+      await loadBootstrap({ sessionId: session.id });
     } finally {
       setUploadingAsset(false);
     }
   }
 
-  async function handleUpdateAsset(assetId: string, patch: { role?: FreestyleAssetRole; rightsConfirmed?: boolean }) {
+  async function handleUpdateAsset(
+    assetId: string,
+    patch: { role?: FreestyleAssetRole; rightsConfirmed?: boolean },
+  ) {
     if (!activeSession) return;
     const res = await fetch(`/api/freestyle/sessions/${activeSession.id}/assets`, {
       method: 'PATCH',
@@ -343,7 +424,35 @@ export function FreestyleStudio({
     });
     const data = (await res.json()) as { ok?: boolean };
     if (res.ok && data.ok) {
-      await loadBootstrap(activeSession.id);
+      await loadBootstrap({ sessionId: activeSession.id });
+    }
+  }
+
+  async function handleFashionMaskConfirm(
+    assetId: string,
+    action: 'mask' | 'confirm_garment_only',
+  ) {
+    if (!activeSession) return;
+    setMaskingAssetId(assetId);
+    setErrorBanner(null);
+    try {
+      const res = await fetch(`/api/freestyle/sessions/${activeSession.id}/assets`, {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assetId, fashionMaskAction: action }),
+      });
+      const data = (await res.json()) as { ok?: boolean; code?: string };
+      if (!res.ok || !data.ok) {
+        setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
+        return;
+      }
+      await loadBootstrap({ sessionId: activeSession.id });
+      if (a2uiSurface && pendingIntent) {
+        void openConfirmationSurface(pendingIntent);
+      }
+    } finally {
+      setMaskingAssetId(null);
     }
   }
 
@@ -354,7 +463,7 @@ export function FreestyleStudio({
       { method: 'DELETE', credentials: 'same-origin' },
     );
     if (res.ok) {
-      await loadBootstrap(activeSession.id);
+      await loadBootstrap({ sessionId: activeSession.id });
     }
   }
 
@@ -394,22 +503,93 @@ export function FreestyleStudio({
     }
   }
 
-  async function handleGenerate(opts: {
-    medium: 'image' | 'video';
-    mode: 'single' | 'compare_two' | 'video' | 'finalize';
-    prompt?: string;
-    secondaryPrompt?: string;
-    modelId?: string;
-    secondaryModelId?: string;
-    videoResolution?: '480p' | '720p' | '1080p';
-    videoMode?: 'direct_reference' | 'blueprint' | 'image_to_video' | 'text_to_video';
-    sourceRunId?: string;
-  }) {
+  const assets = useMemo(() => activeSession?.assets ?? [], [activeSession]);
+  const videoAssets = useMemo(() => assets.filter((a) => a.kind === 'video'), [assets]);
+  const imageAssets = useMemo(() => assets.filter((a) => a.kind === 'image'), [assets]);
+  const hasVideo = videoAssets.length > 0;
+  const hasPersonAsset = useMemo(() => assets.some((a) => a.role === 'person'), [assets]);
+  const hasConfirmedVideoRights = videoAssets.every((v) => v.rightsConfirmed);
+
+  const selectedVideoCapability = useMemo(
+    () => videoCapabilities.find((v) => v.id === settings.selectedVideoModel),
+    [settings.selectedVideoModel, videoCapabilities],
+  );
+  const happywanPersonGated =
+    settings.medium === 'video' &&
+    settings.selectedVideoModel === 'happywan' &&
+    hasPersonAsset &&
+    selectedVideoCapability?.personRefAllowed === false;
+
+  async function openConfirmationSurface(intent: PendingGenerateIntent) {
+    if (!signedIn) {
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      return;
+    }
+    setQuotingCost(true);
+    setErrorBanner(null);
+    try {
+      const session = await ensureSession();
+      if (!session) return;
+      const res = await fetch(`/api/freestyle/sessions/${session.id}/quote`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          medium: intent.medium,
+          mode: intent.mode,
+          sourceRunId: intent.sourceRunId,
+          assetIds: session.assets.map((a) => a.id),
+          aspect: settings.aspect,
+          imageResolution: settings.imageResolution,
+          videoResolution: intent.videoResolution ?? settings.videoResolution,
+          durationSeconds: settings.durationSeconds,
+          videoMode: intent.videoMode ?? settings.videoMode,
+          modelId:
+            intent.modelId && intent.medium === 'image'
+              ? (intent.modelId as FreestyleImageModelId)
+              : settings.imageModelMode === 'manual'
+                ? settings.selectedImageModel
+                : undefined,
+          videoModelId: intent.videoModelId ?? settings.selectedVideoModel,
+          note: intent.prompt ?? composerText.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        code?: string;
+        surface?: StudioA2UiSurface;
+        blockers?: string[];
+      };
+      if (!res.ok || !data.ok || !data.surface) {
+        setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
+        return;
+      }
+      setPendingIntent(intent);
+      setA2uiSurface(data.surface);
+      setA2uiBlockers(data.blockers ?? []);
+    } finally {
+      setQuotingCost(false);
+    }
+  }
+
+  async function executeGeneration(
+    opts: PendingGenerateIntent,
+    confirmedByUser: boolean,
+    quotedCredits?: number,
+  ) {
     if (!signedIn) {
       window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
       return;
     }
     if (generating) return;
+
+    const mustConfirm =
+      opts.medium === 'video' || opts.mode === 'finalize' || settings.askBeforeGenerating;
+    if (mustConfirm && !confirmedByUser) {
+      await openConfirmationSurface(opts);
+      return;
+    }
+
     setGenerating(true);
     setErrorBanner(null);
     setStatusNotice(null);
@@ -429,13 +609,17 @@ export function FreestyleStudio({
             opts.modelId ??
             (settings.imageModelMode === 'manual' ? settings.selectedImageModel : undefined),
           secondaryModelId: opts.secondaryModelId,
+          videoModelId: opts.videoModelId ?? settings.selectedVideoModel,
           aspect: settings.aspect,
           imageResolution: settings.imageResolution,
           videoResolution: opts.videoResolution ?? settings.videoResolution,
           durationSeconds: settings.durationSeconds,
           videoMode: opts.videoMode ?? settings.videoMode,
+          assetIds: session.assets.map((a) => a.id),
           sourceRunId: opts.sourceRunId,
           rightsConfirmed: hasConfirmedVideoRights,
+          costConfirmed: confirmedByUser,
+          ...(typeof quotedCredits === 'number' ? { quotedCredits } : {}),
         }),
       });
       const data = (await res.json()) as {
@@ -452,8 +636,10 @@ export function FreestyleStudio({
         }
         return;
       }
+      setA2uiSurface(null);
+      setPendingIntent(null);
       if (data.balance) setBalance(data.balance);
-      await loadBootstrap(session.id);
+      await loadBootstrap({ sessionId: session.id });
     } finally {
       setGenerating(false);
     }
@@ -466,8 +652,30 @@ export function FreestyleStudio({
       credentials: 'same-origin',
     });
     if (res.ok) {
-      await loadBootstrap(activeSession.id);
+      await loadBootstrap({ sessionId: activeSession.id });
     }
+  }
+
+  async function handleRefineRun(run: FreestyleRunView) {
+    setErrorBanner(null);
+    setA2uiSurface(null);
+    if (run.medium === 'image' && activeSession) {
+      const res = await fetch(`/api/freestyle/sessions/${activeSession.id}/assets`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromRunId: run.id, role: 'reference' }),
+      });
+      if (res.ok) {
+        await loadBootstrap({ sessionId: activeSession.id });
+      }
+    } else if (run.draftExpired) {
+      setExpiredDraftBanner(true);
+    }
+    setStatusNotice(copy.v2RefiningNotice);
+    setComposerText((prev) => prev || run.userPrompt);
+    composerInputRef.current?.focus();
+    composerInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   async function handleUseImageForVideo(runId: string) {
@@ -492,16 +700,29 @@ export function FreestyleStudio({
           ? '첨부한 이미지를 시작 장면으로 5초 480p 초안 영상을 만들어줘.'
           : 'Animate the attached image into a 5-second 480p draft video.',
     );
-    await loadBootstrap(activeSession.id);
+    await loadBootstrap({ sessionId: activeSession.id });
   }
 
-  const assets = useMemo(() => activeSession?.assets ?? [], [activeSession]);
-  const videoAssets = useMemo(() => assets.filter((a) => a.kind === 'video'), [assets]);
-  const imageAssets = useMemo(() => assets.filter((a) => a.kind === 'image'), [assets]);
-  const hasVideo = videoAssets.length > 0;
-  const hasConfirmedVideoRights = videoAssets.every((v) => v.rightsConfirmed);
+  function handleRecreateItem(item: RecreateItem) {
+    setErrorBanner(null);
+    setStatusNotice(
+      locale === 'ko'
+        ? `"${item.title}" 구도로 시작합니다. 내 얼굴이나 의상 사진을 더해 바로 생성해 보세요.`
+        : `Ready to recreate "${item.title}". Attach your face or outfit reference and generate.`,
+    );
+    setComposerText(item.safeDirectionHint);
+    const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(item.aspect)
+      ? (item.aspect as (typeof FREESTYLE_ASPECTS)[number])
+      : settings.aspect;
+    void patchSettings({
+      medium: item.medium,
+      aspect: validAspect,
+      ...(item.medium === 'video' ? { videoResolution: '480p' } : {}),
+    });
+    composerInputRef.current?.focus();
+    composerInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
-  // Live sidebar credit quotes
   const liveQuotes = useMemo(() => {
     const primary = settings.selectedImageModel;
     const secondary = secondaryImageModelFor(primary);
@@ -512,8 +733,18 @@ export function FreestyleStudio({
       aspect: settings.aspect,
     });
     const compare = quoteFreestyleCompareCredits(
-      { modelId: primary, resolution: settings.imageResolution, references: imageAssets.length, aspect: settings.aspect },
-      { modelId: secondary, resolution: settings.imageResolution, references: imageAssets.length, aspect: settings.aspect },
+      {
+        modelId: primary,
+        resolution: settings.imageResolution,
+        references: imageAssets.length,
+        aspect: settings.aspect,
+      },
+      {
+        modelId: secondary,
+        resolution: settings.imageResolution,
+        references: imageAssets.length,
+        aspect: settings.aspect,
+      },
     ).totalCredits;
     const refSec = videoAssets[0]?.durationSeconds ?? settings.durationSeconds;
     const videoModeForQuote = hasVideo
@@ -521,22 +752,35 @@ export function FreestyleStudio({
         ? 'blueprint'
         : 'direct_reference'
       : 'text_to_video';
-    const videoDraft480 = quoteFreestyleVideoCredits({
-      resolution: '480p',
-      seconds: settings.durationSeconds,
-      videoMode: videoModeForQuote,
-      referenceVideoSeconds: refSec,
-    });
-    const videoSelected = quoteFreestyleVideoCredits({
-      resolution: settings.videoResolution,
-      seconds: settings.durationSeconds,
-      videoMode: videoModeForQuote,
-      referenceVideoSeconds: refSec,
-    });
-    return { singleImage, compare, videoDraft480, videoSelected };
+    const videoSelected =
+      settings.selectedVideoModel === 'happywan'
+        ? quoteFreestyleHappyWanCredits({
+            resolution: settings.videoResolution,
+            seconds: settings.durationSeconds,
+            referenceVideoSeconds: hasVideo && settings.videoMode !== 'blueprint' ? refSec : undefined,
+          })
+        : quoteFreestyleVideoCredits({
+            resolution: settings.videoResolution,
+            seconds: settings.durationSeconds,
+            videoMode: videoModeForQuote,
+            referenceVideoSeconds: refSec,
+          });
+    return { singleImage, compare, videoSelected };
   }, [hasVideo, imageAssets.length, settings, videoAssets]);
 
-  // Group Compare-2 batches cleanly while keeping chronological order
+  const activeQuoteCredits =
+    settings.medium === 'video'
+      ? liveQuotes.videoSelected
+      : settings.compareTwo
+        ? liveQuotes.compare
+        : liveQuotes.singleImage;
+
+  const filteredSessions = useMemo(() => {
+    const q = sessionSearch.trim().toLowerCase();
+    if (!q) return sessions;
+    return sessions.filter((s) => (s.title || copy.sessionUntitled).toLowerCase().includes(q));
+  }, [copy.sessionUntitled, sessionSearch, sessions]);
+
   const runGroups = useMemo(() => {
     const runs = activeSession?.runs ?? [];
     const groups: Array<{ key: string; batchId: string | null; runs: FreestyleRunView[] }> = [];
@@ -557,577 +801,874 @@ export function FreestyleStudio({
     return groups;
   }, [activeSession?.runs]);
 
-  const sampleSim = useMemo(
-    () =>
-      simulateMakerTemplateRevenue({
-        medium: 'video',
-        providerUsd: 0.35,
-        royaltyKrw: 1000,
-      }),
-    [],
+  const hasThreadActivity = Boolean(
+    activeSession && (activeSession.messages.length > 0 || activeSession.runs.length > 0),
   );
 
-  const settingsSidebarBody = (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between lg:hidden">
-        <h2 className="text-sm font-bold text-[#09090B]">{copy.settingsTitle}</h2>
-        <button
-          type="button"
-          onClick={() => setMobileSettingsOpen(false)}
-          className="rounded-full bg-[#F4F4F5] px-3 py-1.5 text-xs font-semibold text-[#09090B]"
-        >
-          {copy.settingsMobileClose}
-        </button>
-      </div>
-
-      {/* Medium Switch */}
-      <div>
-        <div className="grid grid-cols-2 gap-1.5 rounded-[12px] bg-[#F4F4F5] p-1">
-          {(['image', 'video'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              data-freestyle-medium={m}
-              aria-pressed={settings.medium === m}
-              onClick={() => void patchSettings({ medium: m })}
-              className={[
-                'min-h-10 rounded-[10px] px-3 text-xs font-semibold transition-colors duration-[160ms]',
-                settings.medium === m
-                  ? 'bg-[#09090B] text-white'
-                  : 'text-[#52525B] hover:text-[#09090B]',
-              ].join(' ')}
-            >
-              {m === 'image' ? copy.mediumImage : copy.mediumVideo}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Image Model & Options */}
-      {settings.medium === 'image' ? (
-        <div className="space-y-4">
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.imageModelModeLabel}</p>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                aria-pressed={settings.imageModelMode === 'auto'}
-                onClick={() => void patchSettings({ imageModelMode: 'auto' })}
-                className={[
-                  'min-h-9 rounded-[10px] border px-2.5 text-xs font-semibold transition-colors duration-[160ms]',
-                  settings.imageModelMode === 'auto'
-                    ? 'border-[#09090B] bg-[#09090B] text-white'
-                    : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                ].join(' ')}
-              >
-                {copy.imageModelAuto}
-              </button>
-              <button
-                type="button"
-                aria-pressed={settings.imageModelMode === 'manual'}
-                onClick={() => void patchSettings({ imageModelMode: 'manual' })}
-                className={[
-                  'min-h-9 rounded-[10px] border px-2.5 text-xs font-semibold transition-colors duration-[160ms]',
-                  settings.imageModelMode === 'manual'
-                    ? 'border-[#09090B] bg-[#09090B] text-white'
-                    : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                ].join(' ')}
-              >
-                {copy.imageModelManual}
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5" role="radiogroup" aria-label={copy.imageModelModeLabel}>
-            {FREESTYLE_IMAGE_MODEL_IDS.map((modelId: FreestyleImageModelId) => {
-              const info = FREESTYLE_MODEL_EXPLANATIONS[modelId];
-              const active = settings.selectedImageModel === modelId;
-              return (
-                <button
-                  key={modelId}
-                  type="button"
-                  data-freestyle-model={modelId}
-                  aria-pressed={active}
-                  onClick={() =>
-                    void patchSettings({ imageModelMode: 'manual', selectedImageModel: modelId })
-                  }
-                  className={[
-                    'w-full rounded-[12px] border p-2.5 text-left transition-colors duration-[160ms]',
-                    active
-                      ? 'border-[#09090B] bg-[#F4F4F5]'
-                      : 'border-[#E4E4E7] bg-white hover:border-[#09090B]/30',
-                  ].join(' ')}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#09090B]">
-                      {info?.label ?? modelId}
-                    </span>
-                    <span className="text-[11px] font-medium tabular-nums text-[#71717A]">
-                      {quoteFreestyleImageCredits({
-                        modelId,
-                        resolution: settings.imageResolution,
-                        references: imageAssets.length,
-                        aspect: settings.aspect,
-                      })}{' '}
-                      cr
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#52525B]">
-                    {locale === 'ko' ? info?.taglineKo : info?.taglineEn}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Compare 2 Toggle */}
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-[#E4E4E7] bg-white p-3">
-            <input
-              type="checkbox"
-              data-freestyle-compare-toggle
-              checked={settings.compareTwo}
-              onChange={(e) => void patchSettings({ compareTwo: e.target.checked })}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[#09090B]"
-            />
-            <div>
-              <p className="text-xs font-semibold text-[#09090B]">{copy.compareTwoLabel}</p>
-              <p className="mt-0.5 text-[11px] leading-snug text-[#52525B]">{copy.compareTwoDesc}</p>
-            </div>
-          </label>
-
-          {/* Aspect & Image Resolution */}
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.imageAspectLabel}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {FREESTYLE_ASPECTS.map((aspect) => (
-                <button
-                  key={aspect}
-                  type="button"
-                  aria-pressed={settings.aspect === aspect}
-                  onClick={() => void patchSettings({ aspect })}
-                  className={[
-                    'rounded-full border px-3 py-1 text-xs font-semibold tabular-nums transition-colors duration-[160ms]',
-                    settings.aspect === aspect
-                      ? 'border-[#09090B] bg-[#09090B] text-white'
-                      : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                  ].join(' ')}
-                >
-                  {aspect}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.imageResolutionLabel}</p>
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-              {FREESTYLE_IMAGE_RESOLUTIONS.map((res) => (
-                <button
-                  key={res}
-                  type="button"
-                  aria-pressed={settings.imageResolution === res}
-                  onClick={() => void patchSettings({ imageResolution: res })}
-                  className={[
-                    'min-h-9 rounded-[10px] border text-xs font-semibold transition-colors duration-[160ms]',
-                    settings.imageResolution === res
-                      ? 'border-[#09090B] bg-[#09090B] text-white'
-                      : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                  ].join(' ')}
-                >
-                  {res}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : (
-        /* Video Settings — Seedance 2.5 Fixed */
-        <div className="space-y-4">
-          <div className="rounded-[12px] border border-[#E4E4E7] bg-[#F4F4F5] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#09090B]">
-                {freestyleModelLabel(FREESTYLE_VIDEO_MODEL_ID)}
-              </span>
-              <span className="rounded-full bg-[#09090B] px-2 py-0.5 text-[10px] font-semibold text-white">
-                {copy.videoDraftBadge}
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#52525B]">
-              {copy.videoEngineFixedNote}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.videoResolutionLabel}</p>
-            <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-              {FREESTYLE_VIDEO_RESOLUTIONS.map((res) => (
-                <button
-                  key={res}
-                  type="button"
-                  data-freestyle-video-res={res}
-                  aria-pressed={settings.videoResolution === res}
-                  onClick={() => void patchSettings({ videoResolution: res })}
-                  className={[
-                    'min-h-9 rounded-[10px] border text-xs font-semibold transition-colors duration-[160ms]',
-                    settings.videoResolution === res
-                      ? 'border-[#09090B] bg-[#09090B] text-white'
-                      : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                  ].join(' ')}
-                >
-                  {res === '480p' ? '480p Draft' : res}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[11px] leading-snug text-[#71717A]">
-              {copy.videoDraftNotice}
-            </p>
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.videoDurationLabel}</p>
-            <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-              {VIDEO_DURATIONS.map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  aria-pressed={settings.durationSeconds === sec}
-                  onClick={() => void patchSettings({ durationSeconds: sec })}
-                  className={[
-                    'min-h-9 rounded-[10px] border text-xs font-semibold tabular-nums transition-colors duration-[160ms]',
-                    settings.durationSeconds === sec
-                      ? 'border-[#09090B] bg-[#09090B] text-white'
-                      : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                  ].join(' ')}
-                >
-                  {sec}s
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.imageAspectLabel}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {FREESTYLE_ASPECTS.map((aspect) => (
-                <button
-                  key={aspect}
-                  type="button"
-                  aria-pressed={settings.aspect === aspect}
-                  onClick={() => void patchSettings({ aspect })}
-                  className={[
-                    'rounded-full border px-3 py-1 text-xs font-semibold tabular-nums transition-colors duration-[160ms]',
-                    settings.aspect === aspect
-                      ? 'border-[#09090B] bg-[#09090B] text-white'
-                      : 'border-[#E4E4E7] bg-white text-[#09090B]',
-                  ].join(' ')}
-                >
-                  {aspect}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold text-[#09090B]">{copy.videoModeLabel}</p>
-            <div className="mt-1.5 space-y-2">
-              {(
-                [
-                  {
-                    id: 'direct_reference' as const,
-                    title: copy.videoModeDirectTitle,
-                    desc: copy.videoModeDirectDesc,
-                  },
-                  {
-                    id: 'blueprint' as const,
-                    title: copy.videoModeBlueprintTitle,
-                    desc: copy.videoModeBlueprintDesc,
-                  },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-freestyle-video-mode={opt.id}
-                  aria-pressed={settings.videoMode === opt.id}
-                  onClick={() => void patchSettings({ videoMode: opt.id })}
-                  className={[
-                    'w-full rounded-[12px] border p-2.5 text-left transition-colors duration-[160ms]',
-                    settings.videoMode === opt.id
-                      ? 'border-[#09090B] bg-[#F4F4F5]'
-                      : 'border-[#E4E4E7] bg-white hover:border-[#09090B]/30',
-                  ].join(' ')}
-                >
-                  <p className="text-xs font-bold text-[#09090B]">{opt.title}</p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#52525B]">{opt.desc}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Credit Balance & 3-Tier Top-Up Card */}
-      <div
-        data-freestyle-credits-card
-        className="rounded-[14px] border border-[#E4E4E7] bg-[#F4F4F5] p-3.5"
-      >
+  const railContent = (
+    <div className="flex h-full flex-col justify-between gap-4 p-4">
+      <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[#09090B]">{copy.creditsBadgeLabel}</span>
-          {creditPacksOpen && (
-            <button
-              type="button"
-              data-freestyle-open-topup
-              onClick={() => {
-                setTopupInitialPack('pack_3k');
-                setTopupModalOpen(true);
-              }}
-              className="rounded-full bg-[#09090B] px-3 py-1 text-[11px] font-semibold text-white hover:opacity-85"
-            >
-              {copy.creditsTopupCta}
-            </button>
+          <span className="text-xs font-semibold tracking-tight text-[#EFEFF1]">
+            {copy.brandLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => void createNewSession()}
+            className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.28]"
+          >
+            + {copy.sessionNew}
+          </button>
+        </div>
+
+        <input
+          type="search"
+          value={sessionSearch}
+          onChange={(e) => setSessionSearch(e.target.value)}
+          placeholder={copy.sidebarSearchPlaceholder}
+          aria-label={copy.sidebarSearchPlaceholder}
+          className="w-full rounded-[12px] border border-white/[0.08] bg-[#17171C] px-3 py-2 text-xs text-[#EFEFF1] placeholder:text-[#EFEFF1]/45 focus:border-white/[0.25] focus:outline-none"
+        />
+
+        <div className="space-y-1">
+          <p className="px-1 text-[11px] font-medium text-[#EFEFF1]/50">{copy.sessionListLabel}</p>
+          {filteredSessions.length === 0 ? (
+            <p className="px-2 py-3 text-xs text-[#EFEFF1]/45">{copy.sidebarEmptySearch}</p>
+          ) : (
+            <ul className="max-h-[420px] space-y-1 overflow-y-auto pr-0.5">
+              {filteredSessions.map((sess) => {
+                const isActive = activeSession?.id === sess.id;
+                return (
+                  <li key={sess.id}>
+                    <button
+                      type="button"
+                      onClick={() => void selectSession(sess.id)}
+                      className={[
+                        'flex w-full items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-left text-xs transition-colors duration-[160ms]',
+                        isActive
+                          ? 'bg-white/[0.08] text-[#EFEFF1] ring-1 ring-white/[0.22]'
+                          : 'text-[#EFEFF1]/70 hover:bg-white/[0.04] hover:text-[#EFEFF1]',
+                      ].join(' ')}
+                    >
+                      {sess.lastThumbnailUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- owned run preview
+                        <img
+                          src={sess.lastThumbnailUrl}
+                          alt=""
+                          className="h-7 w-7 shrink-0 rounded-[6px] object-cover"
+                        />
+                      ) : (
+                        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-white/[0.08] bg-[#17171C] text-[10px] font-semibold text-[#EFEFF1]/60">
+                          {sess.runCount > 0 ? sess.runCount : '·'}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {sess.title || copy.sessionUntitled}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
+      </div>
 
-        {signedIn && balance ? (
-          <div className="mt-2.5 space-y-1 text-xs tabular-nums text-[#09090B]">
-            <div className="flex justify-between">
-              <span className="text-[#52525B]">{copy.subscriptionCreditsLabel}</span>
-              <span className="font-semibold">
-                {balance.subscriptionAvailable.toLocaleString(numLocale)} cr
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#52525B]">{copy.packCreditsLabel}</span>
-              <span className="font-semibold">
-                {balance.packAvailable.toLocaleString(numLocale)} cr
-              </span>
-            </div>
-            {balance.subscriptionPlanId === 'starter' && (
-              <p className="pt-1 text-[11px] leading-snug text-[#71717A]">
-                {copy.starterVideoNotice}
-              </p>
-            )}
-          </div>
-        ) : (
-          <p className="mt-1.5 text-[11px] leading-snug text-[#52525B]">
-            {copy.deductionOrderNote}
-          </p>
-        )}
-
-        {creditPacksOpen && (
-          <div className="mt-3 grid grid-cols-2 gap-1.5">
-            {FREESTYLE_CREDIT_PACKS.map((pack) => (
-              <button
-                key={pack.id}
-                type="button"
-                data-freestyle-pack-chip={pack.id}
-                onClick={() => {
-                  setTopupInitialPack(pack.id);
-                  setTopupModalOpen(true);
-                }}
-                className="rounded-[10px] border border-[#E4E4E7] bg-white px-2 py-2 text-center transition-colors duration-[160ms] hover:border-[#09090B]/40"
-              >
-                <span className="block text-[11px] font-bold tabular-nums text-[#09090B]">
-                  {formatKrw(pack.amountKrw, locale)}
-                </span>
-                <span className="block text-[10px] font-medium tabular-nums text-[#52525B]">
-                  {pack.credits.toLocaleString(numLocale)} cr
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <p className="mt-2.5 text-[10px] leading-relaxed text-[#71717A]">
-          {copy.deductionOrderNote}
-        </p>
+      <div className="border-t border-white/[0.08] pt-3">
+        <button
+          type="button"
+          data-freestyle-mcp-open
+          onClick={() => setMcpModalOpen(true)}
+          className="flex w-full items-center justify-between rounded-[12px] border border-white/[0.08] bg-[#17171C] px-3 py-2.5 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.22]"
+        >
+          <span>{copy.sidebarMcpCta}</span>
+          <span className="text-[11px] text-[#EFEFF1]/55">MCP</span>
+        </button>
       </div>
     </div>
   );
 
   return (
-    <div data-freestyle-studio className="space-y-6">
-      {topupBanner === 'success' && (
-        <div
-          role="status"
-          data-freestyle-topup-success
-          className="flex items-center justify-between gap-3 rounded-[14px] border border-[#09090B]/15 bg-[#F4F4F5] px-4 py-3 text-sm font-medium text-[#09090B]"
+    <div data-freestyle-studio className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1600px]">
+      {/* Desktop Collapsible Left Dark Rail */}
+      {sidebarOpen && (
+        <aside
+          aria-label={copy.sessionListLabel}
+          className="hidden w-64 shrink-0 border-r border-white/[0.08] bg-[#101013] lg:block"
         >
-          <span>{copy.topupSuccessBanner}</span>
-          <button
-            type="button"
-            onClick={() => setTopupBanner(null)}
-            className="text-xs font-semibold underline"
-          >
-            {copy.closeLabel}
-          </button>
-        </div>
+          {railContent}
+        </aside>
       )}
 
-      {!signedIn && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E4E4E7] bg-[#F4F4F5] px-4 py-3">
-          <p className="text-sm text-[#09090B]">{copy.signInBanner}</p>
-          <a
-            href={`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`}
-            className="inline-flex min-h-9 items-center rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white hover:opacity-85"
-          >
-            {copy.signInCta}
-          </a>
-        </div>
-      )}
-
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* Main Chat-First Canvas */}
-        <div className="flex min-w-0 flex-col rounded-[20px] border border-[#E4E4E7] bg-white">
-          {/* Session Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E4E7] px-4 py-3 sm:px-5">
-            <div className="flex min-w-0 items-center gap-2">
+      {/* Main Studio Canvas */}
+      <div className="flex min-w-0 flex-1 flex-col justify-between px-4 py-6 sm:px-8 lg:px-12">
+        <div className="space-y-8">
+          {/* Top Utility Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => void createNewSession()}
-                className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-[#09090B] px-3.5 text-xs font-semibold text-white hover:opacity-85"
+                aria-label={copy.sidebarToggleLabel}
+                onClick={() => setSidebarOpen((v) => !v)}
+                className="hidden min-h-9 items-center rounded-full border border-white/[0.12] bg-[#101013] px-3 text-xs font-medium text-[#EFEFF1]/80 hover:border-white/[0.24] lg:inline-flex"
               >
-                + {copy.sessionNew}
+                {sidebarOpen ? '◧' : '☰'} {copy.brandLabel}
               </button>
-              {sessions.length > 0 && (
-                <select
-                  aria-label={copy.sessionListLabel}
-                  value={activeSession?.id ?? ''}
-                  onChange={(e) => {
-                    if (e.target.value) void selectSession(e.target.value);
-                  }}
-                  className="max-w-[200px] truncate rounded-full border border-[#E4E4E7] bg-white px-3 py-1.5 text-xs font-medium text-[#09090B]"
-                >
-                  {sessions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title || copy.sessionUntitled}
-                    </option>
-                  ))}
-                </select>
+              <button
+                type="button"
+                aria-label={copy.sidebarToggleLabel}
+                onClick={() => setMobileRailOpen(true)}
+                className="inline-flex min-h-9 items-center rounded-full border border-white/[0.12] bg-[#101013] px-3 text-xs font-medium text-[#EFEFF1] lg:hidden"
+              >
+                ☰ {copy.sessionListLabel}
+              </button>
+              {activeSession?.title && (
+                <span className="hidden max-w-[260px] truncate text-xs text-[#EFEFF1]/55 sm:inline">
+                  / {activeSession.title}
+                </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              {signedIn && balance && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (creditPacksOpen) setTopupModalOpen(true);
-                  }}
-                  className="inline-flex min-h-9 items-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 text-xs font-semibold tabular-nums text-[#09090B]"
+            <div className="flex items-center gap-2.5">
+              {signedIn && balance ? (
+                <>
+                  <span
+                    data-freestyle-credits-badge
+                    className="inline-flex min-h-9 items-center rounded-full border border-white/[0.08] bg-[#101013] px-3.5 text-xs font-semibold tabular-nums text-[#EFEFF1]"
+                  >
+                    {(settings.medium === 'video'
+                      ? balance.totalAvailableForVideo
+                      : balance.totalAvailableForImage
+                    ).toLocaleString(numLocale)}{' '}
+                    cr
+                  </span>
+                  {creditPacksOpen && (
+                    <button
+                      type="button"
+                      data-freestyle-open-topup
+                      onClick={() => {
+                        setTopupInitialPack('pack_3k');
+                        setTopupModalOpen(true);
+                      }}
+                      className="inline-flex min-h-9 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.28]"
+                    >
+                      {copy.creditsTopupCta}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <a
+                  href={`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`}
+                  className="inline-flex min-h-9 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1] hover:border-white/[0.28]"
                 >
-                  {(settings.medium === 'video'
-                    ? balance.totalAvailableForVideo
-                    : balance.totalAvailableForImage
-                  ).toLocaleString(numLocale)}{' '}
-                  cr +
-                </button>
+                  {copy.signInCta}
+                </a>
               )}
-              <button
-                type="button"
-                onClick={() => setMobileSettingsOpen(true)}
-                className="inline-flex min-h-9 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-semibold text-[#09090B] lg:hidden"
-              >
-                {copy.settingsMobileOpen}
-              </button>
             </div>
           </div>
 
-          {/* Empty State OR Active Thread */}
-          <div className="min-h-[380px] space-y-6 p-4 sm:p-6">
-            {(!activeSession || (activeSession.messages.length === 0 && activeSession.runs.length === 0)) && (
-              <div className="space-y-6">
-                {/* 80% Template Promotion Appeal + Optional Showcase Strip */}
-                <div className="grid items-center gap-5 rounded-[16px] bg-[#F4F4F5] p-5 sm:grid-cols-[1fr_auto]">
-                  <div className="min-w-0 space-y-2.5">
-                    <span className="inline-flex items-center rounded-full bg-white px-3 py-1 text-xs font-semibold text-[#09090B]">
-                      {copy.emptyHeroBadge}
-                    </span>
-                    <h2 className="text-xl font-bold tracking-tight text-[#09090B]">
-                      {copy.emptyHeroTitle}
-                    </h2>
-                    <p className="text-sm leading-relaxed text-[#52525B]">{copy.emptyHeroBody}</p>
-                    <div className="flex flex-wrap items-center gap-4 pt-1">
-                      <a
-                        href={creatorWorkspaceHref}
-                        className="text-xs font-semibold text-[#09090B] underline underline-offset-4 hover:opacity-75"
-                      >
-                        {copy.emptyDirectUploadCta}
-                      </a>
-                      <a
-                        href={videoCatalogHref}
-                        className="text-xs font-medium text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
-                      >
-                        {copy.emptyVideoCatalogCta}
-                      </a>
-                    </div>
-                    <details className="pt-1 text-xs text-[#52525B]">
-                      <summary className="cursor-pointer font-semibold text-[#09090B]">
-                        {copy.emptyEarningsToggle}
-                      </summary>
-                      <p className="mt-2 leading-relaxed">
-                        {locale === 'ko'
-                          ? `예시 기준(+1,000원 설정 시): 1회 제작당 예상 수익 ${sampleSim.perMake.creator.toLocaleString('ko-KR')}원 · 100회 제작 시 ${(sampleSim.perMake.creator * 100).toLocaleString('ko-KR')}원 정산`
-                          : `Sample (+1,000 KRW bonus): ${sampleSim.perMake.creator.toLocaleString('en-US')} KRW per make · ${(sampleSim.perMake.creator * 100).toLocaleString('en-US')} KRW at 100 makes`}
-                      </p>
-                    </details>
+          {topupBanner === 'success' && (
+            <div
+              role="status"
+              data-freestyle-topup-success
+              className="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-[14px] border border-white/[0.14] bg-[#17171C] px-4 py-3 text-sm text-[#EFEFF1]"
+            >
+              <span>{copy.topupSuccessBanner}</span>
+              <button
+                type="button"
+                onClick={() => setTopupBanner(null)}
+                className="text-xs font-semibold text-[#EFEFF1]/80 underline"
+              >
+                {copy.closeLabel}
+              </button>
+            </div>
+          )}
+
+          {expiredDraftBanner && (
+            <div
+              role="status"
+              data-freestyle-expired-banner
+              className="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-[14px] border border-white/[0.14] bg-[#17171C] px-4 py-3 text-xs text-[#EFEFF1]/85"
+            >
+              <span>{copy.expiredDraftNotice}</span>
+              <button
+                type="button"
+                onClick={() => setExpiredDraftBanner(false)}
+                className="text-xs font-semibold text-[#EFEFF1]/70 underline"
+              >
+                {copy.closeLabel}
+              </button>
+            </div>
+          )}
+
+          {/* Centered Minimal Hero + Obsidian Composer */}
+          <section data-direct-hero className="mx-auto w-full max-w-3xl space-y-6">
+            <div className={hasThreadActivity ? 'space-y-1 text-center' : 'space-y-2.5 pt-2 text-center sm:pt-4'}>
+              <h1
+                className={
+                  hasThreadActivity
+                    ? 'text-xl font-semibold tracking-tight text-[#EFEFF1]'
+                    : 'audience-title text-[#EFEFF1]'
+                }
+              >
+                {copy.pageHeading}
+              </h1>
+              {!hasThreadActivity && (
+                <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#EFEFF1]/60">
+                  {copy.pageSubcopy}
+                </p>
+              )}
+            </div>
+
+            {/* Single Centered Floating Obsidian Prompt Composer */}
+            <div className="rounded-[24px] border border-white/[0.08] bg-[#101013] p-4 sm:p-5">
+              {/* Attached Assets & Inline Outfit Mask Warning */}
+              {assets.length > 0 && (
+                <div className="mb-3 space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    {assets.map((asset) => {
+                      const previewSrc = asset.fashionMask?.maskedUrl ?? asset.url;
+                      return (
+                        <div
+                          key={asset.id}
+                          data-freestyle-asset={asset.id}
+                          className="flex items-center gap-2 rounded-[12px] border border-white/[0.08] bg-[#17171C] p-1.5 pr-2 text-xs"
+                        >
+                          {asset.kind === 'image' ? (
+                            // eslint-disable-next-line @next/next/no-img-element -- owner session asset thumbnail
+                            <img
+                              src={previewSrc}
+                              alt={asset.filename}
+                              className="h-9 w-9 shrink-0 rounded-[8px] object-cover"
+                            />
+                          ) : (
+                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-white/[0.08] bg-[#101013] text-[10px] font-bold uppercase text-[#EFEFF1]">
+                              {asset.kind}
+                            </span>
+                          )}
+                          <div className="min-w-0 max-w-[170px]">
+                            <p className="truncate text-[11px] font-semibold text-[#EFEFF1]">
+                              {asset.filename}
+                            </p>
+                            {asset.kind === 'image' ? (
+                              <select
+                                value={asset.role}
+                                onChange={(e) =>
+                                  void handleUpdateAsset(asset.id, {
+                                    role: e.target.value as FreestyleAssetRole,
+                                  })
+                                }
+                                className="mt-0.5 rounded bg-[#101013] px-1.5 py-0.5 text-[10px] font-medium text-[#EFEFF1]/75"
+                              >
+                                {(
+                                  ['person', 'outfit', 'backdrop', 'prop', 'reference'] as const
+                                ).map((r) => (
+                                  <option key={r} value={r}>
+                                    {copy.roleLabels[r]}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="block truncate text-[10px] text-[#EFEFF1]/55">
+                                {copy.roleLabels[asset.role]}
+                                {asset.durationSeconds ? ` · ${asset.durationSeconds}s` : ''}
+                              </span>
+                            )}
+                            {asset.role === 'outfit' && asset.fashionMask?.status === 'masked' && (
+                              <span className="mt-0.5 inline-block text-[10px] font-medium text-[#4ADE80]">
+                                {copy.outfitMaskDoneBadge}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteAsset(asset.id)}
+                            aria-label={copy.closeLabel}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs text-[#EFEFF1]/55 hover:bg-white/[0.08] hover:text-[#EFEFF1]"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {showcaseMedia && (
-                    <figure
-                      data-direct-hero-media
-                      className="mx-auto w-32 shrink-0 sm:w-36"
-                    >
+                  {assets
+                    .filter((a) => a.role === 'outfit' && a.fashionMask?.status === 'uncertain')
+                    .map((outfitAsset) => (
                       <div
-                        className="overflow-hidden rounded-[12px] bg-white"
-                        style={{ aspectRatio: showcaseMedia.aspectCss }}
+                        key={`mask-${outfitAsset.id}`}
+                        data-freestyle-outfit-mask={outfitAsset.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/[0.12] bg-[#17171C] px-3.5 py-2.5 text-xs"
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element -- public catalogue poster */}
-                        <img
-                          src={showcaseMedia.posterSrc}
-                          alt={showcaseMedia.title}
-                          loading="eager"
-                          className="h-full w-full object-contain"
-                        />
+                        <p className="min-w-0 flex-1 text-[#EFEFF1]/85">
+                          {outfitAsset.filename}: {copy.outfitMaskNotice}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={maskingAssetId === outfitAsset.id}
+                            onClick={() => void handleFashionMaskConfirm(outfitAsset.id, 'mask')}
+                            className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B] hover:opacity-90 disabled:opacity-45"
+                          >
+                            {copy.outfitMaskActionMask}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={maskingAssetId === outfitAsset.id}
+                            onClick={() =>
+                              void handleFashionMaskConfirm(outfitAsset.id, 'confirm_garment_only')
+                            }
+                            className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#101013] px-3 text-[11px] font-medium text-[#EFEFF1]/80 hover:border-white/[0.28]"
+                          >
+                            {copy.outfitMaskActionGarmentOnly}
+                          </button>
+                        </div>
                       </div>
-                      <figcaption className="mt-1.5 truncate text-center text-[11px] text-[#71717A]">
-                        {showcaseMedia.title}
-                      </figcaption>
-                    </figure>
+                    ))}
+                </div>
+              )}
+
+              {hasVideo && settings.videoMode === 'direct_reference' && (
+                <div className="mb-3 rounded-[12px] border border-white/[0.08] bg-[#17171C] p-3">
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#EFEFF1]/85">
+                    <input
+                      type="checkbox"
+                      checked={hasConfirmedVideoRights}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          for (const v of videoAssets) {
+                            if (!v.rightsConfirmed) {
+                              void handleUpdateAsset(v.id, { rightsConfirmed: true });
+                            }
+                          }
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#EFEFF1]"
+                    />
+                    <span>{copy.rightsLabel}</span>
+                  </label>
+                  {!hasConfirmedVideoRights && (
+                    <p className="mt-1 text-[11px] text-[#EFEFF1]/55">{copy.rightsRequiredNotice}</p>
                   )}
                 </div>
+              )}
 
-                {/* Clickable Starters */}
-                <div>
-                  <p className="text-xs font-semibold text-[#71717A]">{copy.starterTitle}</p>
-                  <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
-                    {copy.starters.map((starter) => (
+              <textarea
+                ref={composerInputRef}
+                rows={3}
+                value={composerText}
+                onChange={(e) => setComposerText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void handleSendChat();
+                  }
+                }}
+                placeholder={copy.composerPlaceholder}
+                className="w-full resize-none bg-transparent text-sm leading-relaxed text-[#EFEFF1] placeholder:text-[#EFEFF1]/45 focus:outline-none"
+              />
+
+              {/* Compact Bottom Composer Toolbar */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-white/[0.08] pt-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={IMAGE_ACCEPT}
+                    onChange={(e) => void handleFileUpload(e.target.files)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAsset}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={copy.attachHints}
+                    className="inline-flex min-h-9 items-center rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1] hover:border-white/[0.26] disabled:opacity-50"
+                  >
+                    + {copy.attachLabel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingAsset}
+                    onClick={() => void handleAttachSavedSelfie()}
+                    className="inline-flex min-h-9 items-center rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1]/85 hover:border-white/[0.26] disabled:opacity-50"
+                  >
+                    {copy.attachSelfieLabel}
+                  </button>
+
+                  {/* [이미지 | 영상] Switch */}
+                  <div className="flex items-center rounded-full border border-white/[0.08] bg-[#17171C] p-0.5">
+                    {(['image', 'video'] as const).map((m) => (
                       <button
-                        key={starter.id}
+                        key={m}
                         type="button"
-                        onClick={() => {
-                          setComposerText(starter.prompt);
-                          void patchSettings({
-                            medium: starter.medium,
-                            compareTwo: starter.compareTwo,
-                          });
-                        }}
-                        className="rounded-[14px] border border-[#E4E4E7] bg-white p-3.5 text-left transition-colors duration-[160ms] hover:border-[#09090B]/35 hover:bg-[#F4F4F5]"
+                        data-freestyle-medium={m}
+                        aria-pressed={settings.medium === m}
+                        onClick={() => void patchSettings({ medium: m })}
+                        className={[
+                          'min-h-8 rounded-full px-3 text-xs font-semibold transition-colors duration-[160ms]',
+                          settings.medium === m
+                            ? 'bg-[#EFEFF1] text-[#09090B]'
+                            : 'text-[#EFEFF1]/60 hover:text-[#EFEFF1]',
+                        ].join(' ')}
                       >
-                        <span className="block text-[11px] font-semibold text-[#71717A]">
-                          {starter.badge}
-                        </span>
-                        <span className="mt-1 block text-xs font-bold leading-snug text-[#09090B]">
-                          {starter.label}
-                        </span>
+                        {m === 'image' ? copy.mediumImage : copy.mediumVideo}
                       </button>
                     ))}
                   </div>
+
+                  {/* Compact Model Popover (<details> keeps all choices accessible in SSR & closed visually until clicked) */}
+                  <details className="relative">
+                    <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1] hover:border-white/[0.26] [&::-webkit-details-marker]:hidden">
+                      <span>
+                        {settings.medium === 'video'
+                          ? freestyleModelLabel(settings.selectedVideoModel)
+                          : settings.imageModelMode === 'auto'
+                            ? copy.imageModelAuto
+                            : freestyleModelLabel(settings.selectedImageModel)}
+                      </span>
+                      <span aria-hidden className="text-[10px] text-[#EFEFF1]/55">
+                        ⌄
+                      </span>
+                    </summary>
+                    <div className="absolute left-0 top-full z-30 mt-2 w-72 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl">
+                      {settings.medium === 'image' ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[#EFEFF1]">
+                              {copy.imageModelModeLabel}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void patchSettings({ imageModelMode: 'auto' })}
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                settings.imageModelMode === 'auto'
+                                  ? 'bg-[#EFEFF1] text-[#09090B]'
+                                  : 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
+                              }`}
+                            >
+                              {copy.imageModelAuto}
+                            </button>
+                          </div>
+                          {FREESTYLE_IMAGE_MODEL_IDS.map((modelId: FreestyleImageModelId) => {
+                            const info = FREESTYLE_MODEL_EXPLANATIONS[modelId];
+                            const selected =
+                              settings.imageModelMode === 'manual' &&
+                              settings.selectedImageModel === modelId;
+                            return (
+                              <button
+                                key={modelId}
+                                type="button"
+                                data-freestyle-model={modelId}
+                                onClick={() =>
+                                  void patchSettings({
+                                    imageModelMode: 'manual',
+                                    selectedImageModel: modelId,
+                                  })
+                                }
+                                className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
+                                  selected
+                                    ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
+                                    : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
+                                }`}
+                              >
+                                <span className="block font-semibold text-[#EFEFF1]">
+                                  {info?.label ?? modelId}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
+                                  {locale === 'ko' ? info?.bestForKo : info?.bestForEn}
+                                </span>
+                              </button>
+                            );
+                          })}
+                          <label className="flex cursor-pointer items-center justify-between border-t border-white/[0.08] pt-2">
+                            <span className="text-[11px] text-[#EFEFF1]/85">
+                              {copy.compareTwoLabel}
+                            </span>
+                            <input
+                              type="checkbox"
+                              data-freestyle-compare-toggle
+                              checked={settings.compareTwo}
+                              onChange={(e) =>
+                                void patchSettings({ compareTwo: e.target.checked })
+                              }
+                              className="h-4 w-4 accent-[#EFEFF1]"
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <span className="block font-semibold text-[#EFEFF1]">
+                            {copy.videoEngineLabel}
+                          </span>
+                          {FREESTYLE_VIDEO_MODEL_IDS.map((vidId) => {
+                            const info = FREESTYLE_MODEL_EXPLANATIONS[vidId];
+                            const selected = settings.selectedVideoModel === vidId;
+                            return (
+                              <button
+                                key={vidId}
+                                type="button"
+                                data-freestyle-model={vidId}
+                                onClick={() =>
+                                  void patchSettings({ selectedVideoModel: vidId })
+                                }
+                                className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
+                                  selected
+                                    ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
+                                    : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
+                                }`}
+                              >
+                                <span className="block font-semibold text-[#EFEFF1]">
+                                  {info?.label ?? vidId}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
+                                  {locale === 'ko' ? info?.taglineKo : info?.taglineEn}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+
+                  {/* Aspect / Resolution / Duration Popover */}
+                  <details className="relative">
+                    <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium tabular-nums text-[#EFEFF1]/85 hover:border-white/[0.26] [&::-webkit-details-marker]:hidden">
+                      <span>
+                        {settings.aspect} ·{' '}
+                        {settings.medium === 'video'
+                          ? `${settings.videoResolution} · ${settings.durationSeconds}s`
+                          : settings.imageResolution}
+                      </span>
+                    </summary>
+                    <div className="absolute left-0 top-full z-30 mt-2 w-72 space-y-3 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl">
+                      <div>
+                        <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                          {copy.imageAspectLabel}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {FREESTYLE_ASPECTS.map((aspect) => (
+                            <button
+                              key={aspect}
+                              type="button"
+                              onClick={() => void patchSettings({ aspect })}
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
+                                settings.aspect === aspect
+                                  ? 'bg-[#EFEFF1] text-[#09090B]'
+                                  : 'bg-[#101013] text-[#EFEFF1]/70 hover:text-[#EFEFF1]'
+                              }`}
+                            >
+                              {aspect}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {settings.medium === 'image' ? (
+                        <div>
+                          <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                            {copy.imageResolutionLabel}
+                          </p>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {FREESTYLE_IMAGE_RESOLUTIONS.map((res) => (
+                              <button
+                                key={res}
+                                type="button"
+                                onClick={() => void patchSettings({ imageResolution: res })}
+                                className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
+                                  settings.imageResolution === res
+                                    ? 'bg-[#EFEFF1] text-[#09090B]'
+                                    : 'bg-[#101013] text-[#EFEFF1]/70'
+                                }`}
+                              >
+                                {res}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div>
+                            <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                              {copy.videoResolutionLabel}
+                            </p>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {FREESTYLE_VIDEO_RESOLUTIONS.map((res) => (
+                                <button
+                                  key={res}
+                                  type="button"
+                                  data-freestyle-video-res={res}
+                                  onClick={() => void patchSettings({ videoResolution: res })}
+                                  className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
+                                    settings.videoResolution === res
+                                      ? 'bg-[#EFEFF1] text-[#09090B]'
+                                      : 'bg-[#101013] text-[#EFEFF1]/70'
+                                  }`}
+                                >
+                                  {res === '480p' ? '480p Draft' : res}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                              {copy.videoDurationLabel}
+                            </p>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {VIDEO_DURATIONS.map((sec) => (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() => void patchSettings({ durationSeconds: sec })}
+                                  className={`rounded-[8px] py-1.5 text-[11px] font-semibold tabular-nums ${
+                                    settings.durationSeconds === sec
+                                      ? 'bg-[#EFEFF1] text-[#09090B]'
+                                      : 'bg-[#101013] text-[#EFEFF1]/70'
+                                  }`}
+                                >
+                                  {sec}s
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {hasVideo && (
+                            <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
+                              <p className="font-semibold text-[#EFEFF1]">{copy.videoModeLabel}</p>
+                              {(['direct_reference', 'blueprint'] as const).map((vm) => (
+                                <button
+                                  key={vm}
+                                  type="button"
+                                  onClick={() => void patchSettings({ videoMode: vm })}
+                                  className={`block w-full rounded-[8px] border px-2.5 py-1.5 text-left text-[11px] ${
+                                    settings.videoMode === vm
+                                      ? 'border-[#EFEFF1]/40 bg-white/[0.08] text-[#EFEFF1]'
+                                      : 'border-white/[0.06] bg-[#101013] text-[#EFEFF1]/65'
+                                  }`}
+                                >
+                                  {vm === 'direct_reference'
+                                    ? copy.videoModeDirectTitle
+                                    : copy.videoModeBlueprintTitle}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </details>
+
+                  {/* Ask before generating toggle */}
+                  <button
+                    type="button"
+                    data-freestyle-ask-toggle
+                    aria-pressed={settings.askBeforeGenerating}
+                    onClick={() =>
+                      void patchSettings({ askBeforeGenerating: !settings.askBeforeGenerating })
+                    }
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors duration-[160ms] ${
+                      settings.askBeforeGenerating
+                        ? 'border-white/[0.24] bg-white/[0.08] text-[#EFEFF1]'
+                        : 'border-white/[0.08] bg-[#17171C] text-[#EFEFF1]/55'
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`size-1.5 rounded-full ${
+                        settings.askBeforeGenerating ? 'bg-[#4ADE80]' : 'bg-[#EFEFF1]/35'
+                      }`}
+                    />
+                    <span>{copy.askBeforeGeneratingLabel}</span>
+                  </button>
                 </div>
+
+                {/* Right-Aligned AI Director & SINGLE Magic CTA */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-freestyle-send-chat
+                    disabled={sendingChat || !composerText.trim()}
+                    onClick={() => void handleSendChat()}
+                    className="inline-flex min-h-10 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.28] disabled:opacity-45"
+                  >
+                    {sendingChat ? copy.sendingLabel : copy.sendChatCta}
+                  </button>
+                  <button
+                    type="button"
+                    data-freestyle-generate
+                    disabled={generating || quotingCost || happywanPersonGated}
+                    onClick={() =>
+                      void executeGeneration(
+                        settings.medium === 'video'
+                          ? {
+                              medium: 'video',
+                              mode: 'video',
+                              videoModelId: settings.selectedVideoModel,
+                            }
+                          : {
+                              medium: 'image',
+                              mode: settings.compareTwo ? 'compare_two' : 'single',
+                            },
+                        false,
+                      )
+                    }
+                    className="inline-flex min-h-10 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-45"
+                  >
+                    {generating || quotingCost
+                      ? copy.generatingLabel
+                      : `${copy.generatePrimaryCta} · ${activeQuoteCredits} cr`}
+                  </button>
+                </div>
+              </div>
+
+              {happywanPersonGated && (
+                <p className="mt-2.5 text-xs text-[#FF8CC6]">{copy.happywanPersonGatedNote}</p>
+              )}
+              {statusNotice && (
+                <p role="status" className="mt-2.5 text-xs font-medium text-[#EFEFF1]/85">
+                  {statusNotice}
+                </p>
+              )}
+              {errorBanner && (
+                <p role="alert" className="mt-2.5 text-xs font-medium text-[#FF8CC6]">
+                  {errorBanner}
+                </p>
+              )}
+            </div>
+
+            {/* Interactive Studio A2UI 3-Step & Server Cost Confirmation Card */}
+            {a2uiSurface && pendingIntent && (
+              <section
+                data-freestyle-a2ui-surface
+                className="rounded-[20px] border border-white/[0.12] bg-[#101013] p-5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
+                  <h2 className="text-sm font-semibold text-[#EFEFF1]">{copy.a2uiCardTitle}</h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setA2uiSurface(null);
+                      setPendingIntent(null);
+                    }}
+                    className="text-xs text-[#EFEFF1]/55 hover:text-[#EFEFF1]"
+                  >
+                    {copy.cancelLabel}
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  {/* Step 1: FacePickerStep */}
+                  <div className="rounded-[14px] border border-white/[0.08] bg-[#17171C] p-3">
+                    <p className="font-semibold text-[#EFEFF1]">{copy.a2uiFaceStepLabel}</p>
+                    <p className="mt-1 text-[11px] text-[#EFEFF1]/60">
+                      {a2uiSurface.steps[0].selectedAssetId
+                        ? copy.attachSelfieAdded
+                        : copy.attachSelfieLabel}
+                    </p>
+                    {!a2uiSurface.steps[0].selectedAssetId && (
+                      <button
+                        type="button"
+                        onClick={() => void handleAttachSavedSelfie()}
+                        className="mt-2 inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#101013] px-3 text-[11px] font-semibold text-[#EFEFF1]"
+                      >
+                        + {copy.attachSelfieLabel}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Step 2: FashionChangeStep */}
+                  <div className="rounded-[14px] border border-white/[0.08] bg-[#17171C] p-3">
+                    <p className="font-semibold text-[#EFEFF1]">{copy.a2uiFashionStepLabel}</p>
+                    <p className="mt-1 text-[11px] text-[#EFEFF1]/60">
+                      {a2uiSurface.steps[1].mode === 'reference'
+                        ? copy.a2uiFashionSwap
+                        : copy.a2uiFashionKeep}
+                    </p>
+                    {a2uiSurface.steps[1].referenceAssetId &&
+                      a2uiSurface.steps[1].maskStatus === 'uncertain' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleFashionMaskConfirm(
+                              a2uiSurface.steps[1].referenceAssetId!,
+                              'mask',
+                            )
+                          }
+                          className="mt-2 inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B]"
+                        >
+                          {copy.outfitMaskActionMask}
+                        </button>
+                      )}
+                  </div>
+
+                  {/* Step 3: ExtraEditsStep */}
+                  <div className="rounded-[14px] border border-white/[0.08] bg-[#17171C] p-3">
+                    <p className="font-semibold text-[#EFEFF1]">{copy.a2uiExtraStepLabel}</p>
+                    <p className="mt-1 text-[11px] text-[#EFEFF1]/60 tabular-nums">
+                      {a2uiSurface.steps[2].aspect} ·{' '}
+                      {a2uiSurface.costCard.resolution}
+                      {a2uiSurface.costCard.durationSeconds
+                        ? ` · ${a2uiSurface.costCard.durationSeconds}s`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Server Cost Confirmation Bar (Monochrome primary so initial viewport keeps <= 1 #FF58AE) */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-white/[0.08] bg-[#17171C] px-4 py-3">
+                  <div>
+                    <p className="font-semibold text-[#EFEFF1]">{copy.a2uiCostConfirmTitle}</p>
+                    <p className="mt-0.5 text-[11px] tabular-nums text-[#EFEFF1]/65">
+                      {a2uiSurface.costCard.modelLabel} · {a2uiSurface.costCard.credits} cr (
+                      {copy.creditsBadgeLabel}: {a2uiSurface.costCard.availableCredits} cr)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-freestyle-confirm-generate
+                    disabled={generating || a2uiBlockers.length > 0}
+                    onClick={() =>
+                      void executeGeneration(pendingIntent, true, a2uiSurface.costCard.credits)
+                    }
+                    className="inline-flex min-h-10 items-center rounded-full bg-[#EFEFF1] px-5 text-xs font-bold text-[#09090B] transition-colors duration-[160ms] hover:opacity-90 disabled:opacity-40"
+                  >
+                    {generating
+                      ? copy.generatingLabel
+                      : `${a2uiSurface.costCard.credits} cr · ${copy.a2uiConfirmGenerateCta}`}
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* Quick Starter Pills (shown before first run/message) */}
+            {!hasThreadActivity && (
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {copy.starters.map((starter) => (
+                  <button
+                    key={starter.id}
+                    type="button"
+                    onClick={() => {
+                      setComposerText(starter.prompt);
+                      void patchSettings({
+                        medium: starter.medium,
+                        compareTwo: starter.compareTwo,
+                      });
+                    }}
+                    className="rounded-[16px] border border-white/[0.08] bg-[#101013] p-3.5 text-left transition-colors duration-[160ms] hover:border-white/[0.2]"
+                  >
+                    <span className="block text-[11px] font-medium text-[#EFEFF1]/55">
+                      {starter.badge}
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold leading-snug text-[#EFEFF1]">
+                      {starter.label}
+                    </span>
+                  </button>
+                ))}
               </div>
             )}
 
-            {/* Chat Messages */}
+            {/* Chat Thread & Generated v1 -> v2 Results */}
             {activeSession?.messages.map((msg) => (
               <div
                 key={msg.id}
@@ -1138,89 +1679,56 @@ export function FreestyleStudio({
               >
                 <div
                   className={[
-                    'max-w-[90%] rounded-[16px] px-4 py-3 text-sm leading-relaxed sm:max-w-[82%]',
+                    'max-w-[90%] rounded-[18px] px-4 py-3 text-sm leading-relaxed sm:max-w-[82%]',
                     msg.role === 'user'
-                      ? 'bg-[#09090B] text-white'
-                      : 'border border-[#E4E4E7] bg-[#F4F4F5] text-[#09090B]',
+                      ? 'bg-[#17171C] text-[#EFEFF1]'
+                      : 'border border-white/[0.08] bg-[#101013] text-[#EFEFF1]',
                   ].join(' ')}
                 >
                   <p className="whitespace-pre-line">{msg.content}</p>
-
                   {msg.role === 'assistant' && msg.directorPlan && (
-                    <div className="mt-3 space-y-3 border-t border-[#E4E4E7] pt-3">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                        <span className="rounded-full bg-white px-2.5 py-1 text-[#09090B]">
-                          {freestyleModelLabel(msg.directorPlan.recommendedImageModel)}
-                        </span>
-                        {msg.directorPlan.suggestCompareTwo && (
-                          <span className="rounded-full bg-white px-2.5 py-1 text-[#52525B]">
-                            vs {freestyleModelLabel(msg.directorPlan.secondaryImageModel)}
-                          </span>
-                        )}
-                        <span className="rounded-full bg-white px-2.5 py-1 text-[#52525B]">
-                          {freestyleModelLabel(FREESTYLE_VIDEO_MODEL_ID)} ·{' '}
-                          {msg.directorPlan.suggestedVideoResolution}
-                        </span>
-                      </div>
-
-                      <details className="text-xs text-[#52525B]">
-                        <summary className="cursor-pointer font-semibold text-[#09090B]">
+                    <div className="mt-3 space-y-2.5 border-t border-white/[0.08] pt-3">
+                      <details className="text-xs text-[#EFEFF1]/65">
+                        <summary className="cursor-pointer font-semibold text-[#EFEFF1]">
                           {copy.promptDisclosureLabel}
                         </summary>
-                        <div className="mt-2 space-y-2 rounded-[10px] bg-white p-3 text-[11px] leading-relaxed text-[#09090B]">
+                        <div className="mt-2 space-y-2 rounded-[10px] border border-white/[0.06] bg-[#17171C] p-3 text-[11px] leading-relaxed text-[#EFEFF1]/85">
                           <p>{msg.directorPlan.compiledImagePrompts.primary}</p>
                           {msg.directorPlan.compiledVideoPrompt && (
-                            <p className="border-t border-[#E4E4E7] pt-2">
+                            <p className="border-t border-white/[0.08] pt-2">
                               {msg.directorPlan.compiledVideoPrompt}
                             </p>
                           )}
                         </div>
                       </details>
-
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           disabled={generating}
                           onClick={() =>
-                            void handleGenerate({
-                              medium: 'image',
-                              mode: 'single',
-                              modelId: msg.directorPlan!.recommendedImageModel,
-                              prompt: msg.directorPlan!.compiledImagePrompts.primary,
-                            })
+                            void executeGeneration(
+                              {
+                                medium: 'image',
+                                mode: 'single',
+                                modelId: msg.directorPlan!.recommendedImageModel,
+                                prompt: msg.directorPlan!.compiledImagePrompts.primary,
+                              },
+                              !settings.askBeforeGenerating,
+                            )
                           }
-                          className="inline-flex min-h-9 items-center rounded-full bg-[#09090B] px-3.5 text-xs font-semibold text-white hover:opacity-85 disabled:opacity-45"
+                          className="inline-flex min-h-9 items-center rounded-full bg-[#EFEFF1] px-3.5 text-xs font-semibold text-[#09090B]"
                         >
-                          {copy.generateSingleCta} (
-                          {freestyleModelLabel(msg.directorPlan.recommendedImageModel)} ·{' '}
-                          {msg.directorPlan.quotes?.imageSingleCredits ?? liveQuotes.singleImage} cr)
+                          {copy.generateSingleCta} ({freestyleModelLabel(msg.directorPlan.recommendedImageModel)})
                         </button>
                         <button
                           type="button"
                           disabled={generating}
                           onClick={() =>
-                            void handleGenerate({
-                              medium: 'image',
-                              mode: 'compare_two',
-                              modelId: msg.directorPlan!.recommendedImageModel,
-                              secondaryModelId: msg.directorPlan!.secondaryImageModel,
-                              prompt: msg.directorPlan!.compiledImagePrompts.primary,
-                              secondaryPrompt: msg.directorPlan!.compiledImagePrompts.secondary,
-                            })
-                          }
-                          className="inline-flex min-h-9 items-center rounded-full border border-[#09090B] bg-white px-3.5 text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-45"
-                        >
-                          {copy.generateCompareCta} (
-                          {msg.directorPlan.quotes?.imageCompareCredits ?? liveQuotes.compare} cr)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={generating}
-                          onClick={() =>
-                            void handleGenerate({
+                            void openConfirmationSurface({
                               medium: 'video',
                               mode: 'video',
                               videoResolution: '480p',
+                              videoModelId: settings.selectedVideoModel,
                               prompt: msg.directorPlan!.compiledVideoPrompt,
                               videoMode:
                                 msg.directorPlan!.recommendedVideoMode === 'blueprint'
@@ -1230,10 +1738,9 @@ export function FreestyleStudio({
                                     : settings.videoMode,
                             })
                           }
-                          className="inline-flex min-h-9 items-center rounded-full border border-[#E4E4E7] bg-white px-3.5 text-xs font-semibold text-[#09090B] hover:border-[#09090B]/40 disabled:opacity-45"
+                          className="inline-flex min-h-9 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1]"
                         >
-                          {copy.generateVideoCta} 480p Draft (
-                          {msg.directorPlan.quotes?.videoDraft480Credits ?? liveQuotes.videoDraft480} cr)
+                          {copy.generateVideoCta} 480p Draft
                         </button>
                       </div>
                     </div>
@@ -1242,15 +1749,12 @@ export function FreestyleStudio({
               </div>
             ))}
 
-            {/* Generated Result Groups */}
             {runGroups.map((group) => (
               <div
                 key={group.key}
                 data-freestyle-run-group={group.batchId ? 'compare' : 'single'}
                 className={
-                  group.runs.length > 1
-                    ? 'grid grid-cols-1 gap-4 sm:grid-cols-2'
-                    : 'grid grid-cols-1'
+                  group.runs.length > 1 ? 'grid grid-cols-1 gap-4 sm:grid-cols-2' : 'grid grid-cols-1'
                 }
               >
                 {group.runs.map((run) => (
@@ -1258,31 +1762,21 @@ export function FreestyleStudio({
                     key={run.id}
                     data-freestyle-run={run.id}
                     className={[
-                      'rounded-[16px] border bg-white p-4',
-                      run.selected ? 'border-[#09090B]' : 'border-[#E4E4E7]',
+                      'rounded-[20px] border bg-[#101013] p-4',
+                      run.selected ? 'border-white/[0.28]' : 'border-white/[0.08]',
                     ].join(' ')}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-[#F4F4F5] px-2.5 py-1 font-bold text-[#09090B]">
+                        <span className="rounded-full bg-[#17171C] px-2.5 py-1 font-semibold text-[#EFEFF1]">
                           {run.modelLabel}
                         </span>
-                        <span className="rounded-full bg-[#F4F4F5] px-2 py-0.5 font-medium text-[#52525B]">
+                        <span className="rounded-full bg-[#17171C] px-2 py-0.5 tabular-nums text-[#EFEFF1]/65">
                           {run.aspect} · {run.resolution}
                           {run.durationSeconds ? ` · ${run.durationSeconds}s` : ''}
                         </span>
-                        {run.videoMode === 'direct_reference' && (
-                          <span className="rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[11px] text-[#52525B]">
-                            {locale === 'ko' ? '직접 참조' : 'Direct Ref'}
-                          </span>
-                        )}
-                        {run.videoMode === 'blueprint' && (
-                          <span className="rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[11px] text-[#52525B]">
-                            {locale === 'ko' ? '블루프린트' : 'Blueprint'}
-                          </span>
-                        )}
                       </div>
-                      <span className="text-[11px] font-semibold text-[#71717A]">
+                      <span className="text-[11px] font-medium tabular-nums text-[#EFEFF1]/55">
                         {run.status === 'succeeded'
                           ? `${copy.runStatusSucceeded} · ${run.estimatedCredits} cr`
                           : run.status === 'failed'
@@ -1292,7 +1786,7 @@ export function FreestyleStudio({
                     </div>
 
                     {run.status === 'succeeded' && run.outputUrl && (
-                      <div className="mt-3 overflow-hidden rounded-[12px] bg-[#F4F4F5]">
+                      <div className="mt-3 overflow-hidden rounded-[14px] bg-[#17171C]">
                         {run.medium === 'video' ? (
                           <video
                             src={run.outputUrl}
@@ -1312,7 +1806,7 @@ export function FreestyleStudio({
                     )}
 
                     {run.status === 'failed' && (
-                      <p className="mt-3 rounded-[10px] bg-[#F4F4F5] p-3 text-xs text-[#52525B]">
+                      <p className="mt-3 rounded-[10px] bg-[#17171C] p-3 text-xs text-[#EFEFF1]/70">
                         {copy.errors[run.errorCode ?? 'unavailable'] ?? copy.errors.unavailable}
                       </p>
                     )}
@@ -1323,21 +1817,28 @@ export function FreestyleStudio({
                           <button
                             type="button"
                             onClick={() => void handleSelectWinner(run.id)}
-                            className={[
-                              'inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold',
+                            className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold ${
                               run.selected
-                                ? 'bg-[#09090B] text-white'
-                                : 'border border-[#E4E4E7] bg-white text-[#09090B]',
-                            ].join(' ')}
+                                ? 'bg-[#EFEFF1] text-[#09090B]'
+                                : 'border border-white/[0.14] bg-[#17171C] text-[#EFEFF1]'
+                            }`}
                           >
                             {run.selected ? copy.runActionSelected : copy.runActionSelect}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          data-freestyle-refine-v2={run.id}
+                          onClick={() => void handleRefineRun(run)}
+                          className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-[#EFEFF1] hover:border-white/[0.28]"
+                        >
+                          {copy.runActionRefineV2}
+                        </button>
                         {run.medium === 'image' && (
                           <button
                             type="button"
                             onClick={() => void handleUseImageForVideo(run.id)}
-                            className="inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-semibold text-[#09090B] hover:border-[#09090B]/40"
+                            className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-[#EFEFF1]"
                           >
                             {copy.runActionToVideo}
                           </button>
@@ -1347,46 +1848,23 @@ export function FreestyleStudio({
                             type="button"
                             disabled={generating}
                             onClick={() =>
-                              void handleGenerate({
+                              void openConfirmationSurface({
                                 medium: 'video',
                                 mode: 'finalize',
                                 sourceRunId: run.id,
+                                videoResolution: '1080p',
                               })
                             }
-                            className="inline-flex min-h-8 items-center rounded-full bg-[#09090B] px-3 text-xs font-semibold text-white hover:opacity-85 disabled:opacity-45"
+                            className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-xs font-semibold text-[#09090B]"
                           >
                             {copy.runActionFinalize1080} ({run.finalizeCredits} cr)
-                          </button>
-                        )}
-                        {run.medium === 'video' && run.resolution === '480p' && (
-                          <button
-                            type="button"
-                            disabled={generating}
-                            onClick={() =>
-                              void handleGenerate({
-                                medium: 'video',
-                                mode: 'video',
-                                videoResolution: '720p',
-                                prompt: run.compiledPrompt,
-                                videoMode:
-                                  run.videoMode === 'blueprint' ||
-                                  run.videoMode === 'direct_reference' ||
-                                  run.videoMode === 'image_to_video' ||
-                                  run.videoMode === 'text_to_video'
-                                    ? run.videoMode
-                                    : 'text_to_video',
-                              })
-                            }
-                            className="inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-semibold text-[#09090B]"
-                          >
-                            {copy.runActionRemake720}
                           </button>
                         )}
                         <button
                           type="button"
                           data-freestyle-promote-trigger
                           onClick={() => setPromoteState({ mode: 'template', run })}
-                          className="inline-flex min-h-8 items-center rounded-full border border-[#09090B] bg-white px-3 text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5]"
+                          className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-[#EFEFF1]"
                         >
                           {copy.runActionPromote}
                         </button>
@@ -1394,7 +1872,7 @@ export function FreestyleStudio({
                           type="button"
                           data-freestyle-blog-trigger
                           onClick={() => setPromoteState({ mode: 'blog', run })}
-                          className="inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-semibold text-[#09090B] hover:border-[#09090B]/40"
+                          className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-[#EFEFF1]/85"
                         >
                           {copy.runActionBlog}
                         </button>
@@ -1406,242 +1884,293 @@ export function FreestyleStudio({
                                 : run.outputUrl
                             }
                             download
-                            target={run.outputUrl.startsWith('/api/freestyle/media/') ? undefined : '_blank'}
-                            rel={run.outputUrl.startsWith('/api/freestyle/media/') ? undefined : 'noreferrer'}
-                            className="inline-flex min-h-8 items-center rounded-full bg-[#F4F4F5] px-3 text-xs font-medium text-[#52525B] hover:text-[#09090B]"
+                            className="inline-flex min-h-8 items-center rounded-full border border-white/[0.08] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1]/70 hover:text-[#EFEFF1]"
                           >
                             {copy.runActionDownload}
                           </a>
                         )}
                       </div>
                     )}
-
-                    {run.canFinalize1080 && run.draftExpiresAt && (
-                      <p className="mt-2 text-[11px] text-[#71717A]">
-                        {copy.draftExpiresNote}{' '}
-                        {new Date(run.draftExpiresAt).toLocaleDateString(numLocale)}
-                      </p>
-                    )}
                   </div>
                 ))}
               </div>
             ))}
-          </div>
+          </section>
 
-          {/* Composer & Attachment Tray */}
-          <div className="border-t border-[#E4E4E7] bg-[#F4F4F5]/60 p-4 sm:p-5">
-            {assets.length > 0 && (
-              <div className="mb-3 flex flex-wrap gap-2">
-                {assets.map((asset) => (
-                  <div
-                    key={asset.id}
-                    data-freestyle-asset={asset.id}
-                    className="flex items-center gap-2 rounded-[12px] border border-[#E4E4E7] bg-white p-1.5 pr-2 text-xs"
+          {/* Below-Composer 2-Tab Showcase: Recreate (Default) | My Projects */}
+          <section data-freestyle-showcase className="mx-auto w-full max-w-5xl space-y-5 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
+              <div
+                role="tablist"
+                aria-label={copy.recreateTabLabel}
+                className="inline-flex rounded-full border border-white/[0.08] bg-[#101013] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFeedTab === 'recreate'}
+                  onClick={() => setActiveFeedTab('recreate')}
+                  className={[
+                    'min-h-8 rounded-full px-4 text-xs font-semibold transition-colors duration-[160ms]',
+                    activeFeedTab === 'recreate'
+                      ? 'bg-[#EFEFF1] text-[#09090B]'
+                      : 'text-[#EFEFF1]/60 hover:text-[#EFEFF1]',
+                  ].join(' ')}
+                >
+                  {copy.recreateTabLabel}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFeedTab === 'projects'}
+                  onClick={() => setActiveFeedTab('projects')}
+                  className={[
+                    'min-h-8 rounded-full px-4 text-xs font-semibold transition-colors duration-[160ms]',
+                    activeFeedTab === 'projects'
+                      ? 'bg-[#EFEFF1] text-[#09090B]'
+                      : 'text-[#EFEFF1]/60 hover:text-[#EFEFF1]',
+                  ].join(' ')}
+                >
+                  {copy.myProjectsTabLabel}
+                </button>
+              </div>
+              <p className="text-xs text-[#EFEFF1]/55">{copy.recreateSectionDesc}</p>
+            </div>
+
+            {activeFeedTab === 'recreate' ? (
+              recreateItems.length > 0 ? (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {recreateItems.map((item, idx) => (
+                    <article
+                      key={item.id}
+                      data-freestyle-recreate-card={item.id}
+                      className="group flex flex-col overflow-hidden rounded-[20px] border border-white/[0.08] bg-[#101013]"
+                    >
+                      <div
+                        {...(idx === 0 ? { 'data-direct-hero-media': '' } : {})}
+                        className="relative aspect-[4/5] w-full overflow-hidden bg-[#17171C]"
+                      >
+                        {item.previewKind === 'video' ? (
+                          <video
+                            src={`${item.previewUrl}#t=0.1`}
+                            poster={item.posterUrl ?? undefined}
+                            muted
+                            loop
+                            playsInline
+                            preload="metadata"
+                            onMouseEnter={(e) => {
+                              void e.currentTarget.play().catch(() => undefined);
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.pause();
+                            }}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element -- curated public showcase item
+                          <img
+                            src={item.previewUrl}
+                            alt={item.title}
+                            loading={idx < 3 ? 'eager' : 'lazy'}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                        {item.referenceThumbs.length > 0 && (
+                          <div className="pointer-events-none absolute bottom-3 left-3 flex -space-x-2">
+                            {item.referenceThumbs.slice(0, 3).map((thumb, ti) => (
+                              // eslint-disable-next-line @next/next/no-img-element -- public reference preview badge
+                              <img
+                                key={`${item.id}-thumb-${ti}`}
+                                src={thumb}
+                                alt=""
+                                className="h-7 w-7 rounded-full border border-[#08080A] object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                        <div>
+                          <h3 className="line-clamp-1 text-sm font-semibold text-[#EFEFF1]">
+                            {item.title}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-[#EFEFF1]/55">@{item.authorHandle}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleRecreateItem(item)}
+                            className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.28]"
+                          >
+                            {copy.recreateActionCta}
+                          </button>
+                          <a
+                            href={item.detailHref}
+                            className="inline-flex min-h-9 items-center px-2.5 text-xs font-medium text-[#EFEFF1]/60 hover:text-[#EFEFF1]"
+                          >
+                            {copy.recreateDetailCta}
+                          </a>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : showcaseMedia ? (
+                <div className="max-w-xs">
+                  <figure
+                    data-direct-hero-media
+                    className="overflow-hidden rounded-[20px] border border-white/[0.08] bg-[#101013] p-3"
                   >
-                    {asset.kind === 'image' ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- owner session asset thumbnail
+                    <div
+                      className="overflow-hidden rounded-[12px] bg-[#17171C]"
+                      style={{ aspectRatio: showcaseMedia.aspectCss }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- public showcase fallback */}
                       <img
-                        src={asset.url}
-                        alt={asset.filename}
-                        className="h-9 w-9 shrink-0 rounded-[8px] object-cover"
+                        src={showcaseMedia.posterSrc}
+                        alt={showcaseMedia.title}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <figcaption className="mt-2 truncate text-xs text-[#EFEFF1]/70">
+                      {showcaseMedia.title}
+                    </figcaption>
+                  </figure>
+                </div>
+              ) : (
+                <p className="py-10 text-center text-xs text-[#EFEFF1]/55">
+                  {copy.recreateEmptyLabel}
+                </p>
+              )
+            ) : sessions.length > 0 ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {sessions.map((sess) => (
+                  <button
+                    key={sess.id}
+                    type="button"
+                    onClick={() => void selectSession(sess.id)}
+                    className="flex items-center gap-3 rounded-[16px] border border-white/[0.08] bg-[#101013] p-3 text-left transition-colors duration-[160ms] hover:border-white/[0.22]"
+                  >
+                    {sess.lastThumbnailUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- user session preview
+                      <img
+                        src={sess.lastThumbnailUrl}
+                        alt=""
+                        className="h-14 w-14 shrink-0 rounded-[10px] object-cover"
                       />
                     ) : (
-                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F4F4F5] text-[10px] font-bold uppercase text-[#09090B]">
-                        {asset.kind}
+                      <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.08] bg-[#17171C] text-xs font-semibold text-[#EFEFF1]/55">
+                        {sess.runCount}
                       </span>
                     )}
-                    <div className="min-w-0 max-w-[160px]">
-                      <p className="truncate text-[11px] font-semibold text-[#09090B]">
-                        {asset.filename}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#EFEFF1]">
+                        {sess.title || copy.sessionUntitled}
                       </p>
-                      {asset.kind === 'image' ? (
-                        <select
-                          value={asset.role}
-                          onChange={(e) =>
-                            void handleUpdateAsset(asset.id, {
-                              role: e.target.value as FreestyleAssetRole,
-                            })
-                          }
-                          className="mt-0.5 rounded bg-[#F4F4F5] px-1 py-0.5 text-[10px] font-medium text-[#52525B]"
-                        >
-                          {(['person', 'outfit', 'backdrop', 'prop', 'reference'] as const).map(
-                            (r) => (
-                              <option key={r} value={r}>
-                                {copy.roleLabels[r]}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                      ) : (
-                        <span className="block truncate text-[10px] text-[#71717A]">
-                          {copy.roleLabels[asset.role]}
-                          {asset.durationSeconds ? ` · ${asset.durationSeconds}s` : ''}
-                        </span>
-                      )}
+                      <p className="mt-1 text-xs text-[#EFEFF1]/55 tabular-nums">
+                        {sess.runCount} runs
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteAsset(asset.id)}
-                      aria-label={copy.closeLabel}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs text-[#71717A] hover:bg-[#F4F4F5] hover:text-[#09090B]"
-                    >
-                      ×
-                    </button>
-                  </div>
+                  </button>
                 ))}
               </div>
-            )}
-
-            {hasVideo && settings.videoMode === 'direct_reference' && (
-              <div className="mb-3 rounded-[12px] border border-[#E4E4E7] bg-white p-3">
-                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#09090B]">
-                  <input
-                    type="checkbox"
-                    checked={hasConfirmedVideoRights}
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        for (const v of videoAssets) {
-                          if (!v.rightsConfirmed) {
-                            void handleUpdateAsset(v.id, { rightsConfirmed: true });
-                          }
-                        }
-                      }
-                    }}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#09090B]"
-                  />
-                  <span>{copy.rightsLabel}</span>
-                </label>
-                {!hasConfirmedVideoRights && (
-                  <p className="mt-1 text-[11px] text-[#71717A]">{copy.rightsRequiredNotice}</p>
-                )}
-              </div>
-            )}
-
-            {statusNotice && (
-              <p role="status" className="mb-2.5 text-xs font-medium text-[#09090B]">
-                {statusNotice}
+            ) : (
+              <p className="py-10 text-center text-xs text-[#EFEFF1]/55">
+                {copy.myProjectsEmptyLabel}
               </p>
             )}
-            {errorBanner && (
-              <p role="alert" className="mb-2.5 text-xs font-medium text-[#B91C1C]">
-                {errorBanner}
-              </p>
-            )}
-
-            <div className="rounded-[14px] border border-[#E4E4E7] bg-white p-3">
-              <textarea
-                rows={3}
-                value={composerText}
-                onChange={(e) => setComposerText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    void handleSendChat();
-                  }
-                }}
-                placeholder={copy.composerPlaceholder}
-                className="w-full resize-none bg-transparent text-sm text-[#09090B] placeholder:text-[#71717A] focus:outline-none"
-              />
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#E4E4E7] pt-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    accept={IMAGE_ACCEPT}
-                    onChange={(e) => void handleFileUpload(e.target.files)}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingAsset}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex min-h-9 items-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 text-xs font-medium text-[#09090B] hover:border-[#09090B]/30 disabled:opacity-50"
-                  >
-                    + {copy.attachLabel}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={uploadingAsset}
-                    onClick={() => void handleAttachSavedSelfie()}
-                    className="inline-flex min-h-9 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-medium text-[#09090B] hover:border-[#09090B]/30 disabled:opacity-50"
-                  >
-                    {copy.attachSelfieLabel}
-                    {signedIn && !hasSavedSelfie ? ' ↗' : ''}
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={generating}
-                    onClick={() =>
-                      void handleGenerate(
-                        settings.medium === 'video'
-                          ? { medium: 'video', mode: 'video' }
-                          : {
-                              medium: 'image',
-                              mode: settings.compareTwo ? 'compare_two' : 'single',
-                            },
-                      )
-                    }
-                    className="inline-flex min-h-10 items-center rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white hover:opacity-85 disabled:opacity-45"
-                  >
-                    {generating
-                      ? copy.generatingLabel
-                      : settings.medium === 'video'
-                        ? `${copy.generateVideoCta} (${liveQuotes.videoSelected} cr)`
-                        : settings.compareTwo
-                          ? `${copy.generateCompareCta} (${liveQuotes.compare} cr)`
-                          : `${copy.generateSingleCta} (${liveQuotes.singleImage} cr)`}
-                  </button>
-                  <button
-                    type="button"
-                    data-freestyle-send-chat
-                    disabled={sendingChat || !composerText.trim()}
-                    onClick={() => void handleSendChat()}
-                    className="inline-flex min-h-10 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-45"
-                  >
-                    {sendingChat ? copy.sendingLabel : copy.sendChatCta}
-                  </button>
-                </div>
-              </div>
-            </div>
-            <p className="mt-2 text-[11px] text-[#71717A]">{copy.attachHints}</p>
-          </div>
+          </section>
         </div>
 
-        {/* Desktop Sidebar */}
-        <aside className="hidden rounded-[20px] border border-[#E4E4E7] bg-white p-5 lg:block">
-          <h2 className="mb-4 text-sm font-bold text-[#09090B]">{copy.settingsTitle}</h2>
-          {settingsSidebarBody}
-        </aside>
+        {/* Subtle 1-Line Bottom Creator Strip (replaces old upfront revenue hero) */}
+        <footer className="mx-auto mt-12 flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-6 text-xs text-[#EFEFF1]/60">
+          <span>{copy.bottomCreatorNote}</span>
+          <a
+            href={creatorWorkspaceHref}
+            data-direct-workspace-cta
+            className="font-semibold text-[#EFEFF1] underline-offset-4 hover:underline"
+          >
+            {copy.emptyDirectUploadCta}
+          </a>
+        </footer>
       </div>
 
-      {/* Mobile Settings Drawer */}
-      {mobileSettingsOpen && (
+      {/* Mobile Sidebar Overlay */}
+      {mobileRailOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-40 flex items-end bg-[#09090B]/45 lg:hidden"
+          className="fixed inset-0 z-50 flex bg-[#08080A]/75 backdrop-blur-[8px] lg:hidden"
         >
-          <div className="max-h-[85vh] w-full overflow-y-auto rounded-t-[20px] border-t border-[#E4E4E7] bg-white p-5">
-            {settingsSidebarBody}
+          <div className="h-full w-72 border-r border-white/[0.08] bg-[#101013]">
+            <div className="flex justify-end px-4 pt-3">
+              <button
+                type="button"
+                onClick={() => setMobileRailOpen(false)}
+                className="inline-flex min-h-8 items-center rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-semibold text-[#EFEFF1]"
+              >
+                {copy.closeLabel}
+              </button>
+            </div>
+            {railContent}
+          </div>
+          <button
+            type="button"
+            aria-label={copy.closeLabel}
+            onClick={() => setMobileRailOpen(false)}
+            className="flex-1"
+          />
+        </div>
+      )}
+
+      {/* MCP Connection Dialog */}
+      {mcpModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="freestyle-mcp-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#08080A]/75 p-4 backdrop-blur-[8px]"
+        >
+          <div className="w-full max-w-md rounded-[20px] border border-white/[0.12] bg-[#101013] p-6 text-[#EFEFF1]">
+            <div className="flex items-start justify-between gap-3">
+              <h2 id="freestyle-mcp-title" className="text-lg font-bold">
+                {copy.mcpModalTitle}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMcpModalOpen(false)}
+                aria-label={copy.closeLabel}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#17171C] text-xs text-[#EFEFF1]"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#EFEFF1]/70">{copy.mcpModalDesc}</p>
+            <div className="mt-4 rounded-[12px] border border-white/[0.08] bg-[#17171C] p-3 font-mono text-[11px] text-[#EFEFF1]/85">
+              create_studio_project · list_studio_projects · run_studio_turn · fork_studio_version
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <a
+                href="/creators/workspace"
+                className="inline-flex min-h-10 items-center rounded-full bg-[#EFEFF1] px-4 text-xs font-bold text-[#09090B]"
+              >
+                {copy.mcpWorkspaceLinkLabel}
+              </a>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Top-Up Credit Pack Modal */}
       <CreditPackModal
         open={topupModalOpen}
         locale={locale}
         signedIn={signedIn}
         sessionId={activeSession?.id ?? null}
         initialPackId={topupInitialPack}
+        theme="dark"
         onClose={() => setTopupModalOpen(false)}
       />
 
-      {/* Promote / Blog Draft Modal */}
       {activeSession && promoteState && (
         <PromoteModal
           key={`${promoteState.mode}-${promoteState.run.id}`}

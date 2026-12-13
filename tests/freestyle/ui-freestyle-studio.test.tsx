@@ -51,9 +51,9 @@ const CATALOG: PromptCatalog = {
   },
 };
 
-describe('Freestyle Studio /{locale}/direct SSR UI & design guards', () => {
+describe('Twing Studio /{locale}/direct Obsidian v2.4 SSR UI & design guards', () => {
   for (const locale of ['ko', 'en'] as const) {
-    it(`renders Freestyle Studio markers, explicit models, credit packs, and clean TWINGS v2 identity (${locale})`, () => {
+    it(`renders Obsidian Twing Studio markers, image models, 2-tab showcase, and clean TWINGS v2.4 identity (${locale})`, () => {
       const html = renderToStaticMarkup(
         <FreestyleDirectPage
           locale={locale}
@@ -70,11 +70,25 @@ describe('Freestyle Studio /{locale}/direct SSR UI & design guards', () => {
       expect(html).toContain('href="/creators/workspace/formats/new"');
       expect(html.match(/<h1\b/g)).toHaveLength(1);
 
-      // Brand & 80% template appeal
-      expect(html).toContain('Freestyle Studio');
-      expect(html).toContain('80%');
+      // Obsidian branding & removal of legacy 80% / upfront pack wall / Freestyle Studio strings
+      expect(html).toContain('Twing Studio');
+      expect(html).toContain('data-theme="dark"');
+      expect(html).not.toContain('Freestyle Studio');
+      expect(html).not.toContain('80%');
+      expect(html).not.toContain('115,000');
 
-      // Explicit models exposed cleanly
+      // 2-tab showcase & ask-before-generating toggle markers
+      expect(html).toContain('data-freestyle-showcase');
+      expect(html).toContain('data-freestyle-ask-toggle');
+      if (locale === 'ko') {
+        expect(html).toContain('다시 만들기');
+        expect(html).toContain('내 프로젝트');
+      } else {
+        expect(html).toContain('Recreate');
+        expect(html).toContain('My projects');
+      }
+
+      // Explicit image models exposed in floating composer selector
       for (const modelLabel of [
         'Seedream 5.5',
         'Nano Banana 2.1',
@@ -85,18 +99,10 @@ describe('Freestyle Studio /{locale}/direct SSR UI & design guards', () => {
         expect(html).toContain(modelLabel);
       }
 
-      // Flexible 1,000-credit preset tiers shown in quick top-up card
-      expect(html).toContain('11,500');
-      expect(html).toContain('1,000');
-      expect(html).toContain('34,500');
-      expect(html).toContain('3,000');
-      expect(html).toContain('57,500');
-      expect(html).toContain('5,000');
-      expect(html).toContain('115,000');
-      expect(html).toContain('10,000');
-
       // Max 1 solid Magnific Pink CTA in initial viewport
-      expect(html.match(/bg-\[#FF58AE\]/g)).toHaveLength(1);
+      const pinkCtas = html.match(/bg-\[#FF58AE\]/g) ?? [];
+      expect(pinkCtas.length).toBeLessThanOrEqual(1);
+      expect(pinkCtas).toHaveLength(1);
 
       // Zero legacy blues, YAGI red, transition-all, or forbidden internal terms
       expect(html).not.toContain('transition-all');

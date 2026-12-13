@@ -165,6 +165,9 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 <a href={templatesHref(locale, 'video')} data-result-action="again" className={ACTION_SECONDARY}>
                   {r.oneMore}
                 </a>
+                <a href={`/${locale}/direct`} data-result-action="studio" className={ACTION_SECONDARY}>
+                  {dict.nav.direct} →
+                </a>
                 {showWritePost && (
                   <a href={postEditorHref('new')} data-result-write-post className={ACTION_SECONDARY}>
                     {r.writePost} →
