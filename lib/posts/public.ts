@@ -19,15 +19,19 @@ import {
  * Public read projection for maker blog posts (Batch 3).
  *
  * SECURITY BOUNDARY: `toPublicBlock` constructs every block field-by-field without spreading.
- * For `prompt` blocks it keeps ONLY `type`, `title`, and `kind` — `meta`, `prompt`, and `note`
- * never enter the static HTML or RSC payload. Signed-in members unlock the full blocks through
- * `loadMemberPostBlocks` behind `/api/posts/access`.
+ * For `prompt` blocks it keeps ONLY `type`, `title`, and `kind` by default — `meta`, `prompt`,
+ * and `note` never enter static HTML or the RSC payload unless the author explicitly opted that
+ * card into `public: true`. Signed-in members unlock gated cards via `/api/posts/access`.
  */
 
 export type PublicPostPromptBlock = {
   type: 'prompt';
   title: string;
   kind: 'image' | 'video';
+  public?: true;
+  meta?: string;
+  prompt?: string;
+  note?: string;
 };
 
 export type PublicPostBlock =
@@ -110,6 +114,17 @@ export function toPublicBlock(block: PostBlock): PublicPostBlock {
         ? { type: 'media', workId: block.workId, caption: block.caption }
         : { type: 'media', workId: block.workId };
     case 'prompt':
+      if (block.public === true) {
+        return {
+          type: 'prompt',
+          title: block.title,
+          kind: block.kind,
+          public: true,
+          ...(block.meta ? { meta: block.meta } : {}),
+          prompt: block.prompt,
+          ...(block.note ? { note: block.note } : {}),
+        };
+      }
       return { type: 'prompt', title: block.title, kind: block.kind };
     case 'template':
       return { type: 'template', slug: block.slug };

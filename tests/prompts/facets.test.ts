@@ -208,19 +208,13 @@ describe('the style group', () => {
     expect(facetsFromDataset({ style: 'other' }).style).toBeNull();
   });
 
-  it('is offered only when it splits the list', () => {
-    const groups = (cards: PromptCard[]) => listFacets(cards, 'video', NOW).map((facet) => facet.group);
+  it('never offers the style group in listFacets (removed from catalog toolbar 2026-12-13)', () => {
+    const groups = (cards: PromptCard[], medium: 'video' | 'image' = 'video') => listFacets(cards, medium, NOW).map((facet) => facet.group);
     expect(groups([undeclared, card({ slug: 'b' })])).not.toContain('style');
-    expect(groups([styled, undeclared])).toContain('style');
-    expect(listFacets([styled, mine, undeclared], 'video', NOW).find((f) => f.group === 'style')!.options).toEqual([
-      { value: 'mine', count: 1 },
-      { value: 'styled', count: 1 },
-    ]);
-    // Every card styled alike: choosing it would hide nothing.
-    expect(groups([styled, { ...styled, slug: 'styled-2' }])).not.toContain('style');
-    expect(groups([styled, mine])).toContain('style');
-    // Never on the image list.
-    expect(listFacets([{ ...styled, medium: 'image' }, { ...mine, medium: 'image' }], 'image', NOW).map((f) => f.group)).not.toContain('style');
+    expect(groups([styled, undeclared])).not.toContain('style');
+    expect(groups([styled, mine, undeclared])).not.toContain('style');
+    expect(groups([styled, mine])).not.toContain('style');
+    expect(groups([{ ...styled, medium: 'image' }, { ...mine, medium: 'image' }], 'image')).not.toContain('style');
   });
 
   it('matches one choice; an undeclared card only under "all"', () => {

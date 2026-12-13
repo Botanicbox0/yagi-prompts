@@ -167,6 +167,7 @@ const PromptBlockSchema = z
     meta: optionalSingleLineString(POST_PROMPT_META_MAX),
     prompt: multiLineString(POST_PROMPT_MIN, POST_PROMPT_MAX),
     note: optionalMultiLineString(POST_PROMPT_NOTE_MAX),
+    public: z.boolean().optional(),
   })
   .strict();
 
@@ -322,6 +323,7 @@ export function compactPostBlock(block: PostBlock): PostBlock {
         ...(block.meta ? { meta: block.meta } : {}),
         prompt: block.prompt,
         ...(block.note ? { note: block.note } : {}),
+        ...(block.public ? { public: true } : {}),
       };
     default:
       return block;
@@ -370,8 +372,10 @@ export function headingAnchorId(headingNumber: number): string {
 }
 
 /**
- * Estimates reading time in whole minutes (>= 1) using public-visible fields only (title, summary,
- * heading, text, list, media caption, prompt title), so gated prompt/tip lengths are never reflected.
+ * Estimates reading time in whole minutes (>= 1) using public-visible prose fields only (title,
+ * summary, heading, text, list, media caption, prompt title, plus prompt meta/note when explicitly
+ * public — collapsed raw prompt copy bodies are omitted so multi-prompt posts stay realistic, and
+ * gated prompt/tip lengths are never reflected).
  */
 export function estimateReadingMinutes(
   title: string,
@@ -382,6 +386,9 @@ export function estimateReadingMinutes(
     items?: readonly string[];
     caption?: string;
     title?: string;
+    public?: boolean;
+    meta?: string;
+    note?: string;
   }>,
 ): number {
   let chars = title.trim().length + (summary?.trim().length ?? 0);
@@ -391,7 +398,13 @@ export function estimateReadingMinutes(
     else if (b.type === 'list' && Array.isArray(b.items)) {
       for (const item of b.items) if (typeof item === 'string') chars += item.length;
     } else if (b.type === 'media' && typeof b.caption === 'string') chars += b.caption.length;
-    else if (b.type === 'prompt' && typeof b.title === 'string') chars += b.title.length;
+    else if (b.type === 'prompt') {
+      if (typeof b.title === 'string') chars += b.title.length;
+      if (b.public === true) {
+        if (typeof b.meta === 'string') chars += b.meta.length;
+        if (typeof b.note === 'string') chars += b.note.length;
+      }
+    }
   }
   // ~450 mixed Korean/English chars per minute, clamped at >= 1 minute.
   return Math.max(1, Math.ceil(chars / 450));

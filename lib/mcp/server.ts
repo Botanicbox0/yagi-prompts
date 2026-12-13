@@ -222,7 +222,7 @@ export function postGuide() {
       { type: 'text', shape: { type: 'text', text: `${POST_TEXT_MIN}..${POST_TEXT_MAX} chars plain text (no HTML)` } },
       { type: 'list', shape: { type: 'list', items: `${POST_LIST_MIN_ITEMS}..${POST_LIST_MAX_ITEMS} items, <=${POST_LIST_ITEM_MAX} chars each` } },
       { type: 'media', shape: { type: 'media', workId: 'wrk_<32 hex> owned in maker_works', caption: `optional <=${POST_MEDIA_CAPTION_MAX} chars` } },
-      { type: 'prompt', shape: { type: 'prompt', title: `${POST_PROMPT_TITLE_MIN}..${POST_PROMPT_TITLE_MAX}`, kind: 'image | video', meta: `optional <=${POST_PROMPT_META_MAX}`, prompt: `${POST_PROMPT_MIN}..${POST_PROMPT_MAX}`, note: `optional <=${POST_PROMPT_NOTE_MAX}` }, note: 'Gated behind member sign-in on public pages.' },
+      { type: 'prompt', shape: { type: 'prompt', title: `${POST_PROMPT_TITLE_MIN}..${POST_PROMPT_TITLE_MAX}`, kind: 'image | video', meta: `optional <=${POST_PROMPT_META_MAX}`, prompt: `${POST_PROMPT_MIN}..${POST_PROMPT_MAX}`, note: `optional <=${POST_PROMPT_NOTE_MAX}`, public: 'optional boolean (default false)' }, note: 'Gated behind member sign-in by default; set public: true to show the full prompt, specs, and tip to signed-out visitors.' },
       { type: 'template', shape: { type: 'template', slug: `published public template slug (<=${POST_TEMPLATE_SLUG_MAX})` } },
       { type: 'instagram', shape: { type: 'instagram', url: 'https://www.instagram.com/p/<id>/ or /reel/<id>/' } },
     ],
