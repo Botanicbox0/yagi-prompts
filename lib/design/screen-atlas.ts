@@ -2287,6 +2287,24 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     primaryAction: { ko: '화면 검수 판정 · AI 작업 지시서 복사', en: 'Review screens & copy agent brief' },
     domains: ['design', 'admin'],
   },
+  {
+    id: 'admin-pricing',
+    file: 'app/(admin)/admin/pricing/page.tsx',
+    routePattern: '/admin/pricing',
+    samplePath: '/admin/pricing',
+    surface: 'admin',
+    flowId: 'admin-catalog-design',
+    stepOrder: 10,
+    status: 'live',
+    authRole: 'admin',
+    title: { ko: '모델 단가 · FX 1,380원 시뮬레이션', en: 'Model pricing & FX-1380 simulator' },
+    intent: {
+      ko: '제공사별 영상·이미지 원가 단일 소스와 실시간 환율을 대조하고, FX 1,400→1,380원 적정가 시뮬레이션 리포트를 읽기 전용으로 검토한다.',
+      en: 'Compare single-source video/image provider costs with live FX and review the read-only FX 1,400→1,380 repricing report.',
+    },
+    primaryAction: { ko: '환율·수수료 조건 전환 및 CSV/MD 내보내기', en: 'Toggle FX/fee options & export CSV/MD' },
+    domains: ['twings', 'prompts', 'admin'],
+  },
 
   // =========================================================================
   // 17. admin / admin-brands-studio (20)
