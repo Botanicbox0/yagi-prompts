@@ -1355,6 +1355,7 @@ async function sweepTemplateRedirects(prompts: PromptProbe[]): Promise<void> {
   else fail('/video redirect target', `unexpected location ${unprefixed.location}`);
   expectOneOf('/admin/prompts refuses anon', (await get('/admin/prompts')).status, [302, 307, 308, 404]);
   expectOneOf('/admin/prompts/qc refuses anon', (await get('/admin/prompts/qc')).status, [302, 307, 308, 404]);
+  expectOneOf('/admin/pricing refuses anon', (await get('/admin/pricing')).status, [302, 307, 308, 404]);
   expectOneOf('/admin/prompts/[id]/inspect refuses anon', (await get('/admin/prompts/00000000-0000-4000-8000-000000000000/inspect')).status, [302, 307, 308, 404]);
 
   console.log('\n/api/prompts/copy — closed (410)');
