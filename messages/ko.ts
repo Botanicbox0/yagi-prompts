@@ -6040,7 +6040,7 @@ export const ko: Dictionary = {
     announceHint: '"새 템플릿 알림"을 켠 계정 전원에게 이메일 한 통을 보냅니다. 템플릿당 한 번만 보낼 수 있습니다.',
     announcedAt: '{date}에 알림을 보냈습니다.',
     campaignsHeading: '캠페인',
-    campaignsLede: '상태별로 묶여 있습니다. 진행 중이 위, 초안이 그 아래. 홀드가 끝난 정산 대기는 맨 위에 따로 모입니다. 브랜드 의뢰는 별도 탭(브랜드 의뢰)에 있습니다.',
+    campaignsLede: '크리에이터 캠페인을 상태별로 묶어 보여 줍니다. 진행 중이 위, 초안이 아래이며 홀드가 끝난 정산 대기는 맨 위에 모입니다. 브랜드 문의는 사이드바의 문의함, 진행 중인 브랜드 의뢰는 브랜드 작업공간에서 관리합니다.',
     campaignsStatusStrip: '상태별',
     campaignListEmpty: '아직 캠페인이 없습니다. 오른쪽 위에서 첫 캠페인을 만드세요.',
     newCampaign: '새 캠페인',
@@ -6494,7 +6494,7 @@ export const ko: Dictionary = {
     okPaid: '정산을 완료로 기록했습니다.',
 
     promptsHeading: '템플릿',
-    promptsLede: '공개된 템플릿을 한눈에 보고, 새 템플릿은 오른쪽 위 버튼으로 추가합니다.',
+    promptsLede: '검수 대기·공개·보관·반려 템플릿을 한눈에 보고, 새 템플릿은 오른쪽 위 버튼으로 추가합니다.',
     /** The board (2026-08-15): 카드 벽 + 헤더의 추가 버튼. */
     promptsNew: '새 템플릿 등록',
     promptsCount: '총 {count}개',

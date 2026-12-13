@@ -15,6 +15,8 @@ import { tossKeyKind } from "@/lib/flags";
 export const RENDER_STATUSES: readonly RenderStatus[] = ["failed", "held", "queued", "running", "succeeded"];
 export const RENDER_MEDIA = ["video", "image"] as const;
 export type RenderMediumFilter = (typeof RENDER_MEDIA)[number];
+export const RENDER_ERROR_GROUPS = ["face", "provider", "timeout", "other"] as const;
+export type RenderErrorGroup = (typeof RENDER_ERROR_GROUPS)[number];
 export const RENDER_PAGE_SIZE = 50;
 
 export const PAYMENT_STATUS_FILTERS = [
@@ -43,6 +45,7 @@ const KIND_TABLES: ReadonlyArray<{ kind: Exclude<RenderKind, "other">; table: st
 export interface RenderBoardFilter {
   status: RenderStatus | null;
   medium: RenderMediumFilter | null;
+  errorGroup: RenderErrorGroup | null;
   /** Template slug fragment, or the start of a render id. */
   query: string;
   page: number;
@@ -101,6 +104,7 @@ export interface PaymentLedgerRow {
   fulfilAttempts: number | null;
   renderId: string | null;
   renderStatus: string | null;
+  renderCostUsd: number | null;
   createdAt: string;
   approvedAt: string | null;
   refundedAt: string | null;
@@ -129,9 +133,24 @@ export interface RenderBoardSummary {
   recent: number;
   failed: number;
   costUsd: number;
+  recentPaidKrw: number;
   held: number;
   queued: number;
   running: number;
+}
+
+export interface RecheckCandidateRow {
+  id: string;
+  environment: PaymentEnvironment;
+  orderName: string;
+  templateSlug: string | null;
+  amountKrw: number;
+  status: string;
+  failureCode: string | null;
+  isManual: boolean;
+  renderStatus: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface RenderBoard {
@@ -277,7 +296,14 @@ function toRow(raw: RawRow): RenderBoardRow {
   };
 }
 
-/** The list filter: status, medium, and a slug fragment, user name, or the start of an id. */
+const FACE_ERROR_SQL =
+  "lower(coalesce(j.error_code, '')) in ('face_check_failed', 'face_rejected', 'liveness_required', 'no_face_detected')";
+const TIMEOUT_ERROR_SQL =
+  "(lower(coalesce(j.error_code, '')) like '%timeout%' or lower(coalesce(j.error_code, '')) in ('stalled', 'timed_out'))";
+const PROVIDER_ERROR_SQL =
+  "lower(coalesce(j.error_code, '')) in ('engine_error', 'provider_error', 'provider_moderation', 'moderation_blocked', 'safety_rejected', 'policy_violation', 'content_policy_violation')";
+
+/** The list filter: status, medium, error group, and a slug fragment, user name, or the start of an id. */
 function where(filter: RenderBoardFilter): { clause: string; params: unknown[] } {
   const params: unknown[] = [];
   const parts: string[] = [];
@@ -288,6 +314,15 @@ function where(filter: RenderBoardFilter): { clause: string; params: unknown[] }
   if (filter.medium) {
     params.push(filter.medium);
     parts.push(`j.medium = $${params.length}`);
+  }
+  if (filter.errorGroup === "face") {
+    parts.push(`(j.status = 'failed' and ${FACE_ERROR_SQL})`);
+  } else if (filter.errorGroup === "timeout") {
+    parts.push(`(j.status = 'failed' and ${TIMEOUT_ERROR_SQL})`);
+  } else if (filter.errorGroup === "provider") {
+    parts.push(`(j.status = 'failed' and ${PROVIDER_ERROR_SQL})`);
+  } else if (filter.errorGroup === "other") {
+    parts.push(`(j.status = 'failed' and not (${FACE_ERROR_SQL} or ${TIMEOUT_ERROR_SQL} or ${PROVIDER_ERROR_SQL}))`);
   }
   const query = filter.query.trim().toLowerCase();
   if (query !== "") {
@@ -307,7 +342,7 @@ export async function loadRenderBoard(sql: SqlRunner, filter: RenderBoardFilter,
   const page = Math.max(1, Math.floor(filter.page));
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [list, total, statuses, summary] = await Promise.all([
+  const [list, total, statuses, summary, paidSummary] = await Promise.all([
     sql.query<RawRow>(
       `select ${ROW_COLUMNS}, ${kind} as kind ${ROW_JOINS} ${clause}
         order by j.created_at desc, j.id desc
@@ -332,6 +367,15 @@ export async function loadRenderBoard(sql: SqlRunner, filter: RenderBoardFilter,
        from render_jobs`,
       [weekAgo],
     ),
+    sql.query<{ recent_paid_krw: number | string | null }>(
+      `select coalesce(sum(p.amount_krw), 0)::bigint as recent_paid_krw
+         from billing_payments p
+         join render_jobs j on j.id = p.render_id
+        where p.payment_type = 'NORMAL'
+          and p.status = 'paid'
+          and j.created_at >= $1::timestamptz`,
+      [weekAgo],
+    ),
   ]);
 
   const byStatus = Object.fromEntries(RENDER_STATUSES.map((status) => [status, 0])) as Record<RenderStatus, number>;
@@ -345,6 +389,7 @@ export async function loadRenderBoard(sql: SqlRunner, filter: RenderBoardFilter,
       recent: Number(s.recent ?? 0),
       failed: Number(s.failed ?? 0),
       costUsd: num(s.cost) ?? 0,
+      recentPaidKrw: Number(paidSummary.rows[0]?.recent_paid_krw ?? 0),
       held: Number(s.held ?? 0),
       queued: Number(s.queued ?? 0),
       running: Number(s.running ?? 0),
@@ -638,7 +683,7 @@ export async function loadPaymentLedger(
               (p.payment_key is not null) as has_payment_key,
               to_jsonb(p) ->> 'refund_attempts' as refund_attempts,
               to_jsonb(p) ->> 'fulfil_attempts' as fulfil_attempts,
-              p.render_id, j.status as render_status,
+              p.render_id, j.status as render_status, j.cost_usd as render_cost_usd,
               p.created_at, p.approved_at, p.refunded_at, p.updated_at
          from billing_payments p
          left join profiles pr on pr.id = p.user_id
@@ -713,6 +758,7 @@ export async function loadPaymentLedger(
         fulfilAttempts: num(raw.fulfil_attempts),
         renderId: (raw.render_id as string | null) ?? null,
         renderStatus: (raw.render_status as string | null) ?? null,
+        renderCostUsd: num(raw.render_cost_usd),
         createdAt: iso(raw.created_at) ?? "",
         approvedAt: iso(raw.approved_at),
         refundedAt: iso(raw.refunded_at),
@@ -737,12 +783,74 @@ export async function loadPaymentLedger(
   };
 }
 
+/**
+ * Recent re-checkable orders in the deployment's active gateway environment, prioritizing
+ * manual/unresolved/failed-render rows before recently settled paid orders. Never selects
+ * `payment_key`, e-mail addresses, or media storage keys.
+ */
+export async function loadRecentRecheckCandidates(
+  sql: SqlRunner,
+  gatewayKind: PaymentEnvironment,
+  limit = 6,
+): Promise<RecheckCandidateRow[]> {
+  const safeLimit = Math.max(1, Math.min(20, Math.floor(limit)));
+  const { rows } = await sql.query<RawRow>(
+    `select p.id, p.environment, p.order_name, p.template_slug, p.amount_krw,
+            p.status, p.failure_code, j.status as render_status,
+            p.created_at, p.updated_at
+       from billing_payments p
+       left join render_jobs j on j.id = p.render_id
+      where p.payment_type = 'NORMAL'
+        and p.environment = $1
+        and (p.payment_key is not null or (${MANUAL_PAYMENT_WHERE}))
+        and (
+          (${MANUAL_PAYMENT_WHERE})
+          or p.status in ('refund_pending', 'confirming', 'pending', 'failed')
+          or p.failure_code is not null
+          or (p.status = 'paid' and j.status = 'failed')
+          or p.status = 'paid'
+        )
+      order by
+        case
+          when (${MANUAL_PAYMENT_WHERE}) then 0
+          when p.status in ('refund_pending', 'confirming') or (p.status = 'paid' and j.status = 'failed') then 1
+          when p.status in ('pending', 'failed') or p.failure_code is not null then 2
+          else 3
+        end asc,
+        p.updated_at desc,
+        p.created_at desc
+      limit $2::int`,
+    [gatewayKind, safeLimit],
+  );
+  return rows.map((raw) => {
+    const status = String(raw.status);
+    const failureCode = (raw.failure_code as string | null) ?? null;
+    return {
+      id: String(raw.id),
+      environment: (raw.environment as PaymentEnvironment | null) ?? "test",
+      orderName: String(raw.order_name),
+      templateSlug: (raw.template_slug as string | null) ?? null,
+      amountKrw: Number(raw.amount_krw ?? 0),
+      status,
+      failureCode,
+      isManual: isManualRow(status, failureCode),
+      renderStatus: (raw.render_status as string | null) ?? null,
+      createdAt: iso(raw.created_at) ?? "",
+      updatedAt: iso(raw.updated_at) ?? "",
+    };
+  });
+}
+
 /** The board's address for a filter; changing anything but the page goes back to page one. */
 export function renderBoardHref(filter: RenderBoardFilter, change: Partial<RenderBoardFilter> = {}): string {
   const next = { ...filter, page: 1, ...change };
+  if (change.status !== undefined && change.status !== "failed" && change.errorGroup === undefined) {
+    next.errorGroup = null;
+  }
   const search = new URLSearchParams();
   if (next.status) search.set("status", next.status);
   if (next.medium) search.set("medium", next.medium);
+  if (next.errorGroup) search.set("error", next.errorGroup);
   if (next.query.trim()) search.set("q", next.query.trim());
   if (next.page > 1) search.set("page", String(next.page));
   const query = search.toString();
@@ -816,10 +924,12 @@ export function renderBoardFilter(params: Record<string, string | string[] | und
   };
   const status = one("status");
   const medium = one("medium");
+  const error = one("error");
   const page = Number.parseInt(one("page") ?? "1", 10);
   return {
     status: status && (RENDER_STATUSES as readonly string[]).includes(status) ? (status as RenderStatus) : null,
     medium: medium && (RENDER_MEDIA as readonly string[]).includes(medium) ? (medium as RenderMediumFilter) : null,
+    errorGroup: error && (RENDER_ERROR_GROUPS as readonly string[]).includes(error) ? (error as RenderErrorGroup) : null,
     query: (one("q") ?? "").slice(0, 80),
     page: Number.isFinite(page) && page > 0 ? Math.min(page, 10_000) : 1,
   };

@@ -4,7 +4,7 @@ import { getLocaleFromHeaders } from "@/lib/i18n/server";
 import { interpolate } from "@/lib/i18n/format";
 import { requireAdmin } from "@/lib/auth/viewer";
 import { AdminShell } from "@/components/admin/chrome";
-import { AdminPageHeader, MetricStrip, QueueCard } from "@/components/admin/patterns";
+import { AdminPageHeader, MetricStrip } from "@/components/admin/patterns";
 import { AdminQuickSearch } from "@/components/admin/admin-quick-search";
 import { ADMIN_PROMPTS_PATH, ADMIN_PROMPTS_QC_PATH, ADMIN_PROMPT_NEW_PATH } from "@/lib/prompts/links";
 import { formatCount, formatKrw } from "@/lib/admin/format";
@@ -12,21 +12,15 @@ import {
   ADMIN_QUEUE_GROUPS,
   adminNextActions,
   adminQueueStates,
-  type AdminQueueGroup,
 } from "@/lib/admin/queues";
 import { loadAdminQueues } from "@/lib/admin/queue-load";
 
 /**
  * `/admin` — the queue & business pulse (docs/ADMIN.md §2.2).
- * Shows 7d revenue/renders/open-inquiries/users at a glance when connected, urgent action queues
- * across all domains first, and active customer/brand queues before folded dormant queues.
+ * Shows active waiting queues first on mobile (and right below the pulse on desktop) across all
+ * consumer, safety, brand, campaign, and creative domains, folding zero-count queues into one bar.
  */
 export const dynamic = "force-dynamic";
-
-const ACTIVE_QUEUE_GROUPS: readonly AdminQueueGroup[] = ["customers", "brands"];
-const DORMANT_QUEUE_GROUPS: readonly AdminQueueGroup[] = ADMIN_QUEUE_GROUPS.filter(
-  (group) => !ACTIVE_QUEUE_GROUPS.includes(group),
-);
 
 export default async function AdminHomePage() {
   const [locale, sql, viewer] = await Promise.all([
@@ -53,9 +47,9 @@ export default async function AdminHomePage() {
       ? null
       : (counts.feedback ?? 0) + (counts.inquiries ?? 0) + (counts.supportAwaitingReply ?? 0);
 
-  const dormantStates = states.filter((state) => DORMANT_QUEUE_GROUPS.includes(state.group));
-  const dormantWaiting = dormantStates.reduce((sum, state) => sum + (state.count ?? 0), 0);
-  const dormantHasActivity = dormantStates.some((state) => state.count === null || state.count > 0);
+  const foldedStates = states.filter((state) => (state.count ?? 0) === 0);
+  const clearQueuesCount = foldedStates.filter((state) => state.count === 0).length;
+  const uncountedQueuesCount = foldedStates.filter((state) => state.count === null).length;
 
   const riskNotes =
     risk === null
@@ -111,8 +105,9 @@ export default async function AdminHomePage() {
         }
       />
 
+      <div className="flex flex-col gap-5">
       {sql !== null && pulse ? (
-        <div data-admin-home-pulse>
+        <div data-admin-home-pulse className="order-2 lg:order-1">
           <MetricStrip
             label={c.home.pulse.heading}
             items={[
@@ -185,6 +180,7 @@ export default async function AdminHomePage() {
         </div>
       ) : null}
 
+      <div className="order-3">
       <AdminQuickSearch
         heading={c.home.quickSearchHeading}
         targetLabel={c.home.quickSearchTargetLabel}
@@ -222,8 +218,9 @@ export default async function AdminHomePage() {
           },
         ]}
       />
+      </div>
 
-      <section className="admin-section" data-admin-next-actions aria-labelledby="admin-next-heading">
+      <section className="admin-section order-1 lg:order-2" data-admin-next-actions aria-labelledby="admin-next-heading">
         <h2 id="admin-next-heading">{c.home.nextHeading}</h2>
         {sql === null ? (
           <p role="status" className="admin-notice">
@@ -260,55 +257,37 @@ export default async function AdminHomePage() {
         )}
       </section>
 
-      {sql !== null && (
-        <section className="admin-section" data-admin-queue-board aria-labelledby="admin-board-heading">
-          <h2 id="admin-board-heading">{c.home.boardHeading}</h2>
-          <div className="admin-board-grid">
-            {ACTIVE_QUEUE_GROUPS.map((group) => (
-              <QueueCard
-                key={group}
-                title={c.queueGroups[group]}
-                locale={locale}
-                collapseZero
-                labels={{
-                  clear: c.home.clear,
-                  unknown: c.home.unknown,
-                  unknownHint: c.home.unknownHint,
-                  showZero: c.home.showZeroQueues,
-                }}
-                rows={states
-                  .filter((state) => state.group === group)
-                  .map((state) => ({
-                    key: state.key,
-                    label: c.queues[state.key],
-                    href: state.href,
-                    count: state.count,
-                  }))}
-              />
-            ))}
-          </div>
-
+      {sql !== null && foldedStates.length > 0 && (
+        <section className="admin-section order-4" data-admin-queue-board aria-labelledby="admin-board-heading">
           <details
             className="admin-dormant-queues"
             data-admin-dormant-queues
-            open={dormantHasActivity || undefined}
+            open={uncountedQueuesCount > 0 || undefined}
           >
-            <summary>
-              <span>{c.home.dormantQueuesHeading}</span>
-              <span className="admin-count-chip">
-                {dormantWaiting > 0
-                  ? interpolate(c.home.waiting, { count: dormantWaiting.toLocaleString(locale) })
-                  : c.home.clear}
+            <summary id="admin-board-heading">
+              <span>{c.home.clearQueuesHeading}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="admin-count-chip">
+                  {interpolate(c.home.clearSummaryCount, { count: clearQueuesCount.toLocaleString(locale) })}
+                </span>
+                {uncountedQueuesCount > 0 ? (
+                  <span className="admin-count-chip">
+                    {interpolate(c.home.uncountedSummaryCount, {
+                      count: uncountedQueuesCount.toLocaleString(locale),
+                    })}
+                  </span>
+                ) : null}
               </span>
             </summary>
             <div className="divide-y divide-[var(--admin-line)]">
-              {DORMANT_QUEUE_GROUPS.map((group) => (
-                <div key={group} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12.5px]">
-                  <span className="font-semibold text-[var(--admin-ink)]">{c.queueGroups[group]}</span>
-                  <div className="flex flex-wrap items-center gap-3">
-                    {states
-                      .filter((state) => state.group === group)
-                      .map((state) => (
+              {ADMIN_QUEUE_GROUPS.map((group) => {
+                const groupRows = foldedStates.filter((state) => state.group === group);
+                if (groupRows.length === 0) return null;
+                return (
+                  <div key={group} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12.5px]">
+                    <span className="font-semibold text-[var(--admin-ink)]">{c.queueGroups[group]}</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {groupRows.map((state) => (
                         <a
                           key={state.key}
                           href={state.href}
@@ -318,20 +297,21 @@ export default async function AdminHomePage() {
                         >
                           <span>{c.queues[state.key]}</span>
                           <span className="font-medium tabular-nums text-[var(--admin-ink)]">
-                            {state.count === null ? c.home.unknown : state.count === 0 ? c.home.clear : state.count.toLocaleString(locale)}
+                            {state.count === null ? c.home.unknown : c.home.clear}
                           </span>
                         </a>
                       ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </details>
         </section>
       )}
 
       {riskNotes.length > 0 && (
-        <section className="admin-section" data-admin-risk-status aria-labelledby="admin-system-heading">
+        <section className="admin-section order-5" data-admin-risk-status aria-labelledby="admin-system-heading">
           <h2 id="admin-system-heading">{c.home.systemHeading}</h2>
           <ul className="admin-system-list">
             {riskNotes.map((note) => (
@@ -343,7 +323,7 @@ export default async function AdminHomePage() {
         </section>
       )}
 
-      <details className="admin-help">
+      <details className="admin-help order-6">
         <summary>{w.startHeading}</summary>
         <p className="admin-help-lede">{w.startHint}</p>
         <ol>
@@ -366,6 +346,7 @@ export default async function AdminHomePage() {
           ))}
         </ol>
       </details>
+      </div>
     </AdminShell>
   );
 }

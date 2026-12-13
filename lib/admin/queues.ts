@@ -19,6 +19,10 @@ export type AdminQueueKey =
   | "supportAwaitingReply"
   | "brandOverdueInvoices"
   | "brandWaitingForPlan"
+  | "brandCampaignsActionable"
+  | "brandRoomsAwaiting"
+  | "brandStudioReviewsOpen"
+  | "brandUninvoicedCycles"
   | "studio"
   | "inquiries"
   | "posts"
@@ -56,6 +60,10 @@ export const ADMIN_QUEUES: readonly AdminQueueDefinition[] = [
   { key: "supportAwaitingReply", group: "customers", href: "/admin/inquiries?kind=team&awaiting=1" },
   { key: "brandOverdueInvoices", group: "brands", href: "/admin/brand-billing#overdue" },
   { key: "brandWaitingForPlan", group: "brands", href: "/admin/brand-workspace?filter=waiting_plan" },
+  { key: "brandCampaignsActionable", group: "brands", href: "/admin/brand-workspace" },
+  { key: "brandRoomsAwaiting", group: "brands", href: "/admin/brand-rooms" },
+  { key: "brandStudioReviewsOpen", group: "brands", href: "/admin/brand-studio/reviews?status=open" },
+  { key: "brandUninvoicedCycles", group: "brands", href: "/admin/brand-billing#uninvoiced" },
   { key: "studio", group: "brands", href: "/admin/brand-workspace#studio-inbox" },
   { key: "inquiries", group: "brands", href: "/admin/inquiries?kind=brand&status=new" },
   { key: "posts", group: "campaigns", href: "/admin/campaigns" },
