@@ -56,6 +56,7 @@ export type TemplatesAutoQcSlackStage =
   | 'auto_passed_ready'
   | 'needs_human'
   | 'auto_failed'
+  | 'auto_closed'
   | 'render_failed';
 
 export interface TemplatesAutoQcSlackEvent {
@@ -91,6 +92,7 @@ function autoStageBadge(stage: TemplatesAutoQcSlackStage): string {
   if (stage === 'auto_passed_live') return '🚀 *자동 QC 통과 · 자동 라이브 반영*';
   if (stage === 'auto_passed_ready') return '✅ *자동 QC 통과 · 라이브 승인 대기*';
   if (stage === 'needs_human') return '⚠️ *자동 QC 보류 · 사람 검수 필요*';
+  if (stage === 'auto_closed') return '🛑 *자동 QC 불합격 · 라이브 자동 비공개(qc_closed)*';
   if (stage === 'render_failed') return '❌ *자동 QC 720p 렌더 실패*';
   return '❌ *자동 QC 탈락 · 수정 필요*';
 }

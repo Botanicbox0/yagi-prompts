@@ -38,6 +38,11 @@ import {
   togglePublicTemplateExample,
   type QcAutoTriggerSource,
 } from '@/lib/prompts/auto-qc';
+import {
+  markPromptQcPassed,
+  markPromptQcPending,
+  reopenQcClosedPrompt,
+} from '@/lib/prompts/qc-gate';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
 import { getRenderStore } from '@/lib/renders/store';
 import {
@@ -896,6 +901,9 @@ const createPrompt: AdminOperation<{ input: z.infer<typeof AuthoringSchema>; for
     if (textInputsCheck.specs !== undefined) {
       await savePromptTextInputs(ctx.sql, id, textInputsCheck.specs);
     }
+    if (isDraft) {
+      await markPromptQcPending(ctx.sql, id).catch(() => false);
+    }
 
     scheduleAutoQcEnqueue(ctx, { promptId: id, triggerSource: 'prompt_create' });
 
@@ -1080,6 +1088,7 @@ const approve: AdminOperation<z.infer<typeof ApprovalSchema>> = {
       featured: input.featured,
     });
     if (!moved) return fail('notFound', 'only a pending or rejected submission can be approved');
+    await markPromptQcPassed(ctx.sql, input.id, row.versionNumber ?? 1).catch(() => false);
 
     ctx.revalidatePrompts?.();
     return ok('approved', { detail: input.slug, to: BACK });
@@ -1372,6 +1381,9 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
       actorId: ctx.viewer.userId,
       changeNote: f.str(form, 'versionNote') || null,
     });
+    if (verOutcome.bumped && !willPublish) {
+      await markPromptQcPending(ctx.sql, input.id).catch(() => false);
+    }
     if (verOutcome.bumped) {
       scheduleAutoQcEnqueue(ctx, { promptId: input.id, triggerSource: 'prompt_revise' });
     }
@@ -1380,6 +1392,11 @@ const editPrompt: AdminOperation<{ input: z.infer<typeof EditSchema>; form: Form
         "update prompt_items set status = 'published', published_at = coalesce(published_at, now()) where id = $1 and status = 'pending' and source = 'yagi'",
         [input.id],
       );
+      await markPromptQcPassed(
+        ctx.sql,
+        input.id,
+        verOutcome.versionNumber ?? (row.versionNumber ?? 1),
+      ).catch(() => false);
       ctx.revalidatePrompts?.();
       return ok('published', { detail: input.slug, to: BACK });
     }
@@ -1737,6 +1754,9 @@ const qcReview: AdminOperation<z.infer<typeof QcReviewSchema>> = {
     if (!outcome.ok) {
       return fail(outcome.code, outcome.code === 'not_available_yet' ? 'apply 0234 first' : NOT_FOUND_DETAIL);
     }
+    if (input.verdict === 'pass') {
+      await markPromptQcPassed(ctx.sql, outcome.promptId, outcome.versionNumber).catch(() => false);
+    }
     await notifyTemplatesQcSlack({
       renderId: input.renderId,
       promptId: outcome.promptId,
@@ -1845,6 +1865,39 @@ const qcExampleToggle: AdminOperation<z.infer<typeof QcExampleToggleSchema>> = {
   },
 };
 
+const QcReopenSchema = z.object({
+  promptId: Uuid,
+  reason: z.string().trim().max(500).optional(),
+});
+
+const qcReopen: AdminOperation<z.infer<typeof QcReopenSchema>> = {
+  parse: (form) => {
+    const rawReason = f.text(form, 'reason').trim();
+    return parsed(QcReopenSchema, {
+      promptId: f.str(form, 'promptId'),
+      reason: rawReason || undefined,
+    });
+  },
+  async run(ctx, input) {
+    const outcome = await reopenQcClosedPrompt(
+      { sql: ctx.sql, revalidatePrompts: ctx.revalidatePrompts },
+      {
+        promptId: input.promptId,
+        actorId: ctx.viewer.userId,
+        reason: input.reason || '어드민 QC 검수 후 라이브 원복',
+      },
+    );
+    if (!outcome.ok) {
+      if (outcome.code === 'not_available_yet') {
+        return fail('not_available_yet', 'apply 0243 first');
+      }
+      if (outcome.code === 'notFound') return fail('notFound', NOT_FOUND_DETAIL);
+      return fail('invalid', 'not_closed');
+    }
+    return ok('published', { detail: outcome.slug });
+  },
+};
+
 export const PROMPT_OPERATIONS = {
   'prompt.announce': announce,
   'prompt.create': createPrompt,
@@ -1862,4 +1915,5 @@ export const PROMPT_OPERATIONS = {
   'prompt.qcReview': qcReview,
   'prompt.autoQcRun': autoQcRun,
   'prompt.qcExampleToggle': qcExampleToggle,
+  'prompt.qcReopen': qcReopen,
 };

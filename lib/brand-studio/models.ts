@@ -528,6 +528,6 @@ export function estimateVideoUsdForModel(
   modelId: string | undefined,
   input: { resolution: '480p' | '720p' | '1080p'; seconds: number; referenceVideoSeconds: number },
 ): number {
-  if (modelId === 'happywan') return estimateHappyWanUsd(input);
+  if (modelId === 'happywan') return billedUsd(estimateHappyWanUsd(input));
   return estimateSeedanceUsd(input);
 }

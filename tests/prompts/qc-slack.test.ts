@@ -157,5 +157,25 @@ describe('templates QC Slack notifications (#templates-qc / C0CR4QG48G3)', () =>
       channelId: TEMPLATES_QC_SLACK_CHANNEL_ID,
       ts: '1700000001.000200',
     });
+
+    const autoClosedText = formatTemplatesAutoQcSlackText({
+      autoJobId: '22222222-3333-4444-8555-666666666666',
+      renderId: sampleEvent.renderId,
+      promptId: sampleEvent.promptId,
+      templateSlug: sampleEvent.templateSlug,
+      templateTitle: sampleEvent.templateTitle,
+      templateTitleKo: sampleEvent.templateTitleKo,
+      source: 'yagi',
+      medium: 'video',
+      versionNumber: 4,
+      resolution: '720p',
+      subjectLabelKo: '여성 기본 (한국/동아시아)',
+      stage: 'auto_closed',
+      confidence: 0.92,
+      aiModel: 'gemini-4-hydrogen-high',
+      summary: '고신뢰도 불합격으로 자동 비공개 전환',
+    });
+    expect(autoClosedText).toContain('🛑 *자동 QC 불합격 · 라이브 자동 비공개(qc_closed)*');
+    expect(autoClosedText).toContain('신뢰도 92%');
   });
 });

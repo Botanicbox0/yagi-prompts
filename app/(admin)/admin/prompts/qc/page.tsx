@@ -255,6 +255,28 @@ export default async function TemplateQcBoardPage({
                         <StatusPill tone={isLive ? 'done' : unlistedTone(group.status)}>
                           {statusPillLabel}
                         </StatusPill>
+                        {group.qcStatus && group.qcStatus !== 'passed' ? (
+                          <span
+                            data-qc-gate-status={group.qcStatus}
+                            className="inline-flex items-center"
+                          >
+                            <StatusPill
+                              tone={
+                                group.qcStatus === 'closed'
+                                  ? 'fail'
+                                  : group.qcStatus === 'needs_human'
+                                    ? 'warn'
+                                    : 'action'
+                              }
+                            >
+                              {group.qcStatus === 'closed'
+                                ? qc.qcGateClosed
+                                : group.qcStatus === 'needs_human'
+                                  ? qc.qcGateNeedsHuman
+                                  : qc.qcGatePending}
+                            </StatusPill>
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 font-mono text-[11.5px] text-[var(--admin-muted)]">
                         {group.slug} · {a.templateMedia[group.medium]}
@@ -263,9 +285,34 @@ export default async function TemplateQcBoardPage({
                           count: formatCount(group.runs.length, locale),
                         })}
                       </p>
+                      {group.qcStatus === 'closed' && group.qcClosedReason ? (
+                        <p
+                          data-qc-closed-reason={group.slug}
+                          className="mt-1 text-[12px] text-[var(--op-danger-ink)]"
+                        >
+                          {qc.qcClosedReasonBadge}: {group.qcClosedReason}
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {group.qcStatus === 'closed' && group.status === 'archived' ? (
+                        <OpForm
+                          op="prompt.qcReopen"
+                          back={qcBoardHref(filter, {})}
+                          className="inline-flex"
+                        >
+                          <input type="hidden" name="promptId" value={group.promptId} />
+                          <button
+                            type="submit"
+                            data-qc-reopen={group.slug}
+                            data-size="sm"
+                            className="admin-btn admin-btn-primary"
+                          >
+                            {qc.qcReopenLabel}
+                          </button>
+                        </OpForm>
+                      ) : null}
                       {autoSummary.schemaReady && autoSummary.subjects.length > 0 ? (
                         <OpForm
                           op="prompt.autoQcRun"

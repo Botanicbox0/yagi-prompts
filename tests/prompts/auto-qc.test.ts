@@ -418,6 +418,7 @@ describe('0241/0242 automated 720p template QC pipeline', () => {
       status: 'needs_human',
       publishedByAutoQc: false,
       examplePromoted: false,
+      closedByAutoQc: false,
     });
     expect(slackPosts[0]).toContain('⚠️ *자동 QC 보류 · 사람 검수 필요*');
     expect((await loadPromptById(sql(), promptId))?.status).toBe('pending');
@@ -473,6 +474,7 @@ describe('0241/0242 automated 720p template QC pipeline', () => {
       status: 'passed',
       publishedByAutoQc: true,
       examplePromoted: true,
+      closedByAutoQc: false,
     });
     expect((await loadPromptById(sql(), promptId))?.status).toBe('published');
     expect(harness.promptsRevalidated).toBeGreaterThanOrEqual(1);
