@@ -25,6 +25,7 @@
 | `design/IDENTITY.md` | **UI를 만들거나 이미지·영상을 생성하기 전 항상.** 색, 서체, 컴포넌트, 사진·영상 프롬프트 문법, 모델 역할의 고정 원본. |
 | `design/TASTE.md` | UI를 만들거나 고치기 전. 대표가 좋다·싫다고 한 화면 판정의 원장. 새 판정은 같은 PR에서 한 줄 추가. |
 | `design/TOOLBOX.md` | UI 작업 전. 화이트 모드 고정값(블루 `#3875C5` 하나, 레드 금지)과 화면 목적별로 3–4개만 고르는 기법 목록. |
+| `design/SCREEN_ATLAS.md` | 전체 142개 웹 화면의 흐름 지도(`/admin/screen-atlas`), 팀 공유 HTML, OpenPencil(`.fig`/`.op.json`), 표면 경계 가드 가이드. |
 | `CONTENT-SLOTS.md` | 히어로 릴·증거 2-up 같은 미디어 슬롯(환경변수) 규칙. |
 
 ## 결제

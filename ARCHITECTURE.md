@@ -107,6 +107,7 @@ Next.js 15 App Router 단일 앱이 호스트별로 세 표면(consumer · brand
 | 스키마 | `supabase/migrations/NNNN_core_*.sql` + `NNNN_glue_*.sql` → `npm run db:local` | `supabase/README.md` 운영 적용 원장, PR 본문 "클라우드 적용 필요" |
 | 랜딩 미디어 슬롯 | `lib/content/landing-media*.ts`, `/admin/landing-media` | `docs/CONTENT-SLOTS.md` |
 | 호스트·CSP | `lib/routing/surfaces.ts`, `lib/security/workspace-csp.ts`, `middleware.ts` | `tests/routes/workspace-hosts.test.ts` |
+| 전체 웹 화면 지도·의도·OpenPencil | `lib/design/screen-atlas.ts`, `/admin/screen-atlas`, `docs/design/canvas/` | `docs/design/SCREEN_ATLAS.md`, `npm run check:boundaries` |
 
 ## 6. 환경·플래그
 

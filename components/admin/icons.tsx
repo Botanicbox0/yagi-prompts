@@ -92,6 +92,15 @@ const PATHS: Record<string, ReactNode> = {
       <rect x="9" y="9" width="4.5" height="4.5" rx="2.25" />
     </>
   ),
+  screenAtlas: (
+    <>
+      <rect x="2" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="9.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="2" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9.5" y="9" width="4.5" height="4.5" rx="1" />
+      <path d="M6.5 4.75h3M6.5 11.25h3M4.25 7v2" />
+    </>
+  ),
   legacy: (
     <>
       <rect x="2.5" y="3" width="11" height="3" rx=".8" />
