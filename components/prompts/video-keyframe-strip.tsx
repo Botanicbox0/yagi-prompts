@@ -115,7 +115,7 @@ export function VideoKeyframeStrip({
                   : 'bg-white/75 hover:bg-white'
               }`}
             >
-              <div className={`relative ${thumbAspectClass} w-full overflow-hidden bg-white`}>
+              <div className={`relative ${thumbAspectClass} w-full overflow-hidden bg-[#E4E4E7]`}>
                 {explicitThumb ? (
                   // eslint-disable-next-line @next/next/no-img-element -- beat frame preview / canvas snapshot
                   <img
@@ -128,6 +128,7 @@ export function VideoKeyframeStrip({
                 ) : videoSrc ? (
                   <video
                     src={`${videoSrc}#t=${kf.timeSeconds}`}
+                    poster={posterSrc ?? undefined}
                     preload="metadata"
                     muted
                     playsInline

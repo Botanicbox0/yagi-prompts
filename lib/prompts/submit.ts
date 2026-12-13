@@ -3,6 +3,7 @@ import type { Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { StorageDriver } from '@/lib/storage';
 import { stagePromptUpload, type UploadRejection } from './media';
+import { assertNoTestMarkersForCloudPublish } from './public-guard';
 import { insertPrompt, countRecentSubmissions, slugExists } from './repo';
 import {
   DEFAULT_PROMPT_MODEL,
@@ -98,6 +99,14 @@ export async function submitPrompt(
       .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('; ');
     return { ok: false, code: 'invalid', detail };
+  }
+  const blockedMarkers = assertNoTestMarkersForCloudPublish([
+    parsed.data.title,
+    parsed.data.promptText,
+    parsed.data.processMd,
+  ]);
+  if (blockedMarkers.length > 0) {
+    return { ok: false, code: 'invalid', detail: `forbidden_test_marker: ${blockedMarkers.join(', ')}` };
   }
 
   const recent = await countRecentSubmissions(deps.sql, viewer.userId, RATE_WINDOW_HOURS);

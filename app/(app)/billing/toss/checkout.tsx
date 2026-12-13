@@ -42,7 +42,9 @@ export function TossCheckout(props: {
   const { copy: c } = props;
   const widgets = useRef<Widgets | null>(null);
   const initialized = useRef(false);
-  const [ready, setReady] = useState(props.kind === 'fake');
+  const [widgetState, setWidgetState] = useState<'loading' | 'ready' | 'unavailable'>(
+    props.kind === 'fake' ? 'ready' : 'loading',
+  );
   // The SDK may render preselected terms before the change listener is attached.
   // Until a change arrives, requestPayment itself validates its current agreement state.
   const [terms, setTerms] = useState<boolean | null>(
@@ -50,7 +52,7 @@ export function TossCheckout(props: {
   );
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [submitError, setSubmitError] = useState(false);
   const amount = formatKrw(props.amount, props.locale);
   async function initialize() {
     if (initialized.current) return;
@@ -66,15 +68,29 @@ export function TossCheckout(props: {
       await w.renderPaymentMethods({ selector: '#toss-methods' });
       const a = await w.renderAgreement({ selector: '#toss-agreement' });
       a.on('agreementStatusChange', (s) => setTerms(s.agreedRequiredTerms));
-      setReady(true);
+      setWidgetState('ready');
     } catch {
-      setError(true);
+      setWidgetState('unavailable');
     }
   }
+  function retryInitialize() {
+    if (!(window as TossWindow).TossPayments) {
+      window.location.reload();
+      return;
+    }
+    initialized.current = false;
+    widgets.current = null;
+    const methodsEl = document.getElementById('toss-methods');
+    const agreementEl = document.getElementById('toss-agreement');
+    if (methodsEl) methodsEl.innerHTML = '';
+    if (agreementEl) agreementEl.innerHTML = '';
+    setWidgetState('loading');
+    void initialize();
+  }
   async function pay() {
-    if (!consent || terms === false || busy) return;
+    if (!consent || terms === false || busy || widgetState !== 'ready') return;
     setBusy(true);
-    setError(false);
+    setSubmitError(false);
     try {
       const accepted = await fetch(`/api/billing/toss/orders/${props.id}`, {
         method: 'POST',
@@ -101,7 +117,7 @@ export function TossCheckout(props: {
         });
       }
     } catch {
-      setError(true);
+      setSubmitError(true);
       setBusy(false);
     }
   }
@@ -111,7 +127,7 @@ export function TossCheckout(props: {
         <Script
           src="https://js.tosspayments.com/v2/standard"
           onReady={() => void initialize()}
-          onError={() => setError(true)}
+          onError={() => setWidgetState('unavailable')}
         />
       )}
       {props.kind !== 'live' && (
@@ -121,10 +137,26 @@ export function TossCheckout(props: {
       )}
       <div id="toss-methods" />
       <div id="toss-agreement" />
-      {!ready && !error && (
+      {widgetState === 'loading' && (
         <p role="status" className="py-6">
           {c.preparing}
         </p>
+      )}
+      {widgetState === 'unavailable' && (
+        <div
+          data-toss-widget-error
+          className="my-4 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-4 text-sm text-[#52525B]"
+        >
+          <p>{c.widgetLoadError}</p>
+          <button
+            type="button"
+            data-toss-widget-reload
+            onClick={retryInitialize}
+            className="mt-3 inline-flex min-h-10 items-center rounded-full border border-[#09090B]/20 bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FAFAFA]"
+          >
+            {c.reloadWidget}
+          </button>
+        </div>
       )}
       <div className="mt-6 border-t border-hairline pt-6">
         <p
@@ -151,7 +183,7 @@ export function TossCheckout(props: {
           />
           <span>{c.consent}</span>
         </label>
-        {error && (
+        {submitError && (
           <p role="alert" className="mb-4 text-sm text-red-700">
             {c.error}
           </p>
@@ -160,7 +192,7 @@ export function TossCheckout(props: {
           data-toss-pay
           type="button"
           onClick={() => void pay()}
-          disabled={!ready || terms === false || !consent || busy}
+          disabled={widgetState !== 'ready' || terms === false || !consent || busy}
           className="w-full rounded-full bg-black px-6 py-4 font-semibold text-white disabled:opacity-35"
         >
           {busy ? c.confirming : c.pay.replace('{amount}', amount)}

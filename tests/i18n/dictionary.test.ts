@@ -65,6 +65,7 @@ describe('dictionary completeness (§3.9)', () => {
     // A handful of values are legitimately identical in both locales (brand, ad slate, prices).
     const sharedByDesign = new Set([
       'meta.siteName',
+      'nav.direct',
       'nav.localeEn',
       'nav.localeKo',
       'footer.rights',

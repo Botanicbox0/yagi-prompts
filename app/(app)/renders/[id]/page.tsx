@@ -165,18 +165,12 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 <a href={templatesHref(locale, 'video')} data-result-action="again" className={ACTION_SECONDARY}>
                   {r.oneMore}
                 </a>
-              </div>
-              {showWritePost && (
-                <p className="mt-3 text-xs text-black/65">
-                  <a
-                    href={postEditorHref('new')}
-                    data-result-write-post
-                    className="inline-flex min-h-9 items-center underline underline-offset-4 transition-colors hover:text-black"
-                  >
+                {showWritePost && (
+                  <a href={postEditorHref('new')} data-result-write-post className={ACTION_SECONDARY}>
                     {r.writePost} →
                   </a>
-                </p>
-              )}
+                )}
+              </div>
               <h1 className="mt-6 text-[1.35rem] leading-tight font-bold break-keep">{title}</h1>
               <p className="mt-1 text-xs text-[#71717A] tabular-nums">
                 {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
@@ -243,7 +237,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
 
         {/* Founder, 2026-09-11: the complaint has a place to go, on the page it is about. */}
         {finished && (
-          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-14 max-w-detail scroll-mt-24 border-t border-[#09090B]/[0.08] pt-8">
+          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-8 max-w-detail scroll-mt-24 rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
             <p className="text-xs leading-relaxed text-[#71717A]">{r.aiNote}</p>
             <p className="mt-6 text-xl font-bold tracking-tight text-[#09090B]">{r.feedback.title}</p>
             <p className="mt-3 text-[0.9375rem] text-[#52525B]">{r.feedback.lede}</p>

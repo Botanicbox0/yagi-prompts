@@ -132,8 +132,10 @@ describe('a declared template', () => {
     expect(html).toContain('바꿀 수 없어요');
     expect(html).not.toContain('영상 전체');
     expect(html).toContain('누르면 그 장면만 다시 볼 수 있어요.');
-    // Poster fallback thumbnail sits alongside unmarked parts too.
-    expect(html).toContain('data-fixed-thumb="poster"');
+    // Timed parts without asset thumbnails fall back to #t= video frame tiles; unmarked parts never clone the main poster.
+    expect(html).toContain('data-fixed-thumb="video-frame"');
+    expect(html).not.toContain('data-fixed-thumb="poster"');
+    expect(html).toContain('/clip.mp4#t=3.2');
     // Only the part with a range is a button; it starts unpressed.
     expect(html.match(/<button[^>]*data-fixed-item/g)).toHaveLength(1);
     expect(html).toMatch(/<button[^>]*data-fixed-item="hair"[^>]*aria-pressed="false"/);
@@ -178,7 +180,7 @@ describe('a declared template', () => {
     expect(html).not.toContain('data-fixed-part');
   });
 
-  it('uses the styled heading & icon without a lock when all visible parts are styled, and prefers asset thumbnails over poster fallback', () => {
+  it('uses the styled heading & icon without a lock when all visible parts are styled, prefers asset thumbnails, and never clones poster', () => {
     const styledOnly: TemplatePartView[] = [
       { id: 'hair', key: 'hair', state: 'photo', label: '헤어', desc: null, from: null, to: null, choice: false },
       { id: 'makeup', key: 'makeup', state: 'styled', label: '메이크업', desc: '스모키 아이', from: null, to: null, choice: true },
@@ -190,7 +192,7 @@ describe('a declared template', () => {
     expect(html).toContain('data-fixed-icon="styled"');
     expect(html).not.toContain('<rect x="4" y="10"');
     expect(html).not.toContain('data-fixed-part="hair"');
-    expect(html).toContain('data-fixed-thumb="poster"');
+    expect(html).not.toContain('data-fixed-thumb="poster"');
     expect(html).toContain('data-fixed-thumb="asset"');
   });
 

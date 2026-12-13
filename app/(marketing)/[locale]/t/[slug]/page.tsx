@@ -196,6 +196,7 @@ export default async function TemplatePage({ params }: RouteParams) {
     src: item.src,
     label: dict.templates.gallery.assetRoles[item.category],
   }));
+  const showcaseFaceUrl = publicExamples.find((ex) => ex.inputThumbUrl)?.inputThumbUrl ?? null;
   // The column holds beats (the keyframe strip) and marks (docs/PERSONAL-STUDIO.md §3.4.4, T1a); a row without beats
   // keeps the default beats, as a row without keyframes always did.
   const { beats: storedBeats, marks } = splitKeyframes(storedKeyframes ?? []);
@@ -359,6 +360,12 @@ export default async function TemplatePage({ params }: RouteParams) {
     : null;
 
   const mediaAspect = card.aspectDefault ?? defaultAspect(card.medium);
+  const mainShowcase = {
+    medium: card.medium,
+    videoUrl: card.video?.src ?? null,
+    posterUrl: card.poster?.src ?? null,
+    aspect: mediaAspect,
+  } as const;
   // Pictures get the interactive stage (swipe, viewer, zoom); a film keeps its player. A set opens
   // on its poster frame — the founder's pick, the same published object as that frame.
   const galleryLabels = t.gallery;
@@ -376,7 +383,7 @@ export default async function TemplatePage({ params }: RouteParams) {
       <JsonLd id="template-structured-data" data={templateStructuredData({ origin: siteUrl(), locale, card, description, publicSalesEnabled: false })} />
 
       <SubscriptionAvailabilityProvider initialAvailability={availability}>
-      <main id="main" data-template={card.slug} data-medium={card.medium} data-section data-theme="light" className="section pb-24">
+      <main id="main" data-template={card.slug} data-medium={card.medium} data-section data-theme="light" className="section pb-32 md:pb-24">
         <RecipeAccessProvider
           accessEndpoint={visibleRecipe && !openToAll ? accessEndpoint : null}
           initialUnlocked={openToAll ? recipe : null}
@@ -400,6 +407,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                       aspect={mediaAspect}
                       makeHref={style !== null ? '#make' : null}
                       selfieTile={!petOnly}
+                      showcaseFaceUrl={petOnly ? null : showcaseFaceUrl}
                       assets={petOnly ? undefined : showcaseAssets}
                       labels={{
                         ...galleryLabels,
@@ -408,7 +416,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                         selfie: dict.creatorJourney.evidenceSelfie,
                       }}
                     />
-                    <TemplatePublicExamples examples={publicExamples} copy={t.publicExamples} />
+                    <TemplatePublicExamples examples={publicExamples} copy={t.publicExamples} mainShowcase={mainShowcase} />
                   </>
                 ) : (
                   <>
@@ -437,13 +445,15 @@ export default async function TemplatePage({ params }: RouteParams) {
                       <TransformStrip
                         lead={transformLeadVideo}
                         selfieLabel={dict.creatorJourney.evidenceSelfie}
+                        appliedFaceLabel={dict.templates.gallery.appliedFace}
+                        showcaseFaceUrl={showcaseFaceUrl}
                         makeHref={style !== null ? '#make' : null}
                         poster={card.poster}
                         aspect={mediaAspect}
                         assets={showcaseAssets}
                       />
                     )}
-                    <TemplatePublicExamples examples={publicExamples} copy={t.publicExamples} />
+                    <TemplatePublicExamples examples={publicExamples} copy={t.publicExamples} mainShowcase={mainShowcase} />
                   </>
                 )}
               </div>
@@ -488,20 +498,6 @@ export default async function TemplatePage({ params }: RouteParams) {
                 {/* Story-first: the recipe itself, right under the title — before the make box and any cost. */}
                 {recipeFirst && <div id="recipe" data-template-recipe="story-first" className="scroll-mt-24">{howItWasMade}</div>}
 
-                {/* Make-first, with a public recipe: copy the prompt or make it, both one tap from the title
-                    (2026-10-29). Only the step count goes down: the full prompt stays behind the members' gate. */}
-                {!recipeFirst && recipe?.steps?.length ? (
-                  <RecipeActions
-                    steps={recipe.steps.length}
-                    labels={{ ...mr.actions, copied: mr.how.copied }}
-                    makeHref={style !== null ? '#make' : null}
-                    shopOpen={shopOpen}
-                    accessEndpoint={`/api/renders/access?template=${encodeURIComponent(card.slug)}&locale=${locale}`}
-                    signinHref={signInHref(`${templateHref(locale, slug)}#how`, locale)}
-                    {...(openToAll ? { initialUnlocked: recipe } : {})}
-                  />
-                ) : null}
-
                 {style === null ? (
                   <>
                     <section data-template-closed className="mt-6 rounded-[16px] bg-[#F4F4F5] p-5 sm:p-6">
@@ -535,6 +531,8 @@ export default async function TemplatePage({ params }: RouteParams) {
                         <TransformStrip
                           lead={transformLeadVideo}
                           selfieLabel={dict.creatorJourney.evidenceSelfie}
+                          appliedFaceLabel={dict.templates.gallery.appliedFace}
+                          showcaseFaceUrl={showcaseFaceUrl}
                           makeHref="#make"
                           poster={card.poster}
                           aspect={mediaAspect}
@@ -657,6 +655,19 @@ export default async function TemplatePage({ params }: RouteParams) {
                     </MakeSheet>
                   </>
                 )}
+
+                {/* Make-first, with a public recipe: placed below the primary action so buyers see how to make first. */}
+                {!recipeFirst && recipe?.steps?.length ? (
+                  <RecipeActions
+                    steps={recipe.steps.length}
+                    labels={{ ...mr.actions, copied: mr.how.copied }}
+                    makeHref={style !== null ? '#make' : null}
+                    shopOpen={shopOpen}
+                    accessEndpoint={`/api/renders/access?template=${encodeURIComponent(card.slug)}&locale=${locale}`}
+                    signinHref={signInHref(`${templateHref(locale, slug)}#how`, locale)}
+                    {...(openToAll ? { initialUnlocked: recipe } : {})}
+                  />
+                ) : null}
 
                 {/* The definition, under the first screen (AGENTS.md §7 GEO): in the HTML, not in the way. */}
                 <p data-template-description className="mt-6 max-w-detail text-sm leading-relaxed text-[#52525B]">{style !== null ? description : dict.creatorJourney.body}</p>

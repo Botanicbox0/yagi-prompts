@@ -7,8 +7,23 @@ export interface PublicTemplateExamplesCopy {
   heading: string;
   note: string;
   inputLabel: string;
+  compareMain?: string;
+  compareOther?: string;
+  compareNote?: string;
   close: string;
   openItem: string;
+}
+
+export interface MainShowcaseMedia {
+  medium: 'video' | 'image';
+  videoUrl: string | null;
+  posterUrl: string | null;
+  aspect: string;
+}
+
+function toAspectRatioStyle(aspect: string): string {
+  const parts = aspect.split(':');
+  return parts.length === 2 && parts[0] && parts[1] ? `${parts[0]} / ${parts[1]}` : '9 / 16';
 }
 
 /**
@@ -19,13 +34,16 @@ export interface PublicTemplateExamplesCopy {
 export function TemplatePublicExamples({
   examples,
   copy,
+  mainShowcase = null,
   className = 'mt-4 border-t border-black/10 pt-3.5',
 }: {
   examples: readonly PublicTemplateExample[];
   copy: PublicTemplateExamplesCopy;
+  mainShowcase?: MainShowcaseMedia | null;
   className?: string;
 }) {
   const [active, setActive] = useState<PublicTemplateExample | null>(null);
+  const [compareId, setCompareId] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -40,12 +58,76 @@ export function TemplatePublicExamples({
 
   if (examples.length === 0) return null;
 
+  const videoExamples = examples.filter((item) => item.medium === 'video');
+  const activeCompare = videoExamples.find((item) => item.id === compareId) ?? videoExamples[0] ?? null;
+  const showVideoCompare = Boolean(
+    mainShowcase?.medium === 'video' && mainShowcase.videoUrl && activeCompare,
+  );
+  const compareRatio = toAspectRatioStyle(mainShowcase?.aspect ?? activeCompare?.aspect ?? '9:16');
+
   return (
     <section data-template-public-examples className={className} aria-label={copy.heading}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-xs font-semibold tracking-[-0.01em] text-black/80">{copy.heading}</h2>
         <p className="text-[11px] text-black/50">{copy.note}</p>
       </div>
+
+      {showVideoCompare && mainShowcase?.videoUrl && activeCompare ? (
+        <div className="mt-2.5">
+          <div data-template-video-compare className="grid grid-cols-2 gap-2.5">
+            <figure className="overflow-hidden rounded-xl border border-black/10 bg-[#0B0C0E]">
+              <div className="relative w-full overflow-hidden bg-black" style={{ aspectRatio: compareRatio }}>
+                <video
+                  src={mainShowcase.videoUrl}
+                  poster={mainShowcase.posterUrl ?? undefined}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover"
+                />
+                <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                  {copy.compareMain ?? copy.heading}
+                </span>
+              </div>
+            </figure>
+            <figure className="overflow-hidden rounded-xl border border-black/10 bg-[#0B0C0E]">
+              <div className="relative w-full overflow-hidden bg-black" style={{ aspectRatio: compareRatio }}>
+                <video
+                  key={activeCompare.id}
+                  src={activeCompare.resultUrl}
+                  poster={activeCompare.posterUrl ?? undefined}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover"
+                />
+                <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                  {copy.compareOther ?? copy.inputLabel}
+                </span>
+                {activeCompare.inputThumbUrl ? (
+                  <span className="pointer-events-none absolute bottom-2 left-2 h-8 w-8 overflow-hidden rounded-full border border-white/85 bg-black/40 shadow-sm">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- public sample face thumbnail */}
+                    <img
+                      src={activeCompare.inputThumbUrl}
+                      alt={copy.inputLabel}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover"
+                    />
+                  </span>
+                ) : null}
+              </div>
+            </figure>
+          </div>
+          {copy.compareNote ? (
+            <p className="mt-1.5 text-[11px] text-black/55">{copy.compareNote}</p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mt-2.5 flex flex-wrap gap-2.5">
         {examples.map((item) => {
@@ -55,7 +137,10 @@ export function TemplatePublicExamples({
               key={item.id}
               type="button"
               data-template-public-example={item.id}
-              onClick={() => setActive(item)}
+              onClick={() => {
+                if (item.medium === 'video') setCompareId(item.id);
+                setActive(item);
+              }}
               aria-label={copy.openItem}
               className="group relative flex h-24 w-[4.25rem] shrink-0 overflow-hidden rounded-xl border border-black/10 bg-[#0B0C0E] text-left transition hover:border-black/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:h-28 sm:w-20"
             >

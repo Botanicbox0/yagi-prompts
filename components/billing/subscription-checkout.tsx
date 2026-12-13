@@ -128,6 +128,5 @@ export function SubscriptionAuthorization({ subscriptionId, clientKey, customerK
     {!ready && !error && <p role="status" className="mt-4 text-sm">{copy.sdkLoading}</p>}
     <button data-subscription-register type="button" disabled={!ready || busy} onClick={() => void register()} className="mt-6 min-h-12 w-full rounded-full bg-black px-5 py-3 text-sm font-semibold text-white disabled:opacity-35">{busy ? copy.busy : copy.register}</button>
     {error && <p role="alert" className="mt-4 text-sm text-accent">{error}</p>}
-    <a href="/account" className="mt-5 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.account}</a>
   </section>;
 }

@@ -37,7 +37,7 @@ export interface TemplateFixedStripProps {
   copy: TemplateFixedCopy;
   /** The example clip the frames are taken from; without it the row is text only and nothing is tappable. */
   videoSrc?: string | null;
-  /** Poster fallback thumbnail when neither a captured frame nor an asset thumbnail exists. */
+  /** Kept for caller compatibility; unmarked parts without asset thumbnails never duplicate the poster. */
   posterSrc?: string | null;
   aspect?: string | null;
   /** The part whose range is looping now. */
@@ -75,7 +75,7 @@ function thumbAspectClass(aspect?: string | null): string {
   }
 }
 
-export function TemplateFixedStrip({ parts, all = false, copy, videoSrc = null, posterSrc = null, aspect = null, activeId = null, onSelect }: TemplateFixedStripProps) {
+export function TemplateFixedStrip({ parts, all = false, copy, videoSrc = null, posterSrc: _posterSrc = null, aspect = null, activeId = null, onSelect }: TemplateFixedStripProps) {
   const [frames, setFrames] = useState<Record<string, string>>({});
   const visible = parts.filter((part) => part.state !== 'photo');
   const timed = visible.filter((part) => part.from !== null);
@@ -132,18 +132,31 @@ export function TemplateFixedStrip({ parts, all = false, copy, videoSrc = null, 
           {visible.map((part) => {
             const range = fixedRangeText(part, copy);
             const captured = frames[part.id] ?? null;
-            const thumb = captured ?? part.thumbSrc ?? posterSrc ?? null;
-            const thumbKind = captured ? 'frame' : part.thumbSrc ? 'asset' : posterSrc ? 'poster' : null;
+            const thumb = captured ?? part.thumbSrc ?? null;
+            const isTimedVideoFallback = !thumb && part.from !== null && Boolean(videoSrc);
+            const thumbKind = captured ? 'frame' : part.thumbSrc ? 'asset' : isTimedVideoFallback ? 'video-frame' : null;
             const pressed = activeId === part.id;
             const state = part.state === 'locked' ? copy.locked : part.state === 'styled' ? copy.styled ?? null : copy.photo ?? null;
             const body = (
               <>
-                {thumb && (
+                {thumb ? (
                   <span data-fixed-thumb={thumbKind ?? undefined} className={`relative h-[4.5rem] shrink-0 overflow-hidden rounded-[8px] bg-[#E4E4E7] ${thumbClass}`}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- captured example video frame, template asset preview, or poster */}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- captured example video frame or template asset preview */}
                     <img src={thumb} alt="" decoding="async" className="h-full w-full object-cover" />
                   </span>
-                )}
+                ) : isTimedVideoFallback ? (
+                  <span data-fixed-thumb="video-frame" className={`relative h-[4.5rem] shrink-0 overflow-hidden rounded-[8px] bg-[#E4E4E7] ${thumbClass}`}>
+                    <video
+                      src={`${videoSrc}#t=${part.from}`}
+                      preload="metadata"
+                      muted
+                      playsInline
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="pointer-events-none h-full w-full object-cover"
+                    />
+                  </span>
+                ) : null}
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex flex-wrap items-baseline gap-x-1.5">
                     <span className="text-[13px] font-semibold tracking-[-0.01em] text-[#09090B]">{part.label}</span>

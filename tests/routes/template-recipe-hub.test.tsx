@@ -112,12 +112,12 @@ describe('a story-first template with a public recipe', () => {
     expect(html).toContain('data-recipe-gate');
   });
 
-  it('keeps the make-first order: the fork under the title, the strip under the stage, the recipe later', async () => {
+  it('keeps the make-first order: the primary make launcher first, then the fork, the recipe later', async () => {
     state.recipe = { ...state.recipe!, presentation: 'make-first' };
     const html = await page('en');
     const actions = html.indexOf('data-template-recipe-actions');
-    expect(actions).toBeGreaterThan(html.indexOf('data-template-credit'));
-    expect(actions).toBeLessThan(html.indexOf('id="make"'));
+    expect(actions).toBeGreaterThan(html.indexOf('id="make"'));
+    expect(actions).toBeLessThan(html.indexOf('data-template-recipe="make-first"'));
     expect(html).toContain('data-recipe-signin');
     expect(html).toContain('data-recipe-make');
     expect(html).toContain(en.makerRecipe.actions.makeClosed);

@@ -262,7 +262,7 @@ describe('Maker Hub Phase 1 — doors (flag on)', () => {
     resetMakerSessionStore();
   });
 
-  it('adds 블로그 to header nav right before 요금제 and renders it in MarketingNav', () => {
+  it('adds 커뮤니티 to header nav right before 요금제 and renders it in MarketingNav', () => {
     expect(blogFeedHref('ko')).toBe('/ko/blog');
     expect(makersDirectoryHref('en')).toBe('/en/makers');
 
@@ -275,7 +275,7 @@ describe('Maker Hub Phase 1 — doors (flag on)', () => {
       '/ko/blog',
       '/ko/pricing',
     ]);
-    expect(koNav.links[4]?.label).toBe('블로그');
+    expect(koNav.links[4]?.label).toBe('커뮤니티');
 
     const navHtml = renderToStaticMarkup(<MarketingNav locale="ko" dict={ko} rest="/" />);
     expect(navHtml).toContain('href="/ko/blog"');

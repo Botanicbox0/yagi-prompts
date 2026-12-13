@@ -11,6 +11,7 @@ import { CAST_SENTINELS } from './cast-fixtures';
 import { FIXED_PARTS_PROMPT_FIXTURES, FIXED_PARTS_SLUG, STYLED_PARTS_PROMPT_FIXTURES, STYLED_PARTS_SLUG } from './fixed-parts-fixtures';
 import { LOOK_FEMALE_SLUG, LOOK_MALE_SLUG, TEMPLATE_LOOK_PROMPT_FIXTURES } from './template-look-fixtures';
 import { RUNTIME_MODE_ENV } from '@/lib/runtime-mode';
+import { PUBLISH_BLOCKED_TEST_MARKERS } from '@/lib/prompts/public-guard';
 import { KO_TERMS } from '@/messages/ko';
 import { EN_TERMS } from '@/messages/en';
 
@@ -1185,6 +1186,16 @@ async function sweepTemplates(): Promise<void> {
   expectAbsent('…no part states without a declaration', detail.body, 'data-fixed-state');
   // 2026-11-24 (founder): genre chips say nothing about a video — a video template page carries none.
   expectAbsent('…no genre chips on a video template', detail.body, 'data-template-use-case');
+  // Never expose internal QA/fixture markers on non-fixture public templates (`LOCAL_RECIPE_SLUG` intentionally seeds a local `TEST ONLY` recipe).
+  expectAbsent('…en detail has no [Local fixture]', detail.body, '[Local fixture]');
+  expectAbsent('…ko detail has no [Local fixture]', detailKo.body, '[Local fixture]');
+  for (const cleanSlug of [AUDIO_PROMPT, 'product-turntable-studio']) {
+    const cleanDetail = await get(`/ko/t/${cleanSlug}`);
+    expectEqual(`the non-fixture template page /ko/t/${cleanSlug} renders 200`, cleanDetail.status, 200);
+    for (const marker of PUBLISH_BLOCKED_TEST_MARKERS) {
+      expectAbsent(`…${cleanSlug} non-fixture has no ${marker}`, cleanDetail.body, marker);
+    }
+  }
 
   // T1a: the local film whose prompt declares fixed parts (scripts/fixed-parts-fixtures.ts) shows them under the
   // example video: names from the lock projection, the marks' descriptions and ranges — never the block's words.

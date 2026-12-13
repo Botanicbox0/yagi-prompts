@@ -152,7 +152,19 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
                       {production.canCreate && <a href={campaignMakePath(campaign.slug)} className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{c.production.create} →</a>}
                       {production.job && <a href={renderHref(production.job.id)} className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{c.production.result} · {c.production.states[production.job.status as keyof typeof c.production.states]} →</a>}
                     </div>
-                    {!production.canCreate && !production.job && <p className="mt-3 text-sm opacity-60">{c.production.errors[production.blockedReason as keyof typeof c.production.errors] ?? c.production.unavailable}</p>}
+                    {!production.canCreate && !production.job && (() => {
+                      const scheduleDate = campaign.postDeadlineAt ? formatCampaignDateTime(campaign.postDeadlineAt, locale) : null;
+                      return (
+                        <>
+                          <p className="mt-3 text-sm opacity-60">{c.production.errors[production.blockedReason as keyof typeof c.production.errors] ?? c.production.unavailable}</p>
+                          {scheduleDate && (
+                            <p data-production-schedule-hint className="mt-1.5 text-xs text-[#71717A] tabular-nums">
+                              {interpolate(c.production.scheduleHint, { date: scheduleDate })}
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                     {production.job?.status === 'failed' && !production.canCreate && <p className="mt-3 text-sm opacity-60">{c.production.retryPending}</p>}
                   </div>}
                   {canPost && campaign.reviewTiming === 'pre_publish' && application.draftApprovedAt === null && (
