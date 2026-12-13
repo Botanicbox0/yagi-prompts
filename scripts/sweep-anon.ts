@@ -1069,11 +1069,10 @@ async function sweepTemplates(): Promise<void> {
     else fail('…and another band', 'neither data-filter-option="length:mid" nor "length:long"');
     expectPresent('cards carry their length band', page.body, 'data-length=');
     expectAbsent('…and no genre chips', page.body, 'data-filter-option="useCase:');
-    // docs/PERSONAL-STUDIO.md §3.4.9 (S2): the style group splits only on cards that declare their styling — on the
-    // local data, the one fixture that does (scripts/fixed-parts-fixtures.ts); production shows none until templates
-    // are declared. A card that declares nothing carries no style.
-    expectPresent('…grouped by style (the styled local fixture)', page.body, 'data-filter-facet="style"');
-    expectPresent('…with "styled by the template"', page.body, 'data-filter-option="style:styled"');
+    // docs/PERSONAL-STUDIO.md §3.4.9 (S2): catalog listing drops the `style` filter group (founder 2026-12-13),
+    // while declared cards still keep `data-style="styled"` for metadata/parity.
+    expectAbsent('…and no style filter group (removed 2026-12-13)', page.body, 'data-filter-facet="style"');
+    expectAbsent('…and no style filter options', page.body, 'data-filter-option="style:');
     expectPresent('…on the card that declares it', page.body, 'data-style="styled"');
     {
       const styled = page.body.split('data-style="').length - 1;

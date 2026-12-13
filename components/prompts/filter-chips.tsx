@@ -5,7 +5,7 @@ import { filterHref, readFilterState, type OfferedFilters } from '@/lib/navigati
 import { cardVisible, facetsFromDataset, hiddenByLook, matchesFilter, type FacetGroup, type FilterState, type ViewerLook } from '@/lib/prompts/facets';
 import { FEW_TEMPLATES_THRESHOLD } from '@/lib/template-look/look';
 import { useViewerLook } from '@/components/template-look/use-viewer-look';
-import { pillClassName } from './pill';
+import { filterMenuClassName, segmentItemClassName, SEGMENT_TRACK_CLASS } from './pill';
 
 /**
  * PLAN §13.2 — the list filter, done WITHOUT taking the page dynamic.
@@ -194,7 +194,7 @@ export function ListFilter({
       data-active={on ? 'true' : 'false'}
       {...(option ? { 'data-filter-option': option } : {})}
       onClick={onClick}
-      className={pillClassName(on)}
+      className={segmentItemClassName(on)}
     >
       {label}
     </button>
@@ -208,53 +208,112 @@ export function ListFilter({
           aria-label={facet.label}
           value={filter[facet.group] ?? ''}
           onChange={(event) => choose(facet.group, event.target.value || null)}
-          className={`${pillClassName(on)} cursor-pointer appearance-none pr-9`}
+          className={filterMenuClassName(on)}
         >
           <option value="">{facet.label}</option>
           {facet.options.map((option) => (
             <option key={option.value} value={option.value} data-filter-option={`${facet.group}:${option.value}`}>{option.label}</option>
           ))}
         </select>
-        <svg aria-hidden="true" viewBox="0 0 12 12" className={`pointer-events-none absolute top-1/2 right-3.5 size-3 -translate-y-1/2 ${on ? 'text-white' : 'text-black/60'}`}>
+        <svg aria-hidden="true" viewBox="0 0 12 12" className={`pointer-events-none absolute top-1/2 right-3.5 size-3 -translate-y-1/2 ${on ? 'text-white' : 'text-[#63636B]'}`}>
           <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </span>
     );
   };
 
-  // F3: below lg the chips are ONE horizontally-scrollable row — wrapped rows of chips pushed the
-  // first card under a 375×667 fold. ≥lg wraps as before.
+  const facetOptions = (facet: FilterFacetView) =>
+    facet.options.map((option) => {
+      const on = filter[facet.group] === option.value;
+      return chip(
+        option.value,
+        option.label,
+        on,
+        () => choose(facet.group, on ? null : option.value),
+        `${facet.group}:${option.value}`,
+      );
+    });
+
+  const renderFacetTrack = (facet: FilterFacetView) =>
+    folded.has(facet.group) ? (
+      menu(facet)
+    ) : (
+      // A one-option group (NEW) is its own label; naming the group again would be read twice.
+      <div
+        {...(facet.options.length > 1 ? { role: 'group', 'aria-label': facet.label } : {})}
+        data-filter-facet={facet.group}
+        className={SEGMENT_TRACK_CLASS}
+      >
+        {facetOptions(facet)}
+      </div>
+    );
+
+  const leadingNew = facets[0]?.group === 'new' && !folded.has('new') ? facets[0] : null;
+  const mergedSingle = !leadingNew && facets.length === 1 && !folded.has(facets[0]!.group) ? facets[0]! : null;
+  const trailingFacets = leadingNew || mergedSingle ? facets.slice(1) : facets;
+
+  const countNode = (
+    <div className="flex min-h-6 shrink-0 items-center gap-3 text-[13px] tabular-nums text-[#63636B]">
+      <span data-filter-count role="status" aria-live="polite">{labels.count.replace('{count}', String(count))}</span>
+      {active && (
+        <button
+          type="button"
+          onClick={() => commit({})}
+          className="min-h-8 font-medium text-[#09090B] underline decoration-[#09090B]/30 underline-offset-4 transition-colors duration-[120ms] hover:decoration-[#09090B]"
+        >
+          {labels.reset}
+        </button>
+      )}
+    </div>
+  );
+
+  // F3: below lg the controls are ONE horizontally-scrollable row — wrapped rows pushed the
+  // first card under a 375×667 fold. Desktop places filter tracks left and count right in one bar.
   return <>
     {/* Without JS every card stays visible, so the server-rendered count is still true; only the
-        chips, which could not filter anything, are hidden. */}
+        controls, which could not filter anything, are hidden. */}
     <noscript><style>{'[data-list-filter] [data-filter-row]{display:none}'}</style></noscript>
-    <div data-list-filter={choosable ? '' : 'count-only'} className="min-w-0 space-y-3">
-      {choosable && (
-        <div ref={navigation} role="group" aria-label={labels.heading} data-filter-row className="flex items-center gap-2 overflow-x-auto lg:flex-wrap lg:overflow-x-visible">
-          {chip('__all', labels.all, !active, () => commit({}))}
-          {facets.map((facet, index) => (
-            <Fragment key={facet.group}>
-              {index > 0 && <span aria-hidden="true" data-filter-divider className="mx-1 h-5 w-px shrink-0 bg-hairline" />}
-              {folded.has(facet.group) ? menu(facet) : (
-                // A one-option group (NEW) is its own label; naming the group again would be read twice.
-                <div {...(facet.options.length > 1 ? { role: 'group', 'aria-label': facet.label } : {})} data-filter-facet={facet.group} className="flex shrink-0 items-center gap-2">
-                  {facet.options.map((option) => {
-                    const on = filter[facet.group] === option.value;
-                    return chip(option.value, option.label, on, () => choose(facet.group, on ? null : option.value), `${facet.group}:${option.value}`);
-                  })}
+    <div data-list-filter={choosable ? '' : 'count-only'} className="min-w-0 space-y-2.5">
+      {choosable ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            ref={navigation}
+            role="group"
+            aria-label={labels.heading}
+            data-filter-row
+            className="flex min-w-0 max-w-full items-center gap-2.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-x-visible lg:pb-0"
+          >
+            <div className={SEGMENT_TRACK_CLASS}>
+              {chip('__all', labels.all, !active, () => commit({}))}
+              {(leadingNew ?? mergedSingle) && (
+                <div
+                  {...((leadingNew ?? mergedSingle)!.options.length > 1
+                    ? { role: 'group', 'aria-label': (leadingNew ?? mergedSingle)!.label }
+                    : {})}
+                  data-filter-facet={(leadingNew ?? mergedSingle)!.group}
+                  className="contents"
+                >
+                  {facetOptions((leadingNew ?? mergedSingle)!)}
                 </div>
               )}
-            </Fragment>
-          ))}
+            </div>
+            {trailingFacets.map((facet, index) => (
+              <Fragment key={facet.group}>
+                {(Boolean(leadingNew) || !folded.has(facet.group) || index > 0) && (
+                  <span aria-hidden="true" data-filter-divider className="h-4 w-px shrink-0 bg-[#09090B]/10" />
+                )}
+                {renderFacetTrack(facet)}
+              </Fragment>
+            ))}
+          </div>
+          {countNode}
         </div>
+      ) : (
+        countNode
       )}
-      <div className="flex min-h-6 items-center gap-4 text-xs text-black/55">
-        <span data-filter-count role="status" aria-live="polite">{labels.count.replace('{count}', String(count))}</span>
-        {active && <button type="button" onClick={() => commit({})} className="min-h-8 text-black underline underline-offset-4">{labels.reset}</button>}
-      </div>
       {/* §3.4.10 (women-first): only for the men's style, and only while it shows fewer than three — never a size claim. */}
       {look && viewerStyle === 'male' && !viewerShowAll && lookShown < FEW_TEMPLATES_THRESHOLD && (
-        <p data-look-few className="text-xs leading-relaxed text-black/55">{look.few}</p>
+        <p data-look-few className="text-xs leading-relaxed text-[#63636B]">{look.few}</p>
       )}
     </div>
   </>;

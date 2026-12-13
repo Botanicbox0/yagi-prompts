@@ -9,7 +9,7 @@ import { PROMPT_MODEL_LABEL, USE_CASES } from '@/lib/prompts/schemas';
 import { PromptCardView } from '@/components/prompts/prompt-card';
 import { CardPlaybackControl, shouldMountClip } from '@/components/prompts/card-media';
 import { CARD_RATIOS, cardRatio, ORIGIN_RUN_MAX, cardAspect, cardAuthor, cardFrame, makerProfileRest, railOrder } from '@/components/prompts/card-frame';
-import { pillClassName } from '@/components/prompts/pill';
+import { mediumTabClassName, segmentItemClassName, SEGMENT_TRACK_CLASS } from '@/components/prompts/pill';
 import { PromptRail } from '@/components/prompts/rails';
 import { applyListFilter, collapsedGroups, ListFilter } from '@/components/prompts/filter-chips';
 import { MediumTabs, TemplatesListing } from '@/components/templates/listing';
@@ -356,21 +356,40 @@ describe('catalog first screen (§15.3-5)', () => {
     expect(dicts.en.prompts.filterNone).toBe('Nothing matches yet.');
   });
 
-  it('draws the medium segment and the filter chips as the same pill', () => {
-    expect(pillClassName(true)).toContain('rounded-full');
-    expect(pillClassName(true)).not.toBe(pillClassName(false));
-    const tabs = renderToStaticMarkup(<MediumTabs locale="ko" dict={dicts.ko} active="video" />);
-    expect(tabs).toContain(`class="${pillClassName(true)}"`);
-    expect(tabs).toContain(`class="${pillClassName(false)}"`);
+  it('draws editorial underline medium tabs and connected v2.1 segmented filter tracks', () => {
+    expect(mediumTabClassName(true)).not.toContain('rounded-full');
+    expect(mediumTabClassName(true)).not.toBe(mediumTabClassName(false));
+    const tabs = renderToStaticMarkup(<MediumTabs locale="ko" dict={dicts.ko} active="video" />)
+      .replace(/&#x27;/g, "'")
+      .replace(/&quot;/g, '"');
+    expect(tabs).toContain(`class="${mediumTabClassName(true)}"`);
+    expect(tabs).toContain(`class="${mediumTabClassName(false)}"`);
     const chips = renderToStaticMarkup(
       <ListFilter rail="video" total={2} labels={labels} facets={[{ group: 'length', label: 'Length', options: [{ value: 'short', label: 'Short' }, { value: 'mid', label: 'Mid' }] }]} />,
     );
-    expect(chips).toContain(pillClassName(true));
-    expect(chips).toContain(pillClassName(false));
+    expect(chips).toContain(SEGMENT_TRACK_CLASS);
+    expect(chips).toContain(segmentItemClassName(true));
+    expect(chips).toContain(segmentItemClassName(false));
     // Keyboard and screen readers: real buttons that say whether they are pressed.
     expect(chips).toContain('aria-pressed="true"');
     expect(chips).toContain('aria-pressed="false"');
     expect(chips).toMatch(/<button[^>]*type="button"[^>]*data-filter-option="length:short"/);
+  });
+
+  it('omits style filter buttons (내 스타일 그대로 / 템플릿이 꾸며 줘요) and keeps NEW + lengths unfolded without a dropdown', () => {
+    const html = listing([
+      card({ slug: 'short-mine', runtimeSeconds: 8, styling: { styled: [], photo: ['hair', 'makeup'] } }),
+      card({ slug: 'mid-styled', publishedAt: OLD, runtimeSeconds: 15, styling: { styled: ['hair'], photo: ['makeup'] } }),
+      card({ slug: 'long-plain', publishedAt: OLD, runtimeSeconds: 20 }),
+    ]);
+    expect(html).not.toContain('data-filter-facet="style"');
+    expect(html).not.toContain('내 스타일 그대로');
+    expect(html).not.toContain('템플릿이 꾸며 줘요');
+    expect(html).toContain('data-filter-option="new:1"');
+    expect(html).toContain('data-filter-option="length:short"');
+    expect(html).toContain('data-filter-option="length:mid"');
+    expect(html).toContain('data-filter-option="length:long"');
+    expect(html).not.toContain('<select');
   });
 
   it('no facet renders the count but no chips', () => {
