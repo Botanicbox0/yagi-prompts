@@ -19,7 +19,7 @@ export function finalPrice(input: {
 }): { usd: number; krw: number } {
   const p = input.params ?? {};
   const ms = input.draftDurationMs == null ? 0 : Number(input.draftDurationMs);
-  const secs = p.seconds ?? (ms ? Math.round(ms / 1000) : input.model.defaultSeconds);
+  const secs = p.seconds ?? (ms ? Math.max(1, Math.ceil(ms / 1000)) : input.model.defaultSeconds);
   const source = typeof p.referenceVideoSeconds === 'number' && Number.isFinite(p.referenceVideoSeconds) && p.referenceVideoSeconds > 0 ? p.referenceVideoSeconds : 0;
   const usd = estimateVideoUsdForModel(input.model.id, { resolution: '1080p', seconds: secs, referenceVideoSeconds: source });
   return { usd, krw: usageKrw(usd, 'video') };

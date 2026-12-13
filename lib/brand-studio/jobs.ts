@@ -276,7 +276,7 @@ export async function cancelStudioJob(deps: StudioDeps, viewer: Viewer, raw: unk
     }),
   );
   if ('ok' in outcome) return outcome;
-  await dropWorkingFiles(deps.media, outcome.work);
+  await dropWorkingFiles(deps.media, outcome.work, { keepDraftDeps: outcome.kind === 'video_final' });
   return { ok: true };
 }
 

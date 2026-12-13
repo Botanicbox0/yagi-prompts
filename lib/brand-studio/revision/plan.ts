@@ -289,10 +289,8 @@ export async function reshootWay(
   // The version's own resolution, not the recipe run's: a reshoot of a 1080p final (whose recipe is its draft)
   // is made at 1080p, and one of a 480p version that is no draft is no draft either (`revisionResolution`).
   const asked = revisionResolution(recipe, model);
-  // Models without draft support resolve to concrete output resolutions; Seedance preserves drafts.
-  const resolution = model.supportsDraft
-    ? (followsReferenceLength(run.kind, { method: p.method, seconds }) ? billedResolution(asked) : asked)
-    : billedResolution(asked);
+  // Models without draft support resolve to concrete output resolutions; Seedance preserves eligible drafts.
+  const resolution = model.supportsDraft ? asked : billedResolution(asked);
   const shared = {
     model,
     prompt: request.prompt,

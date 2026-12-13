@@ -2,6 +2,11 @@
  * HappyWan (`alibaba/happywan/generate`) on Sunra's API & account lanes.
  * Pure: no network, no environment, no database, no Node imports (`models.ts` re-exports
  * the estimator and is imported by client components).
+ *
+ * Verified 2026-12-13 against Sunra OpenAPI & live pricing:
+ *   - OpenAPI: https://oapi.sunra.ai/main/alibaba/happywan/d58f8923ae9f924352f16d332175dde475440135.json
+ *   - Pricing: https://api.sunra.ai/v1/pricing/model/model_74f613f0b70a/endpoint/generate
+ *   - Live CLI `estimate_cost` (5s): 25 cr (480p), 50 cr (720p), 100 cr (1080p)
  */
 import { roundUpToCent, type SeedanceResolution } from './seedance';
 

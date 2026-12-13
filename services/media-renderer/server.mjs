@@ -24,6 +24,7 @@ import {
 const PORT = Number(process.env.PORT || 8080);
 const SECRET = (process.env.MEDIA_RENDERER_SECRET || '').trim();
 const MAX_BODY_BYTES = 1_048_576;
+const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;
 
 let inFlight = 0;
 let shuttingDown = false;
@@ -67,9 +68,33 @@ async function downloadToFile(url, destPath) {
   if (!response.ok) {
     throw new Error(`download_failed_${response.status}`);
   }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.byteLength === 0) throw new Error('empty_download');
-  await writeFile(destPath, bytes);
+  const declared = Number(response.headers.get('content-length') || '0');
+  if (Number.isFinite(declared) && declared > MAX_DOWNLOAD_BYTES) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error('download_too_large');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) {
+    throw new Error('empty_download');
+  }
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_DOWNLOAD_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('download_too_large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) throw new Error('empty_download');
+  await writeFile(destPath, Buffer.concat(chunks, total));
 }
 
 async function handlePostProcess(body, workDir) {
@@ -311,32 +336,40 @@ async function handleRemixMaster(body, workDir) {
   const sourceCuts = providedCuts.length > 0 ? providedCuts : sourcePath ? await detectVideoCuts(sourcePath) : [];
   const generatedCuts = await detectVideoCuts(generatedPath);
   const sourceDurationSec = srcInfo?.durationSec ?? genInfo.durationSec;
+  const lengthMismatch = Boolean(
+    srcInfo &&
+      genInfo.durationSec > 0 &&
+      Math.abs(srcInfo.durationSec - genInfo.durationSec) / Math.max(0.5, srcInfo.durationSec) > 0.2,
+  );
 
-  const segments = planPerShotRetimeSegments({
-    sourceCuts,
-    generatedCuts,
-    sourceDurationSec,
-    generatedDurationSec: genInfo.durationSec,
-  });
-  const targetDurationSec =
-    segments.reduce((sum, s) => sum + Math.max(0.05, Number(s.targetDuration) || 0), 0) || genInfo.durationSec;
+  const segments = lengthMismatch
+    ? [{ genStart: 0, genEnd: genInfo.durationSec, targetDuration: genInfo.durationSec, ptsScale: 1 }]
+    : planPerShotRetimeSegments({
+        sourceCuts,
+        generatedCuts,
+        sourceDurationSec,
+        generatedDurationSec: genInfo.durationSec,
+      });
+  const targetDurationSec = lengthMismatch
+    ? genInfo.durationSec
+    : segments.reduce((sum, s) => sum + Math.max(0.05, Number(s.targetDuration) || 0), 0) || genInfo.durationSec;
 
   const outputPath = join(workDir, 'remix-master.mp4');
   const args = buildRemixMasterFfmpegArgs({
     generatedPath,
     sourcePath,
-    vocalsPath,
-    noVocalsPath,
+    vocalsPath: lengthMismatch ? null : vocalsPath,
+    noVocalsPath: lengthMismatch ? null : noVocalsPath,
     segments,
     outputPath,
     targetDurationSec,
     audioMode: body.audioMode === 'silent' || body.audioMode === 'ambient' ? body.audioMode : 'native',
     loudness: body.loudness || 'dialogue_14lufs',
     generatedHasAudio: genInfo.hasAudio,
-    sourceHasAudio: Boolean(srcInfo?.hasAudio),
+    sourceHasAudio: lengthMismatch ? false : Boolean(srcInfo?.hasAudio),
   });
 
-  await runFfmpeg(args, 240_000);
+  await runFfmpeg(args, 140_000);
   const outBytes = await readFile(outputPath);
   return {
     bytes: outBytes,

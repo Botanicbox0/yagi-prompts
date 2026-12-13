@@ -239,7 +239,7 @@ def extract_audio_stems(video_path: Path, work_dir: Path) -> tuple[Path | None, 
         no_vocals = stem_dir / "no_vocals.wav"
         if vocals.exists() and no_vocals.exists():
             return vocals, no_vocals
-    return None, raw_wav
+    return None, None
 
 
 def _gpu_weights_ready() -> bool:

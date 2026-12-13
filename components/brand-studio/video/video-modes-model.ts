@@ -967,10 +967,11 @@ export function buildUnderstandInput(args: {
     };
   });
 
+  const normalizedModel = dockControls(draft, { videoMode: mode }).model.id;
   return {
     organizationId,
     mode,
-    model: draft.model,
+    model: normalizedModel,
     message: message.trim().slice(0, STUDIO_LIMITS.promptMax),
     ...(videoAssetId ? { videoAssetId } : {}),
     references,

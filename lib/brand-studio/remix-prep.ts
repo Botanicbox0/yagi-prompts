@@ -4,8 +4,28 @@
  * before Seedance 2.5 / HappyWan generation. Always degrades gracefully when unconfigured.
  */
 import type { FilmSheet } from './contracts';
+import type { StudioJobParams } from './types';
 
 export type RemixPrepSubmode = 'person_only' | 'full_body';
+
+export const REMIX_GUIDE_PROMPT_DIRECTIVE =
+  'Replace the highlighted motion-guide silhouette in the reference video completely with the photorealistic subject from the reference image, preserving natural lighting, skin texture, lip sync, and shot timing.';
+
+export function isRemixCutSyncEligible(
+  job: { kind: string; params?: Pick<StudioJobParams, 'revision' | 'method' | 'seconds' | 'referenceVideoSeconds'> | null },
+): boolean {
+  if (job.params?.revision) return false;
+  if (job.kind !== 'video_remix' || job.params?.method === 'blueprint') return false;
+  if (job.params?.method === 'edit' || job.params?.seconds == null) return true;
+  if (typeof job.params.referenceVideoSeconds === 'number' && Number.isFinite(job.params.referenceVideoSeconds)) {
+    return Math.abs(job.params.seconds - job.params.referenceVideoSeconds) <= 1.5;
+  }
+  return false;
+}
+
+export function remixPrepSwapGuideEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.REMIX_PREP_SWAP_GUIDE === 'on';
+}
 
 export interface RemixPrepResult {
   submodeUsed: RemixPrepSubmode;

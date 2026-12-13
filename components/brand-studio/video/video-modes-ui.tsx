@@ -1036,7 +1036,7 @@ export function VideoConfirmCard({
             <span className="bs-vmode-card-label">{c.length}</span>
             <span className="bs-vmode-card-val bs-vmode-card-static bs-num">
               {typeof videoSeconds === "number" && Number.isFinite(videoSeconds) && videoSeconds > 0
-                ? fill(c.lengthSingle, { seconds: Math.max(2, Math.round(videoSeconds)) })
+                ? fill(c.lengthSingle, { seconds: Math.max(2, Math.ceil(videoSeconds)) })
                 : lengthSummary}
             </span>
           </div>

@@ -12,15 +12,19 @@ from __future__ import annotations
 import base64
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import tempfile
+import urllib.parse
 import urllib.request
 
 from prep_pipeline import prepare_remix_assets
 
+HOST = os.environ.get("REMIX_PREP_HOST", "127.0.0.1").strip() or "127.0.0.1"
 PORT = int(os.environ.get("PORT", "8092"))
 SECRET = os.environ.get("REMIX_PREP_SECRET", "").strip()
 MAX_JSON_BYTES = 1_048_576
@@ -45,9 +49,30 @@ def _cuda_available() -> bool:
         return False
 
 
+def _validate_remote_url(url: str) -> None:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("invalid_video_url")
+    if os.environ.get("REMIX_PREP_ALLOW_LOCAL") == "1":
+        return
+    try:
+        infos = socket.getaddrinfo(parsed.hostname, None)
+    except OSError:
+        raise ValueError("unresolvable_video_host")
+    for info in infos:
+        raw_ip = info[4][0].split("%", 1)[0]
+        try:
+            addr = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            continue
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast:
+            raise ValueError("blocked_private_video_host")
+
+
 def _download_video(url: str, dest: Path) -> None:
     if not (url.startswith("https://") or url.startswith("http://")):
         raise ValueError("invalid_video_url")
+    _validate_remote_url(url)
     req = urllib.request.Request(url, method="GET")
     total = 0
     with urllib.request.urlopen(req, timeout=60) as resp:
@@ -157,8 +182,8 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     if len(SECRET) < 16:
         print("[remix-prep-worker] Warning: REMIX_PREP_SECRET is unset or shorter than 16 chars; /v1/prepare will reject calls.")
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"[remix-prep-worker] listening on :{PORT}")
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"[remix-prep-worker] listening on {HOST}:{PORT}")
     server.serve_forever()
 
 

@@ -154,7 +154,7 @@ export const studioVideoModesKo: typeof studioVideoModesEn = {
     },
     motionTransfer: {
       give: '참고 영상({refMin}~{refMaxSeconds}초)과 바꿀 요소의 이미지나 글을 넣어요.',
-      keep: '참고 영상의 움직임, 컷, 타이밍을 그대로 따라가요.',
+      keep: '참고 영상의 움직임, 컷, 타이밍에 맞춰 바꿔요.',
       get: '원본 움직임과 타이밍에 내 인물·연출을 입힌 새 영상을 받아요.',
     },
     motionHonestNotes: {

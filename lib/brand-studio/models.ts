@@ -353,6 +353,7 @@ export const STUDIO_MODELS = [
       finalize: 'draft-to-video',
     },
   },
+  // Verified 2026-12-13 against Sunra OpenAPI (`alibaba/happywan/generate`), live pricing API, and CLI `estimate_cost`.
   {
     id: 'happywan',
     medium: 'video',

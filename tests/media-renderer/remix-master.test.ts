@@ -89,5 +89,27 @@ describe('TWINGS-Remix cut-sync & audio mastering (media-renderer)', () => {
     });
     expect(args).toContain('-an');
     expect(args).not.toContain('-c:a');
+    expect(args).toContain('-c:v');
+    expect(args).toContain('copy');
+  });
+
+  it('preserves generated [0:a] without source audio in ambient mode when stems are absent and copies identity video', () => {
+    const args = buildRemixMasterFfmpegArgs({
+      generatedPath: '/tmp/gen.mp4',
+      sourcePath: '/tmp/src.mp4',
+      segments: [{ genStart: 0, genEnd: 5, targetDuration: 5, ptsScale: 1 }],
+      outputPath: '/tmp/out.mp4',
+      targetDurationSec: 5,
+      audioMode: 'ambient',
+      generatedHasAudio: true,
+      sourceHasAudio: true,
+    });
+    expect(args).not.toContain('/tmp/src.mp4');
+    const filterIdx = args.indexOf('-filter_complex');
+    expect(filterIdx).toBeGreaterThan(-1);
+    expect(args[filterIdx + 1]).toContain('[0:a]aresample=48000');
+    expect(args).toContain('-c:v');
+    expect(args).toContain('copy');
+    expect(args).not.toContain('libx264');
   });
 });

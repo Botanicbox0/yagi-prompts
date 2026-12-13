@@ -218,7 +218,7 @@ export async function laneFail(deps: StudioDeps, raw: unknown): Promise<LaneOutc
         `update brand_studio_jobs set status = 'queued', final_prompt = $2, started_at = null, claimed_at = null, attempts = 0, work = $3::jsonb where id = $1`,
         [job.id, blockRetry.finalPrompt, JSON.stringify(blockRetry.work)],
       );
-      return { ok: true as const, jobId: job.id, work: null };
+      return { ok: true as const, jobId: job.id, kind: job.kind, work: null };
     }
     if (v.code === 'provider_unavailable') {
       // The account could not take it (no credits, account trouble): close the lane for a while and
@@ -240,7 +240,7 @@ export async function laneFail(deps: StudioDeps, raw: unknown): Promise<LaneOutc
           `update brand_studio_jobs set status = $2, lane = $3, started_at = null, claimed_at = null, attempts = 0, work = $4::jsonb where id = $1`,
           [job.id, next.lane ? 'queued' : 'held', next.lane, JSON.stringify({ ...job.work, triedLanes: next.tried })],
         );
-        return { ok: true as const, jobId: job.id, work: null };
+        return { ok: true as const, jobId: job.id, kind: job.kind, work: null };
       }
     }
     await sql.query(
@@ -249,9 +249,9 @@ export async function laneFail(deps: StudioDeps, raw: unknown): Promise<LaneOutc
     );
     await sql.query("update brand_studio_outputs set status = 'failed' where job_id = $1 and status = 'pending'", [job.id]);
     if (v.code === 'provider_unavailable' && /credit|balance|insufficient/i.test(v.detail)) deps.log?.('studio_provider_balance', { lane: 'sunra_mcp' });
-    return { ok: true as const, jobId: job.id, work: job.work };
+    return { ok: true as const, jobId: job.id, kind: job.kind, work: job.work };
   });
   if (!outcome.ok) return outcome;
-  await dropWorkingFiles(deps.media, outcome.work);
+  await dropWorkingFiles(deps.media, outcome.work, { keepDraftDeps: outcome.kind === 'video_final' });
   return { ok: true, jobId: outcome.jobId };
 }

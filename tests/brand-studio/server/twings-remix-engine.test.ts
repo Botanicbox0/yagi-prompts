@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { dockControls, dockEstimateKrw, initialDraft, normalizeDraft, resolveUnifiedRemixMethod, withModel } from '@/components/brand-studio/dock-model';
-import { INITIAL_VIDEO_MODES_STATE, selectVideoMode } from '@/components/brand-studio/video/video-modes-model';
+import { buildJob, dockControls, dockEstimateKrw, draftAfterAttach, initialDraft, normalizeDraft, resolveUnifiedRemixMethod, withModel } from '@/components/brand-studio/dock-model';
+import { INITIAL_VIDEO_MODES_STATE, buildUnderstandInput, selectVideoMode } from '@/components/brand-studio/video/video-modes-model';
 import { advanceStudioJobsWith } from '@/lib/brand-studio/engine';
+import { finalPrice } from '@/lib/brand-studio/final-price';
+import { failJob } from '@/lib/brand-studio/finish';
+import { dropWorkingFiles } from '@/lib/brand-studio/job-store';
 import { createStudioJob } from '@/lib/brand-studio/jobs';
 import { remixVideoModels, selectableModels, studioModel, type StudioVideoModel } from '@/lib/brand-studio/models';
-import { prepareJob } from '@/lib/brand-studio/prepare';
-import { detectRemixSubmode } from '@/lib/brand-studio/remix-prep';
+import { prepareJob, sendPrompt } from '@/lib/brand-studio/prepare';
+import { REMIX_GUIDE_PROMPT_DIRECTIVE, detectRemixSubmode, isRemixCutSyncEligible } from '@/lib/brand-studio/remix-prep';
 import { pollStudioJobs } from '@/lib/brand-studio/service';
 import type { JobRow } from '@/lib/brand-studio/types';
 import { remixRunUsd, usageKrw } from '@/lib/brand-studio/usage-rate';
@@ -155,7 +158,59 @@ describe('TWINGS-Remix model, pricing, and dock UI transitions', () => {
       },
     });
     expect(backToBasic.draft.model).toBe('seedance-2.5');
+    expect(backToBasic.draft.resolution).toBe('draft');
     expect(normalizeDraft({ ...pickedHw, method: 'blueprint' }, { videoMode: 're_architect' }).model).toBe('seedance-2.5');
+
+    // Switching Seedance draft -> HappyWan 720p -> Seedance restores 480p draft
+    const returned = withModel(pickedHw, 'seedance-2.5', { videoMode: 'motion_transfer' });
+    expect(returned.model).toBe('seedance-2.5');
+    expect(returned.resolution).toBe('draft');
+
+    // Attaching an image alongside video without pinned method flips to blueprint + resets HappyWan -> Seedance 2.5
+    const afterImg = draftAfterAttach(
+      pickedHw,
+      { kind: 'image' },
+      false,
+      [{ kind: 'video' }, { kind: 'image' }],
+    );
+    expect(afterImg.method).toBe('blueprint');
+    expect(afterImg.model).toBe('seedance-2.5');
+    expect(afterImg.resolution).toBe('draft');
+
+    // buildJob never emits happywan for plain video or blueprint, and understand payload normalizes model
+    const leakedBasic = buildJob({ ...pickedHw, prompt: 'A cinematic walk' }, [], { organizationId: f.orgId, requestId: 'r1' });
+    expect(leakedBasic.ok).toBe(true);
+    if (leakedBasic.ok && 'model' in leakedBasic.input) expect(leakedBasic.input.model).toBe('seedance-2.5');
+    const leakedBlueprint = buildJob({ ...pickedHw, method: 'blueprint', prompt: 'Remake with new cast' }, tray, {
+      organizationId: f.orgId,
+      requestId: 'r2',
+    });
+    expect(leakedBlueprint.ok).toBe(true);
+    if (leakedBlueprint.ok && 'model' in leakedBlueprint.input) expect(leakedBlueprint.input.model).toBe('seedance-2.5');
+
+    const understandReArch = buildUnderstandInput({
+      organizationId: f.orgId,
+      mode: 're_architect',
+      draft: pickedHw,
+      tray: [],
+      message: 'test',
+    });
+    expect(understandReArch.model).toBe('seedance-2.5');
+  });
+
+  it('rounds follow-length Draft -> Final quote up with Math.ceil to match billing', () => {
+    const seedance = studioModel('seedance-2.5') as StudioVideoModel;
+    const pCeil = finalPrice({
+      params: { seconds: null, referenceVideoSeconds: 5.04 },
+      draftDurationMs: 5040,
+      model: seedance,
+    });
+    const pExplicit6 = finalPrice({
+      params: { seconds: 6, referenceVideoSeconds: 5.04 },
+      draftDurationMs: 6000,
+      model: seedance,
+    });
+    expect(pCeil).toEqual(pExplicit6);
   });
 
   it('keeps customer copy free of internal/vendor jargon and avoids literal happywan id in hint', () => {
@@ -178,7 +233,7 @@ describe('TWINGS-Remix prep worker & finish mastering integration', () => {
     expect(detectRemixSubmode({ prompt: '전신 댄스 안무 영상에 @image1 의상과 모델 적용' })).toBe('full_body');
   });
 
-  it('swaps reference video with guide MP4 from prep worker and falls back cleanly on error', async () => {
+  it('extracts stems & cuts without swapping video by default, swaps & appends directive only when REMIX_PREP_SWAP_GUIDE=on, and falls back cleanly', async () => {
     const prepCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const logs: Array<{ event: string }> = [];
     const okFetch = (async (url: string | URL, init?: RequestInit) => {
@@ -223,16 +278,39 @@ describe('TWINGS-Remix prep worker & finish mastering integration', () => {
     });
     if (!created.ok) throw new Error(created.code);
     const row = (await f.sql.query<JobRow>('select * from brand_studio_jobs where id = $1', [created.job.id])).rows[0]!;
-    const prepared = await prepareJob(deps, row);
 
+    // Default (REMIX_PREP_SWAP_GUIDE unset): cuts & stems saved, original reference video preserved!
+    const preparedDefault = await prepareJob(deps, row);
     expect(prepCalls).toHaveLength(1);
     expect(prepCalls[0]!.url).toBe('https://prep.internal.test/v1/prepare');
-    expect(prepared.work.remixPrep?.cutTimestampsSec).toEqual([2.0, 4.1]);
-    expect(prepared.work.remixPrep?.guideKey).toBeTruthy();
-    expect(prepared.work.remixPrep?.vocalsKey).toBeTruthy();
-    expect(prepared.work.remixPrep?.noVocalsKey).toBeTruthy();
-    const sentVideo = prepared.work.inputs?.find((i) => i.kind === 'video');
-    expect(sentVideo?.url).toContain(prepared.work.remixPrep!.guideKey!);
+    expect(preparedDefault.work.remixPrep?.cutTimestampsSec).toEqual([2.0, 4.1]);
+    expect(preparedDefault.work.remixPrep?.guideSwapped).toBe(false);
+    expect(preparedDefault.work.remixPrep?.guideKey).toBeUndefined();
+    expect(preparedDefault.work.remixPrep?.vocalsKey).toBeTruthy();
+    expect(preparedDefault.work.remixPrep?.noVocalsKey).toBeTruthy();
+    const defaultVideo = preparedDefault.work.inputs?.find((i) => i.kind === 'video');
+    expect(defaultVideo?.url).toBe(preparedDefault.work.remixPrep?.sourceVideoUrl);
+
+    // Explicitly opt into guide swap (`REMIX_PREP_SWAP_GUIDE=on`): swaps video & appends wire directive cleanly
+    const swapDeps = studioDeps(f.sql, {
+      log: (event) => logs.push({ event }),
+      intelDeps: {
+        fetch: okFetch,
+        env: {
+          REMIX_PREP_URL: 'https://prep.internal.test',
+          REMIX_PREP_SECRET: 'secret-at-least-16-chars',
+          REMIX_PREP_SWAP_GUIDE: 'on',
+        },
+      },
+    });
+    const preparedSwap = await prepareJob(swapDeps, row);
+    expect(preparedSwap.work.remixPrep?.guideSwapped).toBe(true);
+    expect(preparedSwap.work.remixPrep?.guideKey).toBeTruthy();
+    const sentVideo = preparedSwap.work.inputs?.find((i) => i.kind === 'video');
+    expect(sentVideo?.url).toContain(preparedSwap.work.remixPrep!.guideKey!);
+    const wirePrompt = sendPrompt({ ...row, final_prompt: preparedSwap.finalPrompt, work: preparedSwap.work });
+    expect(wirePrompt).toContain(REMIX_GUIDE_PROMPT_DIRECTIVE);
+    expect(preparedSwap.finalPrompt ?? '').not.toContain(REMIX_GUIDE_PROMPT_DIRECTIVE);
 
     // Failure fallback must NOT block job preparation
     const failDeps = studioDeps(f.sql, {
@@ -245,6 +323,86 @@ describe('TWINGS-Remix prep worker & finish mastering integration', () => {
     const fb = await prepareJob(failDeps, row);
     expect(fb.work.prepared).toBe(true);
     expect(logs.some((l) => l.event === 'studio_remix_prep_fallback')).toBe(true);
+  });
+
+  it('scopes cut-sync strictly away from edit revisions, blueprint, and mismatched explicit lengths', () => {
+    expect(isRemixCutSyncEligible({ kind: 'video_remix', params: { method: 'edit', seconds: null, referenceVideoSeconds: 20 } })).toBe(true);
+    expect(isRemixCutSyncEligible({ kind: 'video_remix', params: { method: 'reference', seconds: null, referenceVideoSeconds: 12 } })).toBe(true);
+    expect(isRemixCutSyncEligible({ kind: 'video_remix', params: { method: 'reference', seconds: 8, referenceVideoSeconds: 8 } })).toBe(true);
+    expect(isRemixCutSyncEligible({ kind: 'video_remix', params: { method: 'reference', seconds: 8, referenceVideoSeconds: 20 } })).toBe(false);
+    expect(isRemixCutSyncEligible({ kind: 'video_remix', params: { method: 'blueprint', seconds: null, referenceVideoSeconds: 10 } })).toBe(false);
+    expect(
+      isRemixCutSyncEligible({
+        kind: 'video_remix',
+        params: {
+          method: 'edit',
+          seconds: null,
+          referenceVideoSeconds: 10,
+          revision: { rootJobId: 'r', version: 2, baseJobId: 'b', baseOutputId: 'o', mode: 'edit', added: 0 },
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it('preserves Draft vocals/noVocals stems when a video_final job fails or working files drop for failed final', async () => {
+    const deps = studioDeps(f.sql);
+    const guideStored = await deps.media.put(FAKE_MP4, 'video/mp4');
+    const voxStored = await deps.media.put(new Uint8Array([1, 2, 3, 4]), 'audio/wav');
+    const bgStored = await deps.media.put(new Uint8Array([5, 6, 7, 8]), 'audio/wav');
+
+    const work = {
+      remixPrep: {
+        submode: 'person_only' as const,
+        sourceVideoUrl: 'https://cdn.example/src.mp4',
+        guideKey: guideStored.key,
+        vocalsKey: voxStored.key,
+        noVocalsKey: bgStored.key,
+        cutTimestampsSec: [2],
+      },
+    };
+    await dropWorkingFiles(deps.media, work, { keepDraftDeps: true });
+    await expect(deps.media.read(guideStored.key)).rejects.toThrow();
+    expect(await deps.media.read(voxStored.key)).toBeTruthy();
+    expect(await deps.media.read(bgStored.key)).toBeTruthy();
+
+    // Full failJob path on a video_final keeps stems intact
+    const film = await seedVideoAsset(deps, f.orgId, f.ids.owner, 6);
+    const draftJob = await createStudioJob(deps, owner(), {
+      organizationId: f.orgId,
+      requestId: requestId(),
+      kind: 'video_remix',
+      model: 'seedance-2.5',
+      prompt: 'Swap subject cleanly',
+      aspect: '9:16',
+      resolution: 'draft',
+      audio: 'native',
+      method: 'edit',
+      keep: ['camera', 'timing'],
+      change: 'subject',
+      references: [{ assetId: film }],
+    });
+    if (!draftJob.ok) throw new Error(draftJob.code);
+    await advanceStudioJobsWith(deps, { jobIds: [draftJob.job.id] });
+    await advanceStudioJobsWith(deps, { jobIds: [draftJob.job.id] });
+    const doneDraft = await pollStudioJobs(deps, owner(), f.orgId, [draftJob.job.id]);
+    if (!doneDraft.ok) throw new Error(doneDraft.code);
+
+    const fin = await createStudioJob(deps, owner(), {
+      organizationId: f.orgId,
+      requestId: requestId(),
+      kind: 'video_final',
+      draftOutputId: doneDraft.jobs[0]!.outputs[0]!.id,
+    });
+    if (!fin.ok) throw new Error(fin.code);
+    await f.sql.query('update brand_studio_jobs set work = $2::jsonb where id = $1', [
+      fin.job.id,
+      JSON.stringify({ remixPrep: { submode: 'person_only', sourceVideoUrl: 'https://cdn.example/src.mp4', vocalsKey: voxStored.key, noVocalsKey: bgStored.key, cutTimestampsSec: [2] } }),
+    ]);
+    const claimed = (await f.sql.query<JobRow>("update brand_studio_jobs set claimed_at = now() where id = $1 returning *", [fin.job.id])).rows[0]!;
+    const tok = claimed.claimed_at instanceof Date ? claimed.claimed_at.toISOString() : String(claimed.claimed_at);
+    await failJob(deps, claimed, tok, 'failed', 'provider aborted');
+    expect(await deps.media.read(voxStored.key)).toBeTruthy();
+    expect(await deps.media.read(bgStored.key)).toBeTruthy();
   });
 
   it('calls remixMaster during finishJob for video_remix & video_final and falls back gracefully on error', async () => {

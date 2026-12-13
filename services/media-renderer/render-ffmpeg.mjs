@@ -672,7 +672,7 @@ export function buildRemixMasterFfmpegArgs(options) {
     vocalsIdx = nextIdx++;
     noVocalsIdx = nextIdx++;
     args.push('-i', vocalsPath, '-i', noVocalsPath);
-  } else if (sourcePath && sourceHasAudio && audioMode !== 'silent') {
+  } else if (audioMode === 'native' && sourcePath && sourceHasAudio) {
     sourceIdx = nextIdx++;
     args.push('-i', sourcePath);
   }
@@ -685,9 +685,7 @@ export function buildRemixMasterFfmpegArgs(options) {
   const identitySingle = segs.length === 1 && Math.abs((segs[0].ptsScale ?? 1) - 1) < 0.005;
 
   const chains = [];
-  if (identitySingle) {
-    chains.push(`[0:v]fps=${fps},format=yuv420p[v_out]`);
-  } else {
+  if (!identitySingle) {
     const vLabels = [];
     for (let i = 0; i < segs.length; i += 1) {
       const seg = segs[i];
@@ -703,18 +701,23 @@ export function buildRemixMasterFfmpegArgs(options) {
   if (audioMode !== 'silent') {
     let rawAudioLabel = null;
     if (hasSeparatedStems && vocalsIdx !== null && noVocalsIdx !== null) {
-      if (audioMode === 'ambient' && generatedHasAudio) {
-        chains.push(`[0:a]aresample=48000,aformat=channel_layouts=stereo[a_gen]`);
-        chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_bg]`);
-        chains.push(`[a_gen][a_bg]amix=inputs=2:duration=first:normalize=0[a_raw]`);
-        rawAudioLabel = 'a_raw';
+      if (audioMode === 'ambient') {
+        if (generatedHasAudio) {
+          chains.push(`[0:a]aresample=48000,aformat=channel_layouts=stereo[a_gen]`);
+          chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_bg]`);
+          chains.push(`[a_gen][a_bg]amix=inputs=2:duration=first:normalize=0[a_raw]`);
+          rawAudioLabel = 'a_raw';
+        } else {
+          chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_raw]`);
+          rawAudioLabel = 'a_raw';
+        }
       } else {
         chains.push(`[${vocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_vox]`);
         chains.push(`[${noVocalsIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_bg]`);
         chains.push(`[a_vox][a_bg]amix=inputs=2:duration=first:normalize=0[a_raw]`);
         rawAudioLabel = 'a_raw';
       }
-    } else if (sourceIdx !== null && sourceHasAudio) {
+    } else if (audioMode === 'native' && sourceIdx !== null && sourceHasAudio) {
       chains.push(`[${sourceIdx}:a]aresample=48000,aformat=channel_layouts=stereo[a_raw]`);
       rawAudioLabel = 'a_raw';
     } else if (generatedHasAudio) {
@@ -733,27 +736,22 @@ export function buildRemixMasterFfmpegArgs(options) {
     }
   }
 
-  args.push('-filter_complex', chains.join(';'), '-map', '[v_out]');
+  if (chains.length > 0) {
+    args.push('-filter_complex', chains.join(';'));
+  }
+
+  if (identitySingle) {
+    args.push('-map', '0:v:0', '-c:v', 'copy');
+  } else {
+    args.push('-map', '[v_out]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p');
+  }
+
   if (hasAudioMap) {
     args.push('-map', '[a_out]', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-ac', '2');
   } else {
     args.push('-an');
   }
 
-  args.push(
-    '-c:v',
-    'libx264',
-    '-preset',
-    'medium',
-    '-crf',
-    '18',
-    '-pix_fmt',
-    'yuv420p',
-    '-movflags',
-    '+faststart',
-    '-t',
-    safeDur.toFixed(3),
-    outputPath,
-  );
+  args.push('-movflags', '+faststart', '-t', safeDur.toFixed(3), outputPath);
   return args;
 }

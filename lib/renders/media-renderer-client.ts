@@ -160,9 +160,9 @@ export function createMediaRendererClient(
     return null;
   }
 
-  async function callBinary(path: string, payload: unknown): Promise<MediaRenderResult> {
+  async function callBinary(path: string, payload: unknown, timeoutMs = 240_000): Promise<MediaRenderResult> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 240_000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(`${baseUrl}${path}`, {
         method: 'POST',
@@ -213,7 +213,7 @@ export function createMediaRendererClient(
   return {
     postProcess: (input) => callBinary('/v1/post-process', input),
     renderMotion: (input) => callBinary('/v1/motion-render', input),
-    remixMaster: (input) => callBinary('/v1/remix-master', input),
+    remixMaster: (input) => callBinary('/v1/remix-master', input, 150_000),
   };
 }
 

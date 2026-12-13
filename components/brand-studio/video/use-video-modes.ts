@@ -15,13 +15,13 @@ import {
   type VideoUnderstandQuestion,
   type VideoUnderstandSchema,
 } from "@/lib/brand-studio/contracts";
-import type { StudioVideoModel } from "@/lib/brand-studio/models";
+import { DEFAULT_VIDEO_MODEL, type StudioVideoModel } from "@/lib/brand-studio/models";
 import type { StudioVideoCopy } from "@/messages/studio-video";
 import type { StudioVideoModesCopy } from "@/messages/studio-video-modes";
 import { isFailure, type ApiResult, type StudioOps } from "../api";
 import { errorLine, type StudioCopy } from "../copy";
 import type { VideoModesDockProp } from "../dock";
-import { dockControls, resolveUnifiedRemixMethod } from "../dock-model";
+import { dockControls, resolveUnifiedRemixMethod, withModel } from "../dock-model";
 import { addToTray, removeFromTray, type TrayItem } from "../refs";
 import type { DockController } from "../use-dock";
 import type { FilmState } from "../use-studio";
@@ -573,6 +573,10 @@ export function useVideoModes({
       });
       modesUiRef.current = nextUi;
       setModesUi(nextUi);
+      const nextMode = deriveVideoMode(currentDraft, nextTray, nextUi.pendingMode);
+      if (nextMode !== "motion_transfer" && currentDraft.model === "happywan") {
+        dock.setDraft(withModel(currentDraft, DEFAULT_VIDEO_MODEL, { videoMode: nextMode }));
+      }
     },
     [active, dock],
   );

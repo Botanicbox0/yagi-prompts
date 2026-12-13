@@ -211,12 +211,14 @@ export function toolCall(job, project) {
     const video = job.inputs.find((i) => i.kind === 'video');
     if (!video) throw new CliRefusal('happywan requires a reference video');
     const allRefImages = imagesOf(job).map((i) => i.url);
+    const audios = job.inputs.filter((i) => i.kind === 'audio').map((i) => i.url);
     return {
       tool: 'create_video',
       input: {
         ...base,
         source_video: video.url,
         ...(allRefImages.length ? { reference_images: allRefImages } : {}),
+        ...(audios.length ? { reference_audios: audios } : {}),
         resolution: p.resolution ?? '720p',
         generate_audio: p.audio !== 'silent',
       },

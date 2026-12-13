@@ -144,6 +144,7 @@ export function dockControls(
 
 /** Keeps every value the current model allows and replaces the rest with that model's defaults. */
 export function normalizeDraft(draft: DockDraft, options?: { videoMode?: DockVideoModeOption }): DockDraft {
+  const rawPrev = draft.medium === "video" ? studioModelOrLegacy(draft.model) : null;
   const controls = dockControls(draft, options);
   const model = controls.model;
   const aspect = controls.aspects.includes(draft.aspect) ? draft.aspect : controls.aspects.includes("1:1") ? "1:1" : controls.aspects[0]!;
@@ -154,7 +155,10 @@ export function normalizeDraft(draft: DockDraft, options?: { videoMode?: DockVid
       : (model as StudioVideoModel).supportsDraft
         ? DRAFT_RESOLUTION
         : (model as StudioVideoModel).defaultResolution;
-  const resolution = controls.resolutions.includes(draft.resolution) ? draft.resolution : fallbackResolution;
+  const switchedFromNonDraftVideo =
+    Boolean(rawPrev && rawPrev.medium === "video" && !(rawPrev as StudioVideoModel).supportsDraft && model.id !== rawPrev.id);
+  const resolution =
+    !switchedFromNonDraftVideo && controls.resolutions.includes(draft.resolution) ? draft.resolution : fallbackResolution;
   const video = model.medium === "video" ? (model as StudioVideoModel) : null;
   const seconds = video ? Math.min(video.maxSeconds, Math.max(video.minSeconds, draft.seconds || video.defaultSeconds)) : draft.seconds;
   const count = Math.min(STUDIO_LIMITS.imageCountMax, Math.max(1, Math.round(draft.count) || 1));
@@ -197,7 +201,13 @@ export function withMedium(draft: DockDraft, medium: StudioMedium): DockDraft {
 /** One model for the bar (it replaces a pick of several, ./group-model.ts). */
 export function withModel(draft: DockDraft, id: string, options?: { videoMode?: DockVideoModeOption }): DockDraft {
   const { models: _picked, ...bar } = draft;
-  return normalizeDraft({ ...bar, model: id }, options);
+  const prev = bar.medium === "video" ? studioModelOrLegacy(bar.model) : null;
+  const switchingFromNonDraftVideo =
+    Boolean(prev && prev.medium === "video" && !(prev as StudioVideoModel).supportsDraft && id !== prev.id);
+  return normalizeDraft(
+    { ...bar, model: id, ...(switchingFromNonDraftVideo ? { resolution: DRAFT_RESOLUTION } : {}) },
+    options,
+  );
 }
 
 /**
@@ -244,7 +254,14 @@ export function draftAfterAttach(
   }
 
   if (item.kind === "image" && !base.methodPinned && nextTray?.some((t) => t.kind === "video")) {
-    return { ...base, method: "blueprint" };
+    return normalizeDraft(
+      {
+        ...base,
+        method: "blueprint",
+        ...(base.model === "happywan" ? { model: DEFAULT_VIDEO_MODEL, resolution: DRAFT_RESOLUTION } : {}),
+      },
+      { videoMode: "re_architect" },
+    );
   }
   return base;
 }
@@ -398,7 +415,15 @@ export function buildJob(
   ids: { organizationId: string; requestId: string },
   options: { ownWords?: string | null; shielded?: ShieldedDockDesign | null } = {},
 ): { ok: true; input: StudioJobCreate & StudioShieldedReuse } | { ok: false; problem: DockProblem } {
-  const clean = normalizeDraft(draft);
+  const inferredVideoMode: DockVideoModeOption | undefined =
+    draft.medium === "video"
+      ? remixActive(draft, tray)
+        ? resolveUnifiedRemixMethod(draft, tray) === "blueprint"
+          ? "re_architect"
+          : "motion_transfer"
+        : "basic"
+      : undefined;
+  const clean = normalizeDraft(draft, { videoMode: inferredVideoMode });
   const problem = dockProblem(clean, tray);
   if (problem) return { ok: false, problem };
   const remix = remixActive(clean, tray);

@@ -324,6 +324,7 @@ export interface StudioJobWork {
     submode: 'person_only' | 'full_body';
     sourceVideoUrl: string;
     guideKey?: string | null;
+    guideSwapped?: boolean;
     vocalsKey?: string | null;
     noVocalsKey?: string | null;
     cutTimestampsSec: number[];

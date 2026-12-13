@@ -9,6 +9,7 @@ import { createMediaRendererClient } from '@/lib/renders/media-renderer-client';
 import type { StudioErrorCode } from './contracts';
 import { kindOfMime, imageInfo, sha256Hex, sniffMime, thumbnailWebp, videoInfo } from './files';
 import { dropWorkingFiles, failPendingOutputs, saveJob } from './job-store';
+import { isRemixCutSyncEligible } from './remix-prep';
 import { providerUrl } from './prepare';
 import { downloadResult } from './provider/download';
 import { scheduleClipReading } from './revision/clip';
@@ -56,7 +57,8 @@ async function storeOne(deps: StudioDeps, job: JobRow, output: OutputRow, result
   const remixEligible =
     output.kind === 'video' &&
     Boolean(job.work.remixPrep?.sourceVideoUrl) &&
-    ((job.kind === 'video_remix' && job.params?.method !== 'blueprint') || job.kind === 'video_final');
+    !job.params?.revision &&
+    (job.kind === 'video_final' || isRemixCutSyncEligible(job));
   if (remixEligible && (deps.mediaRenderer !== undefined || deps.env.provider === 'live')) {
     const renderer =
       deps.mediaRenderer === undefined
@@ -361,7 +363,7 @@ export async function failJob(deps: StudioDeps, job: JobRow, token: string, code
   if (saved) {
     noteEngineRefusal(deps, job, code, detail);
     await failPendingOutputs(deps.sql, job.id);
-    await dropWorkingFiles(deps.media, saved.work);
+    await dropWorkingFiles(deps.media, saved.work, { keepDraftDeps: job.kind === 'video_final' });
   }
   return saved;
 }
