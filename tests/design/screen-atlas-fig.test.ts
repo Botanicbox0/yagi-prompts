@@ -4,9 +4,11 @@ import {
   ATLAS_FIG_GEOMETRY,
   buildOpenPencilCommentsBriefMarkdown,
   computeAllAtlasFigLayouts,
+  computeAtlasFigPageLayout,
   formatAtlasCardFrameName,
   getAtlasFigPages,
   matchCommentToScreen,
+  matchesSurfaceTrack,
   parseScreenIdFromNodeName,
 } from '@/lib/design/screen-atlas-fig-layout';
 
@@ -33,9 +35,30 @@ describe('screen-atlas-fig-layout', () => {
     expect(seenIds.size).toBe(SCREEN_ATLAS.length);
   });
 
-  it('produces non-overlapping lane headers and screen cards on every page', () => {
-    const layouts = computeAllAtlasFigLayouts(SCREEN_ATLAS);
+  it('produces non-overlapping lane headers and dynamic-height 1:1 screen cards on every page', () => {
+    const sampleDims = {
+      'consumer-home-desktop.webp': { width: 1440, height: 2400 },
+      'consumer-home-mobile.webp': { width: 780, height: 3400 },
+      'consumer-video-catalog-desktop.webp': { width: 1440, height: 1200 },
+    };
+    const layouts = computeAllAtlasFigLayouts(SCREEN_ATLAS, sampleDims);
     expect(layouts).toHaveLength(4);
+
+    const publicLayout = layouts.find((l) => l.pageKey === 'consumer-public')!;
+    const homeCard = publicLayout.cards.find((c) => c.entry.id === 'consumer-home')!;
+    expect(homeCard.width).toBe(1920);
+    expect(homeCard.desktopHeight).toBe(2400);
+    expect(homeCard.mobileHeight).toBe(1700);
+    expect(homeCard.height).toBe(
+      ATLAS_FIG_GEOMETRY.DESKTOP_RECT.y + 2400 + ATLAS_FIG_GEOMETRY.CARD_FOOTER_HEIGHT,
+    );
+
+    const lane1 = publicLayout.lanes[0]!;
+    const lane2 = publicLayout.lanes[1]!;
+    expect(lane2.y).toBeGreaterThanOrEqual(
+      homeCard.y + homeCard.height + ATLAS_FIG_GEOMETRY.LANE_GAP_Y,
+    );
+    expect(lane1.cards.length).toBeGreaterThan(0);
 
     for (const layout of layouts) {
       const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
@@ -59,28 +82,34 @@ describe('screen-atlas-fig-layout', () => {
         }
       }
     }
+
+    const empty = computeAtlasFigPageLayout([], 'admin', '04 · 어드민 (0)');
+    expect(empty.totalHeight).toBe(0);
   });
 
-  it('parses screen IDs and matches pinned, bbox, and nearby unpinned comments to screens', () => {
+  it('parses screen IDs, matches 1:1 viewport regions, and filters comments by surface track', () => {
     const home = SCREEN_ATLAS.find((item) => item.id === 'consumer-home')!;
+    const brandHome = SCREEN_ATLAS.find((item) => item.id === 'brand-home')!;
     const frameName = formatAtlasCardFrameName(home, '/ko');
     expect(frameName).toContain('[consumer-home]');
     expect(parseScreenIdFromNodeName(frameName)).toBe('consumer-home');
 
     const layouts = computeAllAtlasFigLayouts(SCREEN_ATLAS);
     const publicLayout = layouts.find((l) => l.pageKey === 'consumer-public')!;
+    const brandLayout = layouts.find((l) => l.pageKey === 'brand')!;
     const homeCard = publicLayout.cards.find((c) => c.entry.id === 'consumer-home')!;
+    const brandCard = brandLayout.cards.find((c) => c.entry.id === 'brand-home')!;
 
-    // 1) Pinned on the card frame over Desktop preview area
+    // 1) Pinned on the card frame over Desktop 1440px preview area
     const desktopPin = matchCommentToScreen(
       {
         id: 'cmt-1',
-        author: 'Founder',
+        author: 'Claude Fable 5.2',
         text: '히어로 버튼 문구 더 명확하게',
         page: publicLayout.pageName,
         node: { id: 'node-1', name: frameName },
         position: {
-          x: homeCard.x + ATLAS_FIG_GEOMETRY.DESKTOP_RECT.x + 120,
+          x: homeCard.x + ATLAS_FIG_GEOMETRY.DESKTOP_RECT.x + 900,
           y: homeCard.y + ATLAS_FIG_GEOMETRY.DESKTOP_RECT.y + 80,
         },
       },
@@ -90,16 +119,16 @@ describe('screen-atlas-fig-layout', () => {
     expect(desktopPin.matchMethod).toBe('node_name');
     expect(desktopPin.viewportHint).toBe('desktop');
 
-    // 2) Unpinned comment dropped inside Mobile preview area
+    // 2) Unpinned comment dropped inside Mobile 390px preview area
     const mobileBbox = matchCommentToScreen(
       {
         id: 'cmt-2',
-        author: 'Founder',
+        author: 'Antigravity',
         text: '모바일 여백 16px로 줄이기',
         page: publicLayout.pageName,
         node: null,
         position: {
-          x: homeCard.x + ATLAS_FIG_GEOMETRY.MOBILE_RECT.x + 40,
+          x: homeCard.x + ATLAS_FIG_GEOMETRY.MOBILE_RECT.x + 80,
           y: homeCard.y + ATLAS_FIG_GEOMETRY.MOBILE_RECT.y + 100,
         },
       },
@@ -126,10 +155,38 @@ describe('screen-atlas-fig-layout', () => {
     expect(nearby.entry?.id).toBe('consumer-home');
     expect(nearby.matchMethod).toBe('nearest');
 
-    const md = buildOpenPencilCommentsBriefMarkdown([desktopPin, mobileBbox]);
-    expect(md).toContain('`consumer-home`');
-    expect(md).toContain('app/(marketing)/[locale]/page.tsx');
-    expect(md).toContain('npm run atlas:comments -- --resolve cmt-1');
-    expect(md).toContain('npm run atlas:sync -- --screen consumer-home');
+    const brandComment = matchCommentToScreen(
+      {
+        id: 'cmt-4',
+        author: 'Claude Fable 5.2',
+        text: '브랜드 온보딩 진행률 표시 필요',
+        page: brandLayout.pageName,
+        node: { id: 'node-b1', name: formatAtlasCardFrameName(brandHome, '/brand/home') },
+        position: {
+          x: brandCard.x + 200,
+          y: brandCard.y + 300,
+        },
+      },
+      layouts,
+    );
+
+    expect(matchesSurfaceTrack('consumer-public', 'consumer')).toBe(true);
+    expect(matchesSurfaceTrack('shared', 'brand')).toBe(true);
+    expect(matchesSurfaceTrack('admin', 'brand')).toBe(false);
+
+    const consumerBrief = buildOpenPencilCommentsBriefMarkdown(
+      [desktopPin, mobileBbox, brandComment],
+      { surfaceTrack: 'consumer' },
+    );
+    expect(consumerBrief).toContain('`consumer-home`');
+    expect(consumerBrief).not.toContain('`brand-home`');
+    expect(consumerBrief).toContain('app/(marketing)/[locale]/page.tsx');
+
+    const brandBrief = buildOpenPencilCommentsBriefMarkdown(
+      [desktopPin, mobileBbox, brandComment],
+      { surfaceTrack: 'brand' },
+    );
+    expect(brandBrief).toContain('`brand-home`');
+    expect(brandBrief).not.toContain('`consumer-home`');
   });
 });

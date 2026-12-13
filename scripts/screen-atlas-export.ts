@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import sharp from 'sharp';
 import {
   SCREEN_ATLAS,
   SCREEN_FLOW_LANES,
@@ -580,8 +581,12 @@ async function main() {
   for (const filename of manifest.shots ?? []) {
     const full = join(SHOTS_DIR, filename);
     if (!existsSync(full)) continue;
-    const bytes = await readFile(full);
-    shotDataUrls[filename] = `data:image/webp;base64,${bytes.toString('base64')}`;
+    const raw = await readFile(full);
+    const optimized = await sharp(raw)
+      .resize({ width: 1080, withoutEnlargement: true })
+      .webp({ quality: 86 })
+      .toBuffer();
+    shotDataUrls[filename] = `data:image/webp;base64,${optimized.toString('base64')}`;
   }
 
   const markdown = buildMarkdownInventory(manifest);

@@ -7,20 +7,27 @@ import {
 } from './screen-atlas';
 
 export type AtlasFigPageKey = 'consumer-public' | 'consumer-app' | 'brand' | 'admin';
+export type AtlasSurfaceTrack = 'all' | 'consumer' | 'brand' | 'admin';
 export type CommentViewportHint = 'desktop' | 'mobile' | 'header' | 'canvas';
 export type CommentMatchMethod = 'node_name' | 'bbox' | 'nearest' | 'unmatched';
 
+export interface AtlasShotSize {
+  width: number;
+  height: number;
+}
+
 export const ATLAS_FIG_GEOMETRY = {
-  CARD_WIDTH: 980,
-  CARD_HEIGHT: 680,
-  CARD_GAP_X: 80,
-  LANE_GAP_Y: 180,
-  LANE_HEADER_WIDTH: 1400,
-  LANE_HEADER_HEIGHT: 84,
-  LANE_HEADER_GAP_Y: 36,
-  CARD_HEADER_MAX_Y: 150,
-  DESKTOP_RECT: { x: 24, y: 164, width: 688, height: 430 },
-  MOBILE_RECT: { x: 736, y: 164, width: 220, height: 476 },
+  CARD_WIDTH: 1920,
+  CARD_HEADER_HEIGHT: 176,
+  CARD_FOOTER_HEIGHT: 54,
+  CARD_GAP_X: 320,
+  LANE_GAP_Y: 360,
+  LANE_HEADER_WIDTH: 1920,
+  LANE_HEADER_HEIGHT: 92,
+  LANE_HEADER_GAP_Y: 44,
+  CARD_HEADER_MAX_Y: 176,
+  DESKTOP_RECT: { x: 24, y: 184, width: 1440, defaultHeight: 900, minHeight: 900, maxHeight: 2800 },
+  MOBILE_RECT: { x: 1506, y: 184, width: 390, defaultHeight: 844, minHeight: 844, maxHeight: 1900 },
   NEAREST_CARD_MAX_DISTANCE: 400,
 } as const;
 
@@ -73,6 +80,8 @@ export interface AtlasFigCardPlacement {
   y: number;
   width: number;
   height: number;
+  desktopHeight: number;
+  mobileHeight: number;
 }
 
 export interface AtlasFigLanePlacement {
@@ -151,11 +160,26 @@ export function parseScreenIdFromNodeName(name: string | null | undefined): stri
   return match ? match[1]! : null;
 }
 
+export function matchesSurfaceTrack(
+  surface: ScreenSurface,
+  track: AtlasSurfaceTrack,
+): boolean {
+  if (track === 'all') return true;
+  if (track === 'consumer') return surface === 'consumer-public' || surface === 'consumer-app';
+  if (track === 'brand') return surface === 'brand' || surface === 'shared';
+  return surface === 'admin';
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
 export function computeAtlasFigPageLayout(
   entries: readonly ScreenAtlasEntry[],
   pageKey: AtlasFigPageKey,
   pageName: string,
   prefix = '',
+  shotDimensions?: Record<string, AtlasShotSize>,
 ): AtlasFigPageLayout {
   const flowGroups = groupScreensByFlow(entries);
   const lanes: AtlasFigLanePlacement[] = [];
@@ -169,10 +193,38 @@ export function computeAtlasFigPageLayout(
     const cardsY =
       laneY + ATLAS_FIG_GEOMETRY.LANE_HEADER_HEIGHT + ATLAS_FIG_GEOMETRY.LANE_HEADER_GAP_Y;
 
+    let laneMaxCardHeight = 0;
     const laneCards: AtlasFigCardPlacement[] = group.screens.map((entry, colIndex) => {
       const x = colIndex * (ATLAS_FIG_GEOMETRY.CARD_WIDTH + ATLAS_FIG_GEOMETRY.CARD_GAP_X);
       const cardRight = x + ATLAS_FIG_GEOMETRY.CARD_WIDTH;
       if (cardRight > maxX) maxX = cardRight;
+
+      const dDim = shotDimensions?.[`${entry.id}-desktop.webp`];
+      const desktopHeight =
+        dDim && dDim.width > 0 && dDim.height > 0
+          ? clampInt(
+              ATLAS_FIG_GEOMETRY.DESKTOP_RECT.width * (dDim.height / dDim.width),
+              ATLAS_FIG_GEOMETRY.DESKTOP_RECT.minHeight,
+              ATLAS_FIG_GEOMETRY.DESKTOP_RECT.maxHeight,
+            )
+          : ATLAS_FIG_GEOMETRY.DESKTOP_RECT.defaultHeight;
+
+      const mDim = shotDimensions?.[`${entry.id}-mobile.webp`];
+      const mobileHeight =
+        mDim && mDim.width > 0 && mDim.height > 0
+          ? clampInt(
+              ATLAS_FIG_GEOMETRY.MOBILE_RECT.width * (mDim.height / mDim.width),
+              ATLAS_FIG_GEOMETRY.MOBILE_RECT.minHeight,
+              ATLAS_FIG_GEOMETRY.MOBILE_RECT.maxHeight,
+            )
+          : ATLAS_FIG_GEOMETRY.MOBILE_RECT.defaultHeight;
+
+      const cardHeight =
+        ATLAS_FIG_GEOMETRY.DESKTOP_RECT.y +
+        Math.max(desktopHeight, mobileHeight) +
+        ATLAS_FIG_GEOMETRY.CARD_FOOTER_HEIGHT;
+
+      if (cardHeight > laneMaxCardHeight) laneMaxCardHeight = cardHeight;
 
       const card: AtlasFigCardPlacement = {
         entry,
@@ -181,7 +233,9 @@ export function computeAtlasFigPageLayout(
         x,
         y: cardsY,
         width: ATLAS_FIG_GEOMETRY.CARD_WIDTH,
-        height: ATLAS_FIG_GEOMETRY.CARD_HEIGHT,
+        height: cardHeight,
+        desktopHeight,
+        mobileHeight,
       };
       cards.push(card);
       return card;
@@ -196,7 +250,7 @@ export function computeAtlasFigPageLayout(
       cards: laneCards,
     });
 
-    cursorY = cardsY + ATLAS_FIG_GEOMETRY.CARD_HEIGHT + ATLAS_FIG_GEOMETRY.LANE_GAP_Y;
+    cursorY = cardsY + laneMaxCardHeight + ATLAS_FIG_GEOMETRY.LANE_GAP_Y;
   }
 
   const totalHeight =
@@ -215,9 +269,16 @@ export function computeAtlasFigPageLayout(
 
 export function computeAllAtlasFigLayouts(
   entries: readonly ScreenAtlasEntry[] = SCREEN_ATLAS,
+  shotDimensions?: Record<string, AtlasShotSize>,
 ): AtlasFigPageLayout[] {
   return getAtlasFigPages(entries).map((bucket) =>
-    computeAtlasFigPageLayout(bucket.entries, bucket.pageKey, bucket.pageName, bucket.prefix),
+    computeAtlasFigPageLayout(
+      bucket.entries,
+      bucket.pageKey,
+      bucket.pageName,
+      bucket.prefix,
+      shotDimensions,
+    ),
   );
 }
 
@@ -245,7 +306,7 @@ function extractPageLabel(comment: OpenPencilCommentInput): string {
 
 function inferViewportHint(relX: number, relY: number): CommentViewportHint {
   if (relY < ATLAS_FIG_GEOMETRY.CARD_HEADER_MAX_Y) return 'header';
-  if (relX < ATLAS_FIG_GEOMETRY.DESKTOP_RECT.x + ATLAS_FIG_GEOMETRY.DESKTOP_RECT.width + 12) {
+  if (relX < ATLAS_FIG_GEOMETRY.DESKTOP_RECT.x + ATLAS_FIG_GEOMETRY.DESKTOP_RECT.width + 21) {
     return 'desktop';
   }
   return 'mobile';
@@ -374,18 +435,32 @@ export function matchCommentToScreen(
 
 export function buildOpenPencilCommentsBriefMarkdown(
   matchedComments: readonly MatchedOpenPencilComment[],
-  options?: { figPath?: string; includeResolved?: boolean },
+  options?: { figPath?: string; includeResolved?: boolean; surfaceTrack?: AtlasSurfaceTrack },
 ): string {
   const includeResolved = options?.includeResolved ?? false;
-  const visible = includeResolved
-    ? [...matchedComments]
-    : matchedComments.filter((item) => !item.comment.resolved);
+  const surfaceTrack = options?.surfaceTrack ?? 'all';
+  const visible = matchedComments.filter((item) => {
+    if (!includeResolved && item.comment.resolved) return false;
+    if (surfaceTrack !== 'all') {
+      if (item.entry) return matchesSurfaceTrack(item.entry.surface, surfaceTrack);
+      if (item.pageKey) {
+        if (surfaceTrack === 'consumer') {
+          return item.pageKey === 'consumer-public' || item.pageKey === 'consumer-app';
+        }
+        return item.pageKey === surfaceTrack;
+      }
+      return false;
+    }
+    return true;
+  });
 
   const figPath = options?.figPath ?? 'docs/design/atlas-share/twings-atlas.fig';
+  const trackLabel =
+    surfaceTrack === 'all' ? '전체' : `${surfaceTrack} 전용`;
   const lines: string[] = [
     '# TWINGS OpenPencil 코멘트 작업 지시서 (Claude · Codex · Antigravity 공용)',
     '',
-    `- 대상 캔버스: \`${figPath}\` · ${includeResolved ? '전체' : '미해결'} 코멘트 ${visible.length}건`,
+    `- 대상 캔버스: \`${figPath}\` · 범위: \`${trackLabel}\` · ${includeResolved ? '전체' : '미해결'} 코멘트 ${visible.length}건`,
     '',
   ];
 

@@ -26,7 +26,13 @@
    ```
 2. `01 · 개인 공개` / `02 · 개인 앱` / `03 · 브랜드 스튜디오` / `04 · 어드민` 탭에서 화면을 줌인/아웃하며 살피고, 고칠 위치에 **코멘트 핀(`C`)**을 찍는다.
 3. Claude Code · Codex · Antigravity 중 아무 에이전트에게 **"OpenPencil 코멘트 읽고 반영해"** 라고 지시한다.
-   - 에이전트 조회 명령: `npm run atlas:comments` (열린 OpenPencil 탭에서 코멘트를 읽어 `app/**/page.tsx` + `lib/*` 매핑 마크다운 출력)
+   - 에이전트 조회 명령(전체 또는 개발 대화창별 표면 필터):
+     ```powershell
+     npm run atlas:comments                        # 전체 코멘트
+     npm run atlas:comments -- --surface consumer  # 개인 TWINGS 개발 대화창 전용
+     npm run atlas:comments -- --surface brand     # 브랜드 TWINGS 개발 대화창 전용
+     npm run atlas:comments -- --surface admin     # 어드민 TWINGS 개발 대화창 전용
+     ```
    - 코멘트 해결 기록: `npm run atlas:comments -- --resolve <comment-id> --reply "반영 완료"`
 4. 코드 수정이 끝나면 한 줄로 전체(또는 특정 화면) 캔버스 이미지를 제자리 갱신한다:
    ```powershell

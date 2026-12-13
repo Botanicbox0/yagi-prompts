@@ -8,6 +8,7 @@ import {
   computeAtlasFigPageLayout,
   formatAtlasCardFrameName,
   getAtlasFigPages,
+  type AtlasShotSize,
 } from '@/lib/design/screen-atlas-fig-layout';
 import {
   findOpenDesktopDocumentByPath,
@@ -19,11 +20,13 @@ import {
 const DEFAULT_FIG_PATH = resolve('docs/design/atlas-share/twings-atlas.fig');
 const SHOTS_DIR = resolve('docs/design/atlas-shots');
 const MANIFEST_PATH = join(SHOTS_DIR, 'manifest.json');
+const MAX_CARDS_PER_EVAL = 10;
 
 interface ShotsManifest {
   capturedAt?: string;
   shots?: string[];
   resolvedSamplePaths?: Record<string, string>;
+  shotDimensions?: Record<string, AtlasShotSize>;
 }
 
 interface ParsedArgs {
@@ -31,6 +34,7 @@ interface ParsedArgs {
   screenId: string | null;
   openApp: boolean;
   headlessOnly: boolean;
+  useJpg: boolean;
 }
 
 interface SerializedLanePayload {
@@ -46,6 +50,9 @@ interface SerializedCardPayload {
   frameName: string;
   x: number;
   y: number;
+  height: number;
+  desktopHeight: number;
+  mobileHeight: number;
   stepOrder: number;
   titleKo: string;
   routePattern: string;
@@ -57,8 +64,8 @@ interface SerializedCardPayload {
   authRole: ScreenAtlasEntry['authRole'];
   intentKo: string;
   primaryActionKo: string;
-  desktopJpegB64: string | null;
-  mobileJpegB64: string | null;
+  desktopImageB64: string | null;
+  mobileImageB64: string | null;
 }
 
 interface SerializedPagePayload {
@@ -74,6 +81,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   let screenId: string | null = null;
   let openApp = false;
   let headlessOnly = false;
+  let useJpg = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -85,10 +93,12 @@ function parseArgs(argv: string[]): ParsedArgs {
       openApp = true;
     } else if (arg === '--headless-only') {
       headlessOnly = true;
+    } else if (arg === '--jpg') {
+      useJpg = true;
     }
   }
 
-  return { outPath, screenId, openApp, headlessOnly };
+  return { outPath, screenId, openApp, headlessOnly, useJpg };
 }
 
 function readManifest(): ShotsManifest {
@@ -100,9 +110,33 @@ function readManifest(): ShotsManifest {
   }
 }
 
-async function webpToJpegBase64(webpPath: string): Promise<string | null> {
+async function resolveShotDimensions(manifest: ShotsManifest): Promise<Record<string, AtlasShotSize>> {
+  const dims: Record<string, AtlasShotSize> = { ...(manifest.shotDimensions ?? {}) };
+  for (const entry of SCREEN_ATLAS) {
+    for (const suffix of ['desktop', 'mobile'] as const) {
+      const filename = `${entry.id}-${suffix}.webp`;
+      if (dims[filename]) continue;
+      const fullPath = join(SHOTS_DIR, filename);
+      if (!existsSync(fullPath)) continue;
+      try {
+        const meta = await sharp(fullPath).metadata();
+        if (meta.width && meta.height) {
+          dims[filename] = { width: meta.width, height: meta.height };
+        }
+      } catch {
+        // Ignore unreadable image metadata
+      }
+    }
+  }
+  return dims;
+}
+
+async function encodeShotBase64(webpPath: string, useJpg: boolean): Promise<string | null> {
   if (!existsSync(webpPath)) return null;
-  const buf = await sharp(webpPath).jpeg({ quality: 82 }).toBuffer();
+  const pipeline = sharp(webpPath);
+  const buf = useJpg
+    ? await pipeline.jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer()
+    : await pipeline.png({ compressionLevel: 9 }).toBuffer();
   return buf.toString('base64');
 }
 
@@ -132,14 +166,18 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
   const jsonPayload = JSON.stringify(payload);
   const geomJson = JSON.stringify({
     CARD_WIDTH: ATLAS_FIG_GEOMETRY.CARD_WIDTH,
-    CARD_HEIGHT: ATLAS_FIG_GEOMETRY.CARD_HEIGHT,
+    CARD_FOOTER_HEIGHT: ATLAS_FIG_GEOMETRY.CARD_FOOTER_HEIGHT,
     LANE_HEADER_WIDTH: ATLAS_FIG_GEOMETRY.LANE_HEADER_WIDTH,
     LANE_HEADER_HEIGHT: ATLAS_FIG_GEOMETRY.LANE_HEADER_HEIGHT,
-    DESKTOP_RECT: ATLAS_FIG_GEOMETRY.DESKTOP_RECT,
-    MOBILE_RECT: ATLAS_FIG_GEOMETRY.MOBILE_RECT,
+    DESKTOP_X: ATLAS_FIG_GEOMETRY.DESKTOP_RECT.x,
+    DESKTOP_Y: ATLAS_FIG_GEOMETRY.DESKTOP_RECT.y,
+    DESKTOP_WIDTH: ATLAS_FIG_GEOMETRY.DESKTOP_RECT.width,
+    MOBILE_X: ATLAS_FIG_GEOMETRY.MOBILE_RECT.x,
+    MOBILE_Y: ATLAS_FIG_GEOMETRY.MOBILE_RECT.y,
+    MOBILE_WIDTH: ATLAS_FIG_GEOMETRY.MOBILE_RECT.width,
   });
 
-  // Starts with `return` so `@open-pencil/core` wrapEvalCode bypasses AST parsing for large payloads.
+  // Starts with `return` so `@open-pencil/core` wrapEvalCode skips AST parsing for large payloads.
   return `return (async () => {
   const DATA = ${jsonPayload};
   const GEOM = ${geomJson};
@@ -206,7 +244,7 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
   }
 
   try {
-    page.backgrounds = [{ type: 'SOLID', color: { r: 0.953, g: 0.957, b: 0.965 } }];
+    page.backgrounds = [{ type: 'SOLID', color: { r: 0.945, g: 0.949, b: 0.957 } }];
   } catch {}
 
   function addText(parent, x, y, value, size, font, color, wrapWidth) {
@@ -215,7 +253,7 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
     node.fontSize = size;
     if (wrapWidth) {
       node.textAutoResize = 'HEIGHT';
-      node.resize(wrapWidth, 24);
+      node.resize(wrapWidth, 28);
     } else {
       node.textAutoResize = 'WIDTH_AND_HEIGHT';
     }
@@ -258,13 +296,13 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
     hdr.resize(GEOM.LANE_HEADER_WIDTH, GEOM.LANE_HEADER_HEIGHT);
     hdr.fills = [{ type: 'SOLID', color: { r: 0.075, g: 0.082, b: 0.098 } }];
     hdr.strokes = [];
-    hdr.cornerRadius = 14;
+    hdr.cornerRadius = 16;
     hdr.clipsContent = true;
     hdr.setPluginData('twingsManaged', '1');
     hdr.setPluginData('twingsLaneId', lane.laneId);
 
-    addText(hdr, 24, 14, lane.titleKo, 22, fontBold, { r: 0.957, g: 0.957, b: 0.965 }, 1340);
-    addText(hdr, 24, 48, lane.summaryKo, 13, fontReg, { r: 0.612, g: 0.639, b: 0.686 }, 1340);
+    addText(hdr, 28, 14, lane.titleKo, 28, fontBold, { r: 0.957, g: 0.957, b: 0.965 }, 1860);
+    addText(hdr, 28, 54, lane.summaryKo, 16, fontReg, { r: 0.612, g: 0.639, b: 0.686 }, 1860);
   }
 
   for (const item of DATA.cards) {
@@ -278,11 +316,11 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
     card.name = item.frameName;
     card.x = item.x;
     card.y = item.y;
-    card.resize(GEOM.CARD_WIDTH, GEOM.CARD_HEIGHT);
+    card.resize(GEOM.CARD_WIDTH, item.height);
     card.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }];
     card.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
-    card.strokeWeight = 1.5;
-    card.cornerRadius = 16;
+    card.strokeWeight = 2;
+    card.cornerRadius = 20;
     card.clipsContent = true;
     card.setPluginData('twingsManaged', '1');
     card.setPluginData('twingsScreenId', item.id);
@@ -306,119 +344,133 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
               label: 'LEGACY',
             };
 
-    const pillW = Math.min(460, Math.max(88, statusStyle.label.length * 8 + 24));
+    const pillW = Math.min(540, Math.max(100, statusStyle.label.length * 9 + 28));
     const statusPill = figma.createFrame();
     statusPill.name = 'Status';
     statusPill.x = 24;
-    statusPill.y = 18;
-    statusPill.resize(pillW, 24);
+    statusPill.y = 20;
+    statusPill.resize(pillW, 28);
     statusPill.fills = [{ type: 'SOLID', color: statusStyle.bg }];
     statusPill.cornerRadius = 999;
     card.appendChild(statusPill);
-    addText(statusPill, 10, 4, statusStyle.label, 11, fontBold, statusStyle.fg);
+    addText(statusPill, 12, 5, statusStyle.label, 13, fontBold, statusStyle.fg);
+
+    const syncPillText = '원본 · 자동 동기화 (수정 시 Ctrl+D 복제)';
+    const syncPillW = 304;
+    const syncPill = figma.createFrame();
+    syncPill.name = 'OriginalLockHint';
+    syncPill.x = GEOM.CARD_WIDTH - syncPillW - 148;
+    syncPill.y = 20;
+    syncPill.resize(syncPillW, 28);
+    syncPill.fills = [{ type: 'SOLID', color: { r: 0.937, g: 0.965, b: 1 } }];
+    syncPill.cornerRadius = 999;
+    card.appendChild(syncPill);
+    addText(syncPill, 12, 5, syncPillText, 12, fontBold, { r: 0.149, g: 0.388, b: 0.922 });
 
     const rolePill = figma.createFrame();
     rolePill.name = 'AuthRole';
-    rolePill.x = GEOM.CARD_WIDTH - 124;
-    rolePill.y = 18;
-    rolePill.resize(100, 24);
+    rolePill.x = GEOM.CARD_WIDTH - 136;
+    rolePill.y = 20;
+    rolePill.resize(112, 28);
     rolePill.fills = [{ type: 'SOLID', color: { r: 0.953, g: 0.957, b: 0.965 } }];
     rolePill.cornerRadius = 999;
     card.appendChild(rolePill);
-    addText(rolePill, 10, 4, '#' + item.stepOrder + ' · ' + item.authRole, 11, fontBold, {
+    addText(rolePill, 12, 5, '#' + item.stepOrder + ' · ' + item.authRole, 13, fontBold, {
       r: 0.278,
       g: 0.310,
       b: 0.365,
     });
 
-    addText(card, 24, 48, item.titleKo, 20, fontBold, { r: 0.067, g: 0.094, b: 0.153 }, 932);
+    addText(card, 24, 58, item.titleKo, 26, fontBold, { r: 0.067, g: 0.094, b: 0.153 }, 1872);
     addText(
       card,
       24,
-      76,
+      94,
       item.routePattern + '  ·  ' + item.file + '  ·  [' + item.domains + ']',
-      12,
+      14,
       fontReg,
       { r: 0.220, g: 0.459, b: 0.773 },
-      932,
+      1872,
     );
     addText(
       card,
       24,
-      98,
-      '의도: ' + item.intentKo + ' | CTA: ' + item.primaryActionKo,
-      12,
+      122,
+      '의도: ' + item.intentKo + '  |  핵심 행동(CTA): ' + item.primaryActionKo,
+      15,
       fontReg,
       { r: 0.278, g: 0.333, b: 0.412 },
-      932,
+      1872,
     );
 
     const dRect = figma.createRectangle();
     dRect.name = 'Desktop 1440px';
-    dRect.x = GEOM.DESKTOP_RECT.x;
-    dRect.y = GEOM.DESKTOP_RECT.y;
-    dRect.resize(GEOM.DESKTOP_RECT.width, GEOM.DESKTOP_RECT.height);
-    dRect.cornerRadius = 10;
-    dRect.strokes = [{ type: 'SOLID', color: { r: 0.898, g: 0.906, b: 0.922 } }];
-    dRect.strokeWeight = 1;
-    if (item.desktopJpegB64) {
-      const img = figma.createImage(decodeB64(item.desktopJpegB64));
-      dRect.fills = [{ type: 'IMAGE', imageHash: img.hash, scaleMode: 'FIT' }];
+    dRect.x = GEOM.DESKTOP_X;
+    dRect.y = GEOM.DESKTOP_Y;
+    dRect.resize(GEOM.DESKTOP_WIDTH, item.desktopHeight);
+    dRect.cornerRadius = 12;
+    dRect.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
+    dRect.strokeWeight = 1.5;
+    if (item.desktopImageB64) {
+      const img = figma.createImage(decodeB64(item.desktopImageB64));
+      dRect.fills = [{ type: 'IMAGE', imageHash: img.hash, scaleMode: 'FILL' }];
     } else {
       dRect.fills = [{ type: 'SOLID', color: { r: 0.976, g: 0.980, b: 0.984 } }];
     }
     card.appendChild(dRect);
-    if (!item.desktopJpegB64) {
+    if (!item.desktopImageB64) {
       addText(
         card,
-        GEOM.DESKTOP_RECT.x + 24,
-        GEOM.DESKTOP_RECT.y + 195,
-        'Desktop 미캡처 (동적 파라미터/인증 상태 확인 필요)',
-        13,
+        GEOM.DESKTOP_X + 40,
+        GEOM.DESKTOP_Y + 380,
+        'Desktop 미캡처 (동적 파라미터 또는 닫힌 플래그)',
+        18,
         fontReg,
         { r: 0.420, g: 0.451, b: 0.502 },
-        640,
+        1360,
       );
     }
-    addText(
-      card,
-      24,
-      604,
-      'Desktop 1440px · 샘플: ' + item.resolvedPath,
-      11,
-      fontReg,
-      { r: 0.420, g: 0.451, b: 0.502 },
-      688,
-    );
 
     const mRect = figma.createRectangle();
     mRect.name = 'Mobile 390px';
-    mRect.x = GEOM.MOBILE_RECT.x;
-    mRect.y = GEOM.MOBILE_RECT.y;
-    mRect.resize(GEOM.MOBILE_RECT.width, GEOM.MOBILE_RECT.height);
-    mRect.cornerRadius = 14;
-    mRect.strokes = [{ type: 'SOLID', color: { r: 0.898, g: 0.906, b: 0.922 } }];
-    mRect.strokeWeight = 1;
-    if (item.mobileJpegB64) {
-      const mImg = figma.createImage(decodeB64(item.mobileJpegB64));
-      mRect.fills = [{ type: 'IMAGE', imageHash: mImg.hash, scaleMode: 'FIT' }];
+    mRect.x = GEOM.MOBILE_X;
+    mRect.y = GEOM.MOBILE_Y;
+    mRect.resize(GEOM.MOBILE_WIDTH, item.mobileHeight);
+    mRect.cornerRadius = 18;
+    mRect.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
+    mRect.strokeWeight = 1.5;
+    if (item.mobileImageB64) {
+      const mImg = figma.createImage(decodeB64(item.mobileImageB64));
+      mRect.fills = [{ type: 'IMAGE', imageHash: mImg.hash, scaleMode: 'FILL' }];
     } else {
       mRect.fills = [{ type: 'SOLID', color: { r: 0.976, g: 0.980, b: 0.984 } }];
     }
     card.appendChild(mRect);
-    if (!item.mobileJpegB64) {
+    if (!item.mobileImageB64) {
       addText(
         card,
-        GEOM.MOBILE_RECT.x + 20,
-        GEOM.MOBILE_RECT.y + 218,
+        GEOM.MOBILE_X + 24,
+        GEOM.MOBILE_Y + 360,
         'Mobile 미캡처',
-        12,
+        16,
         fontReg,
         { r: 0.420, g: 0.451, b: 0.502 },
-        180,
+        340,
       );
     }
-    addText(card, GEOM.MOBILE_RECT.x, 646, 'Mobile 390px', 11, fontReg, {
+
+    const footerY = GEOM.DESKTOP_Y + Math.max(item.desktopHeight, item.mobileHeight) + 14;
+    addText(
+      card,
+      GEOM.DESKTOP_X,
+      footerY,
+      'Desktop 1440px (1:1) · 샘플 경로: ' + item.resolvedPath,
+      13,
+      fontReg,
+      { r: 0.420, g: 0.451, b: 0.502 },
+      1440,
+    );
+    addText(card, GEOM.MOBILE_X, footerY, 'Mobile 390px (2x Retina)', 13, fontReg, {
       r: 0.420,
       g: 0.451,
       b: 0.502,
@@ -438,6 +490,7 @@ async function main() {
   }
 
   const manifest = readManifest();
+  const shotDimensions = await resolveShotDimensions(manifest);
   const buckets = getAtlasFigPages(SCREEN_ATLAS);
 
   const payloads: SerializedPagePayload[] = [];
@@ -447,6 +500,7 @@ async function main() {
       bucket.pageKey,
       bucket.pageName,
       bucket.prefix,
+      shotDimensions,
     );
     const matchingCards = opts.screenId
       ? layout.cards.filter((card) => card.entry.id === opts.screenId)
@@ -464,40 +518,52 @@ async function main() {
         summaryKo: lanePlace.lane.summary.ko,
       }));
 
-    const cards: SerializedCardPayload[] = [];
-    for (const cardPlace of matchingCards) {
-      const { entry } = cardPlace;
-      const resolvedPath = manifest.resolvedSamplePaths?.[entry.id] ?? entry.samplePath;
-      const desktopJpegB64 = await webpToJpegBase64(join(SHOTS_DIR, `${entry.id}-desktop.webp`));
-      const mobileJpegB64 = await webpToJpegBase64(join(SHOTS_DIR, `${entry.id}-mobile.webp`));
-      cards.push({
-        id: entry.id,
-        frameName: formatAtlasCardFrameName(entry, resolvedPath),
-        x: cardPlace.x,
-        y: cardPlace.y,
-        stepOrder: entry.stepOrder,
-        titleKo: entry.title.ko,
-        routePattern: entry.routePattern,
-        resolvedPath,
-        file: entry.file,
-        domains: entry.domains.join(', '),
-        status: entry.status,
-        flagName: entry.flagName ?? '',
-        authRole: entry.authRole,
-        intentKo: entry.intent.ko,
-        primaryActionKo: entry.primaryAction.ko,
-        desktopJpegB64,
-        mobileJpegB64,
+    for (let start = 0; start < matchingCards.length; start += MAX_CARDS_PER_EVAL) {
+      const slice = matchingCards.slice(start, start + MAX_CARDS_PER_EVAL);
+      const cards: SerializedCardPayload[] = [];
+      for (const cardPlace of slice) {
+        const { entry } = cardPlace;
+        const resolvedPath = manifest.resolvedSamplePaths?.[entry.id] ?? entry.samplePath;
+        const desktopImageB64 = await encodeShotBase64(
+          join(SHOTS_DIR, `${entry.id}-desktop.webp`),
+          opts.useJpg,
+        );
+        const mobileImageB64 = await encodeShotBase64(
+          join(SHOTS_DIR, `${entry.id}-mobile.webp`),
+          opts.useJpg,
+        );
+        cards.push({
+          id: entry.id,
+          frameName: formatAtlasCardFrameName(entry, resolvedPath),
+          x: cardPlace.x,
+          y: cardPlace.y,
+          height: cardPlace.height,
+          desktopHeight: cardPlace.desktopHeight,
+          mobileHeight: cardPlace.mobileHeight,
+          stepOrder: entry.stepOrder,
+          titleKo: entry.title.ko,
+          routePattern: entry.routePattern,
+          resolvedPath,
+          file: entry.file,
+          domains: entry.domains.join(', '),
+          status: entry.status,
+          flagName: entry.flagName ?? '',
+          authRole: entry.authRole,
+          intentKo: entry.intent.ko,
+          primaryActionKo: entry.primaryAction.ko,
+          desktopImageB64,
+          mobileImageB64,
+        });
+      }
+
+      payloads.push({
+        pageKey: bucket.pageKey,
+        prefix: bucket.prefix,
+        pageName: bucket.pageName,
+        lanes: start === 0 ? lanes : [],
+        cards,
       });
     }
-
-    payloads.push({
-      pageKey: bucket.pageKey,
-      prefix: bucket.prefix,
-      pageName: bucket.pageName,
-      lanes,
-      cards,
-    });
   }
 
   if (!existsSync(opts.outPath)) {
@@ -509,7 +575,9 @@ async function main() {
   if (liveDoc) {
     console.log(`[atlas:fig] Syncing live OpenPencil tab "${liveDoc.name}" (${liveDoc.id})...`);
   } else {
-    console.log(`[atlas:fig] Syncing headless file ${opts.outPath}...`);
+    console.log(
+      `[atlas:fig] Syncing headless file ${opts.outPath} (${opts.useJpg ? 'HQ JPEG' : 'Lossless PNG'})...`,
+    );
   }
 
   let totalCards = 0;
@@ -525,7 +593,7 @@ async function main() {
       );
     }
     totalCards += payload.cards.length;
-    console.log(`  SYNC ${payload.pageName} — ${payload.cards.length} cards`);
+    console.log(`  SYNC ${payload.pageName} — +${payload.cards.length} cards`);
   }
 
   if (liveDoc) {

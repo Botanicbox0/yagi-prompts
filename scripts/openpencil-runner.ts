@@ -67,7 +67,7 @@ export function runOpenPencilSync(
     encoding: 'utf8',
     stdio: options?.inheritStdio ? 'inherit' : ['pipe', 'pipe', 'pipe'],
     shell: !cachedScript && process.platform === 'win32',
-    maxBuffer: 64 * 1024 * 1024,
+    maxBuffer: 128 * 1024 * 1024,
   });
 
   if (result.error) {

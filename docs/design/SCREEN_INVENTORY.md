@@ -8,7 +8,7 @@
 - **Total screens**: 142
 - **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 47
 - **By status**: `live` 91 · `flag_off` 46 · `legacy` 5
-- **Captured WebP shots**: 240 (captured 2026-12-12 11:47)
+- **Captured WebP shots**: 284 (captured 2026-12-13 11:02)
 
 ## 1. 진입 · 포맷 탐색 (`consumer-public`, 6)
 
