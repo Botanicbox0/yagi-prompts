@@ -34,10 +34,14 @@ import {
 import { notifyTemplatesQcSlack } from '@/lib/prompts/qc-slack';
 import {
   enqueueAutoQcForPrompt,
+  findExistingAutoQcDuplicates,
+  selectQcSubjectForLook,
   templateAutoQcEnabled,
   togglePublicTemplateExample,
+  upsertQcSubject,
   type QcAutoTriggerSource,
 } from '@/lib/prompts/auto-qc';
+import { QC_BATCH_CONCURRENCY, QC_BATCH_MAX_ITEMS } from '@/lib/prompts/qc-batch-cost';
 import {
   markPromptQcPassed,
   markPromptQcPending,
@@ -1782,6 +1786,41 @@ const AutoQcRunSchema = z.object({
   autoPublishOnPass: z.boolean().optional(),
 });
 
+const QC_SUBJECT_PHOTO_MAX_BYTES = 8 * 1024 * 1024;
+const QC_SUBJECT_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+async function dispatchAutoQcRender(ctx: AdminContext, renderId: string): Promise<void> {
+  try {
+    if (ctx.qc?.runPass) {
+      await ctx.qc.runPass(renderId);
+    } else {
+      await runLiveRenderPass(ctx.sql, { jobId: renderId, limit: 1 });
+    }
+  } catch {
+    // `/api/renders/tick` picks up queued jobs safely.
+  }
+}
+
+async function runBounded<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < items.length) {
+        const idx = cursor++;
+        results[idx] = await fn(items[idx]!);
+      }
+    }),
+  );
+  return results;
+}
+
 const autoQcRun: AdminOperation<z.infer<typeof AutoQcRunSchema>> = {
   parse: (form) => {
     const rawAutoPublish = f.str(form, 'autoPublishOnPass');
@@ -1811,23 +1850,160 @@ const autoQcRun: AdminOperation<z.infer<typeof AutoQcRunSchema>> = {
       );
     }
     if (!outcome.deduplicated) {
-      const dispatch = async () => {
-        try {
-          if (ctx.qc?.runPass) {
-            await ctx.qc.runPass(outcome.renderId);
-          } else {
-            await runLiveRenderPass(ctx.sql, { jobId: outcome.renderId, limit: 1 });
-          }
-        } catch {
-          // `/api/renders/tick` picks up queued jobs safely.
-        }
-      };
+      const dispatch = () => dispatchAutoQcRender(ctx, outcome.renderId);
       if (ctx.defer) ctx.defer(dispatch);
       else void dispatch();
     }
     return ok('saved', {
       detail: `${outcome.subjectSlug} · ${outcome.targetResolution}`,
     });
+  },
+};
+
+const AutoQcBatchRunSchema = z.object({
+  promptIds: z.array(Uuid).min(1).max(QC_BATCH_MAX_ITEMS),
+  subjectSlug: z.string().trim().max(49).optional(),
+  confirmDuplicates: z.boolean(),
+});
+
+const autoQcBatchRun: AdminOperation<z.infer<typeof AutoQcBatchRunSchema>> = {
+  parse: (form) => {
+    const rawParts = form
+      .getAll('promptIds')
+      .flatMap((value) => (typeof value === 'string' ? value.split(/[\s,]+/) : []));
+    const seen = new Set<string>();
+    const promptIds: string[] = [];
+    for (const part of rawParts) {
+      const trimmed = part.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      promptIds.push(trimmed);
+    }
+    if (promptIds.length > QC_BATCH_MAX_ITEMS) {
+      return { ok: false, detail: `promptIds: max ${QC_BATCH_MAX_ITEMS}` };
+    }
+    return parsed(AutoQcBatchRunSchema, {
+      promptIds,
+      subjectSlug: f.str(form, 'subjectSlug') || undefined,
+      confirmDuplicates: f.bool(form, 'confirmDuplicates'),
+    });
+  },
+  async run(ctx, input) {
+    const candidates: Array<{ promptId: string; versionNumber: number; subjectId: string }> = [];
+    for (const promptId of input.promptIds) {
+      const row = await loadPromptById(ctx.sql, promptId);
+      if (!row || row.deletedAt || row.purgedAt) continue;
+      const versionNumber = row.versionNumber ?? 1;
+      const look = (await loadPromptLook(ctx.sql, row.id)) ?? row.look ?? 'any';
+      const subject = await selectQcSubjectForLook(ctx.sql, look, input.subjectSlug);
+      if (!subject) {
+        return fail('invalid', 'missing_subject');
+      }
+      candidates.push({ promptId: row.id, versionNumber, subjectId: subject.id });
+    }
+    if (candidates.length > 0 && !input.confirmDuplicates) {
+      const dups = await findExistingAutoQcDuplicates(ctx.sql, candidates);
+      if (dups.length > 0) {
+        return fail('invalid', `duplicate_auto_qc:${dups.length}`);
+      }
+    }
+
+    const store = ctx.qc?.store ?? (await getRenderStore());
+    const outcomes = await runBounded(input.promptIds, QC_BATCH_CONCURRENCY, (promptId) =>
+      enqueueAutoQcForPrompt(
+        { sql: ctx.sql, store },
+        {
+          promptId,
+          triggerSource: 'admin_manual',
+          subjectSlug: input.subjectSlug,
+          viewer: ctx.viewer,
+        },
+      ),
+    );
+
+    const renderIdsToDispatch: string[] = [];
+    let succeeded = 0;
+    let failed = 0;
+    let firstErrorDetail: string | null = null;
+    for (const outcome of outcomes) {
+      if (outcome.ok) {
+        succeeded += 1;
+        if (!outcome.deduplicated) {
+          renderIdsToDispatch.push(outcome.renderId);
+        }
+      } else {
+        failed += 1;
+        if (!firstErrorDetail) {
+          firstErrorDetail = outcome.detail ? `${outcome.reason}: ${outcome.detail}` : outcome.reason;
+        }
+      }
+    }
+
+    if (succeeded === 0) {
+      return fail('invalid', firstErrorDetail ?? 'batch_qc_failed');
+    }
+
+    if (renderIdsToDispatch.length > 0) {
+      const dispatchAll = async () => {
+        await runBounded(renderIdsToDispatch, QC_BATCH_CONCURRENCY, (renderId) =>
+          dispatchAutoQcRender(ctx, renderId),
+        );
+      };
+      if (ctx.defer) ctx.defer(dispatchAll);
+      else void dispatchAll();
+    }
+
+    return ok('saved', {
+      detail: `queued ${succeeded}/${input.promptIds.length}${failed > 0 ? ` (failed ${failed})` : ''}`,
+    });
+  },
+};
+
+const QcSubjectUpsertSchema = z.object({
+  slug: z.string().trim().regex(/^[a-z0-9-]{2,48}$/),
+  label: z.string().trim().min(1).max(80),
+  labelKo: z.string().trim().min(1).max(80),
+  look: z.enum(['female', 'male']),
+  isDefault: z.boolean(),
+  allowPublicExample: z.boolean(),
+});
+
+const qcSubjectUpsert: AdminOperation<z.infer<typeof QcSubjectUpsertSchema> & { photo: File }> = {
+  parse: (form) => {
+    const photo = f.file(form, 'photo');
+    if (!photo) return { ok: false, detail: 'photo: required' };
+    if (photo.size > QC_SUBJECT_PHOTO_MAX_BYTES) return { ok: false, detail: 'photo: max 8MB' };
+    if (photo.type && !QC_SUBJECT_ALLOWED_MIMES.has(photo.type)) {
+      return { ok: false, detail: 'photo: image/jpeg, image/png, image/webp only' };
+    }
+    const meta = parsed(QcSubjectUpsertSchema, {
+      slug: f.str(form, 'slug'),
+      label: f.str(form, 'label'),
+      labelKo: f.str(form, 'labelKo'),
+      look: f.str(form, 'look'),
+      isDefault: f.bool(form, 'isDefault'),
+      allowPublicExample: f.bool(form, 'allowPublicExample'),
+    });
+    if (!meta.ok) return meta;
+    return { ok: true, value: { ...meta.value, photo } };
+  },
+  async run(ctx, input) {
+    const store = ctx.qc?.store ?? (await getRenderStore());
+    const bytes = new Uint8Array(await input.photo.arrayBuffer());
+    const res = await upsertQcSubject(ctx.sql, store, ctx.storage ?? null, {
+      slug: input.slug,
+      label: input.label,
+      labelKo: input.labelKo,
+      look: input.look,
+      bytes,
+      isDefault: input.isDefault,
+      allowPublicExample: input.allowPublicExample,
+    });
+    if (!res.ok) {
+      return fail(res.code === 'not_available_yet' ? 'not_available_yet' : 'invalid', res.code);
+    }
+    ctx.revalidatePrompts?.();
+    return ok('saved', { detail: `${res.subject.slug} (${res.subject.look})` });
   },
 };
 
@@ -1914,6 +2090,8 @@ export const PROMPT_OPERATIONS = {
   'prompt.declareStyling': declareStyling,
   'prompt.qcReview': qcReview,
   'prompt.autoQcRun': autoQcRun,
+  'prompt.autoQcBatchRun': autoQcBatchRun,
   'prompt.qcExampleToggle': qcExampleToggle,
   'prompt.qcReopen': qcReopen,
+  'prompt.qcSubjectUpsert': qcSubjectUpsert,
 };

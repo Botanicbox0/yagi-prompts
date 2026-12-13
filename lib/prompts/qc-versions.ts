@@ -35,6 +35,7 @@ import {
 } from '@/lib/template-director/schema';
 import type { PublicTemplateStyling } from '@/lib/template-director/styling';
 import { videoModelForEngine, videoResolutions } from '@/lib/video/models';
+import { estimateTemplateQcCost } from './qc-batch-cost';
 import { parseVideoKeyframes, splitKeyframes } from './keyframes';
 import { templateEditRoom, templateEditsClosed } from './prompt-length';
 import type { PromptRow } from './repo';
@@ -1312,6 +1313,12 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
     group.runs.filter((run) => !run.verdict).length;
   const failScore = (group: TemplateQcGroup) =>
     group.runs.filter((run) => run.verdict === 'fail').length;
+  const urgencyRank = (group: TemplateQcGroup): number => {
+    if (group.qcStatus === 'closed') return 0;
+    if (group.qcStatus === 'needs_human' || group.hasFailInCurrentVersion) return 1;
+    if (group.status === 'pending' || group.qcStatus === 'pending') return 2;
+    return 3;
+  };
 
   const groups = [...byPrompt.values()].sort((a, b) => {
     if (sortMode === 'unreviewed') {
@@ -1327,6 +1334,9 @@ export async function loadTemplateQcBoard(sql: SqlRunner, filter: QcBoardFilter)
       const nameB = b.titleKo ?? b.title;
       const cmp = nameA.localeCompare(nameB, 'ko');
       if (cmp !== 0) return cmp;
+    } else {
+      const rankDiff = urgencyRank(a) - urgencyRank(b);
+      if (rankDiff !== 0) return rankDiff;
     }
     return b.latestRunAt.localeCompare(a.latestRunAt);
   });
@@ -1632,6 +1642,7 @@ interface QcTestableTemplateRow {
   recipe: unknown;
   keyframes: unknown;
   text_inputs?: unknown;
+  look?: string | null;
 }
 
 /**
@@ -1651,12 +1662,19 @@ export async function loadQcTestableTemplates(
             coalesce((to_jsonb(prompt_items.*)->>'version_number')::int, 1) as version_number,
             to_jsonb(prompt_items.*)->'recipe' as recipe,
             to_jsonb(prompt_items.*)->'keyframes' as keyframes,
-            to_jsonb(prompt_items.*)->'text_inputs' as text_inputs
+            to_jsonb(prompt_items.*)->'text_inputs' as text_inputs,
+            coalesce(to_jsonb(prompt_items.*)->>'look', 'any') as look
        from prompt_items
       where audience <> 'brand'
         and status in ('pending', 'published', 'archived')
         and (to_jsonb(prompt_items.*)->>'deleted_at') is null
-      order by (status = 'published') asc, (status = 'pending') desc, featured desc, published_at desc nulls last, created_at desc, slug asc
+      order by (coalesce(to_jsonb(prompt_items.*)->>'qc_status', '') = 'closed') desc,
+               (status = 'pending') desc,
+               (status = 'published') asc,
+               featured desc,
+               published_at desc nulls last,
+               created_at desc,
+               slug asc
       limit 200`,
   );
 
@@ -1736,6 +1754,15 @@ export async function loadQcTestableTemplates(
     const editsClosed = lengthInput ? templateEditsClosed(lengthInput) : false;
     const editRoom = lengthInput ? templateEditRoom(lengthInput) : null;
     const preview = resolveAdminTemplatePreview(row.id, row.media);
+    const galleryUrls = resolveAdminTemplateGallery(row.id, row.media);
+    const qcCost = estimateTemplateQcCost({
+      medium: row.medium,
+      engine: row.engine,
+      runtimeSeconds: row.runtime_seconds,
+      aspectDefault: row.aspect_default,
+      recipe,
+      imageFrames: row.medium === 'image' ? Math.max(1, galleryUrls.length) : 1,
+    });
 
     items.push({
       id: row.id,
@@ -1769,8 +1796,11 @@ export async function loadQcTestableTemplates(
       editRoom,
       templateVideoUrl: preview.videoUrl,
       templatePosterUrl: preview.posterUrl,
-      templateGalleryUrls: resolveAdminTemplateGallery(row.id, row.media),
+      templateGalleryUrls: galleryUrls,
       textInputs: toPublicTemplateTextInputs(parseTemplateTextInputs(row.text_inputs)),
+      look: row.look === 'female' || row.look === 'male' ? row.look : 'any',
+      estimatedQcUsd: qcCost.estimatedUsd,
+      estimatedQcKrw: qcCost.estimatedKrw,
     });
   }
   return items;

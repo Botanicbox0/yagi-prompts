@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { QcMediaLightbox, type QcMediaSlideItem } from '@/components/admin/qc-media-lightbox';
 
 export interface QcVideoCompareFrame {
@@ -22,10 +22,15 @@ export interface QcVideoCompareProps {
   resultFrames?: QcVideoCompareFrame[];
   resultMime: string | null;
   medium: 'video' | 'image';
+  subjectLabel?: string | null;
+  subjectThumbUrl?: string | null;
+  actionSlot?: ReactNode;
   labels: {
     templateOriginalTitle: string;
     outputTitle: string;
     inputTitle?: string;
+    showcaseFaceUnlinked?: string;
+    qcSubjectInput?: string;
     syncPlay: string;
     syncPause: string;
     syncRestart: string;
@@ -64,6 +69,9 @@ export function QcVideoCompare({
   resultFrames,
   resultMime,
   medium,
+  subjectLabel = null,
+  subjectThumbUrl = null,
+  actionSlot = null,
   labels,
 }: QcVideoCompareProps) {
   const leftRef = useRef<HTMLVideoElement | null>(null);
@@ -124,6 +132,11 @@ export function QcVideoCompare({
       right.pause();
       setSyncPlaying(false);
     } else {
+      try {
+        right.currentTime = left.currentTime;
+      } catch {
+        // Seek alignment can throw before metadata loads; ignore safely.
+      }
       void safePlay(left);
       void safePlay(right);
       setSyncPlaying(true);
@@ -151,7 +164,7 @@ export function QcVideoCompare({
 
   return (
     <div data-qc-compare className="flex flex-col gap-2.5">
-      {bothVideos || slides.length > 0 ? (
+      {bothVideos || slides.length > 0 || actionSlot ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             {slides.length > 1 ? (
@@ -189,6 +202,7 @@ export function QcVideoCompare({
                 {fullscreenLabel}
               </button>
             ) : null}
+            {actionSlot}
           </div>
         </div>
       ) : null}
@@ -198,11 +212,21 @@ export function QcVideoCompare({
           data-qc-compare-original
           className="flex flex-col rounded-[12px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-2.5"
         >
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <p className="text-[11px] font-medium text-[var(--admin-muted)]">
-              {labels.templateOriginalTitle}
-              {slides.length > 1 ? ` · #${safeIndex + 1}` : ''}
-            </p>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-[11px] font-medium text-[var(--admin-muted)]">
+                {labels.templateOriginalTitle}
+                {slides.length > 1 ? ` · #${safeIndex + 1}` : ''}
+              </p>
+              {labels.showcaseFaceUnlinked ? (
+                <span
+                  data-qc-showcase-face-unlinked
+                  className="inline-flex items-center rounded-full border border-[var(--admin-line)] bg-white px-2 py-0.5 text-[10px] font-medium text-[var(--admin-muted)]"
+                >
+                  {labels.showcaseFaceUnlinked}
+                </span>
+              ) : null}
+            </div>
             {displayOriginalPosterUrl && !templateVideoUrl ? (
               <a
                 href={displayOriginalPosterUrl}
@@ -266,11 +290,31 @@ export function QcVideoCompare({
           data-qc-compare-result
           className="flex flex-col rounded-[12px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-2.5"
         >
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <p className="text-[11px] font-medium text-[var(--admin-muted)]">
-              {labels.outputTitle}
-              {slides.length > 1 ? ` · #${safeIndex + 1}/${slides.length}` : ''}
-            </p>
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-[11px] font-medium text-[var(--admin-muted)]">
+                {labels.outputTitle}
+                {slides.length > 1 ? ` · #${safeIndex + 1}/${slides.length}` : ''}
+              </p>
+              {subjectThumbUrl || subjectLabel ? (
+                <span
+                  data-qc-subject-chip
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--admin-line)] bg-white py-0.5 pl-0.5 pr-2 text-[10.5px] font-medium text-[var(--admin-ink)]"
+                >
+                  {subjectThumbUrl ? (
+                    <img
+                      src={subjectThumbUrl}
+                      alt={subjectLabel ?? labels.qcSubjectInput ?? 'QC subject'}
+                      className="h-5 w-5 rounded-full object-cover"
+                    />
+                  ) : null}
+                  <span>
+                    {labels.qcSubjectInput ?? ''}
+                    {subjectLabel ? `${labels.qcSubjectInput ? ': ' : ''}${subjectLabel}` : ''}
+                  </span>
+                </span>
+              ) : null}
+            </div>
             {resultUrl ? (
               <a
                 href={displayResultUrl ?? resultUrl}

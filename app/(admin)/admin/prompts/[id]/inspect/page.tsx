@@ -31,6 +31,8 @@ import { AdminPageHeader, FactList, StatusPill, type AdminTone } from '@/compone
 import { CopyTextButton } from '@/components/admin/copy-text-button';
 import { PublicLink } from '@/components/admin/public-link';
 import { QcRunCard } from '@/components/admin/qc-run-card';
+import { InspectAssetsGallery } from '@/components/admin/inspect-assets-gallery';
+import { loadAllPromptInspectAssets } from '@/lib/prompts/inspect-assets';
 import { visibilityLabel } from '@/components/admin/labels';
 
 /**
@@ -140,6 +142,18 @@ export default async function InspectPromptPage({
   const shownRuns = versionRuns.length > 0 ? versionRuns : qcRuns;
   const preview = resolveAdminTemplatePreview(row.id, row.media);
   const galleryUrls = resolveAdminTemplateGallery(row.id, row.media);
+  const inspectAssets = await loadAllPromptInspectAssets(sql, {
+    promptId: row.id,
+    slug: row.slug,
+    medium: viewedMedium,
+    cast: row.cast,
+    promptText: viewedPromptText,
+    rawRecipe: viewedRawRecipe,
+    recipe: viewedRecipe,
+    fixedReferences: viewedRefs,
+    postProcessSpec: viewedPostProcess,
+    posterUrl: preview.posterUrl,
+  });
   const testable =
     row.audience !== 'brand' &&
     (row.status === 'pending' || row.status === 'published' || row.status === 'archived');
@@ -289,51 +303,34 @@ export default async function InspectPromptPage({
           </Panel>
         )}
 
-        <Panel title={ins.fixedRefsHeading}>
-          {viewedRefs.length === 0 ? (
-            <p className="text-[13px] opacity-65">{ins.fixedRefsEmpty}</p>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-inspect-fixed-refs>
-              {viewedRefs.map((ref) => {
-                const mediaUrl = `/api/admin/reference-assets/${encodeURIComponent(ref.assetId)}/media`;
-                return (
-                  <div
-                    key={`${ref.position}-${ref.assetId}`}
-                    data-inspect-ref={ref.assetId}
-                    className="flex flex-col gap-2.5 rounded-[12px] border border-hairline bg-[var(--admin-wash)] p-3.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="admin-pill" data-tone="action">
-                        #{ref.position} · {ref.kind} · {ref.role}
-                      </span>
-                      <span className="font-mono text-[11px] opacity-70">{ref.mode}</span>
-                    </div>
-                    <p className="text-[13px] font-semibold break-words">{ref.label}</p>
-                    <p className="font-mono text-[11px] opacity-65 break-all">
-                      {ref.assetId} · {ref.mime}
-                      {ref.durationSeconds !== null ? ` · ${ref.durationSeconds}s` : ''}
-                    </p>
-                    {ref.usageNote ? (
-                      <p className="text-[12px] opacity-80">{ref.usageNote}</p>
-                    ) : null}
-                    <div className="mt-auto overflow-hidden rounded-[8px] border border-hairline bg-black p-1">
-                      {ref.kind === 'image' ? (
-                        <a href={mediaUrl} target="_blank" rel="noreferrer">
-                          <img src={mediaUrl} alt={ref.label} className="max-h-52 w-full object-contain" />
-                        </a>
-                      ) : ref.kind === 'video' ? (
-                        <video src={mediaUrl} controls playsInline preload="metadata" className="max-h-52 w-full" />
-                      ) : (
-                        <div className="bg-white p-2">
-                          <audio src={mediaUrl} controls preload="metadata" className="w-full" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        <Panel title={ins.assetsPanelHeading}>
+          <InspectAssetsGallery
+            bundle={inspectAssets}
+            rawPostProcessJson={
+              viewedPostProcess?.enabled ? JSON.stringify(viewedPostProcess, null, 2) : null
+            }
+            labels={{
+              creatorSlotsHeading: ins.creatorSlotsHeading,
+              creatorSlotsEmpty: ins.creatorSlotsEmpty,
+              containsPersonBadge: ins.containsPersonBadge,
+              showcaseFaceHeading: ins.showcaseFaceHeading,
+              showcaseFaceUnlinked: ins.showcaseFaceUnlinked,
+              showcaseFaceHint: ins.showcaseFaceHint,
+              fixedRefsHeading: ins.fixedRefsHeading,
+              fixedRefsEmpty: ins.fixedRefsEmpty,
+              partFramesHeading: ins.partFramesHeading,
+              partFramesEmpty: ins.partFramesEmpty,
+              partDuplicateCoverBadge: ins.partDuplicateCoverBadge,
+              partMissingMarksBadge: ins.partMissingMarksBadge,
+              editPartMarksCta: ins.editPartMarksCta,
+              postProcessHeading: ins.postProcessHeading,
+              postProcessEmpty: ins.postProcessEmpty,
+              zoomPreview: ins.zoomPreview,
+              downloadFile: ins.downloadFile,
+              closePreview: ins.closePreview,
+              missingFileNotice: ins.missingFileNotice,
+            }}
+          />
         </Panel>
 
         <Panel title={ins.mediaHeading}>
@@ -410,38 +407,6 @@ export default async function InspectPromptPage({
                 )}
               </div>
             ))}
-          </div>
-
-          <div className="mt-5 border-t border-hairline pt-4">
-            <h3 className="text-[13px] font-semibold">{ins.postProcessHeading}</h3>
-            {!viewedPostProcess?.enabled ? (
-              <p className="mt-1.5 text-[13px] opacity-65">{ins.postProcessEmpty}</p>
-            ) : (
-              <div className="mt-2 grid gap-4 sm:grid-cols-2">
-                <pre className="overflow-auto rounded-[8px] border border-hairline bg-[var(--admin-wash)] p-3 font-mono text-[11.5px]">
-                  {JSON.stringify(viewedPostProcess, null, 2)}
-                </pre>
-                <div className="flex flex-col gap-3">
-                  {viewedPostProcess.logo?.assetId ? (
-                    <div className="rounded-[8px] border border-hairline bg-black p-2">
-                      <img
-                        src={`/api/admin/reference-assets/${encodeURIComponent(viewedPostProcess.logo.assetId)}/media`}
-                        alt="Logo overlay"
-                        className="max-h-28 w-full object-contain"
-                      />
-                    </div>
-                  ) : null}
-                  {viewedPostProcess.audio?.assetId ? (
-                    <audio
-                      src={`/api/admin/reference-assets/${encodeURIComponent(viewedPostProcess.audio.assetId)}/media`}
-                      controls
-                      preload="metadata"
-                      className="w-full"
-                    />
-                  ) : null}
-                </div>
-              </div>
-            )}
           </div>
 
           <div data-inspect-text-inputs className="mt-5 border-t border-hairline pt-4">

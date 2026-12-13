@@ -164,4 +164,7 @@ export interface QcTestableTemplate {
   templatePosterUrl: string | null;
   templateGalleryUrls?: string[];
   textInputs?: PublicTemplateTextInputSpec[];
+  look?: 'any' | 'female' | 'male';
+  estimatedQcUsd?: number | null;
+  estimatedQcKrw?: number | null;
 }
