@@ -396,6 +396,37 @@ export default async function AdminPromptItemPage({
     sql !== null ? loadTemplateQcRunsForPrompt(sql, row.id).catch(() => []) : [],
   ]);
   const fromQc = one(query, 'fromQc') === '1';
+  const currentVersion = row.versionNumber ?? 1;
+  const currentVersionPassedCount = qcRuns.filter(
+    (run) => run.templateVersion === currentVersion && run.verdict === 'pass',
+  ).length;
+  const qcPublishGuard =
+    row.audience !== 'brand' && currentVersionPassedCount === 0 ? (
+      <div
+        data-qc-publish-guard
+        className="rounded-[10px] border border-[var(--op-warn-line,var(--admin-line-strong))] bg-[var(--admin-canvas)] p-3 text-[12px]"
+      >
+        <p className="font-semibold text-[var(--admin-ink)]">
+          {dict.adminConsole.promptsQc.publishGuardHeading}
+        </p>
+        <p className="mt-1 text-[var(--admin-body)]">
+          {interpolate(dict.adminConsole.promptsQc.publishGuardNoPassNotice, {
+            version: currentVersion,
+          })}
+        </p>
+        <label className="mt-2 flex items-center gap-2 font-medium text-[var(--admin-ink)]">
+          <input
+            type="checkbox"
+            name="qcOverrideConfirmed"
+            value="true"
+            required
+            className="h-3.5 w-3.5"
+            style={{ accentColor: '#09090b' }}
+          />
+          <span>{dict.adminConsole.promptsQc.publishGuardConfirmCheck}</span>
+        </label>
+      </div>
+    ) : null;
   const [fixedReferences, reusableReferences] =
     sql !== null && referencesSchemaReady
       ? await Promise.all([
@@ -518,6 +549,7 @@ export default async function AdminPromptItemPage({
                 />
                 {a.fieldPromptFeatured}
               </label>
+              {qcPublishGuard}
               <div>
                 <button type="submit" className="admin-btn admin-btn-primary">
                   {a.approve}
@@ -556,16 +588,19 @@ export default async function AdminPromptItemPage({
           <pre className="mt-4 max-h-64 overflow-auto border border-hairline bg-transparent p-3 font-mono text-[0.75rem] whitespace-pre-wrap">
             {row.promptText}
           </pre>
-          <OpForm op="prompt.approve" back={ADMIN_PROMPTS_PATH} className="mt-4">
+          <OpForm op="prompt.approve" back={ADMIN_PROMPTS_PATH} className="mt-4 flex flex-col gap-3">
             <input type="hidden" name="id" value={row.id} />
             <input type="hidden" name="slug" value={row.slug} />
             <input type="hidden" name="handle" value={row.authorHandle ?? ''} />
             {row.useCase.map((value) => (
               <input key={value} type="hidden" name="useCase" value={value} />
             ))}
-            <button type="submit" className="admin-btn">
-              {a.approve}
-            </button>
+            {qcPublishGuard}
+            <div>
+              <button type="submit" className="admin-btn">
+                {a.approve}
+              </button>
+            </div>
           </OpForm>
         </Panel>
         <DeleteTemplatePanel row={row} dict={dict} back={back} />

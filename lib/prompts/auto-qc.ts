@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { revalidatePrompts } from '@/lib/cache';
+import { publicContentUrl } from '@/lib/content/asset-url';
 import type { Viewer } from '@/lib/auth/identity';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { promptLengthRefusal } from '@/lib/prompts/prompt-length';
@@ -102,6 +103,8 @@ export interface AutoQcJobBadge {
   targetResolution: string;
   subjectSlug: string | null;
   subjectLabelKo: string | null;
+  subjectAllowPublicExample: boolean;
+  subjectThumbUrl: string | null;
   aiModel: string | null;
   aiVerdict: QcVerdict | null;
   aiConfidence: number | null;
@@ -125,6 +128,7 @@ export interface AutoQcPipelineSummary {
   byRenderId: Map<string, AutoQcJobBadge>;
   latestByPromptId: Map<string, AutoQcJobBadge>;
   visibleExampleByRenderId: Map<string, boolean>;
+  completedSubjectSlugsByPromptVersion: Record<string, string[]>;
 }
 
 export interface ClaimedAutoQcJob {
@@ -1620,6 +1624,32 @@ export async function failAutoQcWorkerJob(
   return { ok: true, status: nextStatus };
 }
 
+export async function findExistingAutoQcDuplicates(
+  sql: SqlRunner,
+  entries: ReadonlyArray<{ promptId: string; versionNumber: number; subjectId: string }>,
+): Promise<Array<{ promptId: string; versionNumber: number; subjectId: string }>> {
+  if (entries.length === 0 || !(await templateAutoQcSchemaReady(sql))) return [];
+  const promptIds = [...new Set(entries.map((e) => e.promptId).filter((id) => UUID_RE.test(id)))];
+  if (promptIds.length === 0) return [];
+
+  const { rows } = await sql.query<{
+    prompt_id: string;
+    version_number: number;
+    subject_id: string;
+  }>(
+    `select distinct prompt_id, version_number, subject_id
+       from template_qc_auto_jobs
+      where prompt_id = any($1::uuid[])
+        and subject_id is not null
+        and status in ('queued', 'rendering', 'awaiting_ai_review', 'ai_reviewing', 'passed', 'needs_human')`,
+    [promptIds],
+  );
+  const existingKeys = new Set(
+    rows.map((r) => `${r.prompt_id}:v${Number(r.version_number) || 1}:${r.subject_id}`),
+  );
+  return entries.filter((e) => existingKeys.has(`${e.promptId}:v${e.versionNumber}:${e.subjectId}`));
+}
+
 export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipelineSummary> {
   const empty: AutoQcPipelineSummary = {
     schemaReady: false,
@@ -1635,6 +1665,7 @@ export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipe
     byRenderId: new Map(),
     latestByPromptId: new Map(),
     visibleExampleByRenderId: new Map(),
+    completedSubjectSlugsByPromptVersion: {},
   };
   if (!(await templateAutoQcSchemaReady(sql))) return empty;
 
@@ -1657,11 +1688,15 @@ export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipe
       completed_at: unknown;
       subject_slug: string | null;
       subject_label_ko: string | null;
+      subject_allow_public_example: boolean | null;
+      subject_public_thumb_key: string | null;
     }>(
       `select j.id, j.render_id, j.prompt_id, j.version_number, j.status, j.trigger_source,
               j.target_resolution, j.ai_model, j.ai_verdict, j.ai_confidence, j.ai_summary,
               j.published_by_auto_qc, j.created_at, j.completed_at,
-              s.slug as subject_slug, s.label_ko as subject_label_ko
+              s.slug as subject_slug, s.label_ko as subject_label_ko,
+              s.allow_public_example as subject_allow_public_example,
+              s.public_thumb_key as subject_public_thumb_key
          from template_qc_auto_jobs j
          left join template_qc_subjects s on s.id = j.subject_id
         order by j.created_at desc
@@ -1675,6 +1710,7 @@ export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipe
   const counts = { ...empty.counts };
   const byRenderId = new Map<string, AutoQcJobBadge>();
   const latestByPromptId = new Map<string, AutoQcJobBadge>();
+  const completedSetByKey = new Map<string, Set<string>>();
 
   for (const row of jobRows) {
     if (row.status === 'rendering' || row.status === 'queued') counts.rendering += 1;
@@ -1684,16 +1720,36 @@ export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipe
     else if (row.status === 'passed') counts.passed += 1;
     else if (row.status === 'failed') counts.failed += 1;
 
+    const ver = Number(row.version_number) || 1;
+    if (
+      row.subject_slug &&
+      (row.status === 'queued' ||
+        row.status === 'rendering' ||
+        row.status === 'awaiting_ai_review' ||
+        row.status === 'ai_reviewing' ||
+        row.status === 'passed' ||
+        row.status === 'needs_human')
+    ) {
+      const k = `${row.prompt_id}:v${ver}`;
+      const set = completedSetByKey.get(k) ?? new Set<string>();
+      set.add(row.subject_slug);
+      completedSetByKey.set(k, set);
+    }
+
     const badge: AutoQcJobBadge = {
       autoJobId: row.id,
       renderId: row.render_id,
       promptId: row.prompt_id,
-      versionNumber: Number(row.version_number) || 1,
+      versionNumber: ver,
       status: row.status,
       triggerSource: row.trigger_source,
       targetResolution: row.target_resolution,
       subjectSlug: row.subject_slug,
       subjectLabelKo: row.subject_label_ko,
+      subjectAllowPublicExample: row.subject_allow_public_example === true,
+      subjectThumbUrl: row.subject_public_thumb_key
+        ? publicContentUrl(row.subject_public_thumb_key)
+        : null,
       aiModel: row.ai_model,
       aiVerdict: row.ai_verdict,
       aiConfidence: row.ai_confidence === null ? null : Number(row.ai_confidence),
@@ -1715,6 +1771,11 @@ export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipe
     if (ex.render_id) visibleExampleByRenderId.set(ex.render_id, ex.is_visible === true);
   }
 
+  const completedSubjectSlugsByPromptVersion: Record<string, string[]> = {};
+  for (const [key, set] of completedSetByKey) {
+    completedSubjectSlugsByPromptVersion[key] = [...set];
+  }
+
   return {
     schemaReady: true,
     counts,
@@ -1722,6 +1783,7 @@ export async function loadAutoQcBoardSummary(sql: SqlRunner): Promise<AutoQcPipe
     byRenderId,
     latestByPromptId,
     visibleExampleByRenderId,
+    completedSubjectSlugsByPromptVersion,
   };
 }
 

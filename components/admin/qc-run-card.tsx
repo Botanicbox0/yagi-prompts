@@ -123,6 +123,42 @@ export function QcRunCard({
   const primaryResultHref = run.hasResult
     ? adminRenderMediaHref(run.renderId, { kind: 'result' })
     : null;
+  const canPromotePublicExample = Boolean(autoJob?.subjectAllowPublicExample);
+  const subjectLabel = autoJob
+    ? locale === 'ko'
+      ? (autoJob.subjectLabelKo ?? autoJob.subjectSlug)
+      : (autoJob.subjectSlug ?? autoJob.subjectLabelKo)
+    : null;
+  const subjectThumbUrl = autoJob?.subjectThumbUrl ?? inputHref;
+  const promoteActionSlot =
+    op && backUrl && promptId && run.status === 'succeeded' && run.hasResult ? (
+      canPromotePublicExample || publicExampleVisible ? (
+        <OpForm op="prompt.qcExampleToggle" back={backUrl} className="inline-flex">
+          <input type="hidden" name="promptId" value={promptId} />
+          <input type="hidden" name="renderId" value={run.renderId} />
+          <input type="hidden" name="visible" value={publicExampleVisible ? 'false' : 'true'} />
+          <button
+            type="submit"
+            data-qc-example-toggle={run.renderId}
+            data-size="sm"
+            className={publicExampleVisible ? 'admin-btn' : 'admin-btn admin-btn-primary'}
+          >
+            {publicExampleVisible ? qc.promotePublicSlotActive : qc.promotePublicSlotCta}
+          </button>
+        </OpForm>
+      ) : (
+        <button
+          type="button"
+          disabled
+          data-qc-example-toggle={run.renderId}
+          title={qc.promotePublicSlotDisabledHint}
+          data-size="sm"
+          className="admin-btn opacity-55"
+        >
+          {qc.promotePublicSlotCta}
+        </button>
+      )
+    ) : null;
   const resultFrames =
     run.hasResult && run.outputs.length > 0
       ? run.outputs.map((out, idx) => ({
@@ -224,22 +260,6 @@ export function QcRunCard({
           >
             {qc.openRender}
           </a>
-          {op && backUrl && promptId && run.status === 'succeeded' && run.hasResult ? (
-            <OpForm op="prompt.qcExampleToggle" back={backUrl} className="inline-flex">
-              <input type="hidden" name="promptId" value={promptId} />
-              <input type="hidden" name="renderId" value={run.renderId} />
-              <input type="hidden" name="visible" value={publicExampleVisible ? 'false' : 'true'} />
-              <button
-                type="submit"
-                data-qc-example-toggle={run.renderId}
-                data-size="sm"
-                data-variant="ghost"
-                className="admin-btn"
-              >
-                {publicExampleVisible ? qc.publicExampleHide : qc.publicExampleAdd}
-              </button>
-            </OpForm>
-          ) : null}
           {allowDeleteFailed && run.status === 'failed' ? (
             <QcDeleteFailedRunButton
               renderId={run.renderId}
@@ -396,10 +416,15 @@ export function QcRunCard({
           resultFrames={resultFrames}
           resultMime={run.resultMime}
           medium={run.medium}
+          subjectLabel={subjectLabel}
+          subjectThumbUrl={subjectThumbUrl}
+          actionSlot={promoteActionSlot}
           labels={{
             templateOriginalTitle: qc.templateOriginalTitle,
             outputTitle: qc.outputTitle,
             inputTitle: qc.inputTitle,
+            showcaseFaceUnlinked: qc.showcaseFaceUnlinkedTag,
+            qcSubjectInput: qc.qcSubjectInputTag,
             syncPlay: qc.syncPlay,
             syncPause: qc.syncPause,
             syncRestart: qc.syncRestart,

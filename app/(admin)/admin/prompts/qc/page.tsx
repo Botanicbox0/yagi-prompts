@@ -1,9 +1,11 @@
 import { AdminShell, OutcomeBanner, OpForm } from '@/components/admin/chrome';
 import { AdminPageHeader, StatusPill, type AdminTone } from '@/components/admin/patterns';
 import { PublicLink } from '@/components/admin/public-link';
+import { QcBatchRunner } from '@/components/admin/qc-batch-runner';
 import { QcBoardActions } from '@/components/admin/qc-board-actions';
 import { QcFilterBar } from '@/components/admin/qc-filter-bar';
 import { QcRunCard } from '@/components/admin/qc-run-card';
+import { QcSubjectModal } from '@/components/admin/qc-subject-modal';
 import { formatCount } from '@/lib/admin/format';
 import { requireAdmin } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
@@ -91,6 +93,7 @@ export default async function TemplateQcBoardPage({
     byRenderId: new Map(),
     latestByPromptId: new Map(),
     visibleExampleByRenderId: new Map(),
+    completedSubjectSlugsByPromptVersion: {},
   };
 
   const [board, testableTemplates, qcSummaryMap, selfieLib, autoSummary] =
@@ -222,6 +225,9 @@ export default async function TemplateQcBoardPage({
               const editHref = `${adminPromptPath(group.promptId)}${group.hasFailInCurrentVersion ? '?fromQc=1' : ''}`;
               const testHref = testHrefWithFilter(filter, group.slug);
               const isLive = group.status === 'published';
+              const hasCurrentVersionPass = group.runs.some(
+                (run) => run.templateVersion === group.currentVersion && run.verdict === 'pass',
+              );
               const statusPillLabel = isLive
                 ? `${qc.liveStatusPill} · v${group.currentVersion}`
                 : `${interpolate(qc.unlistedStatusPill, {
@@ -255,6 +261,15 @@ export default async function TemplateQcBoardPage({
                         <StatusPill tone={isLive ? 'done' : unlistedTone(group.status)}>
                           {statusPillLabel}
                         </StatusPill>
+                        {isLive && !hasCurrentVersionPass ? (
+                          <span
+                            data-qc-unverified-live="true"
+                            className="admin-pill"
+                            data-tone="warn"
+                          >
+                            {qc.unverifiedLivePill}
+                          </span>
+                        ) : null}
                         {group.qcStatus && group.qcStatus !== 'passed' ? (
                           <span
                             data-qc-gate-status={group.qcStatus}
@@ -528,7 +543,15 @@ export default async function TemplateQcBoardPage({
                               })}
                               {` · v${item.currentVersion}`}
                             </span>
-                          ) : null}
+                          ) : (
+                            <span
+                              data-qc-unverified-live="true"
+                              className="admin-pill"
+                              data-tone="warn"
+                            >
+                              {qc.unverifiedLivePill}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--admin-muted)]">
                           {item.slug} · v{item.currentVersion} · {a.templateMedia[item.medium]}
@@ -612,7 +635,176 @@ export default async function TemplateQcBoardPage({
           {dict.adminWorkflow.unavailable}
         </p>
       ) : (
+        (() => {
+          const backUrl = qcBoardHref(filter, {});
+          const renderSubjectModal = (primary: boolean) => (
+            <QcSubjectModal
+              primary={primary}
+              labels={{
+                triggerCta: qc.registerSubjectCta,
+                title: qc.subjectModalTitle,
+                lede: qc.subjectModalLede,
+                closeLabel: qc.closeLightbox,
+              }}
+            >
+              <OpForm op="prompt.qcSubjectUpsert" back={backUrl} className="flex flex-col gap-3.5 p-5">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-[12px]">
+                    <span className="font-medium text-[var(--admin-ink)]">{qc.subjectSlugLabel}</span>
+                    <input
+                      type="text"
+                      name="slug"
+                      required
+                      pattern="[a-z0-9-]{2,48}"
+                      placeholder="female-kr"
+                      className="h-9 rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 font-mono text-[12.5px] text-[var(--admin-ink)]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[12px]">
+                    <span className="font-medium text-[var(--admin-ink)]">{qc.subjectLookLabel}</span>
+                    <select
+                      name="look"
+                      defaultValue="female"
+                      className="h-9 rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 text-[12.5px] text-[var(--admin-ink)]"
+                    >
+                      <option value="female">{qc.subjectLookFemale}</option>
+                      <option value="male">{qc.subjectLookMale}</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-[12px]">
+                    <span className="font-medium text-[var(--admin-ink)]">{qc.subjectNameKoLabel}</span>
+                    <input
+                      type="text"
+                      name="labelKo"
+                      required
+                      maxLength={80}
+                      placeholder="여성 기준 인물 A"
+                      className="h-9 rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 text-[12.5px] text-[var(--admin-ink)]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[12px]">
+                    <span className="font-medium text-[var(--admin-ink)]">{qc.subjectNameEnLabel}</span>
+                    <input
+                      type="text"
+                      name="label"
+                      required
+                      maxLength={80}
+                      placeholder="Female Default A"
+                      className="h-9 rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 text-[12.5px] text-[var(--admin-ink)]"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex flex-col gap-1 text-[12px]">
+                  <span className="font-medium text-[var(--admin-ink)]">{qc.subjectPhotoLabel}</span>
+                  <input
+                    type="file"
+                    name="photo"
+                    required
+                    accept="image/jpeg,image/png,image/webp"
+                    className="rounded-[8px] border border-[var(--admin-line-strong)] bg-[var(--admin-wash)] px-2.5 py-2 text-[12px] text-[var(--admin-ink)]"
+                  />
+                </label>
+
+                <label className="flex items-center gap-2 text-[12.5px] text-[var(--admin-ink)]">
+                  <input
+                    type="checkbox"
+                    name="isDefault"
+                    defaultChecked
+                    className="h-4 w-4"
+                    style={{ accentColor: '#09090b' }}
+                  />
+                  <span>{qc.subjectDefaultLabel}</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-[12.5px] text-[var(--admin-ink)]">
+                  <input
+                    type="checkbox"
+                    name="allowPublicExample"
+                    defaultChecked
+                    className="h-4 w-4"
+                    style={{ accentColor: '#09090b' }}
+                  />
+                  <span>{qc.subjectPublicAllowLabel}</span>
+                </label>
+
+                <div className="mt-1 flex items-center justify-end gap-2 border-t border-[var(--admin-line)] pt-3.5">
+                  <button type="button" data-qc-subject-close className="admin-btn">
+                    {qc.closeLightbox}
+                  </button>
+                  <button type="submit" data-qc-subject-save className="admin-btn admin-btn-primary">
+                    {qc.subjectSubmitLabel}
+                  </button>
+                </div>
+              </OpForm>
+            </QcSubjectModal>
+          );
+          const autoSubjectSlugForLook = (look: 'any' | 'female' | 'male'): string | null => {
+            if (autoSummary.subjects.length === 0) return null;
+            const targetLook = look === 'male' ? 'male' : 'female';
+            return (
+              autoSummary.subjects.find((s) => s.look === targetLook && s.isDefault)?.slug ??
+              autoSummary.subjects.find((s) => s.look === targetLook)?.slug ??
+              autoSummary.subjects[0]?.slug ??
+              null
+            );
+          };
+          const batchItems = mediumFilteredTemplates.map((item) => ({
+            id: item.id,
+            slug: item.slug,
+            title: item.titleKo || item.title,
+            medium: item.medium,
+            status: item.status,
+            currentVersion: item.currentVersion,
+            isUntested: !qcSummaryMap.has(item.id),
+            estimatedQcUsd: item.estimatedQcUsd ?? null,
+            estimatedQcKrw: item.estimatedQcKrw ?? null,
+            completedSubjectSlugs:
+              autoSummary.completedSubjectSlugsByPromptVersion[`${item.id}:v${item.currentVersion}`] ??
+              [],
+            autoSubjectSlug: autoSubjectSlugForLook(item.look ?? 'any'),
+          }));
+          const prioritizeUnlisted = unlistedGroups.length > 0 || untestedUnlisted.length > 0;
+          const liveSection = renderSection({
+            kind: 'live',
+            heading: qc.liveSectionHeading,
+            lede: qc.liveSectionLede,
+            groups: liveGroups,
+            untested: untestedLive,
+          });
+          const unlistedSection = renderSection({
+            kind: 'unlisted',
+            heading: qc.unlistedSectionHeading,
+            lede: qc.unlistedSectionLede,
+            groups: unlistedGroups,
+            untested: untestedUnlisted,
+          });
+
+          return (
         <section className="admin-section" data-prompt-qc-board aria-label={qc.title}>
+          {autoSummary.schemaReady &&
+          (autoSummary.subjects.length === 0 || !templateAutoQcEnabled()) ? (
+            <div
+              data-qc-subject-warning
+              className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--op-warn-line,var(--admin-line-strong))] bg-white px-4 py-3 shadow-[var(--admin-ring)]"
+            >
+              <div className="min-w-0 space-y-0.5 text-[12.5px]">
+                {autoSummary.subjects.length === 0 ? (
+                  <p className="font-semibold text-[var(--admin-ink)]">
+                    {qc.subjectMissingWarningTitle}
+                  </p>
+                ) : null}
+                {!templateAutoQcEnabled() ? (
+                  <p className="text-[var(--admin-body)]">{qc.subjectTriggerDisabledWarning}</p>
+                ) : null}
+              </div>
+              {renderSubjectModal(autoSummary.subjects.length === 0)}
+            </div>
+          ) : null}
+
           <div
             data-qc-kpi-bar
             className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border border-[var(--admin-line)] bg-white px-4 py-2.5 text-[12.5px] shadow-[var(--admin-ring)]"
@@ -736,8 +928,30 @@ export default async function TemplateQcBoardPage({
                     count: formatCount(autoSummary.counts.passed, locale),
                   })}
                 </span>
+                {autoSummary.subjects.length > 0 ? renderSubjectModal(false) : null}
               </div>
             </div>
+          ) : null}
+
+          {autoSummary.schemaReady && batchItems.length > 0 && autoSummary.subjects.length > 0 ? (
+            <OpForm op="prompt.autoQcBatchRun" back={backUrl} className="mt-2.5">
+              <QcBatchRunner
+                items={batchItems}
+                subjects={autoSummary.subjects}
+                locale={locale}
+                labels={{
+                  heading: qc.batchBarHeading,
+                  selectUntested: qc.batchSelectUntested,
+                  clearSelection: qc.batchClearSelection,
+                  selectedSummary: qc.batchSelectedSummary,
+                  estimateUnknown: qc.batchEstimateUnknown,
+                  subjectAutoLabel: qc.autoQcSubjectAuto,
+                  duplicateWarning: qc.batchDuplicateWarning,
+                  duplicateConfirm: qc.batchDuplicateConfirm,
+                  submitCta: qc.batchSubmitCta,
+                }}
+              />
+            </OpForm>
           ) : null}
 
           <QcFilterBar
@@ -780,41 +994,26 @@ export default async function TemplateQcBoardPage({
             }}
           />
 
-          {filter.live === 'live' ? (
-            renderSection({
-              kind: 'live',
-              heading: qc.liveSectionHeading,
-              lede: qc.liveSectionLede,
-              groups: liveGroups,
-              untested: untestedLive,
-            })
-          ) : filter.live === 'unlisted' ? (
-            renderSection({
-              kind: 'unlisted',
-              heading: qc.unlistedSectionHeading,
-              lede: qc.unlistedSectionLede,
-              groups: unlistedGroups,
-              untested: untestedUnlisted,
-            })
-          ) : (
-            <>
-              {renderSection({
-                kind: 'live',
-                heading: qc.liveSectionHeading,
-                lede: qc.liveSectionLede,
-                groups: liveGroups,
-                untested: untestedLive,
-              })}
-              {renderSection({
-                kind: 'unlisted',
-                heading: qc.unlistedSectionHeading,
-                lede: qc.unlistedSectionLede,
-                groups: unlistedGroups,
-                untested: untestedUnlisted,
-              })}
-            </>
-          )}
+          {filter.live === 'live'
+            ? liveSection
+            : filter.live === 'unlisted'
+              ? unlistedSection
+              : prioritizeUnlisted
+                ? (
+                  <>
+                    {unlistedSection}
+                    {liveSection}
+                  </>
+                )
+                : (
+                  <>
+                    {liveSection}
+                    {unlistedSection}
+                  </>
+                )}
         </section>
+          );
+        })()
       )}
     </AdminShell>
   );

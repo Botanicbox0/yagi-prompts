@@ -2208,6 +2208,18 @@ async function sweepRenders(): Promise<void> {
     }
   }
 
+  const formatAssetProbePath = '/api/admin/format-assets/ast_00000000000000000000000000000000/media';
+  const formatAssetRes = await request(formatAssetProbePath);
+  expectEqual('admin format-asset media conceals existence from anonymous', formatAssetRes.status, 404);
+  expectPresent('admin format-asset media response is private', formatAssetRes.cacheControl ?? '', 'no-store');
+  if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(BASE).hostname)) {
+    const formatAssetHostRes = await request(formatAssetProbePath, {
+      headers: { host: 'admin.twings.app' },
+    });
+    expectEqual('admin.twings.app format-asset media conceals existence from anonymous', formatAssetHostRes.status, 404);
+    expectPresent('admin.twings.app format-asset media response is private', formatAssetHostRes.cacheControl ?? '', 'no-store');
+  }
+
   for (const [path, method] of [
     [`/api/admin/prompts/qc/run?id=${ID}`, 'GET'],
     ['/api/admin/prompts/qc/run', 'POST'],
