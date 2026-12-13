@@ -49,19 +49,32 @@ export interface SelfieGridProps {
   onLabel?: (item: SelfieView, label: string) => Promise<boolean>;
 }
 
-export function SelfieGrid({ copy, locale, items, limit, mode, selectedId = null, onPick, pendingId = null, onMakeDefault, onDelete, onLabel }: SelfieGridProps) {
+export function SelfieGrid({
+  copy,
+  locale,
+  items,
+  limit,
+  mode,
+  selectedId = null,
+  onPick,
+  pendingId = null,
+  onMakeDefault,
+  onDelete,
+  onLabel,
+  theme = 'light',
+}: SelfieGridProps & { theme?: 'light' | 'dark' }) {
   const countLabel = selfieCountLabel(copy, items.length, limit);
   const several = items.length > 1;
   return (
     <div data-selfie-grid data-selfie-mode={mode} data-selfie-full={items.length >= limit ? 'true' : 'false'} className="@container flex flex-col gap-3">
-      {countLabel ? <p data-selfie-count className="text-xs font-medium text-[#71717A] tabular-nums">{countLabel}</p> : null}
+      {countLabel ? <p data-selfie-count className={`text-xs font-medium tabular-nums ${theme === 'dark' ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>{countLabel}</p> : null}
       {/* Manage: one row per photo while the column is narrow (a phone, the selfie page's column), cards once it is wide. */}
       <ul role="list" className={mode === 'pick' ? 'grid grid-cols-3 gap-2 sm:gap-3' : 'grid grid-cols-1 gap-3 @lg:grid-cols-3'}>
         {items.map((item, index) => (
           <li key={item.id} data-selfie-item={item.id} data-selfie-default={item.isDefault ? 'true' : undefined}>
             {mode === 'pick'
               ? <PickTile copy={copy} item={item} name={selfieName(copy, item, locale, index)} badge={several && item.isDefault} selected={item.id === selectedId} onPick={onPick} />
-              : <ManageCard copy={copy} locale={locale} item={item} name={selfieName(copy, item, locale, index)} title={item.label ?? interpolate(copy.photoNumber, { n: String(index + 1) })} badge={several && item.isDefault} canMakeDefault={several && !item.isDefault} pending={pendingId === item.id} anyPending={pendingId !== null} onMakeDefault={onMakeDefault} onDelete={onDelete} onLabel={onLabel} />}
+              : <ManageCard copy={copy} locale={locale} item={item} name={selfieName(copy, item, locale, index)} title={item.label ?? interpolate(copy.photoNumber, { n: String(index + 1) })} badge={several && item.isDefault} canMakeDefault={several && !item.isDefault} pending={pendingId === item.id} anyPending={pendingId !== null} onMakeDefault={onMakeDefault} onDelete={onDelete} onLabel={onLabel} theme={theme} />}
           </li>
         ))}
       </ul>
@@ -101,10 +114,11 @@ function PickTile({ copy, item, name, badge, selected, onPick }: { copy: Copy; i
   );
 }
 
-function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pending, anyPending, onMakeDefault, onDelete, onLabel }: {
+function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pending, anyPending, onMakeDefault, onDelete, onLabel, theme = 'light' }: {
   copy: Copy; locale: string; item: SelfieView; name: string; title: string; badge: boolean; canMakeDefault: boolean; pending: boolean; anyPending: boolean;
-  onMakeDefault?: (item: SelfieView) => void; onDelete?: (item: SelfieView) => void; onLabel?: (item: SelfieView, label: string) => Promise<boolean>;
+  onMakeDefault?: (item: SelfieView) => void; onDelete?: (item: SelfieView) => void; onLabel?: (item: SelfieView, label: string) => Promise<boolean>; theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.label ?? '');
@@ -130,7 +144,7 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
   const saveNote = async () => { if (busy) return; if (await onLabel?.(item, draft)) closeNote(); };
 
   return (
-    <article aria-label={name} aria-busy={pending} className="flex h-full gap-3 rounded-2xl border border-hairline p-2 @lg:flex-col @lg:gap-2">
+    <article aria-label={name} aria-busy={pending} className={`flex h-full gap-3 rounded-2xl border p-2 @lg:flex-col @lg:gap-2 ${dark ? 'border-[#27272A] bg-[#18181C]' : 'border-hairline'}`}>
       <div className="relative aspect-[4/5] w-24 shrink-0 self-start overflow-hidden rounded-xl bg-black @lg:w-full">
         {failed ? (
           <span data-selfie-image-fallback className="flex h-full w-full items-center justify-center bg-[#18181B] px-2 text-center text-[0.7rem] font-medium text-white/75">
@@ -143,8 +157,8 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
         {badge ? <DefaultBadge copy={copy} /> : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 py-1 @lg:px-1">
-        <p className="text-sm font-medium break-words">{title}</p>
-        {savedOn ? <p className="text-xs text-[#71717A] tabular-nums">{savedOn}</p> : null}
+        <p className={`text-sm font-medium break-words ${dark ? 'text-[#EFEFF1]' : ''}`}>{title}</p>
+        {savedOn ? <p className={`text-xs tabular-nums ${dark ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>{savedOn}</p> : null}
         {editing ? (
           <form className="mt-2 flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void saveNote(); }}>
             <label htmlFor={noteId} className="text-xs font-medium">{copy.note}</label>
@@ -159,26 +173,26 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
               disabled={busy}
               onChange={event => setDraft(event.target.value)}
               onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); closeNote(); } }}
-              className="min-h-11 w-full rounded-lg border border-hairline bg-transparent px-3 text-sm"
+              className={`min-h-11 w-full rounded-lg border px-3 text-sm ${dark ? 'border-[#27272A] bg-[#101013] text-[#EFEFF1]' : 'border-hairline bg-transparent'}`}
             />
             <p id={`${noteId}-hint`} className="text-[0.7rem] leading-snug opacity-55">{copy.noteHint}</p>
             <div className="flex gap-2">
-              <button type="submit" data-selfie-label-save disabled={busy} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-[#09090B] px-3 text-xs font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A] disabled:opacity-40">{copy.noteSave}</button>
-              <button type="button" onClick={closeNote} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.noteCancel}</button>
+              <button type="submit" data-selfie-label-save disabled={busy} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors duration-[160ms] disabled:opacity-40 ${dark ? 'bg-[#EFEFF1] text-[#08080A] hover:bg-[#D4D4D8]' : 'bg-[#09090B] text-white hover:bg-[#27272A]'}`}>{copy.noteSave}</button>
+              <button type="button" onClick={closeNote} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full border px-3 text-xs font-medium transition-colors duration-[160ms] ${dark ? 'border-[#27272A] bg-[#101013] text-[#EFEFF1] hover:bg-[#27272A]' : 'border-[#E4E4E7] bg-white text-[#09090B] hover:bg-[#F4F4F5]'}`}>{copy.noteCancel}</button>
             </div>
           </form>
         ) : confirming ? (
-          <div role="group" aria-label={copy.removeConfirm} className="mt-2 rounded-xl border border-[#09090B]/20 bg-[#F4F4F5] p-2">
+          <div role="group" aria-label={copy.removeConfirm} className={`mt-2 rounded-xl border p-2 ${dark ? 'border-[#27272A] bg-[#101013]' : 'border-[#09090B]/20 bg-[#F4F4F5]'}`}>
             <p className="text-xs leading-relaxed">{copy.removeConfirm}</p>
             <div className="mt-2 flex gap-2">
-              <button type="button" data-selfie-delete-confirm disabled={busy} onClick={() => onDelete?.(item)} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-[#09090B] px-2 text-xs font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A] disabled:opacity-40">{copy.removeYes}</button>
-              <button type="button" autoFocus onClick={() => { setConfirming(false); setRestore('delete'); }} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-2 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.removeNo}</button>
+              <button type="button" data-selfie-delete-confirm disabled={busy} onClick={() => onDelete?.(item)} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-2 text-xs font-semibold transition-colors duration-[160ms] disabled:opacity-40 ${dark ? 'bg-[#EFEFF1] text-[#08080A] hover:bg-[#D4D4D8]' : 'bg-[#09090B] text-white hover:bg-[#27272A]'}`}>{copy.removeYes}</button>
+              <button type="button" autoFocus onClick={() => { setConfirming(false); setRestore('delete'); }} className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full border px-2 text-xs font-medium transition-colors duration-[160ms] ${dark ? 'border-[#27272A] bg-[#18181C] text-[#EFEFF1] hover:bg-[#27272A]' : 'border-[#E4E4E7] bg-white text-[#09090B] hover:bg-[#F4F4F5]'}`}>{copy.removeNo}</button>
             </div>
           </div>
         ) : (
           <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
             {canMakeDefault ? (
-              <button type="button" data-selfie-make-default aria-label={`${copy.makeDefault} · ${name}`} disabled={busy} onClick={() => onMakeDefault?.(item)} className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5] disabled:opacity-40">
+              <button type="button" data-selfie-make-default aria-label={`${copy.makeDefault} · ${name}`} disabled={busy} onClick={() => onMakeDefault?.(item)} className={`inline-flex min-h-11 items-center rounded-full border px-3 text-xs font-medium transition-colors duration-[160ms] disabled:opacity-40 ${dark ? 'border-[#27272A] bg-[#101013] text-[#EFEFF1] hover:bg-[#27272A]' : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]'}`}>
                 {copy.makeDefault}
               </button>
             ) : null}
@@ -206,13 +220,15 @@ export interface SelfieLibraryPanelProps {
   signinHref?: string;
   continueHref?: string | null;
   continueLabel?: string;
+  theme?: 'light' | 'dark';
 }
 
 /**
  * The manage screens' state: the library as the server last answered it, the one change in flight,
  * and what to say about it. Every write answers the whole library, so the grid never guesses.
  */
-export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref = '/identity/selfie', startEditing = false, signinHref, continueHref = null, continueLabel }: SelfieLibraryPanelProps) {
+export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref = '/identity/selfie', startEditing = false, signinHref, continueHref = null, continueLabel, theme = 'light' }: SelfieLibraryPanelProps) {
+  const dark = theme === 'dark';
   const [library, setLibrary] = useState(initial);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [status, setStatus] = useState('');
@@ -290,6 +306,7 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
       onMakeDefault={item => void change('PATCH', { id: item.id, isDefault: true }, copy.defaultSet)}
       onDelete={item => void change('DELETE', { id: item.id }, copy.removed).then(ok => { if (ok) setFocusTarget('action'); })}
       onLabel={(item, label) => change('PATCH', { id: item.id, label: label.trim() ? label : null }, copy.noteSaved)}
+      theme={theme}
     />
   );
   const feedback = (
@@ -310,7 +327,7 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
               ref={element => { actionRef.current = element; }}
               href={full ? `${manageHref}?change=1` : `${manageHref}?add=1`}
               {...(full ? { 'data-selfie-change-link': '' } : { 'data-selfie-add-link': '' })}
-              className="inline-flex min-h-11 items-center self-start rounded-full border border-[#E4E4E7] bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]"
+              className={`inline-flex min-h-11 items-center self-start rounded-full border px-4 text-xs font-semibold transition-colors duration-[160ms] ${dark ? 'border-[#27272A] bg-[#18181C] text-[#EFEFF1] hover:border-[#3F3F46] hover:bg-[#27272A]' : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]'}`}
             >
               {full ? copy.change : `${copy.addPhoto} →`}
             </a>
@@ -318,7 +335,7 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
         ) : (
           <>
             <p className="text-sm leading-relaxed opacity-65">{copy.accountEmpty}</p>
-            <a href={manageHref} className="inline-flex min-h-11 items-center self-start rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{copy.manage} →</a>
+            <a href={manageHref} className={`inline-flex min-h-11 items-center self-start rounded-full px-5 text-sm font-semibold transition-colors duration-[160ms] ${dark ? 'bg-[#EFEFF1] text-[#08080A] hover:bg-[#D4D4D8]' : 'bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]'}`}>{copy.manage} →</a>
           </>
         )}
         {feedback}

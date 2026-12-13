@@ -26,6 +26,7 @@ export function PostBlocks({
   blogCopy,
   recipeCopy,
   signinHref,
+  theme = 'light',
 }: {
   blocks: readonly PublicPostBlock[];
   works: Readonly<Record<string, PublicPostMedia>>;
@@ -37,7 +38,9 @@ export function PostBlocks({
   blogCopy: Dictionary['makerBlog'];
   recipeCopy: Dictionary['makerRecipe'];
   signinHref: string;
+  theme?: 'light' | 'dark';
 }) {
+  const dark = theme === 'dark';
   let headingNumber = 0;
   let promptIndex = 0;
 
@@ -72,7 +75,7 @@ export function PostBlocks({
                 key={index}
                 id={id}
                 data-maker-blog-heading={headingNumber}
-                className="scroll-mt-28 pt-4 font-display text-[clamp(1.35rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-balance break-keep text-[#09090B] first:pt-0"
+                className={`scroll-mt-28 pt-4 font-display text-[clamp(1.35rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-balance break-keep first:pt-0 ${dark ? 'text-[#EFEFF1]' : 'text-[#09090B]'}`}
               >
                 {block.text}
               </h2>
@@ -83,7 +86,7 @@ export function PostBlocks({
               <p
                 key={index}
                 data-maker-blog-text
-                className="whitespace-pre-line break-keep text-[15px] leading-[1.65] tracking-[-0.015em] text-[#52525B]"
+                className={`whitespace-pre-line break-keep text-[15px] leading-[1.65] tracking-[-0.015em] ${dark ? 'text-[#D4D4D8]' : 'text-[#52525B]'}`}
               >
                 {block.text}
               </p>
@@ -93,7 +96,7 @@ export function PostBlocks({
               <ul
                 key={index}
                 data-maker-blog-list
-                className="list-disc space-y-2 pl-5 text-[15px] leading-[1.6] tracking-[-0.015em] text-[#52525B] marker:text-[#09090B]/40"
+                className={`list-disc space-y-2 pl-5 text-[15px] leading-[1.6] tracking-[-0.015em] ${dark ? 'text-[#D4D4D8] marker:text-[#EFEFF1]/45' : 'text-[#52525B] marker:text-[#09090B]/40'}`}
               >
                 {block.items.map((item, itemIdx) => (
                   <li key={itemIdx} className="break-keep">
@@ -106,7 +109,7 @@ export function PostBlocks({
             const media = works[block.workId];
             if (!media) return null;
             return (
-              <figure key={index} data-maker-blog-media={media.id} className="overflow-hidden rounded-[16px] bg-[#F4F4F5]">
+              <figure key={index} data-maker-blog-media={media.id} className={`overflow-hidden rounded-[16px] ${dark ? 'bg-[#101013]' : 'bg-[#F4F4F5]'}`}>
                 {media.kind === 'image' ? (
                   // eslint-disable-next-line @next/next/no-img-element -- gateway-served creative work
                   <img
@@ -116,7 +119,7 @@ export function PostBlocks({
                     height={media.height ?? undefined}
                     loading="lazy"
                     decoding="async"
-                    className="max-h-[42rem] w-full object-contain bg-[#F4F4F5]"
+                    className={`max-h-[42rem] w-full object-contain ${dark ? 'bg-[#101013]' : 'bg-[#F4F4F5]'}`}
                   />
                 ) : (
                   <video
@@ -128,7 +131,7 @@ export function PostBlocks({
                   />
                 )}
                 {block.caption ? (
-                  <figcaption className="border-t border-[#09090B]/[0.08] bg-white px-4 py-2.5 text-xs leading-relaxed break-keep text-[#52525B]">
+                  <figcaption className={`border-t px-4 py-2.5 text-xs leading-relaxed break-keep ${dark ? 'border-[#27272A] bg-[#18181C] text-[#A1A1AA]' : 'border-[#09090B]/[0.08] bg-white text-[#52525B]'}`}>
                     {block.caption}
                   </figcaption>
                 ) : null}
@@ -156,6 +159,7 @@ export function PostBlocks({
                 publicBlock={publicBlock}
                 signinHref={signinHref}
                 labels={promptCardLabels}
+                theme={theme}
               />
             );
           }
@@ -178,7 +182,7 @@ export function PostBlocks({
                 <div
                   key={index}
                   data-maker-blog-template-closed={block.slug}
-                  className="max-w-md rounded-[16px] border border-[#09090B]/[0.08] bg-[#F4F4F5] px-4 py-3.5 text-sm text-[#52525B]"
+                  className={`max-w-md rounded-[16px] border px-4 py-3.5 text-sm ${dark ? 'border-[#27272A] bg-[#18181C] text-[#A1A1AA]' : 'border-[#09090B]/[0.08] bg-[#F4F4F5] text-[#52525B]'}`}
                 >
                   {blogCopy.templateUnavailableNotice}
                 </div>
@@ -191,7 +195,7 @@ export function PostBlocks({
                 className="max-w-xs"
                 style={{ '--r': cardRatio(card) } as CSSProperties}
               >
-                <PromptCardView card={card} locale={locale} labels={promptLabels} />
+                <PromptCardView card={card} locale={locale} labels={promptLabels} theme={theme} />
               </div>
             );
           }

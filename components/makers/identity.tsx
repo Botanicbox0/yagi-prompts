@@ -13,6 +13,11 @@ export const MAKER_COVER_FALLBACK = [
   'linear-gradient(135deg, color-mix(in oklab, var(--on-surface) 3%, var(--surface)), color-mix(in oklab, var(--on-surface) 9%, var(--surface)))',
 ].join(', ');
 
+export const OBSIDIAN_COVER_FALLBACK = [
+  'radial-gradient(110% 150% at 12% 0%, rgba(255, 88, 174, 0.14) 0%, transparent 58%)',
+  'linear-gradient(135deg, #101013 0%, #17171C 100%)',
+].join(', ');
+
 export function CreativeAvatar({ handle, name, src, size = 96, className = '', eager = false }: { handle: string; name: string | null; src: string | null; size?: number; className?: string; eager?: boolean }) {
   const initial = [...(name ?? handle).trim()][0]?.toUpperCase() ?? '@';
   return (
@@ -61,8 +66,17 @@ const KIND_NAME: Record<MakerLinkKind, string> = {
   instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube', x: 'X', threads: 'Threads', higgsfield: 'Higgsfield', behance: 'Behance', vimeo: 'Vimeo', linkedin: 'LinkedIn', website: 'Web',
 };
 
-export function CreativeLinks({ links, className = '' }: { links: MakerLink[]; className?: string }) {
+export function CreativeLinks({
+  links,
+  className = '',
+  theme = 'light',
+}: {
+  links: MakerLink[];
+  className?: string;
+  theme?: 'light' | 'dark';
+}) {
   if (!links.length) return null;
+  const dark = theme === 'dark';
   return (
     <ul data-creative-links className={`flex flex-wrap gap-2 ${className}`}>
       {links.map((link) => (
@@ -72,7 +86,11 @@ export function CreativeLinks({ links, className = '' }: { links: MakerLink[]; c
             target="_blank"
             rel="noopener noreferrer nofollow me"
             data-creative-link={link.kind}
-            className="inline-flex min-h-10 items-center gap-2 rounded-full border border-hairline bg-surface px-3.5 text-sm text-black/80 transition-colors hover:border-black/40 hover:text-black"
+            className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-3.5 text-sm transition-colors ${
+              dark
+                ? 'border-[#27272A] bg-[#101013] text-[#EFEFF1]/85 hover:border-[#3F3F46] hover:text-[#EFEFF1]'
+                : 'border-hairline bg-surface text-black/80 hover:border-black/40 hover:text-black'
+            }`}
           >
             <LinkIcon kind={link.kind} />
             <span className="sr-only">{KIND_NAME[link.kind]} </span>

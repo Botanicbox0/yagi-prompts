@@ -9,7 +9,16 @@ import { postTemplateLook, type TemplateLookCopy } from './look-island';
  * clear it. A change goes through the same route as the question (it updates the profile and the cookie together); the
  * row says so in one line, and goes back to the stored value when the save fails.
  */
-export function LookSetting({ initial, copy }: { initial: TemplateLook | null; copy: TemplateLookCopy }) {
+export function LookSetting({
+  initial,
+  copy,
+  theme = 'light',
+}: {
+  initial: TemplateLook | null;
+  copy: TemplateLookCopy;
+  theme?: 'light' | 'dark';
+}) {
+  const dark = theme === 'dark';
   const [value, setValue] = useState<TemplateLook | null>(initial);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const labelId = useId();
@@ -51,7 +60,13 @@ export function LookSetting({ initial, copy }: { initial: TemplateLook | null; c
                 'inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium',
                 'transition-colors duration-[var(--duration-fast)] ease-[var(--ease-editorial)] motion-reduce:transition-none',
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF58AE] disabled:opacity-60',
-                on ? 'bg-[#09090B] text-white' : 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]',
+                on
+                  ? dark
+                    ? 'bg-[#EFEFF1] text-[#08080A]'
+                    : 'bg-[#09090B] text-white'
+                  : dark
+                    ? 'border border-[#27272A] bg-[#18181C] text-[#EFEFF1] hover:bg-[#27272A]'
+                    : 'bg-[#F4F4F5] text-[#09090B] hover:bg-[#E4E4E7]',
               ].join(' ')}
             >
               {option.label}

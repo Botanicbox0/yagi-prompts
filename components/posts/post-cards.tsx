@@ -10,21 +10,28 @@ const COVER_FALLBACK_WASH = [
   'linear-gradient(135deg, #F4F4F5, #E4E4E7)',
 ].join(', ');
 
-function PostCoverFrame({
+const COVER_FALLBACK_DARK = [
+  'radial-gradient(110% 150% at 12% 0%, rgba(255, 88, 174, 0.14) 0%, transparent 58%)',
+  'linear-gradient(135deg, #101013 0%, #17171C 100%)',
+].join(', ');
+
+export function PostCoverFrame({
   cover,
   alt,
   eager = false,
+  theme = 'light',
 }: {
   cover: PublicPostMedia | null;
   alt: string;
   eager?: boolean;
+  theme?: 'light' | 'dark';
 }) {
   if (!cover) {
     return (
       <div
         aria-hidden="true"
         className="h-full w-full"
-        style={{ background: COVER_FALLBACK_WASH }}
+        style={{ background: theme === 'dark' ? COVER_FALLBACK_DARK : COVER_FALLBACK_WASH }}
       />
     );
   }
