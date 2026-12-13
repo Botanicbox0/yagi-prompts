@@ -98,12 +98,17 @@ function findCardNodeIdInFig(figPath: string, screenId: string, liveDocId: strin
   }
   const tag = ${JSON.stringify(`[${screenId}]`)};
   for (const page of figma.root.children) {
+    if (
+      page.getPluginData('twingsPageKey') === 'sandbox' ||
+      (typeof page.name === 'string' && page.name.startsWith('✏️ 05 ·'))
+    ) continue;
     if (typeof figma.setCurrentPageAsync === 'function') {
       await figma.setCurrentPageAsync(page);
     }
     const found = page.children.find(
       (n) =>
         n.type === 'FRAME' &&
+        n.getPluginData('twingsSandbox') !== '1' &&
         (n.getPluginData('twingsScreenId') === ${JSON.stringify(screenId)} ||
           (typeof n.name === 'string' && n.name.startsWith(tag))),
     );
@@ -184,11 +189,16 @@ function batchAddCommentsInFig(
 
   const cardById = new Map();
   for (const page of figma.root.children) {
+    if (
+      page.getPluginData('twingsPageKey') === 'sandbox' ||
+      (typeof page.name === 'string' && page.name.startsWith('✏️ 05 ·'))
+    ) continue;
     if (typeof figma.setCurrentPageAsync === 'function') {
       await figma.setCurrentPageAsync(page);
     }
     for (const node of page.children) {
       if (node.type !== 'FRAME') continue;
+      if (node.getPluginData('twingsSandbox') === '1') continue;
       const pid = node.getPluginData('twingsScreenId');
       if (pid) {
         cardById.set(pid, node);

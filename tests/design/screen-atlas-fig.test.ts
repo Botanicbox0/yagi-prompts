@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import {
   ATLAS_FIG_GEOMETRY,
+  ATLAS_FIG_SANDBOX_PAGE,
   buildOpenPencilCommentsBriefMarkdown,
   computeAllAtlasFigLayouts,
   computeAtlasFigPageLayout,
   formatAtlasCardFrameName,
+  formatAtlasForkFrameName,
   getAtlasFigPages,
   matchCommentToScreen,
   matchesSurfaceTrack,
@@ -188,5 +190,26 @@ describe('screen-atlas-fig-layout', () => {
     );
     expect(brandBrief).toContain('`brand-home`');
     expect(brandBrief).not.toContain('`consumer-home`');
+
+    // Locked main mirror & sandbox 05 fork node parsing compatibility
+    expect(ATLAS_FIG_SANDBOX_PAGE.pageKey).toBe('sandbox');
+    expect(ATLAS_FIG_SANDBOX_PAGE.prefix).toBe('✏️ 05 ·');
+    const forkName = formatAtlasForkFrameName(home, '/ko');
+    expect(parseScreenIdFromNodeName(forkName)).toBe('consumer-home');
+    const lockedPin = matchCommentToScreen(
+      {
+        id: 'cmt-locked-1',
+        author: 'Founder',
+        text: '잠긴 01 페이지 코멘트 테스트',
+        page: '🔒 01 · 개인 공개 (23)',
+        position: {
+          x: homeCard.x + homeCard.width + 24,
+          y: homeCard.y + 100,
+        },
+      },
+      layouts,
+    );
+    expect(lockedPin.entry?.id).toBe('consumer-home');
+    expect(lockedPin.pageKey).toBe('consumer-public');
   });
 });

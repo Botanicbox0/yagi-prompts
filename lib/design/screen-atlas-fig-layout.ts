@@ -34,33 +34,49 @@ export const ATLAS_FIG_GEOMETRY = {
 export interface AtlasFigPageSpec {
   pageKey: AtlasFigPageKey;
   prefix: string;
+  legacyPrefix: string;
   labelKo: string;
+  lockedMirror: boolean;
   matchesSurface: (surface: ScreenSurface) => boolean;
 }
+
+export const ATLAS_FIG_SANDBOX_PAGE = {
+  pageKey: 'sandbox',
+  prefix: '✏️ 05 ·',
+  labelKo: '✏️ 05 · 내 수정 보드 (자유 작업)',
+} as const;
 
 export const ATLAS_FIG_PAGE_SPECS: readonly AtlasFigPageSpec[] = [
   {
     pageKey: 'consumer-public',
-    prefix: '01 ·',
-    labelKo: '01 · 개인 공개',
+    prefix: '🔒 01 ·',
+    legacyPrefix: '01 ·',
+    labelKo: '🔒 01 · 개인 공개',
+    lockedMirror: true,
     matchesSurface: (surface) => surface === 'consumer-public',
   },
   {
     pageKey: 'consumer-app',
-    prefix: '02 ·',
-    labelKo: '02 · 개인 앱',
+    prefix: '🔒 02 ·',
+    legacyPrefix: '02 ·',
+    labelKo: '🔒 02 · 개인 앱',
+    lockedMirror: true,
     matchesSurface: (surface) => surface === 'consumer-app',
   },
   {
     pageKey: 'brand',
-    prefix: '03 ·',
-    labelKo: '03 · 브랜드 스튜디오',
+    prefix: '🔒 03 ·',
+    legacyPrefix: '03 ·',
+    labelKo: '🔒 03 · 브랜드 스튜디오',
+    lockedMirror: true,
     matchesSurface: (surface) => surface === 'brand' || surface === 'shared',
   },
   {
     pageKey: 'admin',
-    prefix: '04 ·',
-    labelKo: '04 · 어드민',
+    prefix: '🔒 04 ·',
+    legacyPrefix: '04 ·',
+    labelKo: '🔒 04 · 어드민',
+    lockedMirror: true,
     matchesSurface: (surface) => surface === 'admin',
   },
 ];
@@ -154,9 +170,17 @@ export function formatAtlasCardFrameName(
   return `[${entry.id}] ${entry.title.ko} · ${pathText}`;
 }
 
+export function formatAtlasForkFrameName(
+  entry: Pick<ScreenAtlasEntry, 'id' | 'title' | 'samplePath'>,
+  resolvedPath?: string,
+): string {
+  const pathText = resolvedPath ?? entry.samplePath;
+  return `[FORK:${entry.id}] ${entry.title.ko} · ${pathText}`;
+}
+
 export function parseScreenIdFromNodeName(name: string | null | undefined): string | null {
   if (!name) return null;
-  const match = /^\[([a-z0-9-]+)\]/.exec(name.trim());
+  const match = /^\[(?:FORK:)?([a-z0-9-]+)\]/.exec(name.trim());
   return match ? match[1]! : null;
 }
 
@@ -323,17 +347,25 @@ function distanceToBox(
   return Math.hypot(dx, dy);
 }
 
+function stripBoardStatusPrefix(label: string): string {
+  return label.replace(/^(?:🔒|🔓|✏️)\s*/, '').trim();
+}
+
 function findCandidateLayouts(
   pageLabel: string,
   layouts: readonly AtlasFigPageLayout[],
 ): readonly AtlasFigPageLayout[] {
   if (!pageLabel) return layouts;
-  const matched = layouts.filter(
-    (layout) =>
+  const normalizedLabel = stripBoardStatusPrefix(pageLabel);
+  const matched = layouts.filter((layout) => {
+    const normalizedPrefix = stripBoardStatusPrefix(layout.prefix);
+    return (
       layout.pageName === pageLabel ||
       layout.pageKey === pageLabel ||
-      (layout.prefix && pageLabel.startsWith(layout.prefix)),
-  );
+      (layout.prefix && pageLabel.startsWith(layout.prefix)) ||
+      (normalizedPrefix.length > 0 && normalizedLabel.startsWith(normalizedPrefix))
+    );
+  });
   return matched;
 }
 
@@ -530,9 +562,10 @@ export function buildOpenPencilCommentsBriefMarkdown(
 
   lines.push(
     '## 에이전트 실행 루프',
-    '1. 각 화면의 `File`과 `Domains` 범위에서만 수정한다 (`npm run check:boundaries` 준수).',
-    '2. 구조 변경이 필요하면 `npm run canvas -- pull <screen-id> --open`으로 벡터 레이어를 열어 함께 수정한다.',
-    '3. 수정 후 `npm run atlas:sync -- --screen <screen-id>`로 캔버스 스크린샷을 제자리 갱신하고 `--resolve <id>`로 코멘트를 닫는다.',
+    '1. `🔒 01~04` 페이지는 `main` 원본 미러(잠금)이며, 자유 수정 실험은 `✏️ 05 · 내 수정 보드` (`npm run atlas:fig -- --fork <screen-id>`)에서 진행합니다.',
+    '2. 각 화면의 `File`과 `Domains` 범위에서만 수정한다 (`npm run check:boundaries` 준수).',
+    '3. 구조 변경이 필요하면 `npm run canvas -- pull <screen-id> --open`으로 벡터 레이어를 열어 함께 수정한다.',
+    '4. 수정 후 `npm run atlas:sync -- --screen <screen-id>`로 캔버스 스크린샷을 제자리 갱신하고 `--resolve <id>`로 코멘트를 닫는다.',
   );
 
   return lines.join('\n');

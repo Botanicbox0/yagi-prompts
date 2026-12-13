@@ -11,7 +11,7 @@
 
 | 층 | 역할 | 단일 원본 | 특징 |
 | --- | --- | --- | --- |
-| **1층 · OpenPencil 마스터 조감도 (`twings-atlas.fig`) & HTML 보드** | 142개 전체 웹 화면(4개 표면 페이지 · 18개 플로우 레인 · 실제 캡처 240장)을 한 캔버스에 띄워 줌인/아웃 및 핀 코멘트 지시 | `lib/design/screen-atlas.ts` | 코드 변경 후 `npm run atlas:sync` 실행 시 기존 코멘트 핀(`C`)과 메모를 유지한 채 스크린샷만 제자리(`in-place`) 갱신 |
+| **1층 · OpenPencil 마스터 조감도 (`twings-atlas.fig`) & HTML 보드** | 142개 전체 웹 화면(잠긴 `main` 원본 4페이지 `🔒 01..04` + 자유 수정 샌드박스 `✏️ 05 · 내 수정 보드`)을 한 캔버스에 띄워 줌인/아웃 및 핀 코멘트 지시 | `lib/design/screen-atlas.ts` | `🔒 01..04`는 항상 `main`과 동기화되며 잠금 보호; `✏️ 05`에 `--fork`로 복제해 자유 편집 가능; 기존 코멘트 핀(`C`) 보존 |
 | **2층 · 선별 벡터 캔버스 (`docs/design/canvas/`)** | 박스·배치를 마우스로 직접 옮겨 고쳐야 할 화면만 살아있는 벡터 레이어(`.fig` / `.op.json`)로 추출 | `docs/design/canvas/` | `npm run canvas -- pull <id> --open`으로 열고 OpenPencil 선택 상태(`selection`)를 AI가 직접 읽어 반영 |
 | **경계 가드 · Surface Boundary Check** | `consumer` ↔ `brand` ↔ `admin` 표면 간 잘못된 UI import를 빌드 전 차단 | `scripts/check-surface-boundaries.ts` | `npm run check:boundaries` + Vitest 자동 검증 |
 
@@ -19,13 +19,17 @@
 
 ## 2. 1인 고속 수정 · OpenPencil Desktop + AI 에이전트 루프
 
-### A. 전체 화면 보기 & 핀 코멘트로 수정 지시하기
+### A. 잠긴 `main` 원본 보기 · 05번 수정 보드 복제 · 자동 동기화
 1. OpenPencil Desktop으로 마스터 보드 생성·열기:
    ```powershell
    npm run atlas:fig -- --open
    ```
-2. `01 · 개인 공개` / `02 · 개인 앱` / `03 · 브랜드 스튜디오` / `04 · 어드민` 탭에서 화면을 줌인/아웃하며 살피고, 고칠 위치에 **코멘트 핀(`C`)**을 찍는다.
-3. Claude Code · Codex · Antigravity 중 아무 에이전트에게 **"OpenPencil 코멘트 읽고 반영해"** 라고 지시한다.
+2. `🔒 01 · 개인 공개` / `🔒 02 · 개인 앱` / `🔒 03 · 브랜드 스튜디오` / `🔒 04 · 어드민` 페이지는 실수로 움직이거나 지워지지 않도록 **잠긴 `main` 원본 미러**입니다. **코멘트 핀(`C`)** 은 잠긴 상태에서도 바로 꽂을 수 있습니다.
+3. 특정 화면을 직접 뜯어고쳐 보고 싶으면 `✏️ 05 · 내 수정 보드 (자유 작업)`으로 복제합니다 (`05` 보드는 재동기화 시 절대 덮어쓰지 않습니다):
+   ```powershell
+   npm run atlas:fork consumer-home
+   ```
+4. Claude Code · Codex · Antigravity 중 아무 에이전트에게 **"OpenPencil 코멘트 읽고 반영해"** 라고 지시한다.
    - 에이전트 조회 명령(전체 또는 개발 대화창별 표면 필터):
      ```powershell
      npm run atlas:comments                        # 전체 코멘트
@@ -34,10 +38,13 @@
      npm run atlas:comments -- --surface admin     # 어드민 TWINGS 개발 대화창 전용
      ```
    - 코멘트 해결 기록: `npm run atlas:comments -- --resolve <comment-id> --reply "반영 완료"`
-4. 코드 수정이 끝나면 한 줄로 전체(또는 특정 화면) 캔버스 이미지를 제자리 갱신한다:
+5. 다른 대화창에서 `main`에 새 커밋이 병합되면 변경된 화면만 1~3개씩 빠르게 제자리 동기화하거나 상시 감시자를 켜 둡니다:
    ```powershell
-   npm run atlas:sync -- --screen consumer-home   # 1개 화면 빠르게 갱신 (코멘트 핀·메모 보존)
-   npm run atlas:sync                            # 전체 142개 화면 일괄 재캡처 + .fig/.html 동기화
+   npm run atlas:sync:changed -- --dry-run            # 바뀐 파일 -> 영향 화면만 미리 확인
+   npm run atlas:sync:changed                         # 영향 화면만 증분 캡처 + .fig 동기화
+   npm run atlas:watch-main                           # 60초마다 origin/main 감시 -> 변경 시 자동 동기화
+   npm run atlas:watch-main -- --once                 # 1회 즉시 확인 및 반영
+   npm run atlas:sync -- --screen consumer-home       # 특정 1개 화면 수동 강제 갱신
    ```
 
 ### B. 브라우저·어드민 / 팀원 공유용 (보조)
