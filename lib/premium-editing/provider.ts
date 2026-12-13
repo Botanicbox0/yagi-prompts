@@ -30,7 +30,7 @@ export class PremiumEditFailure extends Error {
 }
 
 export function premiumEditConfigFromEnv(env: Record<string, string | undefined> = process.env): PremiumEditConfig | null {
-  const apiKey = env.OPENAI_API_KEY?.trim();
+  const apiKey = env.OPENAI_TWINGS_INDIVIDUAL?.trim() || env.OPENAI_API_KEY?.trim();
   const model = env.PREMIUM_EDIT_MODEL?.trim() || PREMIUM_EDIT_DEFAULT_MODEL;
   if (!apiKey || !['gpt-5.6-sol', 'gpt-5.6'].includes(model)) return null;
   return { apiKey, model };

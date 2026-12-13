@@ -77,9 +77,15 @@ describe('Seedream client (ModelArk images/generations)', () => {
 });
 
 describe('GPT Image client (OpenAI images: 2.5 Flare · 2.5 Sunburst · 2)', () => {
-  it('reads OPENAI_API_KEY only', () => {
+  it('prefers OPENAI_TWINGS_INDIVIDUAL over OPENAI_API_KEY and falls back cleanly', () => {
     expect(openAiConfigFromEnv({})).toBeNull();
     expect(openAiConfigFromEnv({ OPENAI_API_KEY: 'sk' })).toEqual({ apiKey: 'sk', baseUrl: 'https://api.openai.com/v1' });
+    expect(
+      openAiConfigFromEnv({ OPENAI_TWINGS_INDIVIDUAL: 'sk-individual', OPENAI_API_KEY: 'sk-fallback' }),
+    ).toEqual({ apiKey: 'sk-individual', baseUrl: 'https://api.openai.com/v1' });
+    expect(
+      openAiConfigFromEnv({ OPENAI_TWINGS_INDIVIDUAL: '   ', OPENAI_API_KEY: 'sk-fallback' }),
+    ).toEqual({ apiKey: 'sk-fallback', baseUrl: 'https://api.openai.com/v1' });
   });
 
   it('renders at the engine table’s tier — gpt-image-2 at high (the default until the org is verified), and nothing in the product can lower it', () => {

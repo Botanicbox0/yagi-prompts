@@ -3,6 +3,7 @@ import { freestyleErrorStatus, freestyleJson, requireFreestyleRoute } from '@/li
 import { promoteSessionToTemplateDraft } from '@/lib/freestyle/promote';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120;
 
 type Context = { params: Promise<{ id: string }> };
 

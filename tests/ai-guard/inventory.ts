@@ -77,4 +77,5 @@ export const INVENTORY: readonly InventoryEntry[] = [
   { file: 'lib/makers/format-ai.ts', kind: 'gemini-json', count: 1, audit: '#39 (creator studio title translation & workflow copilot)', status: 'not-yet', by: 'Creator Format Studio (no brand memory; strict MakerSchema validation)' },
   { file: 'lib/freestyle/director.ts', kind: 'gemini-json', count: 1, audit: '#40 (freestyle studio multimodal pdf brief & director chat)', status: 'not-yet', by: 'Freestyle Studio (personal/creator multimodal studio)' },
   { file: 'lib/a2ui/director/provider.ts', kind: 'gemini-json', count: 1, audit: '#41 (structured campaign intake patch extraction; strict Zod schema output)', status: 'not-yet', by: 'Brand Campaign Ops Intake (no brand memory injected; strict DirectorPatchFieldsSchema)' },
+  { file: 'lib/freestyle/astra-video.ts', kind: 'openai', count: 1, audit: '#42 (freestyle studio reference video blueprint reader; strict FilmSheet schema + containsInternalTerm filter)', status: 'not-yet', by: 'Freestyle Studio (personal multimodal video blueprint reader)' },
 ];

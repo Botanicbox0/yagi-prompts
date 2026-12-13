@@ -41,6 +41,14 @@ export interface ReadFilmInput {
   locale: 'ko' | 'en';
   /** `blueprint` reads closer, for a remake written from the sheet alone (docs/BRAND-STUDIO-V3.md §6). */
   depth?: FilmDepth;
+  /** Optional Gemini model id override (e.g. `gemini-4-carbon` for Freestyle Tier 1). Defaults to studioGeminiConfig's model. */
+  model?: string;
+  /** Optional thinking level override. Defaults to `HIGH` for `blueprint` and `MEDIUM` for `basic`. */
+  thinking?: 'LOW' | 'MEDIUM' | 'HIGH';
+  /** Optional upper cap on videoMetadata.fps (e.g. `4` for fast interactive upload). */
+  maxFps?: number;
+  /** Optional per-call timeout override in milliseconds. */
+  timeoutMs?: number;
 }
 
 export interface ReadFilmDeps {
@@ -106,6 +114,12 @@ export async function readFilm(input: ReadFilmInput, deps: ReadFilmDeps): Promis
     const config = studioGeminiConfig(deps.env);
     if (!config) return null;
 
+    const modelOverride = input.model?.trim();
+    const effectiveConfig =
+      modelOverride && /^[a-z0-9.-]{1,60}$/i.test(modelOverride)
+        ? { ...config, model: modelOverride }
+        : config;
+
     let video: { bytes: Uint8Array; mime: string | null };
     let url: string | undefined;
     if ('url' in input.video) {
@@ -121,7 +135,11 @@ export async function readFilm(input: ReadFilmInput, deps: ReadFilmDeps): Promis
 
     const depth = input.depth ?? 'basic';
     const probe = probeMp4(video.bytes);
-    const fps = samplingFps(probe.seconds, depth);
+    const rawFps = samplingFps(probe.seconds, depth);
+    const fps =
+      rawFps !== null && typeof input.maxFps === 'number' && input.maxFps > 0
+        ? Math.min(rawFps, Math.min(24, input.maxFps))
+        : rawFps;
     const metadata = fps ? { videoMetadata: { fps } } : {};
 
     let uploaded: string | null = null;
@@ -129,23 +147,23 @@ export async function readFilm(input: ReadFilmInput, deps: ReadFilmDeps): Promis
     if (video.bytes.byteLength <= INLINE_VIDEO_MAX_BYTES) {
       videoPart = { ...inlinePart(video.bytes, mime), ...metadata };
     } else {
-      const file = await uploadVideoFile(config, deps.fetch, { bytes: video.bytes, mime });
+      const file = await uploadVideoFile(effectiveConfig, deps.fetch, { bytes: video.bytes, mime });
       uploaded = file.name;
       videoPart = { fileData: { mimeType: mime, fileUri: file.uri }, ...metadata };
     }
 
     try {
       const blueprint = depth === 'blueprint';
-      const raw = await callGeminiJson(config, deps.fetch, {
+      const raw = await callGeminiJson(effectiveConfig, deps.fetch, {
         system: system(input.locale, depth),
         parts: [videoPart, { text: blueprint ? 'Read this video closely and return the blueprint sheet.' : 'Read this video and return the sheet.' }],
         schema: blueprint ? FILM_BLUEPRINT_RESPONSE_SCHEMA : FILM_RESPONSE_SCHEMA,
-        thinking: blueprint ? 'HIGH' : 'MEDIUM',
-        timeoutMs: blueprint ? BLUEPRINT_TIMEOUT_MS : READ_TIMEOUT_MS,
+        thinking: input.thinking ?? (blueprint ? 'HIGH' : 'MEDIUM'),
+        timeoutMs: input.timeoutMs ?? (blueprint ? BLUEPRINT_TIMEOUT_MS : READ_TIMEOUT_MS),
       });
       return normalizeFilmSheet(raw, probe, input.locale);
     } finally {
-      if (uploaded) await deleteVideoFile(config, deps.fetch, uploaded);
+      if (uploaded) await deleteVideoFile(effectiveConfig, deps.fetch, uploaded);
     }
   } catch {
     return null;

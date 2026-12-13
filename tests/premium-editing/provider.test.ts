@@ -34,6 +34,9 @@ describe('private GPT 5.6 Responses adapter', () => {
   it('preserves the named GPT 5.6 family and requires an actual server key', () => {
     expect(premiumEditConfigFromEnv({})).toBeNull();
     expect(premiumEditConfigFromEnv({ OPENAI_API_KEY: 'fake' })).toEqual({ apiKey: 'fake', model: 'gpt-5.6-sol' });
+    expect(
+      premiumEditConfigFromEnv({ OPENAI_TWINGS_INDIVIDUAL: 'fake-individual', OPENAI_API_KEY: 'fake-old' }),
+    ).toEqual({ apiKey: 'fake-individual', model: 'gpt-5.6-sol' });
     expect(premiumEditConfigFromEnv({ OPENAI_API_KEY: 'fake', PREMIUM_EDIT_MODEL: 'gpt-6-astra' })).toBeNull();
   });
 });
