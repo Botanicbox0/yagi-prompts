@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { formatPostDate, interpolate } from '@/lib/i18n/format';
+import { BUSINESS } from '@/lib/legal/documents';
 import { storefrontOpen } from '@/lib/auth/purchase-gate';
 import { signInHref } from '@/lib/billing/links';
 import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
@@ -460,6 +461,20 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
                   </PostAccessProvider>
                 </BlogMakeProvider>
               </SubscriptionAvailabilityProvider>
+            </div>
+
+            <div
+              data-post-report-row
+              className="mt-10 flex max-w-detail flex-wrap items-center justify-between gap-2 border-t border-[#09090B]/[0.08] pt-5 text-xs text-[#71717A]"
+            >
+              <span>{t.reportReviewNote}</span>
+              <a
+                href={`mailto:${BUSINESS.email}?subject=${encodeURIComponent(`[TWINGS Report] @${post.author.handle}/${post.slug}`)}`}
+                data-post-report-link
+                className="font-medium text-[#52525B] underline underline-offset-4 transition-colors hover:text-[#09090B]"
+              >
+                {t.reportLink}
+              </a>
             </div>
 
             {authorTemplates.length > 0 ? (

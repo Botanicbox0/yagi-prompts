@@ -1,5 +1,5 @@
 import { revalidateTag } from 'next/cache';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { getViewer } from '@/lib/auth/viewer';
 import { isSameOrigin } from '@/lib/billing/toss-runtime';
 import { PROMPTS_TAG, revalidateMakerProfile } from '@/lib/cache';
@@ -11,6 +11,7 @@ import { makerBlogOpen } from '@/lib/posts/flag';
 import { createUnlistedMakeCard } from '@/lib/posts/make-card';
 import { PostError } from '@/lib/posts/repo';
 import { loadPromptCardsBySlugs } from '@/lib/prompts/catalog';
+import { schedulePostPublishAutoQc } from '@/lib/prompts/maker-auto-qc';
 import { selfPublishOpen } from '@/lib/recipes/self-publish';
 import { getRenderStore } from '@/lib/renders/store';
 import { getStorage } from '@/lib/storage';
@@ -66,6 +67,20 @@ export async function POST(request: Request) {
     ]);
     revalidateTag(PROMPTS_TAG);
     if (settings?.handle) revalidateMakerProfile([settings.handle]);
+
+    const templateId = created.templateId;
+    const authorId = gate.userId;
+    try {
+      after(async () => {
+        try {
+          await schedulePostPublishAutoQc({ sql, store }, { promptId: templateId, authorId });
+        } catch {
+          /* Pending QC rows remain recoverable by /api/renders/tick. */
+        }
+      });
+    } catch {
+      /* Ignore missing Next request scope during direct route tests. */
+    }
 
     return json(
       {

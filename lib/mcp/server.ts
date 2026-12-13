@@ -93,7 +93,7 @@ export const MCP_FILE_LIMIT_TEXT = formatMcpFileLimits();
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 export const MCP_SERVER_INFO = { name: 'twings', title: 'TWINGS for AI creatives', version: '1.0.0' } as const;
 
-export interface McpDeps { sql: SqlRunner; store: RenderStore; storage?: StorageDriver; userId: string; origin: string; afterRender?: (renderId: string) => void }
+export interface McpDeps { sql: SqlRunner; store: RenderStore; storage?: StorageDriver; userId: string; origin: string; afterRender?: (renderId: string) => void; afterTemplatePublish?: (templateId: string, authorId: string) => void }
 interface JsonRpcRequest { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
 type JsonRpcResponse = { jsonrpc: '2.0'; id: string | number | null; result?: unknown; error?: { code: number; message: string; data?: unknown } };
 
@@ -462,6 +462,7 @@ async function callTool(deps: McpDeps, name: string, args: Record<string, unknow
       if (args.rights_confirmed !== true) throw new ToolFailure('rights_required');
       const published = await makerAction({ sql: deps.sql, store, storage: deps.storage }, viewer, { action: 'publish', id: args.template_id, rights: true }, access);
       await refresh(deps);
+      if (published.templateId) deps.afterTemplatePublish?.(published.templateId, deps.userId);
       return { ...published, status: 'published', url: published.slug ? `${deps.origin}/en/t/${published.slug}` : null };
     }
     case 'submit_template':

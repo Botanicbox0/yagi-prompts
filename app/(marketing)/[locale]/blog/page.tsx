@@ -1,9 +1,14 @@
+import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CreativeAvatar } from '@/components/makers/identity';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FeaturedFeedCard, FeedPostCard } from '@/components/posts/post-cards';
+import { PromptCardView } from '@/components/prompts/prompt-card';
+import { cardRatio } from '@/components/prompts/card-frame';
+import { promptLabels } from '@/components/prompts/labels';
+import { templatesHref } from '@/lib/prompts/links';
 import { isLocale, localizedPath, type Locale } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { interpolate } from '@/lib/i18n/format';
@@ -59,6 +64,10 @@ export default async function BlogFeedPage({ params }: { params: Promise<Params>
   ]);
 
   const { featured, grid } = splitFeaturedFeedPost(posts);
+  const communityTemplates = [...catalog.video, ...catalog.image]
+    .filter((card) => card.makerProfile)
+    .slice(0, 8);
+  const labels = promptLabels(dict);
   const directoryMakers = sortDirectoryMakers(catalog.makers, postCounts).slice(
     0,
     FEATURED_MAKERS_MAX,
@@ -129,6 +138,39 @@ export default async function BlogFeedPage({ params }: { params: Promise<Params>
                 ) : null}
               </>
             )}
+
+            {communityTemplates.length > 0 ? (
+              <section data-community-templates className="mt-16 border-t border-[#09090B]/[0.08] pt-10">
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <h2 className="audience-heading text-[#09090B]">
+                    {t.communityTemplatesHeading}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-4 text-sm font-medium">
+                    <a
+                      href={templatesHref(locale, 'video')}
+                      className="text-[#CC1573] transition-colors hover:underline"
+                    >
+                      {t.communityTemplatesBrowseVideo} →
+                    </a>
+                    <a
+                      href={templatesHref(locale, 'image')}
+                      className="text-[#52525B] transition-colors hover:text-[#09090B] hover:underline"
+                    >
+                      {t.communityTemplatesBrowseImage}
+                    </a>
+                  </div>
+                </div>
+                <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                  {communityTemplates.map((card) => (
+                    <li key={card.id}>
+                      <div style={{ '--r': cardRatio(card) } as CSSProperties}>
+                        <PromptCardView card={card} locale={locale} labels={labels} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
 
             {directoryMakers.length > 0 ? (
               <section data-blog-feed-makers className="mt-16 border-t border-[#09090B]/[0.08] pt-10">

@@ -13,12 +13,16 @@ import { cardRatio } from '@/components/prompts/card-frame';
 import type { PromptLabels } from '@/components/prompts/labels';
 import { ClipCard } from '@/components/recipes/clip-card';
 import { CREATOR_WORKSPACE_PATH } from '@/lib/creator-platform/links';
+import type { SanitizedMakerPostPatch } from '@/lib/makers/post-ai-contract';
 import { BUTTON, BUTTON_OUTLINE, FIELD, HINT, PANEL } from '@/components/creators/styles';
 import { makerBlogPostHref, postEditorHref } from '@/lib/posts/links';
+import { PostAiDock } from './post-ai-dock';
 import {
+  applyMakerPostPatchBlocks,
   buildImportedTemplateBlocks,
   createEmptyBlock,
   duplicateBlock,
+  insertOrReplaceSlashBlock,
   moveBlock,
   publishChecklistItems,
   removeBlock,
@@ -144,6 +148,16 @@ export function PostEditor({
   const [creatingMakeCard, setCreatingMakeCard] = useState<boolean>(false);
   const [localWorks, setLocalWorks] = useState<MakerWork[]>(() => [...works]);
   const [localTemplates, setLocalTemplates] = useState<PublishableTemplateOption[]>(() => [...publishedTemplates]);
+  const [coverDragOver, setCoverDragOver] = useState<boolean>(false);
+  const [slashOpen, setSlashOpen] = useState<boolean>(false);
+  const [slashFilter, setSlashFilter] = useState<string>('');
+  const [aiUndoSnapshot, setAiUndoSnapshot] = useState<{
+    title: string;
+    summary: string;
+    coverWorkId: string;
+    blocks: PostBlock[];
+    selectedIndex: number;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
 
   const worksById = useMemo(() => new Map(localWorks.map((work) => [work.id, work])), [localWorks]);
@@ -182,14 +196,47 @@ export function PostEditor({
   }
 
   function handleAddBlock(type: PostBlockType) {
-    if (locked || blocks.length >= POST_MAX_BLOCKS) return;
-    const empty = createEmptyBlock(type, {
+    if (locked) return;
+    const outcome = insertOrReplaceSlashBlock(blocks, selectedIndex, type, {
       defaultWorkId: localWorks[0]?.id ?? '',
       defaultTemplateSlug: localTemplates[0]?.slug ?? '',
     });
-    const nextIndex = blocks.length;
-    setBlocks((prev) => [...prev, empty]);
-    setSelectedIndex(nextIndex);
+    if (!outcome.changed) return;
+    setBlocks(outcome.blocks);
+    setSelectedIndex(outcome.nextIndex);
+    setSlashOpen(false);
+    setSlashFilter('');
+    setFeedback(null);
+  }
+
+  function handleApplyAiPatch(patch: SanitizedMakerPostPatch) {
+    if (locked) return;
+    setAiUndoSnapshot({
+      title,
+      summary,
+      coverWorkId,
+      blocks: structuredClone(blocks),
+      selectedIndex,
+    });
+    if (typeof patch.title === 'string') setTitle(patch.title);
+    if (typeof patch.summary === 'string') setSummary(patch.summary);
+    if (patch.coverWorkId !== undefined) setCoverWorkId(patch.coverWorkId ?? '');
+    if (patch.blocks && patch.blocks.length > 0) {
+      const merged = applyMakerPostPatchBlocks(blocks, patch.blocks, patch.mode);
+      setBlocks(merged.blocks);
+      setSelectedIndex(merged.nextIndex);
+    }
+    setFeedback({ tone: 'ok', message: blogCopy.aiDockApplied });
+  }
+
+  function handleUndoAiPatch() {
+    if (locked || !aiUndoSnapshot) return;
+    setTitle(aiUndoSnapshot.title);
+    setSummary(aiUndoSnapshot.summary);
+    setCoverWorkId(aiUndoSnapshot.coverWorkId);
+    setBlocks(aiUndoSnapshot.blocks);
+    setSelectedIndex(aiUndoSnapshot.selectedIndex);
+    setAiUndoSnapshot(null);
     setFeedback(null);
   }
 
@@ -784,6 +831,64 @@ export function PostEditor({
                 </div>
 
                 <div>
+                  <label
+                    data-post-cover-dropzone
+                    data-dragging={coverDragOver ? 'true' : 'false'}
+                    onDragOver={(event) => {
+                      if (locked || uploadingTarget !== null) return;
+                      event.preventDefault();
+                      setCoverDragOver(true);
+                    }}
+                    onDragLeave={() => setCoverDragOver(false)}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      setCoverDragOver(false);
+                      if (locked || uploadingTarget !== null) return;
+                      const dropped = event.dataTransfer.files?.[0];
+                      if (dropped) void uploadWorkFile(dropped, 'cover');
+                    }}
+                    className={`flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-4 text-center transition-colors ${
+                      coverDragOver
+                        ? 'border-[#09090B] bg-[#F4F4F5]'
+                        : 'border-[#09090B]/20 bg-[#FAFAFA] hover:border-[#09090B]/45 hover:bg-[#F4F4F5]'
+                    }`}
+                  >
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                      disabled={locked || uploadingTarget !== null}
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) void uploadWorkFile(file, 'cover');
+                      }}
+                    />
+                    <span className="text-sm font-semibold text-[#09090B]">
+                      {uploadingTarget === 'cover'
+                        ? blogCopy.uploadingMedia
+                        : coverWork
+                          ? blogCopy.coverReplace
+                          : blogCopy.coverDropTitle}
+                    </span>
+                    <span className="mt-1 text-xs text-[#71717A]">{blogCopy.coverDropHint}</span>
+                  </label>
+                  {coverWork ? (
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        data-post-cover-remove
+                        disabled={locked}
+                        onClick={() => setCoverWorkId('')}
+                        className="text-xs font-medium text-[#71717A] underline-offset-4 hover:text-[#09090B] hover:underline"
+                      >
+                        {blogCopy.coverRemove}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div>
                   <label htmlFor="post-summary" className="block text-sm font-semibold text-[#09090B]">
                     {blogCopy.editorSummaryLabel}
                   </label>
@@ -946,7 +1051,72 @@ export function PostEditor({
               )}
 
               <div className="border-t border-hairline pt-4">
-                <p className="text-xs font-semibold text-[#09090B]">{blogCopy.editorAddHeading}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#09090B]">{blogCopy.editorAddHeading}</p>
+                  <button
+                    type="button"
+                    data-post-slash-trigger
+                    disabled={locked || blocks.length >= POST_MAX_BLOCKS}
+                    onClick={() => {
+                      setSlashOpen((prev) => !prev);
+                      setSlashFilter('');
+                    }}
+                    className="rounded-md border border-hairline px-2 py-0.5 font-mono text-[11px] font-semibold text-[#52525B] hover:bg-[#F4F4F5] disabled:opacity-40"
+                  >
+                    /
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-[#71717A]">{blogCopy.slashHint}</p>
+                {slashOpen ? (
+                  <div
+                    data-post-slash-menu
+                    className="mt-2 rounded-xl border border-[#09090B]/15 bg-white p-2 shadow-sm"
+                  >
+                    <input
+                      type="text"
+                      value={slashFilter}
+                      onChange={(event) => setSlashFilter(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setSlashOpen(false);
+                          setSlashFilter('');
+                        } else if (event.key === 'Enter') {
+                          const matches = POST_BLOCK_TYPES.filter((type) =>
+                            `${type} ${blogCopy.blockTypes[type]}`
+                              .toLowerCase()
+                              .includes(slashFilter.trim().toLowerCase()),
+                          );
+                          if (matches[0]) handleAddBlock(matches[0]);
+                        }
+                      }}
+                      placeholder="/"
+                      className="w-full rounded-lg border border-hairline px-2.5 py-1.5 text-xs outline-none focus:border-[#09090B]"
+                    />
+                    <div className="mt-1.5 flex flex-col gap-1">
+                      {(() => {
+                        const matches = POST_BLOCK_TYPES.filter((type) =>
+                          `${type} ${blogCopy.blockTypes[type]}`
+                            .toLowerCase()
+                            .includes(slashFilter.trim().toLowerCase()),
+                        );
+                        if (matches.length === 0) {
+                          return <p className="px-2 py-1 text-xs text-[#71717A]">{blogCopy.slashEmpty}</p>;
+                        }
+                        return matches.map((type) => (
+                          <button
+                            key={type}
+                            type="button"
+                            onClick={() => handleAddBlock(type)}
+                            className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-[#09090B] hover:bg-[#F4F4F5]"
+                          >
+                            <span>{blogCopy.blockTypes[type]}</span>
+                            <span className="font-mono text-[10px] text-[#71717A]">/{type}</span>
+                          </button>
+                        ));
+                      })()}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   {POST_BLOCK_TYPES.map((type) => (
                     <button
@@ -1045,9 +1215,14 @@ export function PostEditor({
                         disabled={locked}
                         value={selectedBlock.text}
                         maxLength={POST_TEXT_MAX}
-                        onChange={(event) =>
-                          updateBlock(selectedIndex, { type: 'text', text: event.target.value })
-                        }
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          if (val === '/') {
+                            setSlashOpen(true);
+                            setSlashFilter('');
+                          }
+                          updateBlock(selectedIndex, { type: 'text', text: val });
+                        }}
                         className={FIELD}
                       />
                     </div>
@@ -1525,6 +1700,29 @@ export function PostEditor({
           ) : null}
         </div>
       </section>
+
+      {!locked ? (
+        <PostAiDock
+          locale={locale}
+          blogCopy={blogCopy}
+          draft={{
+            title,
+            summary,
+            coverWorkId: coverWorkId || null,
+            blocksCount: blocks.length,
+            blocks: blocks.map((block) => ({
+              type: block.type,
+              summary: blockPreviewSummary(block, worksById, templatesBySlug),
+            })),
+          }}
+          works={localWorks}
+          templates={localTemplates.map((item) => ({ slug: item.slug, title: item.title }))}
+          disabled={locked}
+          canUndo={aiUndoSnapshot !== null}
+          onApplyPatch={handleApplyAiPatch}
+          onUndoPatch={handleUndoAiPatch}
+        />
+      ) : null}
     </div>
   );
 }

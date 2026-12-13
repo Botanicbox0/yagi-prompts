@@ -84,6 +84,57 @@ export function removeBlock(
   return { blocks: next, nextIndex };
 }
 
+export function insertOrReplaceSlashBlock(
+  blocks: readonly PostBlock[],
+  selectedIndex: number,
+  type: PostBlockType,
+  context: EditorBlockContext = {},
+): { blocks: PostBlock[]; nextIndex: number; changed: boolean } {
+  const current = selectedIndex >= 0 && selectedIndex < blocks.length ? blocks[selectedIndex] : undefined;
+  const replacingSlash = current?.type === 'text' && current.text.trim() === '/';
+  if (!replacingSlash && blocks.length >= POST_MAX_BLOCKS) {
+    return { blocks: [...blocks], nextIndex: selectedIndex, changed: false };
+  }
+  const empty = createEmptyBlock(type, context);
+  if (replacingSlash) {
+    return {
+      blocks: blocks.map((item, idx) => (idx === selectedIndex ? empty : item)),
+      nextIndex: selectedIndex,
+      changed: true,
+    };
+  }
+  return {
+    blocks: [...blocks, empty],
+    nextIndex: blocks.length,
+    changed: true,
+  };
+}
+
+/**
+ * Applies an AI-suggested block list either by appending onto existing blocks (preserving author
+ * writing) or replacing them when requested (`mode === 'replace'` or when starting empty).
+ */
+export function applyMakerPostPatchBlocks(
+  currentBlocks: readonly PostBlock[],
+  patchBlocks: readonly PostBlock[] | undefined,
+  mode: 'append' | 'replace' | undefined,
+): { blocks: PostBlock[]; nextIndex: number } {
+  if (!patchBlocks || patchBlocks.length === 0) {
+    return {
+      blocks: [...currentBlocks],
+      nextIndex: currentBlocks.length > 0 ? 0 : -1,
+    };
+  }
+  const effectiveMode = mode ?? (currentBlocks.length === 0 ? 'replace' : 'append');
+  if (effectiveMode === 'replace') {
+    const next = patchBlocks.slice(0, POST_MAX_BLOCKS);
+    return { blocks: next, nextIndex: next.length > 0 ? 0 : -1 };
+  }
+  const merged = [...currentBlocks, ...patchBlocks].slice(0, POST_MAX_BLOCKS);
+  const nextIndex = currentBlocks.length < merged.length ? currentBlocks.length : Math.max(0, merged.length - 1);
+  return { blocks: merged, nextIndex };
+}
+
 /**
  * Expands one importable template (produced by `loadMakerTemplatesForImport` with buyer-readable
  * `[내 사진]` placeholders) into a sequence of `prompt` blocks followed by a closing `template` block.
