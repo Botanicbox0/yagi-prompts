@@ -41,7 +41,7 @@ export interface OpenAiConfig {
 }
 
 export function openAiConfigFromEnv(env: Record<string, string | undefined> = process.env): OpenAiConfig | null {
-  const apiKey = env.OPENAI_API_KEY?.trim();
+  const apiKey = env.OPENAI_TWINGS_INDIVIDUAL?.trim() || env.OPENAI_API_KEY?.trim();
   if (!apiKey) return null;
   const baseUrl = env.OPENAI_BASE_URL?.trim().replace(/\/+$/, '') || OPENAI_DEFAULT_BASE_URL;
   return { apiKey, baseUrl };

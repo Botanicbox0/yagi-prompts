@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import type { FilmSheet } from '@/lib/brand-studio/contracts';
 import { studioEnv } from '@/lib/brand-studio/env';
+import { probeMp4 } from '@/lib/brand-studio/film-sheet';
+import { normalizeFilmSheet } from '@/lib/brand-studio/film-sheet/schema';
 import type { StudioMediaStore } from '@/lib/brand-studio/media-store';
 import { studioModel } from '@/lib/brand-studio/models';
 import { selectStudioProvider, type StudioProvider } from '@/lib/brand-studio/provider';
@@ -12,13 +14,18 @@ import { currentSelfie, readSavedSelfie } from '@/lib/identity/selfie-service';
 import { getRenderStore, type RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import {
-  probeFreestyleVideoSeconds,
   analyzeFreestyleVideo,
   assetKindFromMime,
+  freestyleVideoSha256,
+  hasMp4AudioTrack,
   maxBytesForAssetKind,
+  probeFreestyleVideoSeconds,
+  readFreestyleVideoMemoryCache,
   sanitizeFreestyleImage,
   sniffFreestyleMime,
+  writeFreestyleVideoMemoryCache,
 } from './analyze';
+import { freestyleAstraConfig } from './astra-video';
 import {
   DEFAULT_FREESTYLE_SETTINGS,
   FREESTYLE_ASPECTS,
@@ -591,6 +598,7 @@ export async function uploadFreestyleAsset(
   let durationSeconds: number | null = null;
   let analysis: FilmSheet | PdfBriefDigest | null = null;
   const locale = input.locale ?? session.locale;
+  const media = resolveMediaStore(deps);
 
   if (kind === 'image') {
     try {
@@ -612,13 +620,50 @@ export async function uploadFreestyleAsset(
     ) {
       return { ok: false, code: 'bad_file' };
     }
-    analysis = await analyzeFreestyleVideo({
-      bytes: input.bytes,
-      mime: sniffed,
-      locale,
-      fetchImpl: deps.fetch,
-      env: deps.env,
-    }).catch(() => null);
+
+    const videoSha = freestyleVideoSha256(input.bytes);
+    const memHit = readFreestyleVideoMemoryCache(videoSha, locale);
+    if (memHit) {
+      analysis = memHit.sheet;
+    } else {
+      const probe = probeMp4(input.bytes);
+      const prior = await deps.sql
+        .query<{ storage_key: string; analysis: unknown }>(
+          `select storage_key, analysis
+             from freestyle_assets
+            where user_id = $1
+              and kind = 'video'
+              and size_bytes = $2
+              and mime = $3
+              and analysis is not null
+            order by created_at desc
+            limit 3`,
+          [userId, input.bytes.byteLength, sniffed],
+        )
+        .catch(() => ({ rows: [] as Array<{ storage_key: string; analysis: unknown }> }));
+
+      for (const candidate of prior.rows) {
+        const priorBytes = await media.read(candidate.storage_key).catch(() => null);
+        if (!priorBytes || freestyleVideoSha256(priorBytes) !== videoSha) continue;
+        const normalized = normalizeFilmSheet(candidate.analysis, probe, locale);
+        if (normalized) {
+          writeFreestyleVideoMemoryCache(videoSha, locale, normalized, 'carbon');
+          analysis = normalized;
+          break;
+        }
+      }
+    }
+
+    if (!analysis) {
+      analysis = await analyzeFreestyleVideo({
+        bytes: input.bytes,
+        mime: sniffed,
+        locale,
+        mode: 'auto',
+        fetchImpl: deps.fetch,
+        env: deps.env,
+      }).catch(() => null);
+    }
   } else if (kind === 'pdf') {
     analysis = await analyzePdfBrief({
       bytes: input.bytes,
@@ -629,7 +674,6 @@ export async function uploadFreestyleAsset(
     }).catch(() => null);
   }
 
-  const media = resolveMediaStore(deps);
   const stored = await media.put(finalBytes, finalMime);
   const now = deps.now?.() ?? new Date();
   const expiresAt = new Date(now.getTime() + FREESTYLE_LIMITS.draftExpiryDays * 86_400_000);
@@ -864,6 +908,13 @@ export async function verifyFreestyleMediaOwnership(
   return null;
 }
 
+const AUDIO_PRECISION_CUE_RE =
+  /(?:소리|오디오|음성|목소리|대사|립싱크|싱크|박자|비트|드롭|리듬|효과음|폴리|음악\s*맞|박자\s*맞)|\b(?:audio|sound|beat|drop|lip[- ]?sync|sync|dialogue|speech|voice|sfx|foley|rhythm|music\s+cue)\b/i;
+
+export function wantsFreestyleAudioPrecision(message: string): boolean {
+  return AUDIO_PRECISION_CUE_RE.test(message);
+}
+
 export async function postFreestyleChatTurn(
   deps: FreestyleDeps,
   userId: string,
@@ -952,6 +1003,36 @@ export async function postFreestyleChatTurn(
   }
 
   const media = resolveMediaStore(deps);
+  const effectiveEnv = deps.env ?? process.env;
+  const effectiveLocale = input.locale ?? session.locale;
+
+  if (wantsFreestyleAudioPrecision(text) && freestyleAstraConfig(effectiveEnv)) {
+    const videoAsset = activeAssets.find((a) => a.kind === 'video');
+    if (videoAsset) {
+      const videoBytes = await media.read(videoAsset.storage_key).catch(() => null);
+      if (videoBytes && hasMp4AudioTrack(videoBytes)) {
+        const upgraded = await analyzeFreestyleVideo({
+          bytes: videoBytes,
+          mime: videoAsset.mime,
+          locale: effectiveLocale,
+          mode: 'audio_precision',
+          timeoutMs: 75_000,
+          fetchImpl: deps.fetch,
+          env: effectiveEnv,
+        }).catch(() => null);
+        if (upgraded) {
+          videoAsset.analysis = upgraded;
+          await deps.sql
+            .query(
+              'update freestyle_assets set analysis = $2::jsonb where id = $1 and user_id = $3',
+              [videoAsset.id, JSON.stringify(upgraded), userId],
+            )
+            .catch(() => undefined);
+        }
+      }
+    }
+  }
+
   const directorAssets = await Promise.all(
     activeAssets.slice(0, 14).map(async (asset, idx) => {
       let thumbBytes: Uint8Array | undefined;
