@@ -20,6 +20,7 @@ import {
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
+  shouldResetMoodOnMediumChange,
   visibleMoodOptionsFor,
   type CastMediumCounts,
   type EditorialMoodId,
@@ -37,6 +38,7 @@ export {
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
+  shouldResetMoodOnMediumChange,
   visibleMoodOptionsFor,
   type CastMediumCounts,
   type EditorialMoodId,
@@ -108,47 +110,16 @@ export function SequenceDispatchSection({
 
   const handleSelectMedium = (medium: GalleryMediumTab) => {
     setActiveMedium(medium);
-    if (activeMood === 'all') return;
-    const nextVisible = visibleMoodOptionsFor({
-      hasPetTemplates,
-      hasCoupleTemplates,
-      activeMedium: medium,
-      ...(castCounts ? { castCounts } : {}),
-    });
-    if (!nextVisible.some((opt) => opt.id === activeMood)) {
-      setActiveMood('all');
-      return;
-    }
     if (
-      medium === 'image' &&
-      activeMood !== 'pet' &&
-      activeMood !== 'couple' &&
-      !imageSeries.some((card) =>
-        matchesDispatchFilter({
-          slug: card.slug,
-          medium: 'image',
-          cast: card.cast ?? 'solo',
-          useCases: card.useCase,
-          activeMedium: 'image',
-          activeMood,
-        }),
-      )
-    ) {
-      setActiveMood('all');
-    } else if (
-      medium === 'video' &&
-      activeMood !== 'pet' &&
-      activeMood !== 'couple' &&
-      !hotVideos.some((card) =>
-        matchesDispatchFilter({
-          slug: card.slug,
-          medium: 'video',
-          cast: card.cast ?? 'solo',
-          useCases: card.useCase,
-          activeMedium: 'video',
-          activeMood,
-        }),
-      )
+      shouldResetMoodOnMediumChange({
+        activeMood,
+        nextMedium: medium,
+        hotVideos,
+        imageSeries,
+        hasPetTemplates,
+        hasCoupleTemplates,
+        ...(castCounts ? { castCounts } : {}),
+      })
     ) {
       setActiveMood('all');
     }
@@ -263,14 +234,23 @@ export function SequenceDispatchSection({
         const hideByMedium =
           (effectiveImageOnly && key.endsWith('-video')) ||
           (effectiveVideoOnly && key.endsWith('-image'));
+        const innerRail = rail.querySelector<HTMLElement>('[data-rail]');
+        const railCounts = innerRail ? perRail.get(innerRail) : undefined;
+        const hasLookReveal = Boolean(
+          styleState && railCounts && railCounts.visible === 0 && railCounts.lookHidden > 0,
+        );
         const railVisibleItems = rail.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
-        rail.style.display = hideByMedium || railVisibleItems === 0 ? 'none' : '';
+        rail.style.display = hideByMedium || (railVisibleItems === 0 && !hasLookReveal) ? 'none' : '';
       }
       let visibleCastSections = 0;
       for (const section of castSections) {
         const sectionCast = section.dataset.castSection;
-        const visibleInSection = section.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
-        const sectionVisible = (!isCastMood || sectionCast === activeMood) && visibleInSection > 0;
+        const sectionCastRails = Array.from(section.querySelectorAll<HTMLElement>('[data-cast-rail]'));
+        const sectionHasVisibleRail =
+          sectionCastRails.length > 0
+            ? sectionCastRails.some((rail) => rail.style.display !== 'none')
+            : section.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length > 0;
+        const sectionVisible = (!isCastMood || sectionCast === activeMood) && sectionHasVisibleRail;
         section.style.display = sectionVisible ? '' : 'none';
         if (sectionVisible) visibleCastSections += 1;
       }
@@ -342,6 +322,10 @@ export function SequenceDispatchSection({
       .replace(/\b5 images\b/gi, `${featuredShotCount} images`);
   };
   const secondarySeries = sortedImageSeries.filter((s) => s.slug !== featuredImageSet?.slug);
+  const castVideoCount = (castCounts?.pet.video ?? 0) + (castCounts?.couple.video ?? 0);
+  const castImageCount = (castCounts?.pet.image ?? 0) + (castCounts?.couple.image ?? 0);
+  const totalVideoCount = hotVideos.length + castVideoCount;
+  const totalImageCount = imageSeries.length + castImageCount;
   const visibleMoodOptions = visibleMoodOptionsFor({
     hasPetTemplates,
     hasCoupleTemplates,
@@ -351,14 +335,14 @@ export function SequenceDispatchSection({
   const activeMoodObj =
     visibleMoodOptions.find((opt) => opt.id === activeMood) ?? visibleMoodOptions[0] ?? EDITORIAL_MOOD_OPTIONS[0]!;
   const moodDescriptionRaw =
-    imageSeries.length === 0 && activeMoodObj.id === 'all'
+    totalImageCount === 0 && activeMoodObj.id === 'all'
       ? locale === 'en'
         ? (activeMoodObj.descVideoOnlyEn ?? activeMoodObj.descEn)
         : (activeMoodObj.descVideoOnlyKo ?? activeMoodObj.descKo)
       : locale === 'en'
         ? activeMoodObj.descEn
         : activeMoodObj.descKo;
-  const moodDescription = imageSeries.length > 0 ? formatSpotlightText(moodDescriptionRaw) : moodDescriptionRaw;
+  const moodDescription = totalImageCount > 0 ? formatSpotlightText(moodDescriptionRaw) : moodDescriptionRaw;
   const frames = [
     ...new Set(
       [...(featuredImageSet?.gallery ?? []).map((item) => item.src), featuredImageSet?.poster?.src].filter(
@@ -366,10 +350,6 @@ export function SequenceDispatchSection({
       ),
     ),
   ].slice(0, 3);
-  const castVideoCount = (castCounts?.pet.video ?? 0) + (castCounts?.couple.video ?? 0);
-  const castImageCount = (castCounts?.pet.image ?? 0) + (castCounts?.couple.image ?? 0);
-  const totalVideoCount = hotVideos.length + castVideoCount;
-  const totalImageCount = imageSeries.length + castImageCount;
   const tabs: readonly { id: GalleryMediumTab; label: string; count: number }[] = [
     { id: 'all', label: copy.tabAll, count: totalVideoCount + totalImageCount },
     { id: 'video', label: copy.tabVideo, count: totalVideoCount },
@@ -397,7 +377,7 @@ export function SequenceDispatchSection({
             </h2>
           </div>
           <p className="max-w-md text-xs leading-relaxed text-[#63636B]">
-            {imageSeries.length === 0
+            {totalImageCount === 0
               ? (copy.weeklySubcopyVideoOnly ?? copy.weeklySubcopy)
               : formatSpotlightText(copy.weeklySubcopy)}
           </p>

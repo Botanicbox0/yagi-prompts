@@ -11,6 +11,7 @@ import {
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
+  shouldResetMoodOnMediumChange,
   visibleMoodOptionsFor,
 } from '@/components/audience/sequence-dispatch';
 import { getDictionary } from '@/lib/i18n/dictionaries';
@@ -262,6 +263,54 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     expect(htmlWithCastCounts).toMatch(/data-medium-tab="all"[^>]*>전체(?:<!-- -->)?<span[^>]*>5<\/span>/);
     expect(htmlWithCastCounts).toMatch(/data-medium-tab="video"[^>]*>영상(?:<!-- -->)?<span[^>]*>2<\/span>/);
     expect(htmlWithCastCounts).toMatch(/data-medium-tab="image"[^>]*>이미지(?:<!-- -->)?<span[^>]*>3<\/span>/);
+
+    // P2-2 medium reset helper (including switching back to 'all' from empty humor, or photo-only pet to video)
+    const sampleVideos = [makeCard({ slug: 'aquarium-goldfish' })];
+    const sampleImages = [threeShotSet];
+    expect(
+      shouldResetMoodOnMediumChange({
+        activeMood: 'humor',
+        nextMedium: 'all',
+        hotVideos: sampleVideos,
+        imageSeries: sampleImages,
+        hasPetTemplates: true,
+        hasCoupleTemplates: true,
+        castCounts,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetMoodOnMediumChange({
+        activeMood: 'cinematic',
+        nextMedium: 'all',
+        hotVideos: sampleVideos,
+        imageSeries: sampleImages,
+        hasPetTemplates: true,
+        hasCoupleTemplates: true,
+        castCounts,
+      }),
+    ).toBe(false);
+    expect(
+      shouldResetMoodOnMediumChange({
+        activeMood: 'pet',
+        nextMedium: 'video',
+        hotVideos: sampleVideos,
+        imageSeries: sampleImages,
+        hasPetTemplates: true,
+        hasCoupleTemplates: true,
+        castCounts,
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetMoodOnMediumChange({
+        activeMood: 'pet',
+        nextMedium: 'all',
+        hotVideos: sampleVideos,
+        imageSeries: sampleImages,
+        hasPetTemplates: true,
+        hasCoupleTemplates: true,
+        castCounts,
+      }),
+    ).toBe(false);
   });
 
   it('prioritizes 5-shot photo series first when initialPlanTier is image_only (lowest subscription tier)', () => {

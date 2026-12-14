@@ -272,6 +272,48 @@ export function matchesDispatchFilter(input: {
   return mediumMatch && moodMatch;
 }
 
+export function shouldResetMoodOnMediumChange(input: {
+  activeMood: EditorialMoodId;
+  nextMedium: GalleryMediumTab;
+  hotVideos: readonly Pick<PromptCard, 'slug' | 'cast' | 'useCase'>[];
+  imageSeries: readonly Pick<PromptCard, 'slug' | 'cast' | 'useCase'>[];
+  hasPetTemplates: boolean;
+  hasCoupleTemplates: boolean;
+  castCounts?: CastMediumCounts;
+}): boolean {
+  const { activeMood, nextMedium, hotVideos, imageSeries, hasPetTemplates, hasCoupleTemplates, castCounts } = input;
+  if (activeMood === 'all') return false;
+  const nextVisible = visibleMoodOptionsFor({
+    hasPetTemplates,
+    hasCoupleTemplates,
+    activeMedium: nextMedium,
+    ...(castCounts ? { castCounts } : {}),
+  });
+  if (!nextVisible.some((opt) => opt.id === activeMood)) return true;
+  if (activeMood === 'pet' || activeMood === 'couple') return false;
+
+  const candidates: Array<{ card: Pick<PromptCard, 'slug' | 'cast' | 'useCase'>; medium: 'video' | 'image' }> =
+    nextMedium === 'video'
+      ? hotVideos.map((card) => ({ card, medium: 'video' as const }))
+      : nextMedium === 'image'
+        ? imageSeries.map((card) => ({ card, medium: 'image' as const }))
+        : [
+            ...hotVideos.map((card) => ({ card, medium: 'video' as const })),
+            ...imageSeries.map((card) => ({ card, medium: 'image' as const })),
+          ];
+
+  return !candidates.some(({ card, medium }) =>
+    matchesDispatchFilter({
+      slug: card.slug,
+      medium,
+      cast: card.cast ?? 'solo',
+      useCases: card.useCase,
+      activeMedium: nextMedium,
+      activeMood,
+    }),
+  );
+}
+
 /**
  * Infers total shot count for an image series template, honoring explicit shot/frame counts
  * declared in title/slug even when gallery previews carry fewer frames (e.g. 3-up contact sheet).
