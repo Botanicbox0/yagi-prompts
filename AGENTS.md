@@ -60,10 +60,11 @@ npm run sweep:anon             # 익명 방문자 스윕 1,000+ 체크, "SWEEP P
 - 관리자 동작은 `lib/admin/operations.ts` 레지스트리에 등록된 오퍼레이션으로만 한다(`/admin/do`).
 - 테스트는 vitest. 새 기능은 실패하는 테스트 → 구현 → 통과 순서로. 기존 통과 테스트를 깨뜨리지 않는다.
 - 렌더 파이프라인(`lib/renders/*`)과 인물 자산(`lib/identity/*`, `lib/ark/*`)은 안전 장치다. **얼굴 검증·제공사 검수를 우회하는 코드는 어떤 이유로도 쓰지 않는다.**
-- **UI를 만들거나 이미지·영상을 생성하기 전에 `docs/design/IDENTITY.md`를 먼저 읽는다.** TWINGS의 색, 서체, 컴포넌트, 사진과 영상 만드는 법, 모델 역할의 고정 원본이다(대표 결정 2026-10-30). 값은 `lib/design/identity.ts`, 위반은 `tests/design/identity.test.ts`가 막는다.
-- **신규 UI 정본 강제 (TWINGS v2.1):** 앞으로 `twings.app`, `brand.twings.app`, `admin.twings.app`의 모든 신규 UI 작업은 `docs/design/DESIGN_SYSTEM.md`(`docs/design/tokens.json`)와 `components/ui/*` 정본 프리미티브를 따른다(`/admin/design-system` 보드 기준).
-- **전체 웹 화면 지도 · 경계 가드 · OpenPencil:** 새 `page.tsx`를 추가하거나 화면 의도를 수정할 때는 `lib/design/screen-atlas.ts`와 `docs/design/SCREEN_ATLAS.md`를 함께 갱신하고, `npm run check:boundaries`로 `consumer`/`brand`/`admin` 간 교차 UI import를 막는다.
-- UI 작업 전 `docs/design/TASTE.md`와 `docs/design/TOOLBOX.md`를 읽는다. 대표가 화면에 대해 좋다·싫다고 한 것은 같은 PR에서 TASTE.md에 추가한다. TWINGS 화면은 전역 YAGI v1.2 레드를 쓰지 않는다.
+- **UI·디자인·코드 가드레일 4층 체계 (우선순위 순):**
+  1. **UI 토큰·컴포넌트 단일 원본 (`v2.1`–`v2.4`):** `docs/design/DESIGN_SYSTEM.md` + `docs/design/tokens.json` + `components/ui/*` (`/admin/design-system`). `twings.app`, `brand.twings.app`, `admin.twings.app`의 모든 신규·개편 UI는 이를 최우선 기준으로 따른다.
+  2. **사진·영상 색 세계(`WORLD`) 및 `.identity` 호환 원본:** `docs/design/IDENTITY.md` (`lib/design/identity.ts`, `tests/design/identity.test.ts`) + `docs/design/TASTE.md` + `docs/design/TOOLBOX.md`. UI 크롬 토큰 충돌 시 `DESIGN_SYSTEM.md`가 우선한다. 대표가 화면에 대해 좋다·싫다고 한 것은 같은 PR에서 `TASTE.md`에 추가하며, TWINGS 화면은 전역 YAGI v1.2 레드를 쓰지 않는다.
+  3. **전체 웹 화면 지도 · 결정 이유 · 경계 가드:** 새 `page.tsx`를 추가하거나 화면 의도를 수정할 때는 `lib/design/screen-atlas.ts`(`requiredStates`, `designDecisions`)와 `docs/design/SCREEN_ATLAS.md`를 함께 갱신하고, `npm run check:boundaries`로 `consumer`/`brand`/`admin` 간 교차 UI import를 막는다.
+  4. **코드 구조 리뷰 기준 (Toss Frontend Fundamentals):** `.agents/skills/frontend-fundamentals-review/SKILL.md` — 신규 UI/훅 작성 및 500줄 이상 파일 수정 PR 리뷰 시 온디맨드로 적용한다(무관한 레거시 대형 파일 일괄 리팩토링 금지).
 - **영상 · 9:16 릴스 · 자막 오버레이 · 사운드 정본 참조 (`D:\dev\Video-Creator`)**: `lib/renders/*`, `lib/template-director/*`, `lib/brand-studio/{compose,director,editor-v2,enhancer,film-sheet}/*`, `lib/brands/{briefs,sound,finish,production-pipeline}/*` 및 캠페인/랜딩 영상을 설계·수정할 때는 `D:\dev\Video-Creator\AGENTS.md`, `D:\dev\Video-Creator\.agents\skills\seedance-film-director\SKILL.md`, `D:\dev\Video-Creator\.agents\skills\reels-craft\SKILL.md`, `D:\dev\Video-Creator\docs\TWINGS-SOTA-BRIDGE.md`를 온디맨드로 읽어 조명 적응형 피부 광학, 비인물 레퍼런스 셰이더 위생, 맥락형 인과 연기, Act 단위 클립 분할, 세이프존(`x ∈ [130, 950]`, `y ≤ 1440`), 순수 `#000000` 레터박스, 2-Tier 라우드니스(`-9 LUFS` 뮤직 릴스 / `-14 LUFS` 내레이션) 규격을 일치시킨다. 스킬 파일을 이 저장소에 복제하지 않는다.
 
 ## 5. 문안·브랜드 규칙 (어기면 리뷰에서 반려)
