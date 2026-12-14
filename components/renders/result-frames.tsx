@@ -1,6 +1,6 @@
 import { interpolate } from '@/lib/i18n/format';
 import type { RenderFrame } from '@/lib/renders/frames';
-import { DEFAULT_CHROME, ratioOf } from './result-media';
+import { DEFAULT_CHROME, ratioOf } from './media-aspect';
 
 /**
  * A set's pictures, in the order they were made, as one horizontal strip (lib/renders/frames.ts).

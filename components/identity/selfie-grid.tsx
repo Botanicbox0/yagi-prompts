@@ -98,7 +98,7 @@ function PickTile({ copy, item, name, badge, selected, onPick }: { copy: Copy; i
       aria-pressed={selected}
       aria-label={name}
       onClick={() => onPick?.(item)}
-      className={['relative block aspect-[4/5] min-h-11 w-full overflow-hidden rounded-xl bg-black transition-[opacity,box-shadow]', selected ? 'opacity-100 ring-[3px] ring-accent' : 'opacity-80 hover:opacity-100'].join(' ')}
+      className={['relative block aspect-[4/5] min-h-11 w-full overflow-hidden rounded-[20px] bg-black transition-[opacity,box-shadow]', selected ? 'opacity-100 ring-[3px] ring-[#09090B]' : 'opacity-80 hover:opacity-100'].join(' ')}
     >
       {failed ? (
         <span data-selfie-image-fallback className="flex h-full w-full items-center justify-center bg-[#18181B] px-2 text-center text-[0.7rem] font-medium text-white/75">
@@ -106,7 +106,7 @@ function PickTile({ copy, item, name, badge, selected, onPick }: { copy: Copy; i
         </span>
       ) : (
         /* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */
-        <img src={item.imageUrl} alt="" width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        <img src={item.imageUrl} alt="" width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover object-[50%_15%]" />
       )}
       {badge ? <DefaultBadge copy={copy} /> : null}
       {selected ? <span aria-hidden="true" className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-[#09090B] text-white"><CheckIcon /></span> : null}
@@ -144,21 +144,21 @@ function ManageCard({ copy, locale, item, name, title, badge, canMakeDefault, pe
   const saveNote = async () => { if (busy) return; if (await onLabel?.(item, draft)) closeNote(); };
 
   return (
-    <article aria-label={name} aria-busy={pending} className={`flex h-full gap-3 rounded-2xl border p-2 @lg:flex-col @lg:gap-2 ${dark ? 'border-[#27272A] bg-[#18181C]' : 'border-hairline'}`}>
-      <div className="relative aspect-[4/5] w-24 shrink-0 self-start overflow-hidden rounded-xl bg-black @lg:w-full">
+    <article aria-label={name} aria-busy={pending} className={`flex h-full gap-3 rounded-[20px] border p-2.5 @lg:flex-col @lg:gap-2 ${dark ? 'border-[#27272A] bg-[#18181C]' : 'border-[#ECECEF] bg-white'}`}>
+      <div className="relative aspect-[4/5] w-24 shrink-0 self-start overflow-hidden rounded-[16px] bg-black @lg:w-full">
         {failed ? (
           <span data-selfie-image-fallback className="flex h-full w-full items-center justify-center bg-[#18181B] px-2 text-center text-[0.7rem] font-medium text-white/75">
             {copy.savedTitle}
           </span>
         ) : (
           /* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */
-          <img src={item.imageUrl} alt={name} width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+          <img src={item.imageUrl} alt={name} width={item.width} height={item.height} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover object-[50%_15%]" />
         )}
         {badge ? <DefaultBadge copy={copy} /> : null}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 py-1 @lg:px-1">
         <p className={`text-sm font-medium break-words ${dark ? 'text-[#EFEFF1]' : ''}`}>{title}</p>
-        {savedOn ? <p className={`text-xs tabular-nums ${dark ? 'text-[#A1A1AA]' : 'text-[#71717A]'}`}>{savedOn}</p> : null}
+        {savedOn ? <p className={`text-xs tabular-nums ${dark ? 'text-[#A1A1AA]' : 'text-[#63636B]'}`}>{savedOn}</p> : null}
         {editing ? (
           <form className="mt-2 flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void saveNote(); }}>
             <label htmlFor={noteId} className="text-xs font-medium">{copy.note}</label>
@@ -335,7 +335,7 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
         ) : (
           <>
             <p className="text-sm leading-relaxed opacity-65">{copy.accountEmpty}</p>
-            <a href={manageHref} className={`inline-flex min-h-11 items-center self-start rounded-full px-5 text-sm font-semibold transition-colors duration-[160ms] ${dark ? 'bg-[#EFEFF1] text-[#08080A] hover:bg-[#D4D4D8]' : 'bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]'}`}>{copy.manage} →</a>
+            <a href={manageHref} className={`inline-flex min-h-11 items-center self-start rounded-full px-5 text-sm font-semibold transition-colors duration-[160ms] ${dark ? 'bg-[#EFEFF1] text-[#08080A] hover:bg-[#D4D4D8]' : 'bg-[#09090B] text-white hover:bg-[#27272A]'}`}>{copy.manage} →</a>
           </>
         )}
         {feedback}
@@ -383,15 +383,15 @@ export function SelfieLibraryPanel({ copy, locale, initial, variant, manageHref 
           ) : (
             <div className="flex flex-wrap gap-3">
               {full ? (
-                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-change onClick={() => { setReplaceId(null); setUploading('replace'); }} className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
+                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-change onClick={() => { setReplaceId(null); setUploading('replace'); }} className="inline-flex min-h-11 items-center rounded-full border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
                   {copy.change}
                 </button>
               ) : (
-                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-add onClick={() => setUploading('add')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
+                <button ref={element => { actionRef.current = element; }} type="button" data-selfie-add onClick={() => setUploading('add')} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
                   <PlusIcon />{copy.addPhoto}
                 </button>
               )}
-              {continueHref ? <a ref={continueRef} data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{continueLabel ?? copy.continue} →</a> : null}
+              {continueHref ? <a ref={continueRef} data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center rounded-full bg-[#09090B] px-5 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">{continueLabel ?? copy.continue} →</a> : null}
             </div>
           )}
           <p className="text-xs leading-relaxed opacity-60">{copy.onlyYou}{items.length > 1 ? ` ${copy.libraryHint}` : ''}</p>

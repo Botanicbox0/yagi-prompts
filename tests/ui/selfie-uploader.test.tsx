@@ -58,4 +58,12 @@ describe('selfie uploader — saved', () => {
     expect(html).toContain('data-selfie-cancel');
     expect(html).toContain(copy.cancelChange);
   });
+
+  it('keeps an accessible 44px disclosure trigger with visible chevron on the selfie guide', () => {
+    const copy = getDictionary('ko').selfie;
+    const html = renderToStaticMarkup(<SelfieUploader copy={copy} locale="ko" initial={null} />);
+    expect(html).toContain('min-h-[250px]');
+    expect(html).toMatch(/<summary[^>]*min-h-11/);
+    expect(html).toContain('▾');
+  });
 });

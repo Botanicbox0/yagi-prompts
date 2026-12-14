@@ -1,9 +1,10 @@
 'use client';
 
 import ds from '@/components/ui/tokens.module.css';
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { cardVisible, facetsFromDataset, hiddenByLook } from '@/lib/prompts/facets';
+import { observeCardArming } from '@/lib/media/card-arming';
 import { useViewerLook } from '@/components/template-look/use-viewer-look';
 import { templateHref, templatesHref } from '@/lib/prompts/links';
 import type { Locale } from '@/lib/i18n/config';
@@ -191,7 +192,7 @@ export function SequenceDispatchSection({
       setActiveMedium('image');
       setActiveMood('all');
       requestAnimationFrame(() => {
-        const target = document.getElementById('rail-image') ?? document.querySelector('[data-rail="image"]');
+        const target = document.getElementById('image') ?? document.querySelector('[data-rail="image"]');
         target?.scrollIntoView({
           behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
           block: 'start',
@@ -233,11 +234,26 @@ export function SequenceDispatchSection({
       .replace(/5장/g, `${featuredShotCount}장`)
       .replace(/5컷/g, `${featuredShotCount}컷`)
       .replace(/5-shot/gi, `${featuredShotCount}-shot`)
+      .replace(/5-frame/gi, `${featuredShotCount}-frame`)
       .replace(/\b5 photos\b/gi, `${featuredShotCount} photos`)
       .replace(/\b5 images\b/gi, `${featuredShotCount} images`);
   };
   const secondarySeries = sortedImageSeries.filter((s) => s.slug !== featuredImageSet?.slug);
-  const activeMoodObj = EDITORIAL_MOOD_OPTIONS.find((opt) => opt.id === activeMood) ?? EDITORIAL_MOOD_OPTIONS[0]!;
+  const visibleMoodOptions =
+    imageSeries.length > 0
+      ? EDITORIAL_MOOD_OPTIONS
+      : EDITORIAL_MOOD_OPTIONS.filter((opt) => opt.id !== 'photo-series');
+  const activeMoodObj =
+    visibleMoodOptions.find((opt) => opt.id === activeMood) ?? visibleMoodOptions[0] ?? EDITORIAL_MOOD_OPTIONS[0]!;
+  const moodDescriptionRaw =
+    imageSeries.length === 0 && activeMoodObj.id === 'all'
+      ? locale === 'en'
+        ? (activeMoodObj.descVideoOnlyEn ?? activeMoodObj.descEn)
+        : (activeMoodObj.descVideoOnlyKo ?? activeMoodObj.descKo)
+      : locale === 'en'
+        ? activeMoodObj.descEn
+        : activeMoodObj.descKo;
+  const moodDescription = imageSeries.length > 0 ? formatSpotlightText(moodDescriptionRaw) : moodDescriptionRaw;
   const frames = [
     ...new Set(
       [...(featuredImageSet?.gallery ?? []).map((item) => item.src), featuredImageSet?.poster?.src].filter(
@@ -245,18 +261,21 @@ export function SequenceDispatchSection({
       ),
     ),
   ].slice(0, 3);
-  const tabs = [
+  const tabs: readonly { id: GalleryMediumTab; label: string; count: number }[] = [
     { id: 'all', label: copy.tabAll, count: hotVideos.length + imageSeries.length },
     { id: 'video', label: copy.tabVideo, count: hotVideos.length },
-    { id: 'image', label: copy.tabImage, count: imageSeries.length },
-  ] as const;
+    ...(imageSeries.length > 0 ? [{ id: 'image' as const, label: copy.tabImage, count: imageSeries.length }] : []),
+  ];
   const filterStyle =
     'inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-[var(--ds-text-muted)] transition-colors hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-accent-focus)] aria-selected:font-bold aria-selected:text-zinc-950 aria-pressed:font-bold aria-pressed:text-zinc-950 aria-pressed:shadow-[inset_0_-2px_currentColor]';
   const imageFirst = planTier === 'image_only' || activeMedium === 'image';
 
+  const hasWeeklyDispatch = topVideos.length > 0 || featuredImageSet !== null;
+
   return (
     <div data-sequence-editorial data-plan-tier={planTier} className={`${ds.dsRoot} mb-10 space-y-10`}>
       {/* 1. THIS WEEK IN TWINGS — Editorial Dispatch (Auto-playing films, clean frameless top) */}
+      {hasWeeklyDispatch && (
       <section data-weekly-dispatch aria-labelledby="weekly-dispatch-heading" className="bg-white">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div>
@@ -268,14 +287,19 @@ export function SequenceDispatchSection({
               {copy.weeklyHeading}
             </h2>
           </div>
-          <p className="max-w-md text-xs leading-relaxed text-[#52525B]">{copy.weeklySubcopy}</p>
+          <p className="max-w-md text-xs leading-relaxed text-[#63636B]">{formatSpotlightText(copy.weeklySubcopy)}</p>
         </div>
 
-        {/* Asymmetric Sequence Magazine Spread: 3 Auto-Playing Video Dispatches + 1 Elevated 5-Shot Photo Series Spotlight */}
+        {/* Asymmetric Sequence Magazine Spread: 3 Video Dispatches (capped at 2 autoplay) + 1 Photo Series Spotlight */}
         <div className="mt-6 grid items-start gap-5 lg:grid-cols-12">
-          {/* 3 Featured Video Formats — Clean frameless media + auto-playing looping video */}
+          {/* Featured Video Formats — horizontal snap rail on mobile, 3-col grid on desktop */}
+          {topVideos.length > 0 && (
           <div
-            className={['grid grid-cols-3 gap-2 sm:gap-4 lg:col-span-7', imageFirst ? 'order-2' : 'order-1'].join(' ')}
+            className={[
+              'flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:pb-0',
+              featuredImageSet ? 'lg:col-span-7' : 'lg:col-span-12',
+              imageFirst && featuredImageSet ? 'order-2' : 'order-1',
+            ].join(' ')}
           >
             {topVideos.map((card) => {
               const title = locale === 'ko' && card.titleKo ? card.titleKo : card.title;
@@ -287,21 +311,16 @@ export function SequenceDispatchSection({
                   key={card.slug}
                   data-dispatch-card={card.slug}
                   data-dispatch-kind="video"
-                  className="group relative flex flex-col"
+                  className="group relative flex w-[152px] shrink-0 snap-start flex-col sm:w-auto"
                 >
                   <div>
-                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[var(--ds-radius-md)] bg-[var(--ds-bg-surface)]">
+                    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[20px] bg-[#F6F6F7]">
                       {card.video ? (
-                        <video
-                          data-dispatch-video={card.slug}
+                        <DispatchVideoPreview
+                          slug={card.slug}
                           src={card.video.src}
                           poster={card.poster?.src}
-                          autoPlay
-                          muted
-                          loop
-                          playsInline
-                          preload="metadata"
-                          className="h-full w-full object-cover transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.02]"
+                          alt={title}
                         />
                       ) : card.poster ? (
                         // eslint-disable-next-line @next/next/no-img-element -- public catalog poster
@@ -311,7 +330,7 @@ export function SequenceDispatchSection({
                           width={card.poster.w}
                           height={card.poster.h}
                           loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.02]"
+                          className="h-full w-full object-cover object-[50%_15%] transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.02]"
                         />
                       ) : (
                         <TypographicPoster
@@ -322,16 +341,16 @@ export function SequenceDispatchSection({
                         />
                       )}
                     </div>
-                    <h3 className="mt-2.5 line-clamp-1 text-sm font-semibold tracking-[-0.01em] text-[#09090B]">
+                    <h3 className="mt-2.5 line-clamp-2 text-sm font-semibold tracking-[-0.01em] text-[#09090B]">
                       <a
                         href={templateHref(locale, card.slug)}
-                        className="outline-none after:absolute after:inset-0 after:rounded-[12px] after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[#FF58AE]"
+                        className="outline-none after:absolute after:inset-0 after:rounded-[12px] after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[#09090B]"
                       >
                         {title}
                       </a>
                     </h3>
                   </div>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[#52525B] tabular-nums">
+                  <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-[#63636B] tabular-nums">
                     {seconds !== null && <span>{cardSecondsPattern.replace('{seconds}', String(seconds))}</span>}
                     {author && (
                       <span>
@@ -343,15 +362,15 @@ export function SequenceDispatchSection({
               );
             })}
           </div>
+          )}
 
           {/* 5-Shot Photo Series Spotlight (Moves to Left #1 position when Image-Only plan or Image tab is active) */}
+          {featuredImageSet && (
           <div
             data-dispatch-image-spotlight
             data-image-priority={imageFirst ? 'first' : 'second'}
-            className={`min-w-0 lg:col-span-5 ${imageFirst ? 'order-1' : 'order-2'}`}
+            className={`min-w-0 ${topVideos.length > 0 ? 'lg:col-span-5' : 'lg:col-span-12'} ${imageFirst ? 'order-1' : 'order-2'}`}
           >
-            {featuredImageSet ? (
-              <>
                 <a
                   href={templateHref(locale, featuredImageSet.slug)}
                   data-dispatch-image-featured={featuredImageSet.slug}
@@ -404,7 +423,7 @@ export function SequenceDispatchSection({
                       handleSelectMedium('image');
                       document.querySelector('[data-editorial-mood-curator]')?.scrollIntoView({ block: 'start' });
                     }}
-                    className="min-h-10 font-medium underline-offset-4 hover:underline"
+                    className="min-h-11 font-medium underline-offset-4 hover:underline"
                   >
                     {copy.spotlightSwitchCta} ↓
                   </button>
@@ -416,20 +435,18 @@ export function SequenceDispatchSection({
                       <a
                         key={series.slug}
                         href={templateHref(locale, series.slug)}
-                        className="inline-flex min-h-10 items-center font-medium hover:underline"
+                        className="inline-flex min-h-11 items-center font-medium hover:underline"
                       >
                         {locale === 'ko' && series.titleKo ? series.titleKo : series.title} ↗
                       </a>
                     ))}
                   </div>
                 )}
-              </>
-            ) : (
-              <p className="text-sm text-[var(--ds-text-muted)]">{copy.spotlightFallback}</p>
-            )}
           </div>
+          )}
         </div>
       </section>
+      )}
 
       <div data-editorial-mood-curator className="scroll-mt-20 border-t border-hairline pt-6">
         <div
@@ -487,7 +504,7 @@ export function SequenceDispatchSection({
           aria-label={copy.moodGroupLabel}
           className="mt-3 flex h-10 items-center gap-6 overflow-x-auto overscroll-x-contain pr-8 [mask-image:linear-gradient(to_right,black_calc(100%_-_24px),transparent)] [scrollbar-width:none] sm:gap-8"
         >
-          {EDITORIAL_MOOD_OPTIONS.map((option) => (
+          {visibleMoodOptions.map((option) => (
             <button
               key={option.id}
               type="button"
@@ -499,12 +516,12 @@ export function SequenceDispatchSection({
               }}
               className={`${filterStyle} scroll-mx-8`}
             >
-              {locale === 'en' ? option.labelEn : option.labelKo}
+              {formatSpotlightText(locale === 'en' ? option.labelEn : option.labelKo)}
             </button>
           ))}
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-5 text-[13px] leading-relaxed text-[var(--ds-text-muted)]">
-          <p data-mood-description={activeMood}>{locale === 'en' ? activeMoodObj.descEn : activeMoodObj.descKo}</p>
+          <p data-mood-description={activeMood}>{moodDescription}</p>
           {visibleCount !== null && (
             <div className="flex items-center gap-4">
               <span data-mood-count role="status" className="tabular-nums">
@@ -549,6 +566,60 @@ export function SequenceDispatchSection({
           </a>
         </div>
       </div>
+    </div>
+  );
+}
+
+function DispatchVideoPreview({
+  slug,
+  src,
+  poster,
+  alt,
+}: {
+  slug: string;
+  src: string;
+  poster?: string;
+  alt: string;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [armed, setArmed] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (mediaQuery?.matches) setReducedMotion(true);
+    const root = rootRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    return observeCardArming(root, setArmed);
+  }, []);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (armed && !reducedMotion) {
+      el.muted = true;
+      el.play()?.catch?.(() => {});
+    } else {
+      el.pause();
+    }
+  }, [armed, reducedMotion, src]);
+
+  return (
+    <div ref={rootRef} className="h-full w-full">
+      <video
+        ref={videoRef}
+        data-dispatch-video={slug}
+        data-dispatch-arming="pool"
+        src={src}
+        poster={poster}
+        muted
+        loop
+        playsInline
+        preload="none"
+        aria-label={alt}
+        className="h-full w-full object-cover object-[50%_15%] transition-transform duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-hover:scale-[1.02]"
+      />
     </div>
   );
 }

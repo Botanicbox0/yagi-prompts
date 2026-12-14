@@ -72,7 +72,7 @@ export interface DetailMediaFixed {
 }
 
 const CONTROL =
-  'inline-flex min-h-9 items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-md transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+  'inline-flex min-h-11 items-center gap-1.5 rounded-full bg-black/45 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
 export function PromptDetailMedia({
   poster,
@@ -196,11 +196,11 @@ export function PromptDetailMedia({
   // Portrait: a stage as tall as the screen allows, the clip centred in it at its own ratio — the
   // same stage the picture gallery uses, so films and pictures read as one family.
   const outerClass = portrait
-    ? 'flex h-[min(calc(100svh-7rem),40rem)] w-full items-center justify-center bg-sky p-4 sm:rounded-[18px] sm:p-6 lg:h-[min(calc(100svh-9rem),46rem)] lg:p-8'
+    ? 'flex h-[min(calc(100svh-7rem),40rem)] w-full items-center justify-center bg-[#F6F6F7] p-4 sm:rounded-[20px] sm:p-6 lg:h-[min(calc(100svh-9rem),46rem)] lg:p-8'
     : 'w-full';
   const stageClass = portrait
-    ? `relative h-full w-auto max-w-full overflow-hidden rounded-[18px] bg-sky ${ratioClass}`
-    : `relative w-full overflow-hidden bg-sky sm:rounded-[18px] ${ratioClass}`;
+    ? `relative h-full w-auto max-w-full overflow-hidden rounded-[20px] bg-[#F6F6F7] ${ratioClass}`
+    : `relative w-full overflow-hidden bg-[#F6F6F7] sm:rounded-[20px] ${ratioClass}`;
 
   // Both handlers touch the element inside the tap itself: iOS only lets a gesture start sound.
   const togglePlayback = () => {
@@ -294,7 +294,7 @@ export function PromptDetailMedia({
                 data-detail-playback={playing ? 'playing' : 'paused'}
                 aria-label={playing ? controls.pause : controls.play}
                 onClick={togglePlayback}
-                className={`${CONTROL} min-w-9 justify-center px-0`}
+                className={`${CONTROL} min-w-11 justify-center px-0`}
               >
                 {playing ? (
                   <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="currentColor">

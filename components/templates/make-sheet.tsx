@@ -3,7 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
 /** The first thing to press in the studio, in page order (the studio's own sticky bar used the same). */
-const MAKE_FOCUS = '[data-selfie-use], [data-selfie-camera], [data-selfie-choose], [data-pay-cta]:not(:disabled), [data-studio-signin], [data-studio-interest]:not(:disabled)';
+export const MAKE_FOCUS = '[data-selfie-use], [data-cast-photo-choose], [data-selfie-camera], [data-selfie-choose], [data-pay-cta]:not(:disabled), [data-studio-signin], [data-studio-interest]:not(:disabled)';
 
 /**
  * The make panel as a sheet (founder, 2026-10-29): the long make card — studio, photo guide,
@@ -55,6 +55,7 @@ export function MakeSheet({ title, closeLabel, children }: { title: string; clos
       data-make-sheet
       aria-label={title}
       onClose={onClose}
+      onCancel={(event) => { if (ref.current?.querySelector('[data-selfie-chooser]')) event.preventDefault(); }}
       onClick={(event) => { if (event.target === event.currentTarget) ref.current?.close(); }}
       className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-[28px] bg-white p-0 text-black shadow-[0_24px_60px_-24px_rgba(12,15,20,0.22),0_0_0_1px_rgba(12,15,20,0.08)] backdrop:bg-black/55 md:inset-0 md:m-auto md:max-h-[88vh] md:max-w-lg md:rounded-[28px]"
     >

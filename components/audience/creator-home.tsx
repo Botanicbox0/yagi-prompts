@@ -35,7 +35,7 @@ export function CreatorHero({ dict, locale, featured, evidence = null }: { dict:
           {evidence === null && definition}
           <HeroEvidence pair={evidence} copy={t} />
           <div className={`${evidence === null ? 'mt-8' : 'mt-6'} flex flex-wrap items-center gap-5`}>
-            <a href={templatesHref(locale, 'video')} data-hero-video className="audience-button">{t.browse} ↗</a>
+            <a href={templatesHref(locale, 'video')} data-hero-video className="audience-button-primary">{t.browse} ↗</a>
             <a href="#how-it-works" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t.how}</a>
           </div>
           <p data-creator-availability className="mt-4 max-w-md text-xs leading-relaxed text-[#52525B]"><CreatorAvailabilityNotice copy={{ ready: t.ready, preparing: t.preparing, subscriptionReady: t.subscriptionReady, subscriptionPaused: t.subscriptionPaused }} oneTimeAvailable={storefrontOpen()} /></p>

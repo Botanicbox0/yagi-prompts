@@ -61,7 +61,7 @@ export function NoticeBand({
           {/* The code stays machine-readable in `data-notice`; readers see only the sentence. */}
           <p className="text-[0.9375rem] leading-snug">{message}</p>
           {signinHref && (
-            <a href={signinHref} data-notice-signin className="text-accent mt-2 inline-block font-label text-eyebrow uppercase">
+            <a href={signinHref} data-notice-signin className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-[#09090B] underline underline-offset-4">
               {labels.signIn} →
             </a>
           )}
@@ -69,7 +69,7 @@ export function NoticeBand({
         <button
           type="button"
           onClick={onDismiss}
-          className="shrink-0 py-1 font-label text-eyebrow uppercase opacity-70 hover:opacity-100"
+          className="inline-flex min-h-11 shrink-0 items-center font-label text-eyebrow uppercase opacity-75 hover:opacity-100"
         >
           {labels.dismiss}
         </button>

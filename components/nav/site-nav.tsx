@@ -358,10 +358,10 @@ export function SiteNav({
               onClick={() => setOpen(false)}
               className={
                 isCreator
-                  ? `inline-flex min-h-9 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold ${
-                      isObsidian ? 'bg-[#17171C] text-[#EFEFF1]' : 'bg-[#F4F4F5] text-[#09090B]'
+                  ? `inline-flex min-h-11 min-w-11 items-center justify-center rounded-full px-4 py-1.5 text-xs font-semibold ${
+                      isObsidian ? 'bg-[#17171C] text-[#EFEFF1]' : 'bg-[#F6F6F7] text-[#09090B]'
                     }`
-                  : 'font-label text-eyebrow uppercase'
+                  : 'inline-flex min-h-11 min-w-11 items-center justify-center font-label text-eyebrow uppercase'
               }
             >
               <TextSwap>{labels.close}</TextSwap>

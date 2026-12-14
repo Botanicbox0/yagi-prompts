@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MakeLauncherView } from '@/components/templates/make-launcher';
-import { MakeSheet } from '@/components/templates/make-sheet';
+import { handlePendingAccessTap, MakeLauncherView } from '@/components/templates/make-launcher';
+import { MAKE_FOCUS, MakeSheet } from '@/components/templates/make-sheet';
 import { ReferenceFiles, downloadHref } from '@/components/recipes/reference-files';
 import { HowItWasMade } from '@/components/recipes/how-it-was-made';
 import { en, type Dictionary } from '@/messages/en';
@@ -123,5 +123,51 @@ describe('reference files', () => {
   it('adds the download flag to an address with or without a query', () => {
     expect(downloadHref('/api/makers/files/ast_x')).toBe('/api/makers/files/ast_x?download=1');
     expect(downloadHref('/api/makers/files/ast_x?v=2')).toBe('/api/makers/files/ast_x?v=2&download=1');
+  });
+});
+
+describe('Cycle 1 MakeSheet focus and access error retry', () => {
+  it('exports MAKE_FOCUS including cast photo chooser selector', () => {
+    expect(MAKE_FOCUS).toContain('[data-cast-photo-choose]');
+    expect(MAKE_FOCUS).toContain('[data-selfie-use]');
+  });
+
+  it('renders a retry button on MakeLauncherView when viewer access lookup fails', () => {
+    const html = renderToStaticMarkup(
+      <MakeLauncherView
+        credits={5}
+        signinHref={signin}
+        labels={{ ...labels(en), retryAccess: 'Retry access' }}
+        access={{ signedIn: false, live: false, error: true }}
+      />,
+    );
+    expect(html).toContain('data-viewer="error"');
+    expect(html).toContain('data-make-retry');
+    expect(html).toContain('Retry access');
+  });
+
+  it('prevents navigation on both first and repeated taps while viewer access is null', () => {
+    const unknownHtml = renderToStaticMarkup(
+      <MakeLauncherView credits={5} signinHref={signin} labels={labels(en)} access={null} />,
+    );
+    expect(unknownHtml).toContain('data-viewer="unknown"');
+
+    let p1 = 0;
+    let r1 = 0;
+    expect(handlePendingAccessTap(null, false, () => { p1 += 1; }, () => { r1 += 1; })).toBe(true);
+    expect(p1).toBe(1);
+    expect(r1).toBe(1);
+
+    let p2 = 0;
+    let r2 = 0;
+    expect(handlePendingAccessTap(null, true, () => { p2 += 1; }, () => { r2 += 1; })).toBe(true);
+    expect(p2).toBe(1);
+    expect(r2).toBe(0);
+
+    let p3 = 0;
+    let r3 = 0;
+    expect(handlePendingAccessTap({ signedIn: false, live: false }, false, () => { p3 += 1; }, () => { r3 += 1; })).toBe(false);
+    expect(p3).toBe(0);
+    expect(r3).toBe(0);
   });
 });

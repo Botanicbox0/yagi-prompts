@@ -90,6 +90,8 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
   const titleRef = useRef<HTMLHeadingElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const libraryRef = useRef(library);
   libraryRef.current = library;
   const savingRef = useRef(false);
@@ -105,7 +107,8 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
   const replaceTarget = items.find(item => item.id === face.id) ?? items.find(item => item.isDefault) ?? items[0] ?? null;
 
   useEffect(() => {
-    setPortal(document.body);
+    const hostDialog = rootRef.current?.closest('dialog');
+    setPortal(hostDialog ?? document.body);
     if (typeof navigator === 'undefined' || !('mediaDevices' in navigator)) return;
     setCanCapture(navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
   }, []);
@@ -126,6 +129,8 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
   };
 
   const openChooser = () => {
+    const hostDialog = rootRef.current?.closest('dialog');
+    setPortal(hostDialog ?? document.body);
     setTheme(rootRef.current?.closest('[data-theme]')?.getAttribute('data-theme') ?? 'light');
     setView('grid');
     setPendingFile(null);
@@ -172,6 +177,11 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
     const onKey = (event: KeyboardEvent) => {
       if (sheetKeyAction(event.key) !== 'close') return;
       event.preventDefault();
+      event.stopPropagation();
+      if (viewRef.current === 'upload') {
+        backToGrid();
+        return;
+      }
       closeChooser();
     };
     document.addEventListener('keydown', onKey);
@@ -245,7 +255,7 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
         ) : chooserView === 'error' ? (
           <div role="alert" className="flex flex-col items-start gap-3 py-8">
             <p className="text-sm">{copy.loadError}</p>
-            <button type="button" data-selfie-retry onClick={() => void load()} className="inline-flex rounded-full min-h-11 items-center border border-[#E4E4E7] bg-white px-4 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.retry}</button>
+            <button type="button" data-selfie-retry onClick={() => void load()} className="inline-flex rounded-full min-h-11 items-center border border-[#ECECEF] bg-white px-4 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F6F6F7]">{copy.retry}</button>
           </div>
         ) : chooserView === 'grid' ? (
           <div className="mt-4 flex flex-col gap-5">
@@ -253,7 +263,7 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
             {full ? (
               <div className="flex flex-col gap-3 rounded-2xl border border-[#09090B]/[0.08] p-4">
                 <p className="text-sm leading-relaxed">{limit > 1 ? interpolate(copy.limitFull, { limit: String(limit) }) : copy.replaceNote}</p>
-                <button type="button" data-selfie-replace disabled={!replaceTarget} onClick={() => startUpload(null, replaceTarget?.id ?? null)} className="inline-flex rounded-full min-h-12 items-center justify-center gap-2 border border-[#E4E4E7] bg-white px-4 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5] disabled:opacity-40">
+                <button type="button" data-selfie-replace disabled={!replaceTarget} onClick={() => startUpload(null, replaceTarget?.id ?? null)} className="inline-flex rounded-full min-h-12 items-center justify-center gap-2 border border-[#ECECEF] bg-white px-4 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F6F6F7] disabled:opacity-40">
                   <CameraIcon />{copy.change}
                 </button>
               </div>
@@ -264,7 +274,7 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
                     <CameraIcon />{copy.takeNew}
                   </button>
                 ) : null}
-                <button type="button" data-selfie-add="file" onClick={() => fileRef.current?.click()} className={['inline-flex rounded-full min-h-12 items-center justify-center gap-2 px-4 text-sm font-semibold transition-colors duration-[160ms]', canCapture ? 'border border-[#E4E4E7] bg-white text-[#09090B] hover:bg-[#F4F4F5]' : 'bg-[#09090B] text-white hover:bg-[#27272A] sm:col-span-2'].join(' ')}>
+                <button type="button" data-selfie-add="file" onClick={() => fileRef.current?.click()} className={['inline-flex rounded-full min-h-12 items-center justify-center gap-2 px-4 text-sm font-semibold transition-colors duration-[160ms]', canCapture ? 'border border-[#ECECEF] bg-white text-[#09090B] hover:bg-[#F6F6F7]' : 'bg-[#09090B] text-white hover:bg-[#27272A] sm:col-span-2'].join(' ')}>
                   <ImageIcon />{copy.uploadNew}
                 </button>
               </div>
@@ -299,13 +309,13 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
       {chosen ? (
         <>
         <div className="flex items-center gap-4">
-          <div className="size-20 shrink-0 overflow-hidden rounded-2xl bg-black sm:size-24">
+          <div className="size-20 shrink-0 overflow-hidden rounded-[20px] bg-black sm:size-24">
             {/* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */}
-            <img src={chosen.imageUrl} alt={selfieName(copy, chosen, locale)} width={chosen.width} height={chosen.height} onError={() => onImageError?.(chosen)} className="h-full w-full object-cover" />
+            <img src={chosen.imageUrl} alt={selfieName(copy, chosen, locale)} width={chosen.width} height={chosen.height} onError={() => onImageError?.(chosen)} className="h-full w-full object-cover object-[50%_15%]" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-2 text-sm font-semibold"><span className="grid size-5 place-items-center rounded-full bg-[#09090B] text-white"><CheckIcon /></span>{copy.chosenTitle}</p>
-            {detail ? <p className="mt-1 truncate text-xs text-[#71717A]">{detail}</p> : null}
+            {detail ? <p className="mt-1 truncate text-xs text-[#63636B]">{detail}</p> : null}
             <button ref={otherRef} type="button" data-selfie-other onClick={openChooser} className="mt-1 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.otherPhotos}</button>
           </div>
         </div>
@@ -313,18 +323,18 @@ export function SelfieSheet({ copy, locale, suggested, chosen, onChoose, onEditi
         </>
       ) : (
         <section aria-labelledby={questionId} className="flex flex-col gap-4">
-          <div className="aspect-[4/5] overflow-hidden rounded-xl bg-black">
+          <div className="aspect-[4/5] overflow-hidden rounded-[20px] bg-black">
             {/* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */}
-            <img src={face.imageUrl} alt={selfieName(copy, face, locale)} width={face.width} height={face.height} onError={() => onImageError?.(face)} className="h-full w-full object-cover" />
+            <img src={face.imageUrl} alt={selfieName(copy, face, locale)} width={face.width} height={face.height} onError={() => onImageError?.(face)} className="h-full w-full object-cover object-[50%_15%]" />
           </div>
           <div>
             <h4 id={questionId} className="text-xl leading-snug font-semibold">{copy.useThisFace}</h4>
-            {detail ? <p className="mt-1 text-xs text-[#71717A]">{detail}</p> : null}
+            {detail ? <p className="mt-1 text-xs text-[#63636B]">{detail}</p> : null}
           </div>
           {photoCheck}
           <div className="flex flex-col gap-2">
             <button type="button" data-selfie-use onClick={() => choose(face, 'confirm', libraryRef.current)} className="inline-flex rounded-full min-h-12 w-full items-center justify-center bg-[#09090B] px-5 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">{copy.useThisPhoto}</button>
-            <button ref={otherRef} type="button" data-selfie-other onClick={openChooser} className="inline-flex rounded-full min-h-11 w-full items-center justify-center border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{copy.otherPhotos}</button>
+            <button ref={otherRef} type="button" data-selfie-other onClick={openChooser} className="inline-flex rounded-full min-h-11 w-full items-center justify-center border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F6F6F7]">{copy.otherPhotos}</button>
           </div>
         </section>
       )}

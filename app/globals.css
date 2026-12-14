@@ -210,6 +210,16 @@ html:lang(ko) {
 .film-rows { --film-row-h: clamp(8.5rem, 16vw, 19.5rem); display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.5rem 0.75rem; }
 .film-rows > li { flex: var(--r, 0.8) 1 calc(var(--r, 0.8) * var(--film-row-h)); min-width: 0; max-width: 100%; }
 .film-rows::after { content: ''; flex-grow: 9999; }
+@media (max-width: 39.99rem) {
+  [data-related-grid].film-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 0.75rem;
+  }
+  [data-related-grid].film-rows::after {
+    display: none;
+  }
+}
 /* A modal that reaches its end must not hand the scroll to the page behind it. */
 dialog, [role='dialog'] { overscroll-behavior: contain; }
 
@@ -217,7 +227,7 @@ dialog, [role='dialog'] { overscroll-behavior: contain; }
 .audience-heading { font-size: var(--text-audience-heading); font-weight: 560; line-height: 1.06; letter-spacing: -0.045em; text-wrap: balance; }
 /* Card and block titles under a heading (v7 `.h3`); the size stays with the call site. */
 .audience-subheading { font-weight: 600; line-height: 1.15; letter-spacing: -0.035em; text-wrap: balance; }
-.audience-eyebrow { font-size: 0.72rem; font-weight: 500; letter-spacing: 0.04em; opacity: 0.55; }
+.audience-eyebrow { font-size: 0.72rem; font-weight: 500; letter-spacing: 0.04em; opacity: 0.68; }
 /* The two buttons of the identity (components/brand-studio/v7.module.css `.cta` and `.ghost`): the one
    Magnific Pink fill for the screen's main action, and a white pill with the line for everything beside it.
    In the components layer, so a call site can still size one with utilities (`text-sm`, `px-4`, `w-full`). */
@@ -831,6 +841,16 @@ html[data-app-tabs] body {
 
 html[data-app-tabs] body:has([data-hide-tabs]) {
   padding-bottom: 0;
+}
+
+html[data-app-tabs] [data-render-result-wrap] {
+  --result-chrome: calc(20.5rem + var(--app-tabs-height) + var(--safe-bottom) + var(--safe-top));
+}
+
+@media (max-width: 47.99rem) {
+  html[data-app-tabs] [data-twings-ai-concierge] {
+    bottom: calc(var(--app-tabs-height) + var(--safe-bottom) + 0.75rem);
+  }
 }
 
 /* A bottom-fixed CTA (the template make screen) pads itself clear of the home indicator:

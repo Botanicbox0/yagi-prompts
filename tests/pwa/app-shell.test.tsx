@@ -104,12 +104,11 @@ describe('bottom tabs (standalone only)', () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toMatch(/<a [^>]*href="\/renders"[^>]*aria-current="page"/);
     expect(html).toContain('min-h-14');
-    // White surface, hairline on top, ink text; the current tab in the accent blue. No extra marker.
+    // White surface, hairline on top, ink text; the current tab in monochrome #09090B ink. No extra marker.
     expect(html).toContain('bg-surface');
     expect(html).toContain('border-hairline');
     expect(html).toContain('text-on-surface');
-    // Always on white, so the accent is the `--color-blue` utility (a theme token takes the variant).
-    expect(html).toContain('aria-[current=page]:text-blue');
+    expect(html).toContain('aria-[current=page]:text-[#09090B]');
     expect(html).toContain('focus-visible:outline-offset-[-3px]');
     expect(html).not.toMatch(/app-(bg|ink|line|red|gold|surface)|#0a0a0a|#ed1e1e/i);
     for (const label of [labels.formats, labels.renders, labels.account]) expect(html).toContain(label);

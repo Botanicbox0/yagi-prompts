@@ -10,17 +10,34 @@ export interface ViewerAccess {
   signedIn: boolean;
   /** This reader can make the template now (the studio's `live`). */
   live: boolean;
+  /** Access check failed and can be retried without treating it as closed. */
+  error?: boolean;
 }
 
 type Listener = () => void;
 
 let current: ViewerAccess | null = null;
+let refreshHandler: (() => void) | null = null;
 const listeners = new Set<Listener>();
 
 export function publishViewerAccess(next: ViewerAccess): void {
-  if (current?.signedIn === next.signedIn && current.live === next.live) return;
+  if (
+    current?.signedIn === next.signedIn &&
+    current.live === next.live &&
+    Boolean(current.error) === Boolean(next.error)
+  ) {
+    return;
+  }
   current = next;
   for (const listener of listeners) listener();
+}
+
+export function registerViewerAccessRefresh(handler: (() => void) | null): void {
+  refreshHandler = handler;
+}
+
+export function requestViewerAccessRefresh(): void {
+  refreshHandler?.();
 }
 
 export function subscribeViewerAccess(listener: Listener): () => void {

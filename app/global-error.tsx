@@ -80,8 +80,8 @@ export default function GlobalError({
           style={{
             maxWidth: 460,
             width: '100%',
-            background: '#F4F4F5',
-            borderRadius: 24,
+            background: '#F6F6F7',
+            borderRadius: 20,
             border: 0,
             padding: '32px 28px',
             boxSizing: 'border-box',
@@ -100,10 +100,10 @@ export default function GlobalError({
             TWINGS
           </p>
           <h1 style={{ fontSize: 24, lineHeight: 1.25, fontWeight: 650, letterSpacing: '-0.035em', margin: '14px 0 0' }}>{ko.title}</h1>
-          <p style={{ fontSize: 15, lineHeight: 1.6, color: '#71717A', margin: '10px 0 0' }}>{ko.body}</p>
+          <p style={{ fontSize: 15, lineHeight: 1.6, color: '#63636B', margin: '10px 0 0' }}>{ko.body}</p>
           <div lang="en">
             <p style={{ fontSize: 16, lineHeight: 1.35, fontWeight: 650, letterSpacing: '-0.03em', margin: '20px 0 0' }}>{en.title}</p>
-            <p style={{ fontSize: 14, lineHeight: 1.6, color: '#71717A', margin: '6px 0 0' }}>{en.body}</p>
+            <p style={{ fontSize: 14, lineHeight: 1.6, color: '#63636B', margin: '6px 0 0' }}>{en.body}</p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 24 }}>
             <button
@@ -114,11 +114,10 @@ export default function GlobalError({
                 padding: '0 22px',
                 borderRadius: 999,
                 border: 0,
-                background: '#0033FF',
+                background: '#09090B',
                 color: '#FFFFFF',
                 fontSize: 13,
                 fontWeight: 600,
-                boxShadow: '0 4px 14px rgba(0, 51, 255, 0.28)',
                 cursor: 'pointer',
               }}
             >
@@ -131,7 +130,7 @@ export default function GlobalError({
                 minHeight: 44,
                 padding: '0 20px',
                 borderRadius: 999,
-                border: 0,
+                border: '1px solid #ECECEF',
                 background: '#FFFFFF',
                 color: '#09090B',
                 fontSize: 13,
@@ -142,11 +141,6 @@ export default function GlobalError({
               {ko.retry} · {en.retry}
             </button>
           </div>
-          {error.digest && (
-            <p style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, color: '#5A5E66', marginTop: 18 }}>
-              {error.digest}
-            </p>
-          )}
         </div>
       </body>
     </html>

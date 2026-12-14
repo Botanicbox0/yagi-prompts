@@ -1,6 +1,6 @@
 import { interpolate } from '@/lib/i18n/format';
 import type { RenderVideoClip } from '@/lib/renders/frames';
-import { ratioOf } from './result-media';
+import { ratioOf } from './media-aspect';
 
 export interface ResultVideoClipsLabels {
   /** "개별 클립 {n}개" / "{n} individual clips" */

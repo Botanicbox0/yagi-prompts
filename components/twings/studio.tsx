@@ -22,7 +22,8 @@ import { shrinkPhoto } from '@/lib/images/client-photo';
 export { shrinkPhoto } from '@/lib/images/client-photo';
 import type { EditScope } from '@/lib/premium-editing/contract';
 import { publishViewerSelfie } from '@/lib/twings/viewer-selfie';
-import { publishViewerAccess } from '@/lib/twings/viewer-access';
+import { publishViewerAccess, registerViewerAccessRefresh } from '@/lib/twings/viewer-access';
+import { MAKE_FOCUS } from '@/components/templates/make-sheet';
 import { CastPhotoFields, castPhotoHint, castPhotosReady, EMPTY_CAST_PHOTOS, type CastPhotoState } from './cast-photos';
 import type { SubscriptionPlanId } from '@/lib/creator-subscriptions/types';
 import { isEditEligiblePlan, SUBSCRIPTION_PLAN_IDS } from '@/lib/creator-subscriptions/plans';
@@ -133,6 +134,8 @@ export interface StudioLabels {
    * purchases are on sale; without these words the sheet is not rendered at all.
    */
   nativeCredits?: { badge: string; needed: string; body: string };
+  /** Optional retry button label when `/api/renders/access` fails. */
+  accessRetry?: string;
   /** Dictionary strings for per-template custom text inputs (0236). */
   textInputs?: {
     latinHint: string;
@@ -366,9 +369,6 @@ export interface StudioSubscription {
   allowsVideo?: boolean; remainingPercent: number; status: string; provider?: 'toss' | 'apple';
 }
 
-/** Where the phone's sticky CTA hands the focus: the first thing to press in the make card, in page order. */
-const MAKE_FOCUS = '[data-selfie-use], [data-selfie-camera], [data-selfie-choose], [data-cast-photo-choose], [data-pay-cta]:not(:disabled), [data-studio-signin], [data-studio-interest]:not(:disabled)';
-
 export function TwingsStudio({
   styles,
   labels,
@@ -400,6 +400,7 @@ export function TwingsStudio({
   // docs/PLATFORM-2.0.md §3.1: the static page used to paint "closed" and flip once the access call
   // answered. Until it answers (or fails — closed is still the fallback), a neutral skeleton.
   const [accessKnown, setAccessKnown] = useState(initialAccess !== undefined || !live);
+  const [accessError, setAccessError] = useState(false);
   const [phase, setPhase] = useState<Phase>('photo');
   // The saved photos are the photo (founder, 2026-10-22): `selfie` is the one the sheet offers (the
   // default), `chosenSelfie` the face this order uses once the person answers "이 얼굴로 만들까요?".
@@ -587,10 +588,15 @@ export function TwingsStudio({
     let latest = 0;
     const refresh = () => {
       const request = ++latest;
+      setAccessError(false);
       return fetch(accessUrl, { cache: 'no-store', credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : { live: false }))
+      .then((response) => {
+        if (!response.ok) throw new Error('access');
+        return response.json();
+      })
       .then((json: { open?: boolean; singlePurchaseOpen?: boolean; subscriptionOpen?: boolean; live?: boolean; charge?: boolean; identityRequired?: boolean; identity?: string; signedIn?: boolean; interest?: boolean; selfie?: SelfieView | null; subscription?: typeof subscription; subscriptionEligible?: boolean; subscriptionVideoBlocked?: boolean; subscriptionRequiresVideo?: boolean; subscriptionCreditsRequired?: number | null; subscriptionCreditsByResolution?: Record<string, number> | null; editing?: boolean; subscriptionUsePercent?: number | null; subscriptionUseByResolution?: Record<string, number> | null; editFields?: string[]; premiumEditBudget?: unknown; recipe?: PublicRecipe | null; adultConfirmed?: boolean }) => {
         if (cancelled || request !== latest) return;
+        setAccessError(false);
         setAccessKnown(true);
         setAdultConfirmed(typeof json.adultConfirmed === 'boolean' ? json.adultConfirmed : null);
         setLiveMode(json.live === true);
@@ -610,7 +616,7 @@ export function TwingsStudio({
         // The template page's "my selfie → these results" strip shows the reader's own photo.
         publishViewerSelfie(json.signedIn === true ? (json.selfie?.imageUrl ?? null) : null);
         // …and its make launcher, outside the sheet, says credits or "subscribe" from this.
-        publishViewerAccess({ signedIn: json.signedIn === true, live: json.live === true });
+        publishViewerAccess({ signedIn: json.signedIn === true, live: json.live === true, error: false });
         // While the person is choosing a photo, a refresh must not yank the panel out from under them.
         // A different default (changed in another tab) asks the question again.
         const nextSelfie = json.selfie ?? null;
@@ -637,18 +643,22 @@ export function TwingsStudio({
         if (editBudget) setEditRequestLimitReached(editBudget.remaining === 0);
       })
       .catch(() => {
-        // Closed is the fallback — but a settled one: the skeleton must not wait forever.
-        if (!cancelled && request === latest) setAccessKnown(true);
+        if (cancelled || request !== latest) return;
+        setAccessError(true);
+        setAccessKnown(true);
+        publishViewerAccess({ signedIn: false, live: false, error: true });
       });
     };
     const onFocus = () => { void refresh(); };
     refreshAccess.current = refresh;
+    registerViewerAccessRefresh(() => { void refresh(); });
     void refresh();
     window.addEventListener('focus', onFocus);
     window.addEventListener('pageshow', onFocus);
     return () => {
       cancelled = true;
       refreshAccess.current = null;
+      registerViewerAccessRefresh(null);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('pageshow', onFocus);
     };
@@ -670,8 +680,26 @@ export function TwingsStudio({
     setLiveError(null);
     setPhase(current => current === 'photo' ? single ? 'pay' : 'style' : current);
     requestAnimationFrame(() => {
-      payRef.current?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-      payRef.current?.focus({ preventScroll: true });
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const root = studioRef.current;
+      const nextCast = root?.querySelector<HTMLElement>('[data-cast-photo-choose]');
+      const nextInput = [...(root?.querySelectorAll<HTMLInputElement>('[data-template-text-inputs] input') ?? [])]
+        .find((el) => el.required && !el.value.trim());
+      const nextConsent = root?.querySelector<HTMLInputElement>('[data-subscription-own-face-consent]:not(:checked)');
+      const readyPay = payRef.current && !payRef.current.disabled ? payRef.current : null;
+      let target: HTMLElement | null = null;
+      if (!castReady && nextCast) {
+        target = nextCast;
+      } else if (!textInputsReady && nextInput) {
+        target = nextInput;
+      } else if (subscriptionAvailable && !ownFaceConsent && nextConsent) {
+        target = nextConsent;
+      } else {
+        target = readyPay ?? nextCast ?? nextInput ?? nextConsent ?? null;
+      }
+      if (!target) return;
+      target.scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' });
+      target.focus({ preventScroll: true });
     });
   };
   // The first photo, uploaded right here: this order's face, no question asked (and the default, unless another tab got there first).
@@ -919,7 +947,7 @@ export function TwingsStudio({
           {labels.photoExamples && (
             <div className="grid grid-cols-3 gap-2">
               {[0, 1, 2].map((index) => (
-                <div key={index} className="aspect-[4/5] animate-pulse rounded-xl bg-black/[0.06] motion-reduce:animate-none" />
+                <div key={index} className="aspect-[4/5] animate-pulse rounded-[20px] bg-black/[0.06] motion-reduce:animate-none" />
               ))}
             </div>
           )}
@@ -927,6 +955,31 @@ export function TwingsStudio({
             <div className="h-4 w-3/4 animate-pulse rounded bg-black/[0.06] motion-reduce:animate-none" />
           )}
           <div className="h-12 w-full animate-pulse rounded bg-black/[0.08] motion-reduce:animate-none" />
+        </div>
+        {sticky}
+      </section>
+    );
+  }
+
+  if (accessError && live) {
+    const retryLabel = live.selfie?.retry ?? labels.accessRetry ?? (live.locale === 'en' ? 'Retry' : '다시 시도');
+    const errorMessage = live.selfie?.loadError ?? live.labels.errors.generic;
+    return (
+      <section ref={studioRef} data-twings-studio data-phase="error" data-studio-access-error data-single={single ? 'true' : 'false'} data-live="false" className="mt-4 scroll-mt-24">
+        <div className="rounded-[20px] bg-[#F6F6F7] p-4 sm:p-5">
+          <p role="alert" className="text-sm leading-relaxed text-[#09090B]">{errorMessage}</p>
+          <button
+            type="button"
+            data-studio-access-retry
+            onClick={() => {
+              setAccessKnown(false);
+              setAccessError(false);
+              void refreshAccess.current?.();
+            }}
+            className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full bg-[#09090B] px-5 text-sm font-semibold text-white transition-[background-color,transform] duration-[120ms] hover:bg-[#27272A] active:scale-[0.985]"
+          >
+            {retryLabel}
+          </button>
         </div>
         {sticky}
       </section>
@@ -1097,7 +1150,7 @@ export function TwingsStudio({
       {/* The one honest label the whole screen hangs on: where the result goes, and whether a payment is taken. */}
       <p
         data-live-badge
-        className="inline-block rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3.5 py-1.5 font-label text-[0.68rem] font-semibold tracking-[0.12em] text-[#CC1573] uppercase"
+        className="inline-block rounded-full border border-[#ECECEF] bg-[#F6F6F7] px-3.5 py-1.5 font-label text-[0.68rem] font-semibold tracking-[0.12em] text-[#CC1573] uppercase"
       >
         {monthly && subscriptionCopy ? subscriptionCopy.studioBadge : charge ? live.labels.badge : live.labels.operatorBadge}
       </p>
@@ -1445,7 +1498,7 @@ export function TwingsStudio({
                   return (
                     <div
                       data-native-iap-sheet={effectiveStorePlatform}
-                      className="mb-4 rounded-[16px] border border-[#E4E4E7] bg-[#F4F4F5] p-4 text-[#09090B]"
+                      className="mb-4 rounded-[20px] border border-[#ECECEF] bg-[#F6F6F7] p-4 text-[#09090B]"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#CC1573]">{labels.nativeCredits.badge}</span>
@@ -1490,7 +1543,7 @@ export function TwingsStudio({
                   aria-describedby={selfieReady && castReady && textInputsReady ? undefined : 'studio-cta-hint'}
                   onClick={() => void submitLive()}
                   data-make-cta="card"
-                  className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 py-3 font-label text-[0.9rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A]"
+                  className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 py-3 font-label text-[0.9rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F] disabled:bg-[#ECECEF] disabled:text-[#63636B]"
                 >
                   {submitting
                     ? live.labels.submitting
