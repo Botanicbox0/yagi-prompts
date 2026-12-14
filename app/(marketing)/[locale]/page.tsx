@@ -68,11 +68,8 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
     <main id="main" data-creator-home>
       <CreatorHero locale={locale} dict={dict} featured={featured} evidence={evidenceWithMedia({ ...DEFAULT_HERO_EVIDENCE, ...heroEvidence() }, media)} />
       <section id="gallery" data-section data-theme="light" className="section">
-        <div className="audience-shell pb-16 lg:pb-24">
-          <div className="mb-8 border-t border-hairline pt-8">
-            <h2 className="audience-heading">{dict.creatorJourney.libraryHeading}</h2>
-            <p className="mt-4 max-w-xl text-sm leading-relaxed opacity-60">{dict.creatorJourney.libraryBody}</p>
-          </div>
+        <div className="audience-shell border-t border-hairline pt-8 pb-16 lg:pb-24">
+          <h2 className="sr-only">{dict.creatorJourney.libraryHeading}</h2>
           <SequenceDispatchSection
             locale={locale}
             hotVideos={orderedVideos}
@@ -90,10 +87,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
               <a href="#image" data-jump-image-rail className="inline-flex min-h-11 items-center text-sm font-semibold text-[#09090B] underline underline-offset-4 transition-colors hover:opacity-70">
                 {(() => {
                   const maxShots = templates.image.reduce((acc, c) => Math.max(acc, inferImageSeriesShotCount(c)), 0);
-                  if (maxShots > 0 && maxShots < 5) {
-                    return locale === 'en' ? `Jump to ${maxShots}-Shot Photo Series ↓` : `${maxShots}장 화보집 바로 보기 ↓`;
-                  }
-                  return locale === 'en' ? 'Jump to 5-Shot Photo Series ↓' : '5장 화보집 바로 보기 ↓';
+                  return dict.creatorJourney.jumpImages.replace('{count}', String(maxShots || 5));
                 })()}
               </a>
             )}

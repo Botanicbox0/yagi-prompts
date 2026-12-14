@@ -124,6 +124,10 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     expect(htmlKo).not.toContain('data-plan-tier-toggle');
 
     expect(htmlKo).toContain('data-dispatch-image-spotlight');
+    expect(htmlKo).toContain('data-dispatch-collage');
+    expect(htmlKo).toContain('gap-px');
+    expect(htmlKo).toContain('원하는 장면 찾기');
+    expect(htmlKo).not.toMatch(/data-mood-pill="[^"]+"[^>]*rounded-full/);
     expect(htmlKo).toContain('data-dispatch-image-featured="bridal-editorial-5-shots"');
     expect(htmlKo).toContain('5장 에디토리얼 화보 세트');
     expect(htmlKo).not.toContain('FRAMES 01–05');

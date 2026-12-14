@@ -28,6 +28,7 @@ interface ParsedArgs {
   figPath: string;
   surface: AtlasSurfaceTrack;
   includeAll: boolean;
+  headlessOnly: boolean;
   json: boolean;
   addScreenId: string | null;
   batchAddPath: string | null;
@@ -41,6 +42,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   let figPath = DEFAULT_FIG_PATH;
   let surface: AtlasSurfaceTrack = 'all';
   let includeAll = false;
+  let headlessOnly = false;
   let json = false;
   let addScreenId: string | null = null;
   let batchAddPath: string | null = null;
@@ -60,6 +62,7 @@ function parseArgs(argv: string[]): ParsedArgs {
         throw new Error(`Invalid --surface "${val}". Expected all|consumer|brand|admin.`);
       }
     } else if (arg === '--all') includeAll = true;
+    else if (arg === '--headless-only') headlessOnly = true;
     else if (arg === '--json') json = true;
     else if (arg === '--add' && argv[i + 1]) addScreenId = argv[++i]!;
     else if (arg === '--batch-add' && argv[i + 1]) batchAddPath = resolve(argv[++i]!);
@@ -73,6 +76,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     figPath,
     surface,
     includeAll,
+    headlessOnly,
     json,
     addScreenId,
     batchAddPath,
@@ -98,9 +102,11 @@ function findCardNodeIdInFig(figPath: string, screenId: string, liveDocId: strin
   }
   const tag = ${JSON.stringify(`[${screenId}]`)};
   for (const page of figma.root.children) {
+    const pk = page.getPluginData('twingsPageKey');
     if (
-      page.getPluginData('twingsPageKey') === 'sandbox' ||
-      (typeof page.name === 'string' && page.name.startsWith('✏️ 05 ·'))
+      pk === 'sandbox' ||
+      pk === 'design-system' ||
+      (typeof page.name === 'string' && (page.name.startsWith('✏️ 05 ·') || page.name.startsWith('🎨 00 ·')))
     ) continue;
     if (typeof figma.setCurrentPageAsync === 'function') {
       await figma.setCurrentPageAsync(page);
@@ -189,9 +195,11 @@ function batchAddCommentsInFig(
 
   const cardById = new Map();
   for (const page of figma.root.children) {
+    const pk = page.getPluginData('twingsPageKey');
     if (
-      page.getPluginData('twingsPageKey') === 'sandbox' ||
-      (typeof page.name === 'string' && page.name.startsWith('✏️ 05 ·'))
+      pk === 'sandbox' ||
+      pk === 'design-system' ||
+      (typeof page.name === 'string' && (page.name.startsWith('✏️ 05 ·') || page.name.startsWith('🎨 00 ·')))
     ) continue;
     if (typeof figma.setCurrentPageAsync === 'function') {
       await figma.setCurrentPageAsync(page);
@@ -248,7 +256,7 @@ function saveLiveDocIfNeeded(liveDocId: string | null) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const liveDoc = findOpenDesktopDocumentByPath(opts.figPath);
+  const liveDoc = opts.headlessOnly ? null : findOpenDesktopDocumentByPath(opts.figPath);
   const liveDocId = liveDoc?.id ?? null;
 
   if (!liveDocId && !existsSync(opts.figPath)) {

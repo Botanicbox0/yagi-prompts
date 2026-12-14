@@ -15,13 +15,14 @@ import {
 } from '@/lib/design/screen-atlas-fig-layout';
 
 describe('screen-atlas-fig-layout', () => {
-  it('partitions every SCREEN_ATLAS route across 4 surface pages without duplicates or gaps', () => {
+  it('partitions every SCREEN_ATLAS route across 4 active surface pages plus 1 separated legacy page without duplicates or gaps', () => {
     const pages = getAtlasFigPages(SCREEN_ATLAS);
     expect(pages.map((p) => p.pageKey)).toEqual([
       'consumer-public',
       'consumer-app',
       'brand',
       'admin',
+      'legacy',
     ]);
 
     const seenIds = new Set<string>();
@@ -29,6 +30,11 @@ describe('screen-atlas-fig-layout', () => {
       expect(page.entries.length).toBeGreaterThan(0);
       expect(page.pageName).toContain(`(${page.entries.length})`);
       for (const entry of page.entries) {
+        if (page.pageKey === 'legacy') {
+          expect(entry.status).toBe('legacy');
+        } else {
+          expect(entry.status).not.toBe('legacy');
+        }
         expect(seenIds.has(entry.id)).toBe(false);
         seenIds.add(entry.id);
       }
@@ -44,7 +50,7 @@ describe('screen-atlas-fig-layout', () => {
       'consumer-video-catalog-desktop.webp': { width: 1440, height: 1200 },
     };
     const layouts = computeAllAtlasFigLayouts(SCREEN_ATLAS, sampleDims);
-    expect(layouts).toHaveLength(4);
+    expect(layouts).toHaveLength(5);
 
     const publicLayout = layouts.find((l) => l.pageKey === 'consumer-public')!;
     const homeCard = publicLayout.cards.find((c) => c.entry.id === 'consumer-home')!;

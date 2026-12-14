@@ -17,7 +17,7 @@ import type { Dictionary } from '@/lib/i18n/dictionaries';
 import s from './board.module.css';
 
 export type AtlasCopy = Dictionary['adminConsole']['screenAtlas'];
-export type AtlasSurfaceFilter = 'all' | 'consumer-public' | 'consumer-app' | 'brand' | 'admin';
+export type AtlasSurfaceFilter = 'all' | 'consumer-public' | 'consumer-app' | 'brand' | 'admin' | 'legacy';
 export type AtlasStatusFilter = 'all' | ScreenStatus | 'flaggedReview';
 export type AtlasViewport = 'desktop' | 'mobile';
 export type AtlasViewMode = 'canvas' | 'table';
@@ -85,6 +85,10 @@ export function ScreenAtlasBoard({ locale, copy, manifest }: ScreenAtlasBoardPro
 
   const shotSet = useMemo(() => new Set(manifest.shots), [manifest.shots]);
   const counts = useMemo(() => atlasSummaryCounts(SCREEN_ATLAS), []);
+  const activeCounts = useMemo(
+    () => atlasSummaryCounts(SCREEN_ATLAS.filter((entry) => entry.status !== 'legacy')),
+    [],
+  );
 
   useEffect(() => {
     try {
@@ -143,7 +147,12 @@ export function ScreenAtlasBoard({ locale, copy, manifest }: ScreenAtlasBoardPro
   const filteredEntries = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return SCREEN_ATLAS.filter((entry) => {
-      if (!matchesSurfaceFilter(entry.surface, surfaceFilter)) return false;
+      if (surfaceFilter === 'legacy') {
+        if (entry.status !== 'legacy') return false;
+      } else {
+        if (statusFilter !== 'legacy' && entry.status === 'legacy') return false;
+        if (!matchesSurfaceFilter(entry.surface, surfaceFilter)) return false;
+      }
       const verdict = reviews[entry.id]?.verdict ?? 'unreviewed';
       if (statusFilter === 'flaggedReview') {
         if (verdict !== 'needs_edit' && verdict !== 'merge_or_drop') return false;
@@ -237,11 +246,12 @@ export function ScreenAtlasBoard({ locale, copy, manifest }: ScreenAtlasBoardPro
   };
 
   const surfaceOptions: Array<{ key: AtlasSurfaceFilter; label: string; count: number }> = [
-    { key: 'all', label: copy.surfaces.all, count: counts.total },
-    { key: 'consumer-public', label: copy.surfaces['consumer-public'], count: counts.bySurface['consumer-public'] },
-    { key: 'consumer-app', label: copy.surfaces['consumer-app'], count: counts.bySurface['consumer-app'] },
-    { key: 'brand', label: copy.surfaces.brand, count: counts.bySurface.brand + counts.bySurface.shared },
-    { key: 'admin', label: copy.surfaces.admin, count: counts.bySurface.admin },
+    { key: 'all', label: copy.surfaces.all, count: activeCounts.total },
+    { key: 'consumer-public', label: copy.surfaces['consumer-public'], count: activeCounts.bySurface['consumer-public'] },
+    { key: 'consumer-app', label: copy.surfaces['consumer-app'], count: activeCounts.bySurface['consumer-app'] },
+    { key: 'brand', label: copy.surfaces.brand, count: activeCounts.bySurface.brand + activeCounts.bySurface.shared },
+    { key: 'admin', label: copy.surfaces.admin, count: activeCounts.bySurface.admin },
+    { key: 'legacy', label: copy.surfaces.legacy, count: counts.byStatus.legacy },
   ];
 
   const cardGridStyle = {
@@ -314,7 +324,14 @@ export function ScreenAtlasBoard({ locale, copy, manifest }: ScreenAtlasBoardPro
                   aria-pressed={surfaceFilter === opt.key}
                   data-atlas-surface-tab={opt.key}
                   className={s.segBtn}
-                  onClick={() => setSurfaceFilter(opt.key)}
+                  onClick={() => {
+                    setSurfaceFilter(opt.key);
+                    if (opt.key === 'legacy' && (statusFilter === 'live' || statusFilter === 'flag_off')) {
+                      setStatusFilter('all');
+                    } else if (opt.key !== 'legacy' && statusFilter === 'legacy') {
+                      setStatusFilter('all');
+                    }
+                  }}
                 >
                   <span>{opt.label}</span>
                   <span>{opt.count}</span>

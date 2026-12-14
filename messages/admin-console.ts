@@ -1593,6 +1593,7 @@ export const adminConsoleEn = {
       'consumer-app': "Consumer app",
       brand: "Brand workspace",
       admin: "Admin console",
+      legacy: "Legacy & retired",
     },
     statuses: {
       all: "All states",
@@ -3389,6 +3390,7 @@ export const adminConsoleKo: typeof adminConsoleEn = {
       'consumer-app': "개인 로그인",
       brand: "브랜드",
       admin: "어드민",
+      legacy: "레거시 · 닫힌 화면",
     },
     statuses: {
       all: "전체 상태",

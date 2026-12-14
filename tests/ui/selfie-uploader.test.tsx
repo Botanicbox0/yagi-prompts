@@ -20,7 +20,7 @@ describe('selfie uploader — empty', () => {
       expect(html).toContain(copy.choosePhoto);
       expect(html).toContain(copy.dropHint);
       expect(html).toContain(copy.guideSummary);
-      expect(html).toContain(copy.consent);
+      expect(html).toContain(renderToStaticMarkup(<>{copy.consent}</>));
       // The camera button is decided on the client (touch + mediaDevices); SSR never promises a camera.
       expect(html).not.toContain('data-selfie-camera');
       // File inputs are reached through the buttons, never by tabbing onto an invisible control.

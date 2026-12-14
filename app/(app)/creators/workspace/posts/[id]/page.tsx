@@ -53,8 +53,9 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
   }
 
   const sql = await getSqlRunner();
-  const gate = sql ? await creativeGate(sql, viewer.userId) : { ok: false as const, code: 'unavailable' as const };
-  const ready = sql ? await postsReady(sql) : false;
+  const [gate, ready] = sql
+    ? await Promise.all([creativeGate(sql, viewer.userId), postsReady(sql)])
+    : [{ ok: false as const, code: 'unavailable' as const }, false];
 
   if (!sql || !gate.ok || !ready) {
     const errorCode = !gate.ok ? gate.code : 'unavailable';
@@ -108,9 +109,10 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
   for (const card of [...catalog.video, ...catalog.image]) {
     if (!mergedBySlug.has(card.slug)) mergedBySlug.set(card.slug, card);
   }
+  const owned = new Set(ownCards.map((card) => card.slug));
   const sortedCards = [...mergedBySlug.values()].sort((a, b) => {
-    const aOwn = (handle && a.authorHandle === handle) || ownCards.some((c) => c.slug === a.slug) ? 0 : 1;
-    const bOwn = (handle && b.authorHandle === handle) || ownCards.some((c) => c.slug === b.slug) ? 0 : 1;
+    const aOwn = (handle && a.authorHandle === handle) || owned.has(a.slug) ? 0 : 1;
+    const bOwn = (handle && b.authorHandle === handle) || owned.has(b.slug) ? 0 : 1;
     return aOwn - bOwn;
   });
   const publishedTemplates: PublishableTemplateOption[] = sortedCards.map((card) => ({
@@ -121,11 +123,10 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
 
   return (
     <PersonalIdentity>
-      <AppHeader locale={locale} dict={dict} rest={rest} />
       <main
         id="main"
         data-post-editor-page
-        className="mx-auto w-full max-w-[calc(var(--container-audience)+2*var(--spacing-gutter))] px-[var(--spacing-gutter)] py-10 lg:py-14"
+        className="min-h-dvh bg-white text-zinc-950"
       >
         <PostEditor
           locale={locale}

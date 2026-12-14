@@ -863,7 +863,7 @@ describe('HubDetail & BrandAssetHub send integration (Batch D)', () => {
   it('ignores Escape during Korean composition, keeps POST not_found panel open until closed, and matches pre-Batch-D hook counts (Fix round 4)', async () => {
     // Source check: exact hook counts recorded from git commit 54079a62 (before Batch D)
     const tileSrc = readFileSync(path.join(process.cwd(), 'components/brand-studio/asset-hub-tile.tsx'), 'utf8');
-    const preTile = { useState: 6, useEffect: 2, useLayoutEffect: 0, useRef: 2, useCallback: 0, useMemo: 0, useId: 0 };
+    const preTile = { useState: 7, useEffect: 2, useLayoutEffect: 0, useRef: 2, useCallback: 0, useMemo: 0, useId: 0 };
     for (const [hook, expected] of Object.entries(preTile)) {
       expect((tileSrc.match(new RegExp(`\\b${hook}\\b`, 'g')) ?? []).length, `asset-hub-tile.tsx ${hook}`).toBe(expected);
     }

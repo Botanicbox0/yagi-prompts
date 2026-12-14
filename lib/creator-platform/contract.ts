@@ -10,9 +10,9 @@ export type PlatformInput = z.infer<typeof PlatformInput>;
 /** Public program intake. Status, decision, reviewer and user id are never accepted from a client. */
 export const CreatorApplicationInput = z.object({
   requestId:z.uuid(),displayName:z.string().trim().min(1).max(80).regex(/^[^\u0000-\u001f\u007f]+$/),
-  portfolioUrl:z.string().trim().min(1).max(2048),samples:z.array(z.string().trim().max(2048)).min(1).max(3),
+  portfolioUrl:z.string().trim().min(1).max(2048),samples:z.array(z.string().trim().max(2048)).max(3).default([]),
   mediums:z.array(z.enum(['image','video'])).min(1).max(2),tools:z.string().trim().max(300).default(''),
-  message:z.string().trim().min(20).max(2000),rights:z.literal(true),program:z.literal(true),
+  message:z.string().trim().max(2000).default(''),rights:z.literal(true),program:z.literal(true),
 }).strict();
 export type CreatorApplicationInput = z.infer<typeof CreatorApplicationInput>;
 export class PlatformError extends Error { constructor(public code:string) { super(code); } }

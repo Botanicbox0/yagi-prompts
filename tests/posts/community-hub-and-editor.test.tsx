@@ -91,6 +91,11 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
     );
 
     expect(editorHtml).toContain('data-post-cover-dropzone');
+    expect(editorHtml).not.toContain('data-post-cover-select');
+    expect(editorHtml.indexOf('data-post-title-input')).toBeLessThan(editorHtml.indexOf('data-post-summary-input'));
+    expect(editorHtml.indexOf('data-post-summary-input')).toBeLessThan(editorHtml.indexOf('data-post-cover-dropzone'));
+    expect(editorHtml.indexOf('data-post-attachment')).toBeGreaterThan(editorHtml.indexOf('data-post-block-list'));
+    expect(editorHtml.match(/data-variant="magic"/g)).toHaveLength(1);
     expect(editorHtml).toContain('data-post-slash-trigger');
     expect(editorHtml).toContain('data-post-ai-dock');
     expect(editorHtml).toContain('data-open="true"');

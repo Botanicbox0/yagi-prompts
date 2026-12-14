@@ -4,7 +4,9 @@ import { dirname, join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { SCREEN_ATLAS, type ScreenAtlasEntry } from '@/lib/design/screen-atlas';
 import {
+  ATLAS_FIG_DESIGN_SYSTEM_PAGE,
   ATLAS_FIG_GEOMETRY,
+  ATLAS_FIG_SANDBOX_PAGE,
   computeAtlasFigPageLayout,
   formatAtlasCardFrameName,
   getAtlasFigPages,
@@ -29,9 +31,13 @@ interface ShotsManifest {
   shotDimensions?: Record<string, AtlasShotSize>;
 }
 
-const SANDBOX_PAGE_KEY = 'sandbox';
-const SANDBOX_PAGE_PREFIX = '✏️ 05 ·';
-const SANDBOX_PAGE_NAME = '✏️ 05 · 내 수정 보드 (자유 작업)';
+const DESIGN_SYSTEM_PAGE_KEY = ATLAS_FIG_DESIGN_SYSTEM_PAGE.pageKey;
+const DESIGN_SYSTEM_PAGE_PREFIX = ATLAS_FIG_DESIGN_SYSTEM_PAGE.prefix;
+const DESIGN_SYSTEM_PAGE_NAME = ATLAS_FIG_DESIGN_SYSTEM_PAGE.labelKo;
+const SANDBOX_PAGE_KEY = ATLAS_FIG_SANDBOX_PAGE.pageKey;
+const SANDBOX_PAGE_PREFIX = ATLAS_FIG_SANDBOX_PAGE.prefix;
+const SANDBOX_PAGE_NAME = ATLAS_FIG_SANDBOX_PAGE.labelKo;
+const TOKENS_PATH = resolve('docs/design/tokens.json');
 
 interface ParsedArgs {
   outPath: string;
@@ -77,6 +83,9 @@ interface SerializedPagePayload {
   pageKey: string;
   prefix: string;
   pageName: string;
+  pruneMissing?: boolean;
+  allScreenIds?: string[];
+  allLaneIds?: string[];
   lanes: SerializedLanePayload[];
   cards: SerializedCardPayload[];
 }
@@ -231,7 +240,7 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
   }
 
   const stripIcon = (s) =>
-    String(s || '').replace('🔒 ', '').replace('🔓 ', '').replace('✏️ ', '').trim();
+    String(s || '').replace(/^(?:🔒|🔓|✏️|🎨|🗄️)\s*/u, '').trim();
   const cleanPrefix = stripIcon(DATA.prefix);
   const pages = figma.root.children;
   let page = pages.find((p) =>
@@ -302,6 +311,20 @@ function buildPageSyncEvalScript(payload: SerializedPagePayload): string {
         (n.getPluginData('twingsScreenId') === screenId ||
           (typeof n.name === 'string' && n.name.startsWith(tag))),
     );
+  }
+
+  if (DATA.pruneMissing) {
+    const keepScreenIds = new Set(DATA.allScreenIds || []);
+    const keepLaneIds = new Set(DATA.allLaneIds || []);
+    for (const ch of [...page.children]) {
+      if (ch.getPluginData('twingsManaged') !== '1') continue;
+      const sid = ch.getPluginData('twingsScreenId');
+      const lid = ch.getPluginData('twingsLaneId');
+      if ((sid && !keepScreenIds.has(sid)) || (lid && !keepLaneIds.has(lid))) {
+        try { ch.locked = false; } catch {}
+        ch.remove();
+      }
+    }
   }
 
   for (const lane of DATA.lanes) {
@@ -789,6 +812,446 @@ function buildSandboxEvalScript(forkCards: SerializedCardPayload[]): string {
 })()`;
 }
 
+function buildDesignSystemEvalScript(
+  desktopB64: string | null,
+  mobileB64: string | null,
+  desktopHeight: number,
+  mobileHeight: number,
+): string {
+  const rawTokens = JSON.parse(readFileSync(TOKENS_PATH, 'utf8')) as {
+    primitive?: {
+      color?: {
+        neutral?: Record<string, { $value?: string; $description?: string }>;
+        pink?: Record<string, { $value?: string; $description?: string }>;
+      };
+    };
+    semantic?: {
+      operate?: {
+        status?: Record<string, { fg?: string; bg?: string; dot?: string }>;
+      };
+    };
+  };
+
+  const neutralRaw = rawTokens.primitive?.color?.neutral ?? {};
+  const neutralKeys = ['0', '50', '100', '200', '300', '400', '500', '600', '700', '800', '850', '900', '950', 'inkLight', 'inkDark'];
+  const neutrals = neutralKeys
+    .filter((k) => neutralRaw[k]?.$value)
+    .map((k) => ({ name: k, hex: neutralRaw[k]!.$value! }));
+
+  const pinkRaw = rawTokens.primitive?.color?.pink ?? {};
+  const pinkKeys = ['100', '300', '500', '600', '700', '800', '900'];
+  const pinks = pinkKeys
+    .filter((k) => pinkRaw[k]?.$value)
+    .map((k) => ({ name: `pink.${k}`, hex: pinkRaw[k]!.$value! }));
+
+  const operateStatus = rawTokens.semantic?.operate?.status ?? {};
+  const statuses = Object.entries(operateStatus).map(([name, val]) => ({
+    name,
+    fg: val.fg ?? '#09090B',
+    bg: val.bg ?? '#F6F6F7',
+  }));
+
+  const payloadJson = JSON.stringify({
+    pageKey: DESIGN_SYSTEM_PAGE_KEY,
+    prefix: DESIGN_SYSTEM_PAGE_PREFIX,
+    pageName: DESIGN_SYSTEM_PAGE_NAME,
+    neutrals,
+    pinks,
+    statuses,
+    forbidden: [
+      { hex: '#3875C5', note: 'Gen 1 French Blue · 금지' },
+      { hex: '#3063A7', note: 'Gen 1 Blue Text · 금지' },
+      { hex: '#0033FF', note: 'Gen 2 Studio v4 · 금지' },
+      { hex: '#ED1E1E', note: 'Legacy YAGI Red · 금지' },
+      { hex: '#FAD204', note: 'Legacy YAGI Gold · 금지' },
+      { hex: '#71717A', note: 'Sub-AA Grey · #63636B 대체' },
+    ],
+    typeRamp: [
+      { label: 'Display · 52px / 700 / LH 1.08 / -0.035em', size: 42, sample: '내 얼굴로 트렌드 포맷의 주인공' },
+      { label: 'Heading · 28px / 650 / LH 1.18 / -0.028em', size: 26, sample: '인기 템플릿과 5장 화보 에디션' },
+      { label: 'Subheading · 18px / 600 / LH 1.28', size: 18, sample: 'Twing Studio · Obsidian v2.4' },
+      { label: 'Body · 15px / 400 / LH 1.58', size: 15, sample: '정면 사진 한 장으로 영상과 화보를 만듭니다.' },
+      { label: 'Label · 13px / 600 · Meta · 12px / 500 +0.01em', size: 13, sample: '480p Draft · 720p HD · 1080p Final · tab-nums' },
+    ],
+    radii: [
+      { name: 'xs', px: 6 },
+      { name: 'sm', px: 10 },
+      { name: 'md', px: 14 },
+      { name: 'lg', px: 20 },
+      { name: 'xl', px: 28 },
+      { name: 'pill', px: 99 },
+    ],
+    primitives: [
+      'Button (magic #FF58AE / primary #09090B | #EFEFF1)',
+      'Input · Textarea (44px default / 36px operate)',
+      'Card (surface · elevated · 20px chromeless media)',
+      'Badge (max 2 overlay chips / status tones)',
+      'Modal (<dialog>, 40x40px close hit frame)',
+      'Drawer (right panel / mobile bottom sheet)',
+      'Tabs (role=tablist, monochrome active)',
+      'GenerativeLoader (latent blur + 2200ms scan)',
+      'FaceAnchorSlot (50% 15% crop + active ring)',
+      'MediaCompareSlider (40x40px handle, Before/After)',
+    ],
+    desktopImageB64: desktopB64,
+    mobileImageB64: mobileB64,
+    desktopHeight,
+    mobileHeight,
+  });
+
+  return `return (async () => {
+  const DATA = ${payloadJson};
+
+  function decodeB64(b64) {
+    if (typeof Buffer !== 'undefined') {
+      const buf = Buffer.from(b64, 'base64');
+      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+    }
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  function hexRgb(hex) {
+    const clean = String(hex || '#09090B').replace('#', '');
+    const n = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+    return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+  }
+
+  function inkFor(hex) {
+    const c = hexRgb(hex);
+    const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    return lum > 0.52 ? { r: 0.035, g: 0.035, b: 0.043 } : { r: 0.937, g: 0.937, b: 0.945 };
+  }
+
+  await figma.loadFontAsync({ family: 'Inter', style: 'Regular' }).catch(() => {});
+  let fontReg = { family: 'Pretendard', style: 'Regular' };
+  let fontBold = { family: 'Pretendard', style: 'Bold' };
+  try {
+    await figma.loadFontAsync(fontReg);
+    await figma.loadFontAsync(fontBold);
+  } catch {
+    try {
+      fontReg = { family: 'Malgun Gothic', style: 'Regular' };
+      fontBold = { family: 'Malgun Gothic', style: 'Bold' };
+      await figma.loadFontAsync(fontReg);
+      await figma.loadFontAsync(fontBold);
+    } catch {
+      fontReg = { family: 'Inter', style: 'Regular' };
+      fontBold = { family: 'Inter', style: 'Bold' };
+      await figma.loadFontAsync(fontReg);
+      await figma.loadFontAsync(fontBold).catch(() => { fontBold = fontReg; });
+    }
+  }
+
+  const pages = figma.root.children;
+  let page = pages.find((p) =>
+    p.getPluginData('twingsPageKey') === DATA.pageKey ||
+    (typeof p.name === 'string' && (p.name.startsWith(DATA.prefix) || p.name.startsWith('00 ·')))
+  );
+  if (!page) page = figma.createPage();
+  page.name = DATA.pageName;
+  page.setPluginData('twingsPageKey', DATA.pageKey);
+  if (typeof figma.setCurrentPageAsync === 'function') {
+    await figma.setCurrentPageAsync(page);
+  } else {
+    figma.currentPage = page;
+  }
+  try { page.backgrounds = [{ type: 'SOLID', color: { r: 0.965, g: 0.965, b: 0.969 } }]; } catch {}
+
+  for (const ch of [...page.children]) {
+    try { ch.locked = false; } catch {}
+    ch.remove();
+  }
+
+  function addText(parent, x, y, value, size, font, color, wrapWidth) {
+    const node = figma.createText();
+    node.fontName = font;
+    node.fontSize = size;
+    if (wrapWidth) {
+      node.textAutoResize = 'HEIGHT';
+      node.resize(wrapWidth, Math.max(20, size * 1.4));
+    } else {
+      node.textAutoResize = 'WIDTH_AND_HEIGHT';
+    }
+    node.characters = value || ' ';
+    node.fills = [{ type: 'SOLID', color }];
+    node.x = x;
+    node.y = y;
+    parent.appendChild(node);
+    return node;
+  }
+
+  function makeBoard(key, name, x, y, w, h, bgRgb) {
+    const f = figma.createFrame();
+    f.name = name;
+    f.x = x;
+    f.y = y;
+    f.resize(w, h);
+    f.cornerRadius = 20;
+    f.fills = [{ type: 'SOLID', color: bgRgb }];
+    f.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
+    f.strokeWeight = 1.5;
+    f.clipsContent = true;
+    f.setPluginData('twingsManaged', '1');
+    f.setPluginData('twingsDesignBoard', key);
+    page.appendChild(f);
+    return f;
+  }
+
+  const inkDark = { r: 0.035, g: 0.035, b: 0.043 };
+  const inkLight = { r: 0.937, g: 0.937, b: 0.945 };
+  const mutedLight = { r: 0.388, g: 0.388, b: 0.420 };
+  const mutedDark = { r: 0.620, g: 0.620, b: 0.660 };
+  const pinkRgb = hexRgb('#FF58AE');
+
+  // Board 1: 3-Surface Architecture
+  const b1 = makeBoard('surfaces', '01 · 3-Surface Architecture & Obsidian v2.4', 0, 0, 1920, 440, { r: 0.031, g: 0.031, b: 0.039 });
+  addText(b1, 36, 28, 'TWINGS Design System v2.1–v2.4 · Tokens Single Source (docs/design/tokens.json)', 26, fontBold, inkLight, 1848);
+  addText(b1, 36, 68, 'Magic Pink (#FF58AE + #09090B ink) <= 5% / 뷰포트당 최대 1개 CTA · 금지 색상 영구 차단 · 120ms tactile scale(0.985)', 15, fontReg, mutedDark, 1848);
+
+  const surfaceCards = [
+    {
+      title: 'Consumer TWINGS · twings.app',
+      sub: 'Paper White UI (#FFFFFF) · 44px controls · 20px media radius',
+      body: '발견·상품 결정·커뮤니티·블로그 읽기는 순백 갤러리 캔버스.\\nTwing Studio(/direct)와 프로필(/account, /makers)은 Obsidian v2.4 다크.',
+      bg: hexRgb('#FFFFFF'), fg: inkDark, subFg: mutedLight,
+    },
+    {
+      title: 'Brand TWINGS · brand.twings.app',
+      sub: 'Obsidian Dark (#08080A -> #101013 -> #17171C) · Specular Selection',
+      body: '브랜드 에셋 허브, 스튜디오, 프로젝트 룸, 캠페인 운영 전용 다크 UI.\\n순수 #000000/#FFFFFF 금지 · 1px 0.07 헤어라인 · #FF58AE 승인/제작 CTA 한정.',
+      bg: hexRgb('#101013'), fg: inkLight, subFg: mutedDark,
+    },
+    {
+      title: 'Admin TWINGS · admin.twings.app',
+      sub: 'Operate Compact White (#F6F6F7 / #FFFFFF) · 36px controls · 38px rows',
+      body: '고밀도 운영 대기열·검수 테이블. #09090B 모노크롬 단일 CTA.\\n/admin/design-system 프리뷰 밖에서는 #FF58AE 및 블루 노출 금지.',
+      bg: hexRgb('#F6F6F7'), fg: inkDark, subFg: mutedLight,
+    },
+  ];
+  surfaceCards.forEach((sc, i) => {
+    const card = figma.createFrame();
+    card.name = sc.title;
+    card.x = 36 + i * 620;
+    card.y = 122;
+    card.resize(596, 274);
+    card.cornerRadius = 16;
+    card.fills = [{ type: 'SOLID', color: sc.bg }];
+    card.strokes = [{ type: 'SOLID', color: { r: 0.25, g: 0.25, b: 0.29 } }];
+    card.strokeWeight = 1;
+    b1.appendChild(card);
+    addText(card, 24, 24, sc.title, 20, fontBold, sc.fg, 548);
+    addText(card, 24, 58, sc.sub, 13, fontBold, pinkRgb, 548);
+    addText(card, 24, 96, sc.body, 15, fontReg, sc.subFg, 548);
+    const pill = figma.createFrame();
+    pill.x = 24;
+    pill.y = 204;
+    pill.resize(220, 44);
+    pill.cornerRadius = 99;
+    pill.fills = [{ type: 'SOLID', color: i === 2 ? inkDark : pinkRgb }];
+    card.appendChild(pill);
+    addText(pill, 22, 13, i === 2 ? 'Operate Primary CTA' : 'Magic Action CTA', 14, fontBold, i === 2 ? inkLight : inkDark);
+  });
+
+  // Board 2: Color Palette & Prohibitions
+  const b2 = makeBoard('colors', '02 · Colors, Status Tones & Prohibitions', 0, 480, 1920, 620, { r: 1, g: 1, b: 1 });
+  addText(b2, 36, 28, 'Neutral Depth Ramp (Light & Obsidian) + Magnific Pink Scale + Operate Status', 22, fontBold, inkDark, 1848);
+
+  DATA.neutrals.forEach((sw, idx) => {
+    const col = idx % 8;
+    const row = Math.floor(idx / 8);
+    const x = 36 + col * 232;
+    const y = 76 + row * 94;
+    const box = figma.createFrame();
+    box.x = x;
+    box.y = y;
+    box.resize(216, 78);
+    box.cornerRadius = 12;
+    box.fills = [{ type: 'SOLID', color: hexRgb(sw.hex) }];
+    box.strokes = [{ type: 'SOLID', color: { r: 0.85, g: 0.85, b: 0.88 } }];
+    box.strokeWeight = 1;
+    b2.appendChild(box);
+    const tc = inkFor(sw.hex);
+    addText(box, 14, 14, 'neutral.' + sw.name, 14, fontBold, tc);
+    addText(box, 14, 42, sw.hex, 13, fontReg, tc);
+  });
+
+  addText(b2, 36, 284, 'Magnific Pink Scale & Magic CTA Polarity (Max 1 / Viewport · #09090B Ink Only)', 18, fontBold, inkDark, 1848);
+  DATA.pinks.forEach((pk, idx) => {
+    const box = figma.createFrame();
+    box.x = 36 + idx * 266;
+    box.y = 320;
+    box.resize(248, 76);
+    box.cornerRadius = 12;
+    box.fills = [{ type: 'SOLID', color: hexRgb(pk.hex) }];
+    b2.appendChild(box);
+    const tc = inkFor(pk.hex);
+    addText(box, 14, 14, pk.name, 14, fontBold, tc);
+    addText(box, 14, 42, pk.hex, 13, fontReg, tc);
+  });
+
+  addText(b2, 36, 424, 'Admin Operate Status Tones & Permanently Banned Legacy Tokens', 18, fontBold, inkDark, 1848);
+  DATA.statuses.forEach((st, idx) => {
+    const pill = figma.createFrame();
+    pill.x = 36 + idx * 204;
+    pill.y = 462;
+    pill.resize(188, 42);
+    pill.cornerRadius = 99;
+    pill.fills = [{ type: 'SOLID', color: hexRgb(st.bg) }];
+    pill.strokes = [{ type: 'SOLID', color: { r: 0.88, g: 0.88, b: 0.90 } }];
+    pill.strokeWeight = 1;
+    b2.appendChild(pill);
+    addText(pill, 18, 12, '● ' + st.name + ' · ' + st.fg, 13, fontBold, hexRgb(st.fg));
+  });
+
+  DATA.forbidden.forEach((fb, idx) => {
+    const tag = figma.createFrame();
+    tag.x = 36 + idx * 308;
+    tag.y = 526;
+    tag.resize(292, 62);
+    tag.cornerRadius = 12;
+    tag.fills = [{ type: 'SOLID', color: { r: 0.996, g: 0.949, b: 0.949 } }];
+    tag.strokes = [{ type: 'SOLID', color: { r: 0.94, g: 0.72, b: 0.72 } }];
+    tag.strokeWeight = 1;
+    b2.appendChild(tag);
+    const dot = figma.createRectangle();
+    dot.x = 14;
+    dot.y = 15;
+    dot.resize(32, 32);
+    dot.cornerRadius = 8;
+    dot.fills = [{ type: 'SOLID', color: hexRgb(fb.hex) }];
+    tag.appendChild(dot);
+    addText(tag, 56, 12, '✕ ' + fb.hex, 14, fontBold, { r: 0.639, g: 0.224, b: 0.184 });
+    addText(tag, 56, 34, fb.note, 12, fontReg, { r: 0.388, g: 0.388, b: 0.420 });
+  });
+
+  // Board 3: Type, Radii, Motion & 10 UI Primitives
+  const b3 = makeBoard('primitives', '03 · Typography, Concentric Radii, Motion & 10 UI Primitives', 0, 1140, 1920, 620, { r: 1, g: 1, b: 1 });
+  addText(b3, 36, 28, 'Editorial Typography Ramp & Motion Physics (Expo-out [0.16, 1, 0.3, 1] · No transition-all)', 22, fontBold, inkDark, 1848);
+  let ty = 78;
+  for (const t of DATA.typeRamp) {
+    addText(b3, 36, ty, t.sample, t.size, t.size >= 18 ? fontBold : fontReg, inkDark, 680);
+    addText(b3, 740, ty + Math.max(0, (t.size - 13) / 2), t.label, 13, fontReg, mutedLight, 440);
+    ty += t.size + 30;
+  }
+
+  addText(b3, 1220, 78, 'Concentric Radii & 10 Canonical Primitives (components/ui/*)', 18, fontBold, inkDark, 660);
+  DATA.radii.forEach((rad, idx) => {
+    const rBox = figma.createFrame();
+    rBox.x = 1220 + idx * 110;
+    rBox.y = 114;
+    rBox.resize(96, 62);
+    rBox.cornerRadius = rad.px;
+    rBox.fills = [{ type: 'SOLID', color: hexRgb('#F6F6F7') }];
+    rBox.strokes = [{ type: 'SOLID', color: inkDark }];
+    rBox.strokeWeight = 1.5;
+    b3.appendChild(rBox);
+    addText(rBox, 16, 20, rad.name + ' ' + rad.px, 12, fontBold, inkDark);
+  });
+
+  DATA.primitives.forEach((item, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const chip = figma.createFrame();
+    chip.x = 1220 + col * 336;
+    chip.y = 200 + row * 72;
+    chip.resize(322, 58);
+    chip.cornerRadius = 12;
+    chip.fills = [{ type: 'SOLID', color: hexRgb('#FAFAFB') }];
+    chip.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
+    chip.strokeWeight = 1;
+    b3.appendChild(chip);
+    addText(chip, 14, 18, item, 13, fontBold, inkDark, 294);
+  });
+
+  // Board 4: Live /admin/design-system Reference Captures
+  const refHeight = 140 + Math.max(DATA.desktopHeight, DATA.mobileHeight);
+  const b4 = makeBoard('live-qa', '04 · Live Visual QA (/admin/design-system)', 0, 1800, 1920, refHeight, { r: 1, g: 1, b: 1 });
+  addText(b4, 36, 28, 'Live Visual Governance Board (/admin/design-system) — 1:1 Desktop 1440px & Mobile 390px', 22, fontBold, inkDark, 1848);
+
+  const dRect = figma.createRectangle();
+  dRect.name = 'Admin Design System · Desktop 1440px';
+  dRect.x = 24;
+  dRect.y = 96;
+  dRect.resize(1440, DATA.desktopHeight);
+  dRect.cornerRadius = 12;
+  dRect.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
+  dRect.strokeWeight = 1.5;
+  if (DATA.desktopImageB64) {
+    const img = figma.createImage(decodeB64(DATA.desktopImageB64));
+    dRect.fills = [{ type: 'IMAGE', imageHash: img.hash, scaleMode: 'FILL' }];
+  } else {
+    dRect.fills = [{ type: 'SOLID', color: hexRgb('#F6F6F7') }];
+  }
+  b4.appendChild(dRect);
+
+  const mRect = figma.createRectangle();
+  mRect.name = 'Admin Design System · Mobile 390px';
+  mRect.x = 1506;
+  mRect.y = 96;
+  mRect.resize(390, DATA.mobileHeight);
+  mRect.cornerRadius = 18;
+  mRect.strokes = [{ type: 'SOLID', color: { r: 0.878, g: 0.890, b: 0.910 } }];
+  mRect.strokeWeight = 1.5;
+  if (DATA.mobileImageB64) {
+    const mImg = figma.createImage(decodeB64(DATA.mobileImageB64));
+    mRect.fills = [{ type: 'IMAGE', imageHash: mImg.hash, scaleMode: 'FILL' }];
+  } else {
+    mRect.fills = [{ type: 'SOLID', color: hexRgb('#F6F6F7') }];
+  }
+  b4.appendChild(mRect);
+
+  for (const child of page.children) {
+    if (child.getPluginData('twingsManaged') === '1') {
+      try { child.locked = true; } catch {}
+    }
+  }
+
+  return { page: page.name, boards: page.children.length };
+})()`;
+}
+
+function buildPageOrderEvalScript(): string {
+  const desired = [
+    { key: DESIGN_SYSTEM_PAGE_KEY, prefix: '🎨 00' },
+    { key: 'consumer-public', prefix: '🔒 01' },
+    { key: 'consumer-app', prefix: '🔒 02' },
+    { key: 'brand', prefix: '🔒 03' },
+    { key: 'admin', prefix: '🔒 04' },
+    { key: SANDBOX_PAGE_KEY, prefix: '✏️ 05' },
+    { key: 'legacy', prefix: '🗄️ 06' },
+  ];
+  return `return (async () => {
+  if (typeof figma.loadAllPagesAsync === 'function') {
+    await figma.loadAllPagesAsync();
+  }
+  const ORDER = ${JSON.stringify(desired)};
+  let nextIdx = 0;
+  for (const item of ORDER) {
+    const target = figma.root.children.find(
+      (p) =>
+        p.getPluginData('twingsPageKey') === item.key ||
+        (typeof p.name === 'string' && p.name.startsWith(item.prefix)),
+    );
+    if (!target) continue;
+    try {
+      if (typeof figma.root.insertChild === 'function') {
+        figma.root.insertChild(nextIdx, target);
+      } else {
+        figma.root.appendChild(target);
+      }
+      nextIdx++;
+    } catch {}
+  }
+  if (figma.root.children[0] && typeof figma.setCurrentPageAsync === 'function') {
+    await figma.setCurrentPageAsync(figma.root.children[0]);
+  }
+  return figma.root.children.map((p) => p.name);
+})()`;
+}
+
 async function buildCardPayload(
   cardPlace: ReturnType<typeof computeAtlasFigPageLayout>['cards'][number],
   manifest: ReturnType<typeof readManifest>,
@@ -892,6 +1355,9 @@ async function main() {
         pageKey: bucket.pageKey,
         prefix: bucket.prefix,
         pageName: bucket.pageName,
+        pruneMissing: !screenFilter && start + MAX_CARDS_PER_EVAL >= matchingCards.length,
+        allScreenIds: layout.cards.map((c) => c.entry.id),
+        allLaneIds: layout.lanes.map((l) => l.lane.id),
         lanes: start === 0 ? lanes : [],
         cards,
       });
@@ -928,6 +1394,34 @@ async function main() {
     console.log(`  SYNC ${payload.pageName} — +${payload.cards.length} cards`);
   }
 
+  const syncDesignSystem =
+    !forkFilter && (!screenFilter || screenFilter.has('admin-design-system'));
+  if (syncDesignSystem) {
+    const dKey = 'admin-design-system-desktop.webp';
+    const mKey = 'admin-design-system-mobile.webp';
+    const dDim = shotDimensions[dKey];
+    const mDim = shotDimensions[mKey];
+    const dHeight =
+      dDim && dDim.width > 0 && dDim.height > 0
+        ? Math.max(900, Math.min(2800, Math.round(1440 * (dDim.height / dDim.width))))
+        : 900;
+    const mHeight =
+      mDim && mDim.width > 0 && mDim.height > 0
+        ? Math.max(844, Math.min(1900, Math.round(390 * (mDim.height / mDim.width))))
+        : 844;
+    const dB64 = await encodeShotBase64(join(SHOTS_DIR, dKey), opts.useJpg);
+    const mB64 = await encodeShotBase64(join(SHOTS_DIR, mKey), opts.useJpg);
+    const dsScript = buildDesignSystemEvalScript(dB64, mB64, dHeight, mHeight);
+    const dsArgs = liveDoc
+      ? ['eval', '--stdin', '--document-id', liveDoc.id]
+      : ['eval', opts.outPath, '-w', '--stdin'];
+    const dsRes = runOpenPencilSync(dsArgs, { input: dsScript });
+    if (dsRes.status !== 0) {
+      throw new Error(`openpencil eval failed for design system page: ${dsRes.stderr || dsRes.stdout}`);
+    }
+    console.log(`  SYNC ${DESIGN_SYSTEM_PAGE_NAME} — tokens + 10 primitives + live QA`);
+  }
+
   const sandboxScript = buildSandboxEvalScript(forkPayloads);
   const sandboxEvalArgs = liveDoc
     ? ['eval', '--stdin', '--document-id', liveDoc.id]
@@ -943,6 +1437,11 @@ async function main() {
   } else {
     console.log(`  KEEP ${SANDBOX_PAGE_NAME} — editable sandbox ready`);
   }
+
+  const orderArgs = liveDoc
+    ? ['eval', '--stdin', '--document-id', liveDoc.id]
+    : ['eval', opts.outPath, '-w', '--stdin'];
+  runOpenPencilSync(orderArgs, { input: buildPageOrderEvalScript() });
 
   if (liveDoc) {
     saveLiveDesktopDocument(liveDoc.id);

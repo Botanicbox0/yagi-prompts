@@ -71,10 +71,10 @@ export const SCREEN_FLOW_LANES: readonly ScreenFlowLane[] = [
     id: 'public-pricing-legal',
     surface: 'consumer-public',
     order: 4,
-    title: { ko: '4. 요금 · FAQ · 약관 · 레거시', en: '4. Pricing, FAQ, legal & legacy' },
+    title: { ko: '4. 요금 · FAQ · 약관', en: '4. Pricing, FAQ & legal' },
     summary: {
-      ko: '월간 구독 요금표, 질문답변, 법적 약관, 계정 삭제 안내 및 구형 플레이북 상세',
-      en: 'Subscription pricing plans, FAQ, legal documents, deletion guide, and legacy playbooks',
+      ko: '월간 구독 요금표, 질문답변, 법적 약관 및 계정 삭제 안내 흐름',
+      en: 'Subscription pricing plans, FAQ, legal documents, and deletion guide',
     },
   },
   {
@@ -121,10 +121,10 @@ export const SCREEN_FLOW_LANES: readonly ScreenFlowLane[] = [
     id: 'app-maker-studio-legacy',
     surface: 'consumer-app',
     order: 9,
-    title: { ko: '9. AI 크리에이티브 스튜디오 · 레거시', en: '9. AI creative studio & legacy' },
+    title: { ko: '9. AI 크리에이티브 스튜디오 · 커뮤니티', en: '9. AI creative studio & community' },
     summary: {
-      ko: '템플릿 공급자 지원·레시피 작업실·블로그 편집 및 커뮤니티·구형 라이브러리',
-      en: 'Format maker application, recipe workbench, maker blog editor, community, and legacy library',
+      ko: '템플릿 공급자 지원·레시피 작업실·블로그 편집 및 커뮤니티 흐름',
+      en: 'Format maker application, recipe workbench, maker blog editor, and community',
     },
   },
   {

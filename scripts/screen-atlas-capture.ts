@@ -1089,6 +1089,9 @@ async function main() {
   await mkdir(SHOTS_DIR, { recursive: true });
 
   const ephemeralDbPath = opts.baseUrl ? null : await prepareCaptureDatabase();
+  if (ephemeralDbPath) {
+    rmSync(resolve('.next/cache/fetch-cache'), { recursive: true, force: true });
+  }
   let activeServer: ChildProcess | null = null;
   let browser: Awaited<ReturnType<typeof launchBrowser>> | null = null;
 

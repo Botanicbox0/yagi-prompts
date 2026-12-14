@@ -140,14 +140,14 @@ describe('the template page as a decision screen', () => {
       expect(html).not.toContain('data-studio-signed-out');
     });
 
-    it(`puts a safe-area sticky bar (one CTA, no price) on phones that hides the app tabs (${locale})`, async () => {
+    it(`puts one CTA and the price in a safe-area sticky bar that hides app tabs on phones (${locale})`, async () => {
       state.mode = 'review';
       const html = renderToStaticMarkup(await TemplatePage({ params: Promise.resolve({ locale, slug: film.slug }) }));
       const bar = html.match(/<div[^>]*data-make-sticky[^>]*>[\s\S]*?<\/a><\/div><\/div><\/div>/)?.[0] ?? '';
       expect(bar).toContain('data-hide-tabs');
       expect(bar).toContain('md:hidden');
-      expect(bar).toContain('pb-safe');
-      expect(bar).toContain('data-make-cta="sticky"');
+      expect(bar).toContain('pb-[max(0.75rem,env(safe-area-inset-bottom))]');
+      expect(bar.match(/data-make-cta="sticky"/g)).toHaveLength(1);
       expect(prose(bar)).not.toContain(dict.templates.subscribeCta);
       expect(prose(bar)).toContain(locale === 'ko' ? '6,900원' : '$4');
     });

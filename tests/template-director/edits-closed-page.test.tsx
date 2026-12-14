@@ -73,8 +73,9 @@ describe('the template page and a template with no room for edits', () => {
   beforeEach(() => { state.flag = false; state.keyframes = null; });
 
   it('hands the studio the one line, in each language, only for that template', async () => {
-    expect((await liveFor(14_879, 'ko')).editsClosed).toBe(ko.templates.editsClosed);
-    expect((await liveFor(14_879, 'en')).editsClosed).toBe(en.templates.editsClosed);
+    expect((await liveFor(19_879, 'ko')).editsClosed).toBe(ko.templates.editsClosed);
+    expect((await liveFor(19_879, 'en')).editsClosed).toBe(en.templates.editsClosed);
+    expect(Object.hasOwn(await liveFor(14_879, 'ko'), 'editsClosed')).toBe(false);
     expect(Object.hasOwn(await liveFor(9_000, 'ko'), 'editsClosed')).toBe(false);
   });
 });

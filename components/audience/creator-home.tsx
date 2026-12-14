@@ -27,8 +27,8 @@ export function CreatorHero({ dict, locale, featured, evidence = null }: { dict:
   const portrait = (ratioWidth ?? 16) < (ratioHeight ?? 9);
   const definition = <p data-service-definition className={`${evidence === null ? 'mt-6 max-w-lg text-base text-[#52525B]' : 'mt-6 max-w-2xl border-t border-black/[0.06] pt-4 text-sm text-[#52525B]'} leading-relaxed`}>{t.body}</p>;
   return <section data-section data-theme="light" data-creator-hero data-hero-has-evidence={evidence === null ? undefined : ''} className="section relative isolate">
-    <div className="audience-shell pt-20 pb-8 lg:pt-28 lg:pb-12">
-      <div className="grid items-center gap-7 lg:grid-cols-[0.98fr_1.02fr] lg:gap-12">
+    <div className="audience-shell pt-20 pb-8 lg:pt-28 lg:pb-10">
+      <div className="grid items-center gap-7 lg:grid-cols-[minmax(0,0.98fr)_minmax(0,1.02fr)] lg:gap-12">
         <div className="flex flex-col justify-center">
           <p className="audience-eyebrow">{t.eyebrow}</p>
           <h1 className="audience-title mt-3.5 whitespace-pre-line sm:mt-5">{t.title}</h1>
