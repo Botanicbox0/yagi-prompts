@@ -55,7 +55,7 @@ Every TWINGS product surface maps deterministically to one official theme and de
 
 ---
 
-## 4. Component Usage Contracts (`components/ui/*` — 10 Primitives)
+## 4. Component Usage Contracts (`components/ui/*` — 11 Primitives)
 
 | Component | Import | When to Use (Do) | When NOT to Use (Don't) | Required States & A11y |
 | --- | --- | --- | --- | --- |
@@ -69,6 +69,7 @@ Every TWINGS product surface maps deterministically to one official theme and de
 | **GenerativeLoader** | `@/components/ui/generative-loader` | AI creation wait stages: blurred source preview (Latent Blur) + light scan shimmer + step progress (`얼굴 매핑 → 장면 합성 → 영상 렌더링`). | Never render generic rainbow AI gradients, fake percentages, or internal job IDs. | `role="status"`, `aria-live="polite"`, exact `aspect-ratio` lock (`CLS=0`), reduced-motion static fallback. |
 | **FaceAnchorSlot** | `@/components/ui/face-anchor-slot` | User selfie slot lifecycle: empty hairline prompt -> registered circle + `#FF58AE` active ring -> hover/focus `교체 / 삭제`. | Never stretch faces (`object-position: 50% 15%` required) or bury replacement controls. | Focus-within & hover reveal, `44px+` primary upload hit area, keyboard reachable actions. |
 | **MediaCompareSlider** | `@/components/ui/media-compare-slider` | Interactive Before/After comparison for relighting, skin fidelity, and template output verification. | Never scale Before/After inconsistently or block faces with opaque chrome. | `role="slider"`, `aria-valuenow`, ArrowLeft/ArrowRight keys, `40×40px` glass handle. |
+| **DurationSlider** | `@/components/ui/duration-slider` | Continuous video duration scrubber (2–45s / 4–15s) with milestone dots, clickable ticks, and compact popover chip trigger in monochrome + `#FF58AE` scrubber bar. | Never replace numeric length ranges with flat 1-row grid buttons where scrubbing fits; never use neon green/lime fills or `transition: all`. | `role="slider"`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`, Arrow/Page/Home/End keys, `tabular-nums`, `Escape` popover dismiss. |
 
 ---
 

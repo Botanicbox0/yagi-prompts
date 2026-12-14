@@ -124,6 +124,7 @@ export const STUDIO_ERROR_CODES = [
    */
   'reference_unreadable',
   'provider_rejected',
+  'provider_copyright',
   'provider_unavailable',
   'region_misaligned',
   /** A model picked for a run with several models is no longer offered (the screen was older than the list). */
@@ -307,7 +308,7 @@ export const VideoJobSchema = z.object({
   ...VideoBase,
   prompt: JobBase.prompt.min(1),
   reviewedPrompt: ReviewedPrompt,
-  seconds: z.number().int().min(4).max(15),
+  seconds: z.number().int().min(2).max(45),
 });
 
 const ShotText = z.string().trim().max(STUDIO_SHOT_LIMITS.fieldMax);
@@ -338,7 +339,7 @@ export const VideoRemixJobSchema = z.object({
   /** What should differ from the reference, in the customer's words. May be empty when `prompt` says it. */
   change: z.string().trim().max(STUDIO_LIMITS.promptMax).default(''),
   /** Ignored for `edit` (the result follows the source length). */
-  seconds: z.number().int().min(4).max(15).optional(),
+  seconds: z.number().int().min(2).max(45).optional(),
   /** The shot table as the customer left it (reference seconds). Used by `blueprint` and `reference`; ignored for `edit`. */
   shots: z.array(FilmShotSchema).min(1).max(STUDIO_SHOT_LIMITS.shotsMax).optional(),
 });

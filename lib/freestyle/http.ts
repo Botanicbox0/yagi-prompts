@@ -39,6 +39,9 @@ export function freestyleErrorStatus(code: string): number {
       return 409;
     case 'too_large':
       return 413;
+    case 'provider_rejected':
+    case 'provider_copyright':
+      return 422;
     case 'rate_limited':
       return 429;
     case 'unavailable':

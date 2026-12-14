@@ -142,14 +142,14 @@ export const MCP_TOOLS = [
   tool('whoami', 'Who am I', 'Your TWINGS creative account: handle, public profile URL, whether the program and self-publishing are open, and your limits.', {}, [], true),
   tool('get_recipe_guide', 'Recipe guide', 'How a TWINGS template recipe (version 2) is written: slots, steps, display-only clip cards (guide[]), engines, aspects, durations, notes, file limits, disclosure and complete examples (including multi-clip). Read this before save_template.', {}, [], true),
   tool('validate_recipe', 'Validate a recipe', 'Checks a recipe JSON against every rule without saving it. Returns ok or the list of issues to fix, plus non-blocking warnings if guide[] clip prompts use unknown {{name}} tokens.', { recipe: { type: 'object' } }, ['recipe'], true),
-  tool('compile_template', 'Compile template via SOTA engine', 'Compiles natural-language creative intent or a raw prompt + target look (female/male/any) + optional garment ast_ handles into a direct-selfie v2 recipe (Video Auto defaults to happywan <= 15s, Image Auto defaults to seedream-5.5/gpt-image-2.5-flare) with bilingual titles.', {
+  tool('compile_template', 'Compile template via SOTA engine', 'Compiles natural-language creative intent or a raw prompt + target look (female/male/any) + optional garment ast_ handles into a direct-selfie v2 recipe (Video Auto defaults to happywan 2–45s, Image Auto defaults to seedream-5.5/gpt-image-2.5-flare) with bilingual titles.', {
     medium: { type: 'string', enum: ['video', 'image'], default: 'video' },
     look: { type: 'string', enum: ['any', 'female', 'male'], default: 'any' },
     prompt: { type: 'string', description: 'Creative brief or prompt to compile into direct-selfie SOTA structure.' },
     model: { type: 'string', default: 'auto', description: '"auto" (recommended) or explicit maker engine id.' },
     title: { type: 'string', description: 'Optional English title (auto-translated if only Korean is provided).' },
     title_ko: { type: 'string', description: 'Optional Korean title (auto-translated if only English is provided).' },
-    duration_seconds: { type: 'integer', minimum: 2, maximum: 30, default: 5 },
+    duration_seconds: { type: 'integer', minimum: 2, maximum: 45, default: 5 },
     aspect: { type: 'string' },
     garment_asset_handles: { type: 'array', items: str, maxItems: 6, description: 'Optional ast_ handles from upload_file for wardrobe/outfit references.' },
     garment_mode: {

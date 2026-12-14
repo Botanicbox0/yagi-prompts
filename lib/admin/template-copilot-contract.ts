@@ -1,13 +1,16 @@
 import { z } from 'zod';
 import { SEEDANCE_25_PROMPT_CHARS, promptCharLimit } from '@/lib/engines/prompt-limits';
 import {
+  IMAGE_ASPECTS,
   isImageAspect,
   isImageEngine,
   isVideoAspect,
   isVideoEngine,
+  VIDEO_ASPECTS,
   type ImageAspect,
   type VideoAspect,
 } from '@/lib/images/engines';
+import { videoEngineSpec } from '@/lib/video/models';
 import { TEMPLATE_CASTS, TEMPLATE_MEDIA, USE_CASES, slugify, type TemplateCast, type TemplateMedium } from '@/lib/prompts/schemas';
 import { TEMPLATE_AUDIENCES } from '@/lib/template-look/look';
 import { checkLockBlock } from '@/lib/template-director/locks';
@@ -54,7 +57,7 @@ export const CopilotWorkflowStepSchema = z.object({
   kind: z.enum(['image', 'video']),
   engine: z.string().trim().min(1).max(60),
   aspect: z.string().trim().min(1).max(16),
-  duration: z.number().int().min(4).max(15).optional(),
+  duration: z.number().int().min(2).max(45).optional(),
   resolution: z.enum(['720p', '1080p']).optional(),
   prompt: z.string().trim().min(10).max(SEEDANCE_25_PROMPT_CHARS),
   inputAssetIds: z.array(z.string().regex(STUDIO_REF_ASSET_ID_RE)).max(MAX_STEP_INPUTS).default([]),
@@ -345,15 +348,21 @@ export function compileAdminWorkflowToRecipe(args: {
       });
     } else {
       const aspect: VideoAspect = isVideoAspect(step.aspect) ? step.aspect : '9:16';
+      const resolvedVideoEngine = isVideoEngine(step.engine) ? step.engine : 'happywan';
+      const spec = videoEngineSpec(resolvedVideoEngine);
+      const clampedDuration = Math.max(
+        spec.minDurationSeconds,
+        Math.min(spec.maxDurationSeconds, Math.round(step.duration ?? 5)),
+      );
       compiledSteps.push({
         id: step.id,
         kind: 'video',
-        engine: isVideoEngine(step.engine) ? step.engine : 'happywan',
+        engine: resolvedVideoEngine,
         inputs: stepInputs,
         prompt: promptText,
         params: {
           aspect,
-          duration: Math.max(4, Math.min(15, Math.round(step.duration ?? 5))),
+          duration: clampedDuration,
           resolution: step.resolution ?? '720p',
         },
       });

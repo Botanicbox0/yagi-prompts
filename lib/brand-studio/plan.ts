@@ -274,7 +274,7 @@ export async function planJob(
   const videos = resolved.filter((r) => r.kind === 'video');
   if (videos.length !== 1 || videos.length > model.maxReferenceVideos) throw new StudioDenied(videos.length === 0 ? 'reference_missing' : 'invalid');
   if (input.method === 'blueprint' && model.remixOnly) throw new StudioDenied('invalid');
-  const effectiveMethod = model.id === 'happywan' && input.method === 'reference' ? 'edit' : input.method;
+  const effectiveMethod = input.method;
   if (effectiveMethod !== 'edit' && !(model.aspects as readonly string[]).includes(input.aspect)) throw new StudioDenied('invalid');
   const refSeconds = videos[0]!.durationMs != null ? videos[0]!.durationMs / 1000 : null;
   const shots = effectiveMethod !== 'edit' && input.shots?.length ? normalizeShots(input.shots, refSeconds) : [];

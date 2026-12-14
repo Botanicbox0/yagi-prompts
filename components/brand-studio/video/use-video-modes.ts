@@ -573,10 +573,6 @@ export function useVideoModes({
       });
       modesUiRef.current = nextUi;
       setModesUi(nextUi);
-      const nextMode = deriveVideoMode(currentDraft, nextTray, nextUi.pendingMode);
-      if (nextMode !== "motion_transfer" && currentDraft.model === "happywan") {
-        dock.setDraft(withModel(currentDraft, DEFAULT_VIDEO_MODEL, { videoMode: nextMode }));
-      }
     },
     [active, dock],
   );

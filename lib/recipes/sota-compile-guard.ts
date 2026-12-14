@@ -1,5 +1,6 @@
-import { IMAGE_ASPECTS, VIDEO_ASPECTS, type EngineId, type ImageAspect, type VideoAspect } from '@/lib/images/engines';
+import { isVideoEngine, IMAGE_ASPECTS, VIDEO_ASPECTS, type EngineId, type ImageAspect, type VideoAspect } from '@/lib/images/engines';
 import { promptCharLimit } from '@/lib/engines/prompt-limits';
+import { videoEngineSpec } from '@/lib/video/models';
 import { resolveAutoTemplateEngine } from './auto-engine';
 import type { Recipe, RecipeSlot, RecipeSlotRole, RecipeStep } from './schema';
 import type { TemplateAudience } from '@/lib/template-look/look';
@@ -183,13 +184,16 @@ function safeExcerptTitle(prompt: string, medium: 'image' | 'video'): { title: s
  */
 export function buildDirectSelfieFallbackDraft(input: DirectSelfieDraftInput): CompiledTemplateDraftResult {
   const look: TemplateAudience = input.look ?? 'any';
-  const durationSeconds = Math.min(15, Math.max(4, Math.round(input.durationSeconds ?? 5)));
   const resolved = resolveAutoTemplateEngine({
     medium: input.medium,
     selection: input.modelSelection ?? 'auto',
-    durationSeconds,
+    durationSeconds: input.durationSeconds,
     promptHint: input.prompt,
   });
+  const engineVideoSpec = isVideoEngine(resolved.engine) ? videoEngineSpec(resolved.engine) : null;
+  const minDur = engineVideoSpec?.minDurationSeconds ?? 4;
+  const maxDur = engineVideoSpec?.maxDurationSeconds ?? 45;
+  const durationSeconds = Math.min(maxDur, Math.max(minDur, Math.round(input.durationSeconds ?? 5)));
 
   const garmentSlots = (input.garmentSlots ?? []).filter((slot) => slot.name && slot.asset);
   const garmentSlotNames = garmentSlots.map((slot) => slot.name);

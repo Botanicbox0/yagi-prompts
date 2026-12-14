@@ -8,6 +8,7 @@ export { Tabs, type TabItem, type TabsProps } from './tabs';
 export { GenerativeLoader, type GenerativeLoaderProps } from './generative-loader';
 export { FaceAnchorSlot, type FaceAnchorSlotProps } from './face-anchor-slot';
 export { MediaCompareSlider, type MediaCompareSliderProps } from './media-compare-slider';
+export { DurationSlider, buildDefaultDurationTicks, type DurationSliderProps } from './duration-slider';
 export { TextSwap } from './text-swap';
 export { Marquee } from './marquee';
 export { default as dsTokenStyles } from './tokens.module.css';

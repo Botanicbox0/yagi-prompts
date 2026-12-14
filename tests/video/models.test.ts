@@ -109,14 +109,19 @@ describe('video models', () => {
 
   it('supports happywan specs, quoting with Sunra top-up fee, and 480p/720p/1080p support', () => {
     expect(videoModelForEngine('happywan', 5)).toEqual({ model: 'happywan', seconds: 5 });
-    expect(videoModelForEngine('happywan', 30)).toEqual({ model: 'happywan', seconds: 15 });
+    expect(videoModelForEngine('happywan', 30)).toEqual({ model: 'happywan', seconds: 30 });
+    expect(videoModelForEngine('happywan', 60)).toEqual({ model: 'happywan', seconds: 45 });
     expect(videoResolutions('happywan')).toEqual(['480p', '720p', '1080p']);
     expect(videoEngineSpec('happywan')).toMatchObject({
       model: 'happywan',
       label: 'HappyWan',
       minDurationSeconds: 2,
-      maxDurationSeconds: 15,
+      maxDurationSeconds: 45,
       maxReferenceImages: 50,
+    });
+    expect(quoteVideo({ model: 'happywan', resolution: '720p', seconds: 45, aspect: '9:16' })).toEqual({
+      providerUsd: 4.725,
+      providerTokens: null,
     });
     expect(quoteVideo({ model: 'happywan', resolution: '720p', seconds: 5, aspect: '9:16' })).toEqual({
       providerUsd: 0.525,

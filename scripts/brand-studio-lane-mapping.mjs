@@ -209,18 +209,40 @@ export function toolCall(job, project) {
   }
   if (job.model === 'happywan') {
     const video = job.inputs.find((i) => i.kind === 'video');
-    if (!video) throw new CliRefusal('happywan requires a reference video');
-    const allRefImages = imagesOf(job).map((i) => i.url);
     const audios = job.inputs.filter((i) => i.kind === 'audio').map((i) => i.url);
+    const start = imagesOf(job).find((i) => i.frame === 'start');
+    const end = imagesOf(job).find((i) => i.frame === 'end');
+    const refs = imagesOf(job).filter((i) => !i.frame).map((i) => i.url);
+    const allRefImages = imagesOf(job).map((i) => i.url);
+    if (video) {
+      const explicitRef = p.method === 'reference' && typeof p.seconds === 'number';
+      return {
+        tool: 'create_video',
+        input: {
+          ...base,
+          source_video: video.url,
+          ...(allRefImages.length ? { reference_images: allRefImages } : {}),
+          ...(audios.length ? { reference_audios: audios } : {}),
+          ...(explicitRef
+            ? { duration: p.seconds, ...(p.aspect ? { aspect_ratio: p.aspect } : {}) }
+            : {}),
+          resolution: p.resolution ?? '720p',
+          generate_audio: p.audio !== 'silent',
+        },
+      };
+    }
+    const i2vOnly = Boolean(start) && refs.length === 0 && audios.length === 0;
     return {
       tool: 'create_video',
       input: {
         ...base,
-        source_video: video.url,
-        ...(allRefImages.length ? { reference_images: allRefImages } : {}),
-        ...(audios.length ? { reference_audios: audios } : {}),
-        resolution: p.resolution ?? '720p',
         generate_audio: p.audio !== 'silent',
+        resolution: p.resolution ?? '720p',
+        ...(p.seconds ? { duration: p.seconds } : {}),
+        ...(!i2vOnly && p.aspect ? { aspect_ratio: p.aspect } : {}),
+        ...(i2vOnly ? { start_image: start.url, ...(end ? { end_image: end.url } : {}) } : {}),
+        ...(!i2vOnly && allRefImages.length ? { reference_images: allRefImages } : {}),
+        ...(audios.length ? { reference_audios: audios } : {}),
       },
     };
   }

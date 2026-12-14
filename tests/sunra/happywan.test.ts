@@ -91,7 +91,7 @@ describe('HappyWan & HappyWan Prime contracts and purity', () => {
     expect(HAPPYWAN_PROMPT_MAX_CHARS).toBe(15_000);
     expect(HAPPYWAN_MIN_SECONDS).toBe(2);
     expect(HAPPYWAN_MAX_SECONDS).toBe(45);
-    expect(HAPPYWAN_POLICY_MAX_SECONDS).toBe(15);
+    expect(HAPPYWAN_POLICY_MAX_SECONDS).toBe(45);
     expect(HAPPYWAN_DEFAULT_SECONDS).toBe(5);
     expect(HAPPYWAN_MAX_REFERENCE_IMAGES).toBe(50);
     expect(HAPPYWAN_MAX_REFERENCE_VIDEOS).toBe(10);
@@ -324,19 +324,19 @@ describe('HappyWan pure request builder', () => {
     ).toThrow(/sourceVideoSeconds/);
     expect(() =>
       happyWanRequest({
-        prompt: 'Edit 20s video under 15s default policy cap',
+        prompt: 'Edit 20s video under explicit 15s maxSeconds override',
         referenceVideos: [VID],
         referenceTaskType: 'edit',
         sourceVideoSeconds: 20,
+        maxSeconds: 15,
       }),
     ).toThrow(HappyWanRequestError);
     expect(
       happyWanRequest({
-        prompt: 'Edit 20s video with explicit 30s policy override',
+        prompt: 'Edit 20s video under default 45s native policy cap',
         referenceVideos: [VID],
         referenceTaskType: 'edit',
         sourceVideoSeconds: 20,
-        maxSeconds: 30,
       }).body.duration,
     ).toBe(-1);
 
@@ -406,11 +406,12 @@ describe('HappyWan pure request builder', () => {
       }),
     ).toThrow(HappyWanRequestError);
 
-    // Default policy cap is 15s unless maxSeconds explicitly raises it up to 45s
+    // Default native policy cap is 45s; maxSeconds can optionally clamp lower (e.g. 15s)
     expect(happyWanRequest({ prompt: 'a', seconds: 15 }).body.duration).toBe(15);
-    expect(() => happyWanRequest({ prompt: 'a', seconds: 16 })).toThrow(HappyWanRequestError);
-    expect(happyWanRequest({ prompt: 'a', seconds: 45, maxSeconds: 45 }).body.duration).toBe(45);
-    expect(() => happyWanRequest({ prompt: 'a', seconds: 46, maxSeconds: 46 })).toThrow(HappyWanRequestError);
+    expect(happyWanRequest({ prompt: 'a', seconds: 22 }).body.duration).toBe(22);
+    expect(happyWanRequest({ prompt: 'a', seconds: 45 }).body.duration).toBe(45);
+    expect(() => happyWanRequest({ prompt: 'a', seconds: 16, maxSeconds: 15 })).toThrow(HappyWanRequestError);
+    expect(() => happyWanRequest({ prompt: 'a', seconds: 46 })).toThrow(HappyWanRequestError);
     expect(() => happyWanRequest({ prompt: 'a', seconds: 10, maxSeconds: 10.5 })).toThrow(HappyWanRequestError);
     expect(() => happyWanRequest({ prompt: 'a', seconds: 1 })).toThrow(HappyWanRequestError);
 

@@ -102,16 +102,11 @@ export async function POST(request: Request, { params }: Context) {
   if (hasUncertainOutfit) {
     blockers.push('fashion_face_mask_required');
   }
-  const hasHappyWanGatedRef = ownedCheck.assets.some(
-    (a) =>
-      a.role === 'person' ||
-      a.kind === 'video' ||
-      (a.kind === 'image' && a.role === 'reference'),
-  );
+  const hasHappyWanPersonRef = ownedCheck.assets.some((a) => a.role === 'person');
   if (
     surface.costCard.medium === 'video' &&
     surface.costCard.modelId === 'happywan' &&
-    hasHappyWanGatedRef &&
+    hasHappyWanPersonRef &&
     !happyWanPersonRefEnabled()
   ) {
     blockers.push('happywan_person_ref_gated');

@@ -286,7 +286,8 @@ export interface UsageContractSpec {
     | 'tabs'
     | 'generative-loader'
     | 'face-anchor'
-    | 'compare-slider';
+    | 'compare-slider'
+    | 'duration-slider';
   name: string;
   source: string;
   summary: string;
@@ -430,6 +431,18 @@ export const COMPONENT_USAGE_CONTRACTS: ReadonlyArray<UsageContractSpec> = [
     dontRules: ['Never distort or scale one layer differently from the other.', 'Never place bright opaque bars that obscure facial skin inspection.'],
     dontRulesKo: ['비교 두 프레임에 서로 다른 확대 비율이나 필터를 걸지 마세요.', '핸들이 너무 두꺼워 얼굴 중앙 디테일을 가리지 않게 1.5px 헤어라인을 유지하세요.'],
     a11y: 'role="slider" with aria-valuemin=0, aria-valuemax=100, aria-valuenow, 40×40px touch handle.',
+  },
+  {
+    id: 'duration-slider',
+    name: 'DurationSlider',
+    source: '@/components/ui/duration-slider',
+    summary: 'Continuous scrubbable duration track with milestone dots, clickable ticks, and compact popover trigger using monochrome track + #FF58AE scrubber.',
+    summaryKo: '포인터 드래그·클릭·눈금 스냅·키보드 방향키로 영상 길이(2–45초 등)를 1초 단위로 세밀하게 조절하는 슬라이더입니다.',
+    doRules: ['Display the current value in bold tabular-nums above a 36px-tall rounded scrub track.', 'Provide clickable milestone ticks and popover chip mode for compact composer docks.'],
+    doRulesKo: ['트랙 위 헤더에 현재 초수를 굵은 tabular-nums로 표시하세요.', '대표 길이 눈금 클릭 스냅과 컴포저용 팝오버 칩 모드를 함께 활용하세요.'],
+    dontRules: ['Never use neon lime/green track fills or transition: all.', 'Never force discrete grid chips when a continuous model duration range exists.'],
+    dontRulesKo: ['네온 연두/라임 트랙 색이나 transition: all을 쓰지 마세요.', '연속 초수 범위를 다수의 고정 버튼 그리드로만 나열하지 마세요.'],
+    a11y: 'role="slider" with aria-valuemin, aria-valuemax, aria-valuenow, Arrow/Page/Home/End keyboard steps, and Escape dialog dismissal.',
   },
 ];
 

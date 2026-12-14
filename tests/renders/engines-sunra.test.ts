@@ -194,7 +194,9 @@ describe('startSunraRender — a refused or lost submission', () => {
     expect(unsafe.failure).toMatchObject({ code: 'moderated', retryable: false });
     const person = await submitFailing(new SunraError('content_policy_violation', 'the input shows a real person', 400, false));
     expect(person.failure).toMatchObject({ code: 'face_policy', retryable: false });
-    for (const r of [unsafe.rec, person.rec]) {
+    const safetyFilter = await submitFailing(new SunraError('failed', 'Generation was declined by the provider safety filter.', 422, false));
+    expect(safetyFilter.failure).toMatchObject({ code: 'moderated', retryable: false });
+    for (const r of [unsafe.rec, person.rec, safetyFilter.rec]) {
       expect(r.charges).toEqual([]);
       expect(r.circuits).toEqual([]);
     }

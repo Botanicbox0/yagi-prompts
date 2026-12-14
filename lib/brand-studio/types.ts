@@ -289,6 +289,8 @@ export interface StudioJobWork {
   sheet?: FilmSheet | null;
   /** Failed as `reference_unreadable` (a blueprint with nothing to make it from); the column keeps `failed`. */
   referenceUnreadable?: boolean;
+  /** Failed as `provider_copyright`; the column keeps `provider_rejected` (migration 0076 constraint & refusal counters). */
+  providerCopyright?: boolean;
   /** Resolved asset URLs for Nano Banana 3 Object Studio operations (`decompose`, `extract`, `masked_edit`, `relight`). */
   objectMedia?: { sourceUrl: string; maskUrl?: string };
   enhanceNotes?: string;

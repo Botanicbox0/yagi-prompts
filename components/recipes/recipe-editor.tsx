@@ -811,8 +811,7 @@ export function RecipeEditor({
   function handleChangeEngineMode(mode: 'auto' | 'manual') {
     setEngineMode(mode);
     if (mode === 'auto') {
-      const targetEngine =
-        medium === 'video' ? (totalVideoDuration > 15 ? 'seedance-2.5' : 'happywan') : 'seedream-5.5';
+      const targetEngine = medium === 'video' ? 'happywan' : 'seedream-5.5';
       if (engines.some((e) => e.id === targetEngine)) {
         setSteps((current) =>
           current.map((s, idx) =>

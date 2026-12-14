@@ -140,7 +140,13 @@ describe("prompt bar controls from the registry", () => {
     const html = render({ draft, mode: "video" });
     expect(options({ draft, mode: "video" }, "resolution")).toEqual([DRAFT_RESOLUTION, ...model.resolutions]);
     expect(html).toContain(copyFor("ko").dock.draft);
-    expect(options({ draft, mode: "video" }, "seconds")).toEqual(Array.from({ length: model.maxSeconds - model.minSeconds + 1 }, (_, i) => String(model.minSeconds + i)));
+    expect(dockControls({ ...draft }, { videoMode: "basic" }).seconds).toEqual(Array.from({ length: model.maxSeconds - model.minSeconds + 1 }, (_, i) => model.minSeconds + i));
+    const secondsHtml = render({ draft, mode: "video", initialOpenControl: "seconds" });
+    expect(secondsHtml).toContain('data-control="seconds"');
+    expect(secondsHtml).toContain('role="slider"');
+    expect(secondsHtml).toContain(`aria-valuemin="${model.minSeconds}"`);
+    expect(secondsHtml).toContain(`aria-valuemax="${model.maxSeconds}"`);
+    expect(secondsHtml).toContain(`aria-valuenow="${draft.seconds}"`);
     expect(options({ draft, mode: "video" }, "sound")).toEqual(["native", "ambient", "silent"]);
     expect(options({ draft, mode: "video" }, "aspect")).toEqual([...model.aspects]);
     expect(html).not.toContain('data-control="count"');
@@ -245,20 +251,28 @@ describe("silent director, @ highlight and collapsed pill mode", () => {
     expect(render({ onEnhance: undefined, draft: { ...initialDraft(), prompt: "병" } })).not.toContain("data-studio-enhance-now");
   });
 
-  it("never renders a native select: every setting chip opens its own listbox", () => {
+  it("never renders a native select: setting chips open custom listboxes and duration opens slider popover", () => {
     for (const mode of ["image", "video"] as const) {
       const draft = withMedium(initialDraft("image"), mode);
       const closed = render({ draft, mode });
       expect(closed).not.toContain("<select");
       expect(closed).not.toContain("data-studio-pick-list");
-      for (const control of mode === "image" ? ["aspect", "resolution", "count"] : ["aspect", "resolution", "seconds", "sound"]) {
+      expect(closed).not.toContain("data-duration-popover");
+      for (const control of mode === "image" ? ["aspect", "resolution", "count"] : ["aspect", "resolution", "sound"]) {
         expect(closed).toMatch(new RegExp(`data-control="${control}"[^>]*>\\s*<button[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"`));
         const open = render({ draft, mode, initialOpenControl: control });
         expect(open).toMatch(new RegExp(`data-studio-pick-list="${control}"[^>]*><div[^>]*role="listbox"`));
         expect(open.match(/data-studio-pick-list=/g)).toHaveLength(1);
         // The current value is the selected option.
-        const value = control === "count" ? String(draft.count) : control === "seconds" ? String(draft.seconds) : control === "sound" ? draft.audio : (draft[control as "aspect" | "resolution"] as string);
+        const value = control === "count" ? String(draft.count) : control === "sound" ? draft.audio : (draft[control as "aspect" | "resolution"] as string);
         expect(open).toMatch(new RegExp(`role="option" aria-selected="true" data-value="${value}"`));
+      }
+      if (mode === "video") {
+        expect(closed).toMatch(/data-control="seconds"[^>]*>\s*<button[^>]*aria-haspopup="dialog"[^>]*aria-expanded="false"/);
+        const openSeconds = render({ draft, mode, initialOpenControl: "seconds" });
+        expect(openSeconds).toContain('data-duration-popover');
+        expect(openSeconds).toContain('role="dialog"');
+        expect(openSeconds).toContain('role="slider"');
       }
     }
   });

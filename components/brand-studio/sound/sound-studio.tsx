@@ -149,6 +149,7 @@ export function soundErrorLine(copy: StudioSoundCopy, code: StudioErrorCode | 'a
     case 'too_many_running':
       return copy.errors.busy;
     case 'provider_rejected':
+    case 'provider_copyright':
       return copy.errors.blocked;
     default:
       return copy.errors.generic;
@@ -653,8 +654,8 @@ export function SoundStudio(props: SoundStudioProps) {
                 job={job}
                 copy={copy}
                 state="failed"
-                line={job.errorCode === 'provider_rejected' ? copy.errors.blocked : copy.errors.failed}
-                {...(job.errorCode === 'provider_rejected'
+                line={job.errorCode === 'provider_rejected' || job.errorCode === 'provider_copyright' ? copy.errors.blocked : copy.errors.failed}
+                {...(job.errorCode === 'provider_rejected' || job.errorCode === 'provider_copyright'
                   ? {
                       onRedesign: () =>
                         composer.current?.redesign({ prompt: job.prompt ?? '', vocal: job.music?.vocal ?? false, lyrics: job.music?.lyrics ?? null, careful: job.music?.careful ?? false }),

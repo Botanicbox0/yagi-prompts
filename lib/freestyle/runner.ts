@@ -8,7 +8,9 @@ import { normalizeFilmSheet } from '@/lib/brand-studio/film-sheet/schema';
 import type { StudioMediaStore } from '@/lib/brand-studio/media-store';
 import { studioModel } from '@/lib/brand-studio/models';
 import { selectStudioProvider, type StudioProvider } from '@/lib/brand-studio/provider';
+import { StudioProviderError } from '@/lib/brand-studio/provider/types';
 import { buildStudioRequest } from '@/lib/brand-studio/provider/requests';
+import { classifySunraRefusal } from '@/lib/sunra/error-classify';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { currentSelfie, readSavedSelfie } from '@/lib/identity/selfie-service';
 import { getRenderStore, type RenderStore } from '@/lib/renders/store';
@@ -73,6 +75,7 @@ import {
 import {
   FREESTYLE_VIDEO_MODEL_ID,
   freestyleModelLabel,
+  freestyleVideoModelSpec,
   happyWanPersonRefEnabled,
   isFreestyleImageModelId,
   pickAutoImageModels,
@@ -1416,6 +1419,33 @@ function resolveMaskedImageProviderKeys(assets: readonly AssetRow[]): string[] |
   return keys;
 }
 
+type FreestyleSubmitFailureCode = 'provider_copyright' | 'provider_rejected' | 'provider_unavailable';
+
+function classifyFreestyleSubmitError(err: unknown): {
+  code: FreestyleSubmitFailureCode;
+  detail: string;
+} {
+  if (err instanceof StudioProviderError) {
+    const refusal = classifySunraRefusal({ message: err.detail });
+    if (err.code === 'provider_copyright' || refusal === 'copyright') {
+      return { code: 'provider_copyright', detail: err.detail.slice(0, 300) };
+    }
+    if (err.code === 'provider_rejected' || refusal !== null) {
+      return { code: 'provider_rejected', detail: err.detail.slice(0, 300) };
+    }
+    return { code: 'provider_unavailable', detail: err.detail.slice(0, 300) };
+  }
+  const rawMessage = err instanceof Error ? err.message : String(err ?? 'provider_unavailable');
+  const refusal = classifySunraRefusal({ message: rawMessage });
+  if (refusal === 'copyright') {
+    return { code: 'provider_copyright', detail: rawMessage.slice(0, 300) };
+  }
+  if (refusal !== null) {
+    return { code: 'provider_rejected', detail: rawMessage.slice(0, 300) };
+  }
+  return { code: 'provider_unavailable', detail: rawMessage.slice(0, 300) };
+}
+
 export async function startFreestyleGeneration(
   deps: FreestyleDeps,
   userId: string,
@@ -1436,6 +1466,8 @@ export async function startFreestyleGeneration(
         | 'rights_required'
         | 'draft_expired'
         | 'insufficient_credits'
+        | 'provider_rejected'
+        | 'provider_copyright'
         | 'provider_unavailable'
         | 'happywan_person_ref_gated'
         | 'fashion_face_mask_required'
@@ -1608,13 +1640,14 @@ export async function startFreestyleGeneration(
       await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
       const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
       return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted.rows[0]!, media, assetById, now)], balance };
-    } catch {
+    } catch (err) {
+      const classified = classifyFreestyleSubmitError(err);
       await settleFreestyleCredits(deps.sql, runId, 'released', now);
       await deps.sql.query(
-        "update freestyle_runs set status = 'failed', error_code = 'provider_unavailable', finished_at = $2, updated_at = $2 where id = $1",
-        [runId, deps.now?.() ?? new Date()],
+        "update freestyle_runs set status = 'failed', error_code = $2, error_detail = $3, finished_at = $4, updated_at = $4 where id = $1",
+        [runId, classified.code, classified.detail, deps.now?.() ?? new Date()],
       );
-      return { ok: false, code: 'provider_unavailable' };
+      return { ok: false, code: classified.code };
     }
   }
 
@@ -1737,13 +1770,14 @@ export async function startFreestyleGeneration(
         await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
         const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
         return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted.rows[0]!, media, assetById, now)], balance };
-      } catch {
+      } catch (err) {
+        const classified = classifyFreestyleSubmitError(err);
         await settleFreestyleCredits(deps.sql, runId, 'released', now);
         await deps.sql.query(
-          "update freestyle_runs set status = 'failed', error_code = 'provider_unavailable', finished_at = $2, updated_at = $2 where id = $1",
-          [runId, deps.now?.() ?? new Date()],
+          "update freestyle_runs set status = 'failed', error_code = $2, error_detail = $3, finished_at = $4, updated_at = $4 where id = $1",
+          [runId, classified.code, classified.detail, deps.now?.() ?? new Date()],
         );
-        return { ok: false, code: 'provider_unavailable' };
+        return { ok: false, code: classified.code };
       }
     }
 
@@ -1901,10 +1935,11 @@ export async function startFreestyleGeneration(
         );
         return rows[0] ?? fallbackRow;
       }
+      const classified = classifyFreestyleSubmitError(res.reason);
       await settleFreestyleCredits(deps.sql, id, 'released', now);
       const { rows } = await deps.sql.query<RunRow>(
-        "update freestyle_runs set status = 'failed', error_code = 'provider_unavailable', finished_at = $2, updated_at = $2 where id = $1 returning *",
-        [id, deps.now?.() ?? new Date()],
+        "update freestyle_runs set status = 'failed', error_code = $2, error_detail = $3, finished_at = $4, updated_at = $4 where id = $1 returning *",
+        [id, classified.code, classified.detail, deps.now?.() ?? new Date()],
       );
       return rows[0] ?? fallbackRow;
     };
@@ -1912,7 +1947,13 @@ export async function startFreestyleGeneration(
     const finalA = await finalizeSubmit(runAId, rowA, subA);
     const finalB = await finalizeSubmit(runBId, rowB, subB);
     if (finalA.status === 'failed' && finalB.status === 'failed') {
-      return { ok: false, code: 'provider_unavailable' };
+      const code: FreestyleSubmitFailureCode =
+        finalA.error_code === 'provider_copyright' || finalB.error_code === 'provider_copyright'
+          ? 'provider_copyright'
+          : finalA.error_code === 'provider_rejected' || finalB.error_code === 'provider_rejected'
+            ? 'provider_rejected'
+            : 'provider_unavailable';
+      return { ok: false, code };
     }
 
     await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
@@ -1930,14 +1971,9 @@ export async function startFreestyleGeneration(
     const selectedVideoModel =
       input.videoModelId ?? settings.selectedVideoModel ?? FREESTYLE_VIDEO_MODEL_ID;
     const aspect = asAspect(input.aspect ?? latestPlan?.suggestedAspect, settings.aspect);
-    const maxSec =
-      selectedVideoModel === 'happywan'
-        ? HAPPYWAN_POLICY_MAX_SECONDS
-        : FREESTYLE_LIMITS.maxVideoSeconds;
-    const minSec =
-      selectedVideoModel === 'happywan'
-        ? HAPPYWAN_MIN_SECONDS
-        : FREESTYLE_LIMITS.minVideoSeconds;
+    const videoSpec = freestyleVideoModelSpec(selectedVideoModel);
+    const minSec = videoSpec.minSeconds;
+    const maxSec = videoSpec.maxSeconds;
     const duration = Math.max(
       minSec,
       Math.min(maxSec, input.durationSeconds ?? latestPlan?.suggestedDurationSeconds ?? settings.durationSeconds),
@@ -1948,13 +1984,8 @@ export async function startFreestyleGeneration(
     const audioAssets = selectedAssets.filter((a) => a.kind === 'audio').slice(0, 3);
 
     if (selectedVideoModel === 'happywan' && !happyWanPersonRefEnabled(env)) {
-      const hasGatedPersonOrUnvettedRef = selectedAssets.some(
-        (a) =>
-          a.role === 'person' ||
-          a.kind === 'video' ||
-          (a.kind === 'image' && a.role === 'reference'),
-      );
-      if (hasGatedPersonOrUnvettedRef) {
+      const hasPersonRef = selectedAssets.some((a) => a.role === 'person');
+      if (hasPersonRef) {
         return { ok: false, code: 'happywan_person_ref_gated' };
       }
     }
@@ -2215,13 +2246,14 @@ export async function startFreestyleGeneration(
       await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
       const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
       return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted.rows[0]!, media, assetById, now)], balance };
-    } catch {
+    } catch (err) {
+      const classified = classifyFreestyleSubmitError(err);
       await settleFreestyleCredits(deps.sql, runId, 'released', now);
       await deps.sql.query(
-        "update freestyle_runs set status = 'failed', error_code = 'provider_unavailable', finished_at = $2, updated_at = $2 where id = $1",
-        [runId, deps.now?.() ?? new Date()],
+        "update freestyle_runs set status = 'failed', error_code = $2, error_detail = $3, finished_at = $4, updated_at = $4 where id = $1",
+        [runId, classified.code, classified.detail, deps.now?.() ?? new Date()],
       );
-      return { ok: false, code: 'provider_unavailable' };
+      return { ok: false, code: classified.code };
     }
   }
 
@@ -2279,6 +2311,13 @@ export async function pollFreestyleRun(
 
   if (status.state === 'failed') {
     await settleFreestyleCredits(deps.sql, run.id, 'released', now);
+    const refusal = classifySunraRefusal({ code: status.code, message: status.detail });
+    const effectiveCode =
+      refusal === 'copyright'
+        ? 'provider_copyright'
+        : status.code === 'provider_rejected' || (status.code === 'failed' && refusal !== null)
+          ? 'provider_rejected'
+          : status.code;
     const updated = await deps.sql.query<RunRow>(
       `update freestyle_runs
           set status = 'failed',
@@ -2289,7 +2328,7 @@ export async function pollFreestyleRun(
         where id = $1
           and status in ('queued', 'running')
         returning *`,
-      [run.id, status.code, status.detail.slice(0, 300), now],
+      [run.id, effectiveCode, status.detail.slice(0, 300), now],
     );
     const latest =
       updated.rows[0] ??
