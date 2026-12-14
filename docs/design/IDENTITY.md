@@ -1,5 +1,10 @@
 # TWINGS 디자인 아이덴티티
 
+> **SSOT 우선순위 안내 (`v2.4` 기준):**
+> - **UI 크롬 · 토큰 · 컴포넌트 단일 원본:** [`docs/design/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) (`v2.1`–`v2.4`) + [`docs/design/tokens.json`](./tokens.json) + `components/ui/*` (`/admin/design-system`). 모든 신규·개편 화면과 컴포넌트 작업은 이 문서들을 최우선 정본으로 따른다.
+> - **이 파일(`IDENTITY.md`)의 역할:** 레거시 `.identity` 호환 토큰(`lib/design/identity.ts`, `tests/design/identity.test.ts`) + 사진·영상 촬영 색 세계(`WORLD` / `COLOUR AUTHORITY`) 및 모델 역할(`MODEL_ROLES`)의 단일 원본이다.
+> - UI 크롬 토큰 수치(예: `#09090B` vs `#08080A`, `#F4F4F5` vs `#F6F6F7`, `#71717A` vs `#63636B`, 반경 `16/12px` vs `10/14/20/28px`)가 충돌할 때는 **항상 `DESIGN_SYSTEM.md` + `tokens.json`이 우선한다.**
+>
 > **2026-11-14 디자인 시스템 v2 최종 확정 기준 (Frozen · 대표 승인):**
 > **White (`twings.app/ko`, 개인)** + **Dark (`twings.app/ko/brands`, 브랜드)** 이원 표면에 **공통 포인트 Magnific 핑크(`#FF58AE`, 화면 5% 이내)**와 **단일 서체 `Pretendard Variable`**을 적용한다.
 > 구형 UI 크롬 블루 포인트 및 보조 고정폭 서체 우선 규칙은 `_archive/design-legacy/IDENTITY.legacy-2026-11-12.md`로 아카이브했다.

@@ -1,14 +1,20 @@
 # TWINGS 디자인 취향 원장
 
-> 대표가 좋다·싫다고 한 것의 단일 원본이다. Codex, Claude, Antigravity 중 누가 UI를 만들든 작업 전에 이 파일과 `docs/design/TOOLBOX.md`를 읽는다.
+> **SSOT 우선순위 안내:**
+> - **현재 UI 토큰 · 컴포넌트 계약 단일 원본:** [`docs/design/DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) (`v2.1`–`v2.4`) + [`docs/design/tokens.json`](./tokens.json) + `components/ui/*`.
+> - **화면별 필수 상태 · 핵심 결정 요약:** [`lib/design/screen-atlas.ts`](../../lib/design/screen-atlas.ts) (`requiredStates`, `designDecisions`).
+> - **이 파일(`TASTE.md`)의 역할:** 대표의 디자인 취향 원칙과 날짜순 판정 이력 보존용 원장. UI 토큰 수치가 충돌하면 `DESIGN_SYSTEM.md` + `tokens.json`이 우선한다.
+>
+> 대표가 좋다·싫다고 한 것의 단일 원본이다. Codex, Claude, Antigravity 중 누가 UI를 만들든 작업 전에 `DESIGN_SYSTEM.md`와 이 파일, `docs/design/TOOLBOX.md`를 함께 읽는다.
 > 대표가 화면에 대해 좋다·싫다고 하면, 그 작업을 하는 PR에서 아래 "기록"에 한 줄을 추가하고 "지금 적용 중인 규칙"을 고친다. ICM에도 같은 내용을 남긴다: `icm store -t design-taste-twings -c "<한 줄>" -i high`.
 
 ## 지금 적용 중인 규칙
 
-1. **표면별 이원 원칙 + 5% 미만 Magnific Pink 단색 (`#FF58AE`) (2026-11-14 v2 최종 확정 · Frozen).**
-   - **White (`twings.app/ko` 개인):** `#FFFFFF` 캔버스 · `#F4F4F5` 무보더 면(호버 `#E4E4E7`) · 스티키 글래스 `rgba(255, 255, 255, 0.84)` + `blur(16px)` · `#09090B` 잉크 · 텍스트 핑크 링크 `#CC1573`.
-   - **Dark (`twings.app/ko/brands` 브랜드 — Editorial Off-Black & Depth):** 순수 `#000000` 대신 오프블랙 `#09090B` 캔버스 · `#111113` 표면 · `#18181B` 상승 패널 · `rgba(255, 255, 255, 0.04)` 워시 카드 · 보더 `rgba(255, 255, 255, 0.08)` → 호버 `rgba(255, 255, 255, 0.18)` · 상단 인셋 하이라이트 `inset 0 1px 0 0 rgba(255, 255, 255, 0.06)` · 보조 텍스트 투명도 `rgba(255, 255, 255, 0.64)` · 스티키 글래스 `rgba(9, 9, 11, 0.78)` + `blur(16px)`.
-   - **공통 포인트(`<= 5%`, 노 글로우):** Magnific 핑크 `#FF58AE` (호버 명도 변화 `#FF389F`, 액티브 `#FF1A90`). **외곽 네온 글로우(`box-shadow` 번짐)는 전면 제거(`box-shadow: none`)**하고 단색+명도 변화만 남긴다. **솔리드 `#FF58AE` CTA 버튼 안의 텍스트는 반드시 Rich Ink `#09090B`(`6.88:1` AA)**를 쓴다(`#FFFFFF` 금지). KPI·지표 숫자는 화이트(`#EDEDED`) 또는 잉크(`#09090B`)로 유지하고, `#FF58AE` 핑크는 클릭 가능한 핵심 CTA와 활성 포커스 상태에만 사용한다. 구형 블루(`#0033FF`·`#3875C5`) 및 `Geist Mono` 우선 규칙은 `_archive/design-legacy/`로 아카이브했다.
+1. **표면별 이원 원칙 + 5% 미만 Magnific Pink 단색 (`#FF58AE`, `DESIGN_SYSTEM.md` `v2.4` 기준).**
+   - **Consumer White (`twings.app` 탐색·읽기):** `#FFFFFF` 캔버스 · `#F6F6F7` 워시 면(호버 `#ECECEF`) · `#63636B` 보조 텍스트(`#71717A` 금지) · `#09090B` 잉크 · 스티키 글래스 + `blur(16px)` · 텍스트 핑크 링크 `#CC1573`.
+   - **Obsidian Dark (`brand.twings.app`, `/[locale]/brands`, `Twing Studio /direct`, `Profile /account` · `/makers/[handle]`):** 순수 `#000000` 대신 3단 래더 `#08080A` 캔버스 → `#101013` 표면 → `#17171C` 상승 패널 · `#EFEFF1` 잉크 · 보조 텍스트 투명도 `52%`(`5.61:1`) · 보더 `1px solid rgba(255, 255, 255, 0.08)`(호버 `0.18`).
+   - **Admin Operate (`admin.twings.app`):** White 캔버스(`#F6F6F7`) + Compact 밀도(`36px` 컨트롤, `38px` 행) + `#09090B` 단색 주 CTA(QA 프리뷰 외 핑크·블루 유출 금지).
+   - **공통 포인트(`<= 5%`, 노 글로우):** Magnific 핑크 `#FF58AE`(호버 `#FF389F`, 액티브 `#FF1A90`)는 `Button variant="magic"`(핵심 생성·결제 CTA 1개)과 활성 포커스(`:focus-visible`)에만 사용한다(`box-shadow: none`). 솔리드 `#FF58AE` CTA 안의 텍스트는 반드시 Rich Ink `#09090B`(`6.88:1` AA)를 쓴다(`#FFFFFF` 금지). 일반 확인·적용·저장은 모노크롬 `variant="primary"`, KPI·지표 숫자는 무채색으로 유지한다. 구형 블루(`#0033FF`·`#3875C5`) 및 `Geist Mono` 우선 규칙은 아카이브했다.
 2. **단일 서체 `Pretendard Variable` 한국어 에디토리얼 조판 (2026-11-14 개정).** 상세 규칙은 아래 `## 한국어 에디토리얼 조판 표준`을 따른다.
 3. 빨간 버튼, 빨간 점, 빨간 그라데이션을 쓰지 않는다. 전역 YAGI v1.2 레드는 TWINGS에 적용하지 않는다.
 4. 워크스페이스는 Playbook 앱 UI의 감도로 만든다. 미디어가 주인공이고, 여백이 넉넉하며, 조용한 사이드바와 pill 툴바를 쓴다. 오른쪽 레일(활동·최근 작업·대화 패널)은 두지 않는다.
@@ -61,6 +67,8 @@
 - **`prefers-reduced-motion: reduce` 대응:** 모든 duration 토큰을 `0ms`로 치환하고 `transform` 이동·확대를 해제하되, 색상·보더·포커스 상태 변화는 즉시 보여 준다.
 
 ## 기록
+
+> 아래 날짜순 기록은 의사결정 경위(provenance) 보존용이다. 과거 블루(`#3875C5`)·구형 v2.0 수치 행이 최신 `DESIGN_SYSTEM.md` `v2.4` 규칙을 덮어쓰지 않는다.
 
 | 날짜 | 화면 | 판정 | 대표 원문(요약) | 구체 규칙 | 근거 |
 | --- | --- | --- | --- | --- | --- |

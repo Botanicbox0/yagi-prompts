@@ -2,6 +2,7 @@ export type ScreenSurface = 'consumer-public' | 'consumer-app' | 'brand' | 'admi
 export type ScreenStatus = 'live' | 'flag_off' | 'legacy';
 export type ScreenAuthRole = 'anon' | 'member' | 'brand' | 'admin';
 export type ReviewVerdict = 'unreviewed' | 'approved' | 'needs_edit' | 'merge_or_drop';
+export type ScreenStateKind = 'loading' | 'empty' | 'error' | 'sheet' | 'auth_gate';
 
 export interface ScreenFlowLane {
   id: string;
@@ -26,6 +27,8 @@ export interface ScreenAtlasEntry {
   intent: { ko: string; en: string };
   primaryAction: { ko: string; en: string };
   domains: readonly string[];
+  requiredStates?: readonly ScreenStateKind[];
+  designDecisions?: readonly string[];
 }
 
 export interface ScreenReviewItem {
@@ -240,6 +243,12 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '인기 포맷 선택 / 내 얼굴로 만들기', en: 'Browse formats / Make with my face' },
     domains: ['prompts', 'campaigns', 'creator-subscriptions', 'content'],
+    requiredStates: ['loading', 'empty', 'error'],
+    designDecisions: [
+      'Paper White (#FFFFFF / #F6F6F7) 캔버스 고정 — 포맷 미디어가 색을 담당',
+      '오리지널·메이커 템플릿 단일 그리드 통합, 출처 섹션 분리·01 HOT FILM 장식 태그 금지',
+      '화면당 #FF58AE Magic CTA 최대 1개(노글로우, #09090B 텍스트), 동시 자동재생 상한 준수',
+    ],
   },
   {
     id: 'consumer-video-catalog',
@@ -258,6 +267,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '영상 템플릿 상세 진입', en: 'Open video template detail' },
     domains: ['prompts', 'seo', 'flags'],
+    requiredStates: ['loading', 'empty', 'error'],
+    designDecisions: [
+      '9:16·원본 비율 유지 행 배치(얼굴·구도 크롭 및 검은 여백 금지), 화면당 동시 재생 제한',
+      '무의미한 시네마틱 태그·카드 내 가격 노출 금지, 용도 필터와 호버/터치 프리뷰 중심',
+    ],
   },
   {
     id: 'consumer-image-catalog',
@@ -276,6 +290,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '이미지 템플릿 상세 진입', en: 'Open image template detail' },
     domains: ['prompts', 'seo'],
+    requiredStates: ['loading', 'empty', 'error'],
+    designDecisions: [
+      '4:5 화보 비율 및 50% 15% 인물 크롭 준수, Paper White 무보더 미디어 카드(20px)',
+      '하단 시선 가림 없이 제목·단위 스펙만 메타 행에 배치, 카드 내 가격 노출 금지',
+    ],
   },
   {
     id: 'consumer-couple-catalog',
@@ -333,6 +352,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '장면 생성 시작 / 크리에이터 연결', en: 'Start direct creation' },
     domains: ['freestyle', 'prompts', 'creator-platform', 'content'],
+    requiredStates: ['loading', 'empty', 'error', 'sheet', 'auth_gate'],
+    designDecisions: [
+      'Obsidian v2.4 (#08080A / #101013 / #17171C) 적용, 미확정 수익배분 수치(80% 등) 및 폐쇄 팩 가격표 선노출 금지',
+      '접이식 세션 레일 + 중앙 플로팅 컴포저, 화면당 Magic CTA(#FF58AE) 1개 이하',
+    ],
   },
 
   // =========================================================================
@@ -355,6 +379,12 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '내 얼굴로 만들기 (MakeSheet 열기)', en: 'Make with my face' },
     domains: ['prompts', 'twings', 'renders', 'identity', 'billing', 'recipes'],
+    requiredStates: ['loading', 'error', 'sheet', 'auth_gate'],
+    designDecisions: [
+      '결제·만들기 단일 결정 화면: 4:5/9:16 원본 비율 보존 + MakeSheet 바텀시트(28px 상단 반경)',
+      '가격·결제 조건은 단건/구독 정본 정책만 표기, AI 생성 표시 배지 금지',
+      '모바일 390px에서 핵심 Magic CTA(#FF58AE) 1개와 44px+ 터치 타깃 보장',
+    ],
   },
   {
     id: 'consumer-creators-program',
@@ -490,6 +520,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '브랜드 제작·데모 문의 제출', en: 'Submit brand inquiry' },
     domains: ['content', 'campaigns', 'legal', 'seo'],
+    requiredStates: ['loading', 'error'],
+    designDecisions: [
+      'Obsidian Dark (#08080A / #101013) + 18초 무음 루프 히어로 영상, 6섹션 이하 구성',
+      '승인된 사례 표기만 사용(글로벌 AI 플랫폼 · 영상 9편 · 200만 뷰+ · 300건+), 과장 형용사 금지',
+    ],
   },
   {
     id: 'consumer-brand-stories',
@@ -584,6 +619,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '구독 플랜 시작 / 포맷 둘러보기', en: 'Start plan or browse formats' },
     domains: ['creator-subscriptions', 'twings', 'prompts', 'flags'],
+    requiredStates: ['loading', 'error', 'auth_gate'],
+    designDecisions: [
+      '한국어 원화 고정가·단건/구독 정본 비교만 노출, Paper White 캔버스 + 핵심 플랜 CTA 1개 강조',
+      '유료 플랜·환불 요약은 lib/legal/documents.ts 약관과 100% 일치',
+    ],
   },
   {
     id: 'consumer-faq',
@@ -734,6 +774,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '정면 셀카 등록 / 기본 설정', en: 'Upload & confirm selfie' },
     domains: ['identity', 'prompts', 'auth'],
+    requiredStates: ['loading', 'empty', 'error', 'auth_gate'],
+    designDecisions: [
+      '얼굴 각도 자동 판정은 권고만 — 경고·미검출 상태에서도 사용자 제출 허용(약관 §5.3 동의·검수 유지)',
+      'FaceAnchorSlot은 50% 15% 크롭 기준, 내부 파이프라인 용어({{selfie}} 등) 노출 금지',
+    ],
   },
   {
     id: 'app-identity-verify',
@@ -789,6 +834,10 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '셀카/알림/구독 관리', en: 'Manage selfies, alerts & plan' },
     domains: ['account', 'identity', 'notify', 'creator-subscriptions', 'template-look'],
+    requiredStates: ['loading', 'empty', 'error', 'auth_gate'],
+    designDecisions: [
+      'Obsidian v2.4 프로필·커버 배너 적용, 가짜 팔로워 수 노출 금지, 셀카·알림·구독 관리 통합',
+    ],
   },
   {
     id: 'app-account-delete',
@@ -1058,6 +1107,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '작품 상세 열기 / 다운로드', en: 'Open render detail' },
     domains: ['renders', 'prompts', 'billing'],
+    requiredStates: ['loading', 'empty', 'error', 'auth_gate'],
+    designDecisions: [
+      '생성 중·완성 작품 원본 비율 카드 유지, 내부 job ID·기계 파일명 노출 금지',
+      '빈 보관함 시 즉시 포맷 탐색으로 이어지는 단일 모노크롬 CTA 제공',
+    ],
   },
   {
     id: 'app-render-detail',
@@ -1076,6 +1130,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '결과물 저장 · 공유 링크 복사', en: 'Download or copy share card' },
     domains: ['renders', 'prompts', 'identity', 'notify'],
+    requiredStates: ['loading', 'error', 'sheet', 'auth_gate'],
+    designDecisions: [
+      'GenerativeLoader(Latent Blur + 3단계 진행) 적용, 내부 job ID·가짜 퍼센트 금지',
+      '완성 화면 핵심 3동작(다운로드·공유·다시 만들기) 우선 배치, AI 안내 문구 유지',
+    ],
   },
   {
     id: 'app-render-share',
@@ -1551,6 +1610,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '프롬프트·참조로 이미지 생성', en: 'Generate or remix images' },
     domains: ['brand-studio', 'brands', 'identity'],
+    requiredStates: ['loading', 'empty', 'error', 'sheet', 'auth_gate'],
+    designDecisions: [
+      'Obsidian v2.4 워크벤치 + 우측 접이식 에셋 서랍만 허용(활동·대화 레일 금지), 금액은 크레딧만 표기',
+      'Morphic/생성 차단 조직은 v3·생성형 UI 완전 비노출(404 하드라인)',
+    ],
   },
   {
     id: 'brand-studio-video',
@@ -2049,6 +2113,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '가장 급한 대기열 열기', en: 'Open top priority queue' },
     domains: ['admin', 'prompts', 'db'],
+    requiredStates: ['loading', 'empty', 'error', 'auth_gate'],
+    designDecisions: [
+      'Admin Operate White Compact (#F6F6F7, 36px 컨트롤) + #09090B 단색 주 CTA, 핑크·블루 유출 금지',
+      '홈은 우선순위 운영 대기열 단일 집중(⌘K 팔레트·CopyIdButton 활용)',
+    ],
   },
   {
     id: 'admin-inquiries',
@@ -2269,6 +2338,11 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     },
     primaryAction: { ko: '테마·뷰포트 전환 및 토큰 복사', en: 'Inspect & copy design tokens' },
     domains: ['design', 'admin'],
+    requiredStates: ['loading', 'error', 'auth_gate'],
+    designDecisions: [
+      'tokens.json 및 components/ui 10종 프리미티브·대비·미디어 비율의 시각 QA 단일 보드',
+      'Magnific Pink(#FF58AE)는 [data-ds-preview-root] QA 프리뷰 내부에만 제한 복원',
+    ],
   },
   {
     id: 'admin-screen-atlas',
@@ -2995,6 +3069,12 @@ export function buildAgentReviewBriefMarkdown(
       lines.push(`- **Domains**: ${item.domains.map((d) => `\`lib/${d}\``).join(', ')}`);
       lines.push(`- **Current intent**: ${item.intent[locale]}`);
       lines.push(`- **Primary CTA**: ${item.primaryAction[locale]}`);
+      if (item.requiredStates?.length) {
+        lines.push(`- **Required states**: ${item.requiredStates.map((s) => `\`${s}\``).join(', ')}`);
+      }
+      if (item.designDecisions?.length) {
+        lines.push(`- **Design decisions**: ${item.designDecisions.join(' / ')}`);
+      }
       lines.push(`- **Founder note**: ${review?.note?.trim() || (ko ? '(메모 없음 — 의도 재확인 필요)' : '(No note recorded)')}`);
       if (includeCanvasHint) {
         lines.push(`- **OpenPencil pull**: \`npm run canvas -- pull ${item.id}\``);

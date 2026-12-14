@@ -8,6 +8,7 @@ import {
   buildAgentReviewBriefMarkdown,
   groupScreensByFlow,
   type ScreenReviewState,
+  type ScreenStateKind,
 } from '@/lib/design/screen-atlas';
 
 function collectAppPages(dir: string, root: string): string[] {
@@ -64,6 +65,40 @@ describe('TWINGS Web Screen Atlas manifest', () => {
     }
   });
 
+  it('validates LOOM requiredStates and designDecisions metadata and ensures core mobile funnel coverage', () => {
+    const allowedStates = new Set<ScreenStateKind>(['loading', 'empty', 'error', 'sheet', 'auth_gate']);
+    const byId = new Map(SCREEN_ATLAS.map((entry) => [entry.id, entry]));
+
+    for (const entry of SCREEN_ATLAS) {
+      if (entry.requiredStates) {
+        expect(new Set(entry.requiredStates).size, `duplicate requiredStates on ${entry.id}`).toBe(
+          entry.requiredStates.length,
+        );
+        for (const state of entry.requiredStates) {
+          expect(allowedStates.has(state), `invalid state ${state} on ${entry.id}`).toBe(true);
+        }
+      }
+      if (entry.designDecisions) {
+        for (const decision of entry.designDecisions) {
+          expect(decision.trim().length, `empty designDecision on ${entry.id}`).toBeGreaterThan(0);
+        }
+      }
+    }
+
+    for (const coreId of [
+      'consumer-home',
+      'consumer-template-detail',
+      'app-identity-selfie',
+      'app-render-detail',
+      'consumer-direct-studio',
+    ]) {
+      const entry = byId.get(coreId);
+      expect(entry, `missing core screen ${coreId}`).toBeDefined();
+      expect(entry?.requiredStates?.length ?? 0, `missing requiredStates on ${coreId}`).toBeGreaterThanOrEqual(1);
+      expect(entry?.designDecisions?.length ?? 0, `missing designDecisions on ${coreId}`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
   it('groups screens into ordered flow lanes and computes accurate summary counts', () => {
     const grouped = groupScreensByFlow();
     const totalGrouped = grouped.reduce((sum, group) => sum + group.screens.length, 0);
@@ -101,6 +136,8 @@ describe('TWINGS Web Screen Atlas manifest', () => {
     expect(briefKo).toContain('히어로 아래 추천 템플릿 CTA 간격을 더 좁히고 싶음');
     expect(briefKo).toContain('npm run canvas -- pull consumer-home');
     expect(briefKo).toContain('prompts');
+    expect(briefKo).toContain('Required states');
+    expect(briefKo).toContain('Design decisions');
     expect(briefKo).not.toContain('의도대로 동작함');
 
     const briefEn = buildAgentReviewBriefMarkdown(reviews, 'en');
