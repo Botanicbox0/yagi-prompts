@@ -79,7 +79,7 @@ const CompleteInput = z.object({
 });
 const FailInput = z.object({
   jobId: z.uuid(),
-  code: z.enum(['provider_rejected', 'provider_unavailable', 'failed']).default('failed'),
+  code: z.enum(['provider_rejected', 'provider_copyright', 'provider_unavailable', 'failed']).default('failed'),
   detail: z.string().max(1000).default(''),
 });
 
@@ -243,13 +243,16 @@ export async function laneFail(deps: StudioDeps, raw: unknown): Promise<LaneOutc
         return { ok: true as const, jobId: job.id, kind: job.kind, work: null };
       }
     }
+    const isCopyright = v.code === 'provider_copyright';
+    const dbCode = isCopyright ? 'provider_rejected' : v.code;
+    const nextWork = isCopyright ? { ...job.work, providerCopyright: true } : job.work;
     await sql.query(
-      "update brand_studio_jobs set status = 'failed', error_code = $2, error_detail = $3, usage_krw = 0, finished_at = now() where id = $1",
-      [job.id, v.code, `lane: ${v.detail}`.slice(0, 1000)],
+      "update brand_studio_jobs set status = 'failed', error_code = $2, error_detail = $3, work = $4::jsonb, usage_krw = 0, finished_at = now() where id = $1",
+      [job.id, dbCode, `lane: ${v.detail}`.slice(0, 1000), JSON.stringify(nextWork)],
     );
     await sql.query("update brand_studio_outputs set status = 'failed' where job_id = $1 and status = 'pending'", [job.id]);
     if (v.code === 'provider_unavailable' && /credit|balance|insufficient/i.test(v.detail)) deps.log?.('studio_provider_balance', { lane: 'sunra_mcp' });
-    return { ok: true as const, jobId: job.id, kind: job.kind, work: job.work };
+    return { ok: true as const, jobId: job.id, kind: job.kind, work: nextWork };
   });
   if (!outcome.ok) return outcome;
   await dropWorkingFiles(deps.media, outcome.work, { keepDraftDeps: outcome.kind === 'video_final' });

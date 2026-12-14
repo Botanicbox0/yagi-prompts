@@ -6,7 +6,7 @@
  * Provider messages stay in `detail` (server logs and `error_detail`); only the codes reach a customer.
  */
 
-export type StudioProviderFailure = 'provider_rejected' | 'provider_unavailable' | 'failed';
+export type StudioProviderFailure = 'provider_rejected' | 'provider_copyright' | 'provider_unavailable' | 'failed';
 
 export interface StudioProviderRequest {
   /** `alias/endpoint`, e.g. `bytedance/seedream-5.5/text-to-image`. */

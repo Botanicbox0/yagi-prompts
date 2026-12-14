@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Drawer,
+  DurationSlider,
   FaceAnchorSlot,
   GenerativeLoader,
   Input,
@@ -186,6 +187,7 @@ export function ComponentsSection({
   const [inputVal, setInputVal] = useState('');
   const [genStage, setGenStage] = useState<number>(1);
   const [liveFaceRegistered, setLiveFaceRegistered] = useState(true);
+  const [sliderDuration, setSliderDuration] = useState(22);
 
   const byId = (id: UsageContractSpec['id']) =>
     COMPONENT_USAGE_CONTRACTS.find((c) => c.id === id)!;
@@ -535,7 +537,7 @@ export function ComponentsSection({
               onReplace={() => setLiveFaceRegistered(true)}
               onRemove={() => setLiveFaceRegistered(false)}
             />
-            <FaceAnchorSlot
+              <FaceAnchorSlot
               state="registered"
               forceHover
               avatarSrc="/reel/preview-brands/mosaic-studio.jpg"
@@ -543,6 +545,38 @@ export function ComponentsSection({
               helperText={ko ? '호버 및 키보드 포커스 시 즉시 교체·삭제 버튼이 드러납니다.' : 'Exposes Replace and Remove controls.'}
               statusLabel="Hover / Focus"
             />
+          </div>
+        </ComponentShowcaseRow>
+
+        {/* 10. DurationSlider (v2.4 Scrubbable Duration Primitive) */}
+        <ComponentShowcaseRow spec={byId('duration-slider')} locale={locale}>
+          <span className={s.stateTag}>
+            {ko ? 'DurationSlider · 인라인 스크러버 (2–45s) & 팝오버 칩' : 'DurationSlider · Inline Scrubber (2–45s) & Popover Chip'}
+          </span>
+          <div style={{ display: 'grid', gap: 18, maxWidth: 340 }}>
+            <DurationSlider
+              variant="inline"
+              tone={theme === 'dark' ? 'dark' : 'light'}
+              min={2}
+              max={45}
+              value={sliderDuration}
+              label={ko ? '총 영상 길이' : 'Total duration'}
+              onChange={setSliderDuration}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontSize: 12, color: 'var(--ds-text-muted)' }}>
+                {ko ? '컴포저 팝오버 칩:' : 'Composer popover chip:'}
+              </span>
+              <DurationSlider
+                variant="popover"
+                tone={theme === 'dark' ? 'dark' : 'light'}
+                min={2}
+                max={45}
+                value={sliderDuration}
+                label={ko ? '총 영상 길이' : 'Total duration'}
+                onChange={setSliderDuration}
+              />
+            </div>
           </div>
         </ComponentShowcaseRow>
       </section>

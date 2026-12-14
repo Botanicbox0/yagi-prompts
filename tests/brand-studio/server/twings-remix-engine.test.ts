@@ -77,40 +77,50 @@ describe('TWINGS-Remix model, pricing, and dock UI transitions', () => {
     expect(outRows[0]!.is_draft).toBe(false);
   });
 
-  it('rejects HappyWan on plain video, blueprint, or draft resolution', async () => {
+  it('allows HappyWan on plain video, blueprint, and reference up to 45s while rejecting draft resolution', async () => {
     const deps = studioDeps(f.sql);
     const film = await seedVideoAsset(deps, f.orgId, f.ids.owner, 10);
 
-    expect(
-      await createStudioJob(deps, owner(), {
-        organizationId: f.orgId,
-        requestId: requestId(),
-        kind: 'video',
-        model: 'happywan',
-        prompt: 'A walking shot',
-        aspect: '9:16',
-        resolution: '720p',
-        seconds: 5,
-        audio: 'native',
-        references: [],
-      }),
-    ).toEqual({ ok: false, code: 'invalid' });
+    const plain = await createStudioJob(deps, owner(), {
+      organizationId: f.orgId,
+      requestId: requestId(),
+      kind: 'video',
+      model: 'happywan',
+      prompt: 'A walking shot across the sunlit plaza',
+      aspect: '9:16',
+      resolution: '720p',
+      seconds: 25,
+      audio: 'native',
+      references: [],
+    });
+    expect(plain.ok).toBe(true);
+    if (plain.ok) {
+      expect(plain.job.model).toBe('happywan');
+      const row = (await f.sql.query<{ params: Record<string, unknown> }>('select params from brand_studio_jobs where id = $1', [plain.job.id])).rows[0]!;
+      expect(row.params.seconds).toBe(25);
+    }
 
-    expect(
-      await createStudioJob(deps, owner(), {
-        organizationId: f.orgId,
-        requestId: requestId(),
-        kind: 'video_remix',
-        model: 'happywan',
-        prompt: 'Remake',
-        aspect: '9:16',
-        resolution: '720p',
-        method: 'blueprint',
-        keep: [],
-        change: 'new cast',
-        references: [{ assetId: film }],
-      }),
-    ).toEqual({ ok: false, code: 'invalid' });
+    const blueprint = await createStudioJob(deps, owner(), {
+      organizationId: f.orgId,
+      requestId: requestId(),
+      kind: 'video_remix',
+      model: 'happywan',
+      prompt: 'Remake',
+      aspect: '9:16',
+      resolution: '720p',
+      seconds: 35,
+      method: 'blueprint',
+      keep: [],
+      change: 'new cast',
+      references: [{ assetId: film }],
+    });
+    expect(blueprint.ok).toBe(true);
+    if (blueprint.ok) {
+      expect(blueprint.job.model).toBe('happywan');
+      const row = (await f.sql.query<{ params: Record<string, unknown> }>('select params from brand_studio_jobs where id = $1', [blueprint.job.id])).rows[0]!;
+      expect(row.params.method).toBe('blueprint');
+      expect(row.params.seconds).toBe(35);
+    }
 
     expect(
       await createStudioJob(deps, owner(), {
@@ -129,22 +139,24 @@ describe('TWINGS-Remix model, pricing, and dock UI transitions', () => {
     ).toEqual({ ok: false, code: 'invalid' });
   });
 
-  it('exposes HappyWan only inside TWINGS-Remix, normalizes draft -> 720p, and resets when leaving mode', () => {
-    expect(selectableModels('video').map((m) => m.id)).toEqual(['seedance-2.5']);
+  it('exposes HappyWan across general and remix video modes, normalizes draft -> 720p, and preserves HappyWan across mode switches', () => {
+    expect(selectableModels('video').map((m) => m.id)).toEqual(['seedance-2.5', 'happywan']);
     expect(remixVideoModels().map((m) => m.id)).toEqual(['seedance-2.5', 'happywan']);
-    expect(dockControls(initialDraft('video'), { videoMode: 'basic' }).models.map((m) => m.id)).toEqual(['seedance-2.5']);
-    expect(dockControls(initialDraft('video'), { videoMode: 're_architect' }).models.map((m) => m.id)).toEqual(['seedance-2.5']);
+    expect(dockControls(initialDraft('video'), { videoMode: 'basic' }).models.map((m) => m.id)).toEqual(['seedance-2.5', 'happywan']);
+    expect(dockControls(initialDraft('video'), { videoMode: 're_architect' }).models.map((m) => m.id)).toEqual(['seedance-2.5', 'happywan']);
     expect(dockControls(initialDraft('video'), { videoMode: 'motion_transfer' }).models.map((m) => m.id)).toEqual(['seedance-2.5', 'happywan']);
 
-    const pickedHw = withModel(initialDraft('video'), 'happywan', { videoMode: 'motion_transfer' });
+    const pickedHw = withModel(initialDraft('video'), 'happywan', { videoMode: 'basic' });
     expect(pickedHw.model).toBe('happywan');
     expect(pickedHw.resolution).toBe('720p');
-    expect(dockControls(pickedHw, { videoMode: 'motion_transfer' }).resolutions).toEqual(['480p', '720p', '1080p']);
+    expect(dockControls(pickedHw, { videoMode: 'basic' }).resolutions).toEqual(['480p', '720p', '1080p']);
+    expect(dockControls(pickedHw, { videoMode: 'basic' }).seconds[0]).toBe(2);
+    expect(dockControls(pickedHw, { videoMode: 'basic' }).seconds.at(-1)).toBe(45);
 
     const tray = [
       { key: 'v1', assetId: 'a1', kind: 'video' as const, name: 'clip.mp4', url: 'https://cdn.example/v.mp4', thumbUrl: null, seconds: 40 },
     ];
-    expect(resolveUnifiedRemixMethod(pickedHw, tray)).toBe('edit');
+    expect(resolveUnifiedRemixMethod(pickedHw, tray)).toBe('reference');
 
     const backToBasic = selectVideoMode({
       target: 'basic',
@@ -157,16 +169,16 @@ describe('TWINGS-Remix model, pricing, and dock UI transitions', () => {
         motion_transfer: { mode: 'motion_transfer', disabled: false, reason: null },
       },
     });
-    expect(backToBasic.draft.model).toBe('seedance-2.5');
-    expect(backToBasic.draft.resolution).toBe('draft');
-    expect(normalizeDraft({ ...pickedHw, method: 'blueprint' }, { videoMode: 're_architect' }).model).toBe('seedance-2.5');
+    expect(backToBasic.draft.model).toBe('happywan');
+    expect(backToBasic.draft.resolution).toBe('720p');
+    expect(normalizeDraft({ ...pickedHw, method: 'blueprint' }, { videoMode: 're_architect' }).model).toBe('happywan');
 
     // Switching Seedance draft -> HappyWan 720p -> Seedance restores 480p draft
-    const returned = withModel(pickedHw, 'seedance-2.5', { videoMode: 'motion_transfer' });
+    const returned = withModel(pickedHw, 'seedance-2.5', { videoMode: 'basic' });
     expect(returned.model).toBe('seedance-2.5');
     expect(returned.resolution).toBe('draft');
 
-    // Attaching an image alongside video without pinned method flips to blueprint + resets HappyWan -> Seedance 2.5
+    // Attaching an image alongside video without pinned method flips to blueprint and preserves HappyWan
     const afterImg = draftAfterAttach(
       pickedHw,
       { kind: 'image' },
@@ -174,19 +186,24 @@ describe('TWINGS-Remix model, pricing, and dock UI transitions', () => {
       [{ kind: 'video' }, { kind: 'image' }],
     );
     expect(afterImg.method).toBe('blueprint');
-    expect(afterImg.model).toBe('seedance-2.5');
-    expect(afterImg.resolution).toBe('draft');
+    expect(afterImg.model).toBe('happywan');
+    expect(afterImg.resolution).toBe('720p');
 
-    // buildJob never emits happywan for plain video or blueprint, and understand payload normalizes model
-    const leakedBasic = buildJob({ ...pickedHw, prompt: 'A cinematic walk' }, [], { organizationId: f.orgId, requestId: 'r1' });
-    expect(leakedBasic.ok).toBe(true);
-    if (leakedBasic.ok && 'model' in leakedBasic.input) expect(leakedBasic.input.model).toBe('seedance-2.5');
-    const leakedBlueprint = buildJob({ ...pickedHw, method: 'blueprint', prompt: 'Remake with new cast' }, tray, {
+    // buildJob and buildUnderstandInput preserve HappyWan for general video and blueprint
+    const builtBasic = buildJob({ ...pickedHw, seconds: 25, prompt: 'A cinematic walk' }, [], { organizationId: f.orgId, requestId: 'r1' });
+    expect(builtBasic.ok).toBe(true);
+    if (builtBasic.ok && 'model' in builtBasic.input) {
+      expect(builtBasic.input.model).toBe('happywan');
+      expect('seconds' in builtBasic.input ? builtBasic.input.seconds : undefined).toBe(25);
+    }
+    const builtBlueprint = buildJob({ ...pickedHw, method: 'blueprint', seconds: 35, prompt: 'Remake with new cast' }, tray, {
       organizationId: f.orgId,
       requestId: 'r2',
     });
-    expect(leakedBlueprint.ok).toBe(true);
-    if (leakedBlueprint.ok && 'model' in leakedBlueprint.input) expect(leakedBlueprint.input.model).toBe('seedance-2.5');
+    expect(builtBlueprint.ok).toBe(true);
+    if (builtBlueprint.ok && 'model' in builtBlueprint.input) {
+      expect(builtBlueprint.input.model).toBe('happywan');
+    }
 
     const understandReArch = buildUnderstandInput({
       organizationId: f.orgId,
@@ -195,7 +212,7 @@ describe('TWINGS-Remix model, pricing, and dock UI transitions', () => {
       tray: [],
       message: 'test',
     });
-    expect(understandReArch.model).toBe('seedance-2.5');
+    expect(understandReArch.model).toBe('happywan');
   });
 
   it('rounds follow-length Draft -> Final quote up with Math.ceil to match billing', () => {

@@ -261,6 +261,46 @@ function videoRequest(input: StudioRequestInput): StudioProviderRequest {
   const start = input.images.filter((i) => i.frame === 'start');
   const end = input.images.filter((i) => i.frame === 'end');
   const plainImages = input.images.filter((i) => i.frame === undefined);
+  const ratio = pick(p.aspect, model.aspects, model.aspects[0]!);
+  if (model.id === 'happywan') {
+    const resolution = quality.resolution.toUpperCase();
+    const dur = seconds(model, p.seconds);
+    const audio = p.audio !== 'silent';
+    if (start.length === 1 && end.length <= 1 && plainImages.length === 0 && audios.length === 0) {
+      return {
+        endpoint: `${model.api.alias}/${model.endpoints.image}`,
+        body: {
+          prompt: input.prompt,
+          first_frame_url: start[0]!.url,
+          ...(end[0] ? { last_frame_url: end[0].url } : {}),
+          resolution,
+          duration: dur,
+          audio,
+          output_format: 'mp4',
+        },
+      };
+    }
+    if (input.images.length === 0 && audios.length === 0) {
+      return {
+        endpoint: `${model.api.alias}/${model.endpoints.text}`,
+        body: { prompt: input.prompt, resolution, ratio, duration: dur, audio, output_format: 'mp4' },
+      };
+    }
+    return {
+      endpoint: `${model.api.alias}/${model.endpoints.reference}`,
+      body: {
+        prompt: input.prompt,
+        ...(input.images.length ? { reference_image_urls: input.images.map((i) => i.url) } : {}),
+        ...(audios.length ? { reference_audio_urls: audios } : {}),
+        reference_task_type: 'reference',
+        resolution,
+        ratio,
+        duration: dur,
+        audio,
+        output_format: 'mp4',
+      },
+    };
+  }
   const base = { prompt: input.prompt, resolution: quality.resolution, duration: seconds(model, p.seconds), draft: quality.draft, output_format: 'mp4', ...sound };
   // Opening (and optionally closing) still only: image-to-video, which follows the still's shape.
   if (start.length === 1 && end.length <= 1 && plainImages.length === 0 && audios.length === 0) {
@@ -269,7 +309,6 @@ function videoRequest(input: StudioRequestInput): StudioProviderRequest {
       body: { ...base, start_image: start[0]!.url, ...(end[0] ? { end_image: end[0].url } : {}) },
     };
   }
-  const ratio = pick(p.aspect, model.aspects, model.aspects[0]!);
   if (input.images.length === 0 && audios.length === 0) {
     return { endpoint: `${model.api.alias}/${model.endpoints.text}`, body: { ...base, ratio } };
   }
@@ -293,6 +332,8 @@ function remixRequest(input: StudioRequestInput): StudioProviderRequest {
   const quality = videoQuality(model, p.resolution);
   const audios = (input.audios ?? []).map((a) => a.url);
   if (model.id === 'happywan') {
+    // HappyWan OpenAPI allows `duration: -1` ONLY when `reference_task_type === 'edit'`.
+    const isEditOrFollow = p.method === 'edit' || typeof p.seconds !== 'number';
     return {
       endpoint: `${model.api.alias}/${model.endpoints.reference}`,
       body: {
@@ -300,10 +341,10 @@ function remixRequest(input: StudioRequestInput): StudioProviderRequest {
         reference_video_urls: [input.videos[0]!.url],
         ...(input.images.length ? { reference_image_urls: input.images.map((i) => i.url) } : {}),
         ...(audios.length ? { reference_audio_urls: audios } : {}),
-        reference_task_type: 'edit',
+        reference_task_type: isEditOrFollow ? 'edit' : 'reference',
         resolution: quality.resolution.toUpperCase(),
-        ratio: 'adaptive',
-        duration: -1,
+        ratio: isEditOrFollow ? 'adaptive' : pick(p.aspect, model.aspects, model.aspects[0]!),
+        duration: isEditOrFollow ? -1 : seconds(model, p.seconds),
         audio: p.audio !== 'silent',
         output_format: 'mp4',
       },

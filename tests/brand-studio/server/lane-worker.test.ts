@@ -66,7 +66,7 @@ describe('the CLI call for a video', () => {
     expect(input).toMatchObject({ duration: -1, aspect_ratio: '9:16', draft: true });
   });
 
-  it('routes happywan to source_video without duration, aspect_ratio, draft, or reference_videos', () => {
+  it('routes happywan across edit remix, explicit reference remix, and general T2V/I2V without draft', () => {
     const { tool, input } = toolCall(job({ model: 'happywan', params: { resolution: '720p', audio: 'native', method: 'edit' } }), 'project-hw');
     expect(tool).toBe('create_video');
     expect(input).toEqual({
@@ -84,6 +84,33 @@ describe('the CLI call for a video', () => {
     expect(input).not.toHaveProperty('aspect_ratio');
     expect(input).not.toHaveProperty('draft');
     expect(input).not.toHaveProperty('reference_videos');
+
+    const refTake = toolCall(
+      job({ model: 'happywan', params: { resolution: '720p', audio: 'native', method: 'reference', seconds: 30, aspect: '16:9' } }),
+      'project-hw',
+    );
+    expect(refTake.input).toMatchObject({
+      model: 'happywan',
+      source_video: FILM,
+      duration: 30,
+      aspect_ratio: '16:9',
+    });
+
+    const t2v = toolCall(
+      job({ kind: 'video', model: 'happywan', inputs: [], params: { method: null, resolution: '1080p', audio: 'silent', seconds: 25, aspect: '9:16' } }),
+      'project-hw',
+    );
+    expect(t2v.input).toEqual({
+      project_id: 'project-hw',
+      model: 'happywan',
+      prompt: 'turn the bottle blue',
+      count: 1,
+      auto_confirm: true,
+      resolution: '1080p',
+      generate_audio: false,
+      duration: 25,
+      aspect_ratio: '9:16',
+    });
   });
 
   it('a draft with a length of its own is a preview, and its task id is reported as the draft id', () => {

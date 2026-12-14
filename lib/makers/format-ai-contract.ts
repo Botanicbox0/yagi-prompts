@@ -14,6 +14,7 @@ import {
 } from '@/lib/recipes/schema';
 import { PostProcessSpecSchema } from '@/lib/renders/post-process-contract';
 import { TEMPLATE_AUDIENCES } from '@/lib/template-look/look';
+import { resolveAutoTemplateEngine } from '@/lib/recipes/auto-engine';
 import { videoEngineSpec } from '@/lib/video/models';
 
 /**
@@ -39,7 +40,7 @@ export const MakerCopilotStepPatchSchema = z.object({
   engine: z.string().trim().min(1).max(40),
   text: z.string().trim().min(MIN_STEP_PROMPT_CHARS).max(MAX_STEP_PROMPT_CHARS),
   aspect: z.string().trim().min(1).max(16).default('9:16'),
-  duration: z.number().int().min(4).max(30).default(10),
+  duration: z.number().int().min(2).max(45).default(10),
   resolution: z.enum(['720p', '1080p']).default('720p'),
   note: z.string().trim().max(NOTE_MAX).optional(),
 });
@@ -135,14 +136,12 @@ export function sanitizeMakerCopilotPatch(
 
   let steps = rawPatch.steps?.map((step) => {
     const requestedAuto = step.engine === 'auto';
-    const autoResolved =
-      step.kind === 'video'
-        ? step.duration > 15
-          ? 'seedance-2.5'
-          : 'happywan'
-        : /poster|typography|headline|cover|포스터|타이포|표지/i.test(step.text)
-          ? 'gpt-image-2.5-flare'
-          : 'seedream-5.5';
+    const autoResolved = resolveAutoTemplateEngine({
+      medium: step.kind,
+      selection: 'auto',
+      durationSeconds: step.duration,
+      promptHint: step.text,
+    }).engine;
     const validKindEngine = requestedAuto
       ? autoResolved
       : isMakerEngine(step.engine) &&

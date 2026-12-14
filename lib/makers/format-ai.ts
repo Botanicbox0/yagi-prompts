@@ -203,7 +203,7 @@ export async function assistMakerWorkflow(
     `- Output of an earlier image step (1..M): \`${tokenStepFmt}\`. Never feed a video step into another step.`,
     `Allowed engines (${MAKER_ENGINE_IDS.join(', ')}):`,
     `- Image (Auto defaults to seedream-5.5, or gpt-image-2.5-flare for typography/posters): gpt-image-2.5-flare, gpt-image-2, seedream-5.5, seedream-5.0-lite (aspects: ${IMAGE_ASPECTS.join(', ')}; max 8,000 chars).`,
-    `- Video (Auto defaults to happywan <=15s, or seedance-2.5 >15s): happywan (2–15s, 720p/1080p, max 15,000 chars per clip), seedance-2.5 (4–30s, 720p/1080p, max 20,000 chars per clip), seedance-2.0 (4–15s, 720p, max 8,000 chars) (aspects: ${VIDEO_ASPECTS.join(', ')}).`,
+    `- Video (Auto defaults to happywan 2–45s): happywan (2–45s, 720p/1080p, max 15,000 chars per clip), seedance-2.5 (4–30s, 720p/1080p, max 20,000 chars per clip), seedance-2.0 (4–15s, 720p, max 8,000 chars) (aspects: ${VIDEO_ASPECTS.join(', ')}).`,
     'Populate BOTH `patch.title` (English) and `patch.titleKo` (Korean) whenever generating or updating a draft.',
     'For multi-clip stitched video workflows, output multiple `video` steps in sequence, set `patch.useStitchedSegments: true`, and if an audio reference exists in `references` you may bind `patch.audioRefIndex`.',
     'Never include company logos or HTML in `postProcessSpec` (only `letterboxBlack`, `audioLoudness`, and safe-zone `subtitles` with `renderer: "ffmpeg"`).',
@@ -405,7 +405,7 @@ export async function compileMakerTemplateViaServer(input: {
   }
 
   const look = input.look ?? 'any';
-  const durationSeconds = Math.min(15, Math.max(4, Math.round(input.durationSeconds ?? 5)));
+  const durationSeconds = Math.min(45, Math.max(2, Math.round(input.durationSeconds ?? 5)));
   const resolved = resolveAutoTemplateEngine({
     medium: input.medium,
     selection: input.modelPreference ?? 'auto',

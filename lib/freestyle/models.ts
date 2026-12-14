@@ -29,7 +29,7 @@ export function isFreestyleVideoModelId(id: string): id is FreestyleVideoModelId
 export function happyWanPersonRefEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return env.TWINGS_HAPPYWAN_PERSON_REF?.trim().toLowerCase() === 'on';
+  return env.TWINGS_HAPPYWAN_PERSON_REF?.trim().toLowerCase() !== 'off';
 }
 
 export interface FreestyleVideoModelSpec {
@@ -88,7 +88,7 @@ export function freestyleVideoModelSpec(
       defaultSeconds: 5,
       promptMaxChars: HAPPYWAN_PROMPT_MAX_CHARS,
       supportsDraftFinalize: false,
-      requiresPersonRefFlag: true,
+      requiresPersonRefFlag: false,
     };
   }
   const seedance = freestyleVideoModel();
@@ -175,10 +175,10 @@ export const FREESTYLE_MODEL_EXPLANATIONS: Readonly<Record<string, FreestyleMode
   happywan: {
     id: 'happywan',
     label: 'HappyWan',
-    taglineKo: '가벼운 시안 · 텍스트 및 장면 기반 영상 생성 엔진',
-    taglineEn: 'Fast scene and text-to-video generation engine',
-    bestForKo: '텍스트·배경 중심 영상 · 빠른 시안',
-    bestForEn: 'Text and scenery video, fast drafts',
+    taglineKo: '2–45초 멀티포맷 · 장면·레퍼런스 기반 영상 생성 엔진',
+    taglineEn: 'Versatile 2–45s video generation from prompts and references',
+    bestForKo: '2–45초 영상 · 참조 이미지·영상 반영',
+    bestForEn: '2–45s video, reference image & video creation',
   },
 };
 

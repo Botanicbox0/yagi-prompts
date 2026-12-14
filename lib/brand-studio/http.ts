@@ -43,6 +43,7 @@ export function studioStatus(code: StudioErrorCode): number {
     case 'reference_missing':
     case 'reference_unreadable':
     case 'provider_rejected':
+    case 'provider_copyright':
     case 'region_misaligned':
       return 422;
     case 'too_many_running':

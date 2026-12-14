@@ -12,6 +12,7 @@ import {
   isVideoEngine,
   resolveEngine,
 } from '@/lib/images/engines';
+import { videoEngineSpec } from '@/lib/video/models';
 import { formatPromptChars, promptCharLimit } from '@/lib/engines/prompt-limits';
 import { interpolate } from '@/lib/i18n/format';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
@@ -699,7 +700,7 @@ export function AdminTemplateStudio({
     setEngineMode(nextMode);
     if (nextMode === 'auto') {
       setEngine('');
-      const targetEngine = effectiveMedium === 'video' ? ((Number(runtimeSeconds) || 5) > 15 ? 'seedance-2.5' : 'happywan') : 'seedream-5.5';
+      const targetEngine = effectiveMedium === 'video' ? 'happywan' : 'seedream-5.5';
       setWorkflowSteps((prev) =>
         prev.map((step, i) =>
           i === prev.length - 1 ? { ...step, engine: targetEngine } : step,
@@ -719,9 +720,11 @@ export function AdminTemplateStudio({
   function addAdminTwoPanelGarmentStep() {
     const firstImg = attachedRefs.find((ref) => ref.kind === 'image');
     if (!firstImg) return;
+    const targetVideoEngine = engineMode === 'manual' && engine && isVideoEngine(engine) ? engine : 'happywan';
+    const targetSpec = videoEngineSpec(targetVideoEngine);
     const dur =
       Number(runtimeSeconds) > 0
-        ? Math.min(15, Math.max(4, Math.round(Number(runtimeSeconds))))
+        ? Math.min(targetSpec.maxDurationSeconds, Math.max(targetSpec.minDurationSeconds, Math.round(Number(runtimeSeconds))))
         : 5;
     const basePrompt = promptText.trim();
     setWorkflowMode('recipe');
@@ -737,7 +740,7 @@ export function AdminTemplateStudio({
       {
         id: 'shot2',
         kind: 'video',
-        engine: engineMode === 'manual' && engine && isVideoEngine(engine) ? engine : 'happywan',
+        engine: targetVideoEngine,
         aspect: aspectDefault || '9:16',
         duration: dur,
         resolution: '720p',
@@ -2026,25 +2029,30 @@ export function AdminTemplateStudio({
                           </option>
                         ))}
                       </select>
-                      {step.kind === 'video' && (
-                        <input
-                          type="number"
-                          min={4}
-                          max={15}
-                          value={step.duration ?? 5}
-                          onChange={(ev) =>
-                            setWorkflowSteps((prev) =>
-                              prev.map((s, idx) =>
-                                idx === stepIdx
-                                  ? { ...s, duration: Math.max(4, Math.min(15, Number(ev.target.value) || 5)) }
-                                  : s,
-                              ),
-                            )
-                          }
-                          aria-label={ts.stepDuration}
-                          className="rounded border border-hairline px-2 py-1 font-mono text-[11px]"
-                        />
-                      )}
+                      {step.kind === 'video' && (() => {
+                        const stepSpec = isVideoEngine(step.engine) ? videoEngineSpec(step.engine) : null;
+                        const minSec = stepSpec?.minDurationSeconds ?? 2;
+                        const maxSec = stepSpec?.maxDurationSeconds ?? 45;
+                        return (
+                          <input
+                            type="number"
+                            min={minSec}
+                            max={maxSec}
+                            value={step.duration ?? 5}
+                            onChange={(ev) =>
+                              setWorkflowSteps((prev) =>
+                                prev.map((s, idx) =>
+                                  idx === stepIdx
+                                    ? { ...s, duration: Math.max(minSec, Math.min(maxSec, Number(ev.target.value) || 5)) }
+                                    : s,
+                                ),
+                              )
+                            }
+                            aria-label={ts.stepDuration}
+                            className="rounded border border-hairline px-2 py-1 font-mono text-[11px]"
+                          />
+                        );
+                      })()}
                     </div>
 
                     {step.kind === 'video' && (

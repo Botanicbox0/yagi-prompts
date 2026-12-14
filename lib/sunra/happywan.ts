@@ -9,7 +9,7 @@ import { isPublicHttpsUrl, unattachedReferences, type SunraReferenceCounts } fro
  * Verified against live Sunra OpenAPI schema & `estimate_cost` (2026-12-13):
  *   - Models: `happywan` (`alibaba/happywan/generate`), `happywan-prime` (`alibaba/happywan-prime/generate`)
  *   - Prompt: 1–20,000 chars upstream (TWINGS caps at 15,000 chars per `AGENTS.md`)
- *   - Duration: integer 2–45 seconds (or `-1` follow-source when `reference_task_type === 'edit'`); TWINGS policy caps at 15s unless overridden
+ *   - Duration: integer 2–45 seconds (or `-1` follow-source when `reference_task_type === 'edit'`); TWINGS native policy allows 2–45s (overridable via `maxSeconds`)
  *   - Aspect ratios: `adaptive`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, `9:16`
  *   - Resolutions: `480p`, `720p` (default), `1080p` — serialized uppercase (`480P`, `720P`, `1080P`) for `additionalProperties: false`
  *   - References: <= 50 images, <= 10 videos, <= 10 audios (all trimmed public https URLs <= 2,083 chars); never mixed with frame URLs
@@ -80,7 +80,7 @@ export const HAPPYWAN_API_PROMPT_MAX_CHARS = 20_000;
 export const HAPPYWAN_PROMPT_MAX_CHARS = 15_000;
 export const HAPPYWAN_MIN_SECONDS = 2;
 export const HAPPYWAN_MAX_SECONDS = 45;
-export const HAPPYWAN_POLICY_MAX_SECONDS = 15;
+export const HAPPYWAN_POLICY_MAX_SECONDS = 45;
 export const HAPPYWAN_DEFAULT_SECONDS = 5;
 export const HAPPYWAN_MAX_REFERENCE_IMAGES = 50;
 export const HAPPYWAN_MAX_REFERENCE_VIDEOS = 10;
@@ -329,7 +329,7 @@ export interface HappyWanRequestInput {
 
 /**
  * Pure request builder for HappyWan and HappyWan Prime.
- * Validates against TWINGS safety caps (15,000-char prompt, default 15s cap) and Sunra's OpenAPI schema.
+ * Validates against TWINGS safety caps (15,000-char prompt, native 2–45s duration cap) and Sunra's OpenAPI schema.
  */
 export function happyWanRequest(input: HappyWanRequestInput): {
   endpoint: string;

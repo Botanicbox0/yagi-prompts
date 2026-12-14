@@ -27,9 +27,9 @@ const TYPOGRAPHY_HINT_RE =
 
 /**
  * Resolves `Auto` (or an explicit engine choice) into the concrete internal engine id.
- * - Video Auto defaults to `happywan` (≤15 s) so buyer raw `{{selfie}}` + optional garment refs
- *   go directly through without an intermediate Seedream face-prep step; clips >15 s route to
- *   `seedance-2.5`.
+ * - Video Auto defaults to `happywan` (native 2–45 s) so buyer raw `{{selfie}}` + optional garment refs
+ *   go directly through without an intermediate Seedream face-prep step; only falls back to
+ *   `seedance-2.5` when HappyWan is explicitly disallowed on the caller surface.
  * - Image Auto defaults to `seedream-5.5`, switching to `gpt-image-2.5-flare` when the prompt asks
  *   for rendered typography/posters/covers.
  */
@@ -48,14 +48,11 @@ export function resolveAutoTemplateEngine(ctx: AutoEngineContext): {
   }
 
   if (ctx.medium === 'video') {
-    const duration = typeof ctx.durationSeconds === 'number' && Number.isFinite(ctx.durationSeconds)
-      ? ctx.durationSeconds
-      : 5;
-    if (duration > 15 || ctx.allowHappyWan === false) {
+    if (ctx.allowHappyWan === false) {
       return {
         engine: FALLBACK_LONG_VIDEO_ENGINE,
         mode: 'auto',
-        reason: duration > 15 ? 'video_auto_over_15s_seedance_25' : 'video_auto_fallback_seedance_25',
+        reason: 'video_auto_fallback_seedance_25',
       };
     }
     return {

@@ -360,7 +360,6 @@ export const STUDIO_MODELS = [
     label: 'HappyWan',
     hintKey: 'happywan',
     availability: 'live',
-    remixOnly: true,
     promptProfile: 'seedance',
     api: { alias: 'alibaba/happywan' },
     mcp: { model: 'happywan' },

@@ -1,3 +1,4 @@
+import { HAPPYWAN_OPENAPI_INPUT_KEYS } from '@/lib/sunra/happywan';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -47,7 +48,7 @@ function expectValid(request: { endpoint: string; body: Record<string, unknown> 
  * Live models whose schemas are in the 2026-11-10 snapshot. GPT Image 2.6 (pixel-sized, read 2026-11-11)
  * is checked against its own catalogue copy in ./models-gpt-image.test.ts.
  */
-const SNAPSHOT_MODELS = (STUDIO_MODELS as readonly StudioModel[]).filter((m) => m.availability === 'live' && !('pixels' in m) && !(m.medium === 'video' && m.remixOnly));
+const SNAPSHOT_MODELS = (STUDIO_MODELS as readonly StudioModel[]).filter((m) => m.availability === 'live' && !('pixels' in m) && !(m.medium === 'video' && m.remixOnly) && m.id !== 'happywan');
 const params = (p: Partial<StudioJobParams> = {}): StudioJobParams => ({ aspect: null, resolution: null, seconds: null, audio: null, count: 1, locale: 'ko', ...p });
 const input = (p: Partial<StudioRequestInput>): StudioRequestInput => ({ kind: 'image', model: 'seedream-5.5', prompt: 'a bottle on stone', params: params(), images: [], videos: [], ...p });
 const img = (n: number) => `https://media.example.test/st/${String(n).repeat(64).slice(0, 64)}.png`;
@@ -187,8 +188,76 @@ describe('video requests (Seedance 2.5)', () => {
     expect(studioModel('seedance-2.5')?.medium).toBe('video');
   });
 
-  it('HappyWan builds strict alibaba/happywan/generate HappyWanInput body and rejects plain video or draft', () => {
-    const request = buildStudioRequest(
+  it('HappyWan builds strict alibaba/happywan/generate HappyWanInput bodies across T2V, I2V, reference, and remix modes while rejecting draft', () => {
+    const allowedKeys = new Set<string>(HAPPYWAN_OPENAPI_INPUT_KEYS);
+
+    const t2v = buildStudioRequest(
+      video({
+        model: 'happywan',
+        prompt: 'Sunlight drifting through sheer white curtains',
+        params: params({ aspect: '9:16', resolution: '720p', seconds: 25, audio: 'native' }),
+      }),
+    );
+    expect(t2v).toEqual({
+      endpoint: 'alibaba/happywan/generate',
+      body: {
+        prompt: 'Sunlight drifting through sheer white curtains',
+        resolution: '720P',
+        ratio: '9:16',
+        duration: 25,
+        audio: true,
+        output_format: 'mp4',
+      },
+    });
+    for (const k of Object.keys(t2v.body)) expect(allowedKeys.has(k)).toBe(true);
+
+    const i2v = buildStudioRequest(
+      video({
+        model: 'happywan',
+        prompt: 'camera moves forward',
+        images: [{ url: img(1), frame: 'start' }, { url: img(2), frame: 'end' }],
+        params: params({ resolution: '1080p', seconds: 45, audio: 'silent' }),
+      }),
+    );
+    expect(i2v).toEqual({
+      endpoint: 'alibaba/happywan/generate',
+      body: {
+        prompt: 'camera moves forward',
+        first_frame_url: img(1),
+        last_frame_url: img(2),
+        resolution: '1080P',
+        duration: 45,
+        audio: false,
+        output_format: 'mp4',
+      },
+    });
+    expect(i2v.body).not.toHaveProperty('reference_image_urls');
+
+    const refMedia = buildStudioRequest(
+      video({
+        model: 'happywan',
+        prompt: 'camera moves forward',
+        images: [{ url: img(3) }],
+        audios: [{ url: 'https://media.example.test/st/audio.mp3' }],
+        params: params({ aspect: '16:9', resolution: '480p', seconds: 18, audio: 'native' }),
+      }),
+    );
+    expect(refMedia).toEqual({
+      endpoint: 'alibaba/happywan/generate',
+      body: {
+        prompt: 'camera moves forward',
+        reference_image_urls: [img(3)],
+        reference_audio_urls: ['https://media.example.test/st/audio.mp3'],
+        reference_task_type: 'reference',
+        resolution: '480P',
+        ratio: '16:9',
+        duration: 18,
+        audio: true,
+        output_format: 'mp4',
+      },
+    });
+
+    const editRemix = buildStudioRequest(
       input({
         kind: 'video_remix',
         model: 'happywan',
@@ -198,7 +267,7 @@ describe('video requests (Seedance 2.5)', () => {
         params: params({ aspect: null, resolution: '720p', seconds: null, audio: 'native', method: 'edit', keep: ['camera'] }),
       }),
     );
-    expect(request).toEqual({
+    expect(editRemix).toEqual({
       endpoint: 'alibaba/happywan/generate',
       body: {
         prompt: 'Replace host with @Image1',
@@ -212,11 +281,36 @@ describe('video requests (Seedance 2.5)', () => {
         output_format: 'mp4',
       },
     });
-    expect(request.body).not.toHaveProperty('draft');
-    expect(request.body).not.toHaveProperty('reference_videos');
-    expect(request.body).not.toHaveProperty('generate_audio');
-    expect(request.body).not.toHaveProperty('omni_reference_task_type');
-    expect(() => buildStudioRequest(video({ model: 'happywan' }))).toThrow(StudioRequestError);
+
+    const refRemix = buildStudioRequest(
+      input({
+        kind: 'video_remix',
+        model: 'happywan',
+        prompt: 'New take at 30s following @Video1 motion',
+        videos: [{ url: img(7) }],
+        params: params({ aspect: '16:9', resolution: '720p', seconds: 30, audio: 'native', method: 'reference' }),
+      }),
+    );
+    expect(refRemix).toEqual({
+      endpoint: 'alibaba/happywan/generate',
+      body: {
+        prompt: 'New take at 30s following @Video1 motion',
+        reference_video_urls: [img(7)],
+        reference_task_type: 'reference',
+        resolution: '720P',
+        ratio: '16:9',
+        duration: 30,
+        audio: true,
+        output_format: 'mp4',
+      },
+    });
+    for (const k of Object.keys(refRemix.body)) expect(allowedKeys.has(k)).toBe(true);
+    expect(editRemix.body).not.toHaveProperty('draft');
+    expect(editRemix.body).not.toHaveProperty('reference_videos');
+    expect(editRemix.body).not.toHaveProperty('generate_audio');
+    expect(editRemix.body).not.toHaveProperty('omni_reference_task_type');
+
+    expect(() => buildStudioRequest(video({ model: 'happywan', params: params({ resolution: 'draft' }) }))).toThrow(StudioRequestError);
     expect(() =>
       buildStudioRequest(
         input({

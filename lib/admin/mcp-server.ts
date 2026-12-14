@@ -234,7 +234,7 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
   {
     name: 'admin_compile_template',
     description:
-      'Compile a natural-language creative brief or prompt into a SOTA direct-selfie template draft (Video Auto -> HappyWan <=15s, Image Auto -> Seedream 5.5) with bilingual EN/KO titles and zero 3-panel bypasses.',
+      'Compile a natural-language creative brief or prompt into a SOTA direct-selfie template draft (Video Auto -> HappyWan 2–45s, Image Auto -> Seedream 5.5) with bilingual EN/KO titles and zero 3-panel bypasses.',
     inputSchema: {
       type: 'object',
       required: ['prompt'],
@@ -245,7 +245,7 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
         prompt: { type: 'string' },
         title: { type: 'string' },
         titleKo: { type: 'string' },
-        durationSeconds: { type: 'integer', minimum: 4, maximum: 30, default: 5 },
+        durationSeconds: { type: 'integer', minimum: 2, maximum: 45, default: 5 },
         aspect: { type: 'string' },
         fixedReferenceIds: { type: 'array', items: { type: 'string' }, maxItems: 8 },
         garmentMode: {

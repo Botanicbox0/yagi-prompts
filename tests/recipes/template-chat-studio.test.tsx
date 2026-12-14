@@ -119,6 +119,14 @@ describe('Template Chat Studio, HappyWan Auto Router & Dual Garment Architecture
       mode: 'auto',
     });
     expect(resolveAutoTemplateEngine({ medium: 'video', selection: 'auto', durationSeconds: 20 })).toMatchObject({
+      engine: 'happywan',
+      mode: 'auto',
+    });
+    expect(resolveAutoTemplateEngine({ medium: 'video', selection: 'auto', durationSeconds: 45 })).toMatchObject({
+      engine: 'happywan',
+      mode: 'auto',
+    });
+    expect(resolveAutoTemplateEngine({ medium: 'video', selection: 'auto', durationSeconds: 20, allowHappyWan: false })).toMatchObject({
       engine: 'seedance-2.5',
       mode: 'auto',
     });
@@ -556,7 +564,7 @@ describe('Template Chat Studio, HappyWan Auto Router & Dual Garment Architecture
         formatId={randomUUID()}
         draft={null}
         engines={[
-          { id: 'happywan', label: 'HappyWan', kind: 'video', minDuration: 2, maxDuration: 15, resolutions: ['720p', '1080p'] },
+          { id: 'happywan', label: 'HappyWan', kind: 'video', minDuration: 2, maxDuration: 45, resolutions: ['720p', '1080p'] },
           { id: 'seedance-2.5', label: 'Seedance 2.5', kind: 'video', minDuration: 4, maxDuration: 30, resolutions: ['720p', '1080p'] },
           { id: 'seedream-5.5', label: 'Seedream 5.5', kind: 'image' },
         ]}

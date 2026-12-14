@@ -27,11 +27,13 @@ import {
   FREESTYLE_VIDEO_MODEL_ID,
   FREESTYLE_VIDEO_MODEL_IDS,
   freestyleModelLabel,
+  freestyleVideoModelSpec,
   pickAutoImageModels,
   secondaryImageModelFor,
   type FreestyleImageModelId,
   type FreestyleVideoModelId,
 } from '@/lib/freestyle/models';
+import { DurationSlider } from '@/components/ui';
 import type { RecreateItem } from '@/lib/freestyle/recreate-feed';
 import type { Locale } from '@/lib/i18n/config';
 import { getFreestyleCopy } from '@/messages/freestyle-studio';
@@ -93,7 +95,6 @@ interface PendingGenerateIntent {
 
 const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
-const VIDEO_DURATIONS = [5, 8, 10, 15] as const;
 
 function studioDraftStorageKey(sessionId: string | null | undefined): string {
   return `twings:studio:draft:${sessionId ?? 'new'}`;
@@ -140,7 +141,7 @@ export function FreestyleStudio({
     useState<FreestyleSessionSettings>(DEFAULT_FREESTYLE_SETTINGS);
   const [videoCapabilities, setVideoCapabilities] = useState<VideoModelCapability[]>([
     { id: 'seedance-2.5', label: 'Seedance 2.5', personRefAllowed: true },
-    { id: 'happywan', label: 'HappyWan', personRefAllowed: false },
+    { id: 'happywan', label: 'HappyWan', personRefAllowed: true },
   ]);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -180,6 +181,11 @@ export function FreestyleStudio({
   const didInitMountRef = useRef(false);
 
   const settings = activeSession?.settings ?? draftSettings;
+  const activeVideoSpec = freestyleVideoModelSpec(settings.selectedVideoModel ?? FREESTYLE_VIDEO_MODEL_ID);
+  const clampedVideoDuration = Math.max(
+    activeVideoSpec.minSeconds,
+    Math.min(activeVideoSpec.maxSeconds, settings.durationSeconds),
+  );
   const draftKey = studioDraftStorageKey(activeSession?.id);
   const effectiveAskBeforeGenerating = settings.medium === 'video' || settings.askBeforeGenerating;
 
@@ -1536,7 +1542,17 @@ export function FreestyleStudio({
                                     type="button"
                                     data-freestyle-model={vidId}
                                     onClick={() => {
-                                      void patchSettings({ selectedVideoModel: vidId });
+                                      const spec = freestyleVideoModelSpec(vidId);
+                                      const clamped = Math.max(
+                                        spec.minSeconds,
+                                        Math.min(spec.maxSeconds, settings.durationSeconds),
+                                      );
+                                      void patchSettings({
+                                        selectedVideoModel: vidId,
+                                        ...(clamped !== settings.durationSeconds
+                                          ? { durationSeconds: clamped }
+                                          : {}),
+                                      });
                                       setOpenPanel(null);
                                     }}
                                     className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
@@ -1573,7 +1589,7 @@ export function FreestyleStudio({
                         <span>
                           {settings.aspect} ·{' '}
                           {settings.medium === 'video'
-                            ? `${settings.videoResolution} · ${settings.durationSeconds}s`
+                            ? `${settings.videoResolution} · ${clampedVideoDuration}s`
                             : settings.imageResolution}
                         </span>
                       </button>
@@ -1652,27 +1668,16 @@ export function FreestyleStudio({
                                   ))}
                                 </div>
                               </div>
-                              <div>
-                                <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                                  {copy.videoDurationLabel}
-                                </p>
-                                <div className="grid grid-cols-4 gap-1.5">
-                                  {VIDEO_DURATIONS.map((sec) => (
-                                    <button
-                                      key={sec}
-                                      type="button"
-                                      onClick={() => void patchSettings({ durationSeconds: sec })}
-                                      className={`rounded-[8px] py-1.5 text-[11px] font-semibold tabular-nums ${
-                                        settings.durationSeconds === sec
-                                          ? 'bg-[#EFEFF1] text-[#09090B]'
-                                          : 'bg-[#101013] text-[#EFEFF1]/70'
-                                      }`}
-                                    >
-                                      {sec}s
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
+                              <DurationSlider
+                                variant="inline"
+                                tone="dark"
+                                min={activeVideoSpec.minSeconds}
+                                max={activeVideoSpec.maxSeconds}
+                                value={clampedVideoDuration}
+                                label={copy.videoDurationLabel}
+                                onChange={(sec) => void patchSettings({ durationSeconds: sec })}
+                                data-control="freestyle-duration"
+                              />
                               {hasVideo && (
                                 <div className="space-y-1.5 border-t border-white/[0.08] pt-2">
                                   <p className="font-semibold text-[#EFEFF1]">{copy.videoModeLabel}</p>

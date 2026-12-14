@@ -285,8 +285,10 @@ async function settleJob(deps: StudioDeps, job: JobRow, token: string, work: Job
   });
   if (ready.length === 0) {
     const rawCode: StudioErrorCode = failures.find(([, f]) => f.code !== 'failed')?.[1].code ?? 'failed';
-    const dbCode: StudioErrorCode = rawCode === 'region_misaligned' ? 'failed' : rawCode;
-    const failedRow = await saveJob(deps.sql, job, token, { status: 'failed', error_code: dbCode, error_detail: detail, work, finished_at: now(deps), usage_krw: 0 });
+    const isCopyright = rawCode === 'provider_copyright';
+    const dbCode: StudioErrorCode = rawCode === 'region_misaligned' ? 'failed' : isCopyright ? 'provider_rejected' : rawCode;
+    const finalWork = isCopyright ? { ...work, providerCopyright: true } : work;
+    const failedRow = await saveJob(deps.sql, job, token, { status: 'failed', error_code: dbCode, error_detail: detail, work: finalWork, finished_at: now(deps), usage_krw: 0 });
     if (failedRow) noteEngineRefusal(deps, job, dbCode, detail ?? '');
     return failedRow;
   }
@@ -343,15 +345,18 @@ function noteEngineRefusal(deps: StudioDeps, job: JobRow, code: StudioErrorCode,
 
 export async function failJob(deps: StudioDeps, job: JobRow, token: string, code: StudioErrorCode, detail: string): Promise<JobRow | null> {
   const isMisaligned = code === 'region_misaligned';
-  // Neither code is among the column's (migration 0076): stored as `failed`, the reason kept in `work` (repo.ts reads it back).
+  // Stored in `work` so DB error_code satisfies migration 0076 constraint and keeps `provider_rejected` refusal counters intact; repo.ts projects back.
   const isUnreadable = code === 'reference_unreadable';
-  const dbCode: StudioErrorCode = isMisaligned || isUnreadable ? 'failed' : code;
+  const isCopyright = code === 'provider_copyright';
+  const dbCode: StudioErrorCode = isMisaligned || isUnreadable ? 'failed' : isCopyright ? 'provider_rejected' : code;
   const work =
     isMisaligned && job.work.region
       ? { ...job.work, region: { ...job.work.region, misaligned: true } }
       : isUnreadable
         ? { ...job.work, referenceUnreadable: true }
-        : undefined;
+        : isCopyright
+          ? { ...job.work, providerCopyright: true }
+          : undefined;
   const saved = await saveJob(deps.sql, job, token, {
     status: 'failed',
     error_code: dbCode,
@@ -361,7 +366,7 @@ export async function failJob(deps: StudioDeps, job: JobRow, token: string, code
     usage_krw: 0,
   });
   if (saved) {
-    noteEngineRefusal(deps, job, code, detail);
+    noteEngineRefusal(deps, job, dbCode, detail);
     await failPendingOutputs(deps.sql, job.id);
     await dropWorkingFiles(deps.media, saved.work, { keepDraftDeps: job.kind === 'video_final' });
   }

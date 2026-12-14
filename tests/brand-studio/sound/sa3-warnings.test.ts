@@ -91,13 +91,32 @@ describe('the judgment reads lyrics as data', () => {
 });
 
 describe('engine refusals through the real Sunra mapper', () => {
-  it('maps every documented refusal class to provider_rejected (strings from the docs, not observed)', () => {
-    for (const reason of ['copyright', 'real_person', 'sensitive_content', 'moderation_blocked']) {
+  it('maps copyright refusals to provider_copyright and safety/policy refusals to provider_rejected', () => {
+    expect(mapSunraPredictionFailure({ code: 'PREDICTION_FAILED', reason: 'copyright', message: 'x' }).code).toBe('provider_copyright');
+    expect(mapSunraSubmitError(new SunraError('copyright', 'blocked', 400, false)).code).toBe('provider_copyright');
+    expect(
+      mapSunraPredictionFailure({
+        code: 'PREDICTION_FAILED',
+        reason: null,
+        message: 'Generation was declined by intellectual property policy',
+      }).code,
+    ).toBe('provider_copyright');
+
+    for (const reason of ['real_person', 'sensitive_content', 'moderation_blocked']) {
       expect(mapSunraPredictionFailure({ code: 'PREDICTION_FAILED', reason, message: 'x' }).code).toBe('provider_rejected');
     }
+    expect(
+      mapSunraPredictionFailure({
+        code: 'PREDICTION_FAILED',
+        reason: null,
+        message: 'Generation was declined by the provider safety filter.',
+      }).code,
+    ).toBe('provider_rejected');
+    expect(
+      mapSunraSubmitError(new SunraError('bad_request', 'Declined by the provider safety filter', 422, false)).code,
+    ).toBe('provider_rejected');
     expect(mapSunraPredictionFailure({ code: 'SENSITIVE_WORD_ERROR', reason: null, message: null }).code).toBe('provider_rejected');
     expect(mapSunraPredictionFailure({ code: 'PREDICTION_FAILED', reason: 'timeout', message: null }).code).toBe('failed');
-    expect(mapSunraSubmitError(new SunraError('copyright', 'blocked', 400, false)).code).toBe('provider_rejected');
     expect(mapSunraSubmitError(new SunraError('bad_request', 'nope', 400, false)).code).toBe('failed');
   });
 });
@@ -231,6 +250,7 @@ describe('music requests with warnings', () => {
     if (!('job' in created)) throw new Error(JSON.stringify(created));
     for (let i = 0; i < 6; i += 1) await advanceStudioJobsWith(deps, { jobIds: [created.job.id] });
     expect((await rows())[0]).toMatchObject({ status: 'failed', error_code: 'provider_rejected', usage_krw: 0 });
+    expect((await rows())[0]!.work).toMatchObject({ providerCopyright: true });
     expect(blockedLogs()).toEqual([expect.objectContaining({ check: 'engine', errorClass: expect.stringContaining('copyright') })]);
     expect(await engineRefusalsToday(f.sql, f.orgId, clock)).toBe(1);
   });

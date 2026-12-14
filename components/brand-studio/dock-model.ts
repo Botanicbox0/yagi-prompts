@@ -112,13 +112,7 @@ export function dockControls(
   options?: { videoMode?: DockVideoModeOption },
 ): DockControls {
   const inRemix = draft.medium === "video" && options?.videoMode === "motion_transfer";
-  const allowRemix =
-    inRemix ||
-    (draft.medium === "video" &&
-      (options?.videoMode === undefined || options?.videoMode === null) &&
-      draft.model === "happywan" &&
-      draft.method !== "blueprint");
-  const model = modelFor(draft.medium, draft.model, { allowRemix });
+  const model = modelFor(draft.medium, draft.model, { allowRemix: inRemix });
   const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
   if (model.medium === "image")
     return {
@@ -258,7 +252,6 @@ export function draftAfterAttach(
       {
         ...base,
         method: "blueprint",
-        ...(base.model === "happywan" ? { model: DEFAULT_VIDEO_MODEL, resolution: DRAFT_RESOLUTION } : {}),
       },
       { videoMode: "re_architect" },
     );
@@ -296,8 +289,7 @@ export function resolveUnifiedRemixMethod(
     (draft.clipCount ?? 1) >= 2 ||
     (typeof draft.targetTotalSeconds === "number" && draft.targetTotalSeconds > model.maxSeconds);
   if (overRawLimit || multiClip) return "blueprint";
-  if (model.id === "happywan") return "edit";
-  if (!draft.methodPinned && tray.some((item) => item.kind === "image")) return "blueprint";
+  if (!draft.methodPinned && draft.method !== "edit" && tray.some((item) => item.kind === "image")) return "blueprint";
   return draft.method;
 }
 

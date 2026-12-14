@@ -28,6 +28,7 @@ import type { StudioMedium, StudioVideoModel } from "@/lib/brand-studio/models";
 import type { BillingPlanCatalogueItem } from "@/lib/brands/billing-ui";
 import type { BrandBillingCopy } from "@/messages/brand-billing";
 import type { Dictionary } from "@/lib/i18n/dictionaries";
+import { DurationSlider } from "@/components/ui/duration-slider";
 import { studioVideoEn, studioVideoKo } from "@/messages/studio-video";
 import { uploadKind } from "./api";
 import { StudioAllowanceNotice } from "./studio-allowance-notice";
@@ -974,7 +975,7 @@ export function Dock(props: DockProps) {
           ) : (
             modelMenuEl
           )}
-          {controls.model.id !== "happywan" && (
+          {!(remix && effectiveMethod === "edit") && (
             <ChipSelect
               label={d.aspect}
               value={draft.aspect}
@@ -1027,7 +1028,7 @@ export function Dock(props: DockProps) {
               mono={!grouped}
               initialOpen={opens("count")}
             />
-          ) : mode === "video" && props.videoModes && remix && isConfirmVideoMode(props.videoModes.activeMode) && controls.model.medium === "video" && controls.model.id !== "happywan" ? (
+          ) : mode === "video" && props.videoModes && remix && isConfirmVideoMode(props.videoModes.activeMode) && controls.model.medium === "video" && effectiveMethod !== "edit" ? (
             <VideoLengthChip
               mode={props.videoModes.activeMode}
               draft={effectiveDraft}
@@ -1040,19 +1041,20 @@ export function Dock(props: DockProps) {
               onDraft={onDraft}
             />
           ) : (
-            controls.model.id !== "happywan" &&
+            controls.model.medium === "video" &&
             !(remix && (effectiveMethod === "edit" || (draft.clipCount ?? 1) >= 2)) && (
-              <ChipSelect
+              <DurationSlider
+                variant="popover"
+                min={controls.model.minSeconds}
+                max={controls.model.maxSeconds}
+                value={draft.seconds ?? controls.model.defaultSeconds}
                 label={d.seconds}
-                value={String(draft.seconds)}
-                options={controls.seconds.map((n) => ({ value: String(n), label: fill(d.secondsValue, { n }) }))}
-                onChange={(value) => {
-                  const sec = Number(value);
+                formatValue={(sec) => fill(d.secondsValue, { n: sec })}
+                initialOpen={opens("seconds")}
+                onChange={(sec) => {
                   set({ seconds: sec, ...(remix ? { targetTotalSeconds: sec, clipCount: 1 } : {}) });
                 }}
-                data="seconds"
-                mono
-                initialOpen={opens("seconds")}
+                data-control="seconds"
               />
             )
           )}

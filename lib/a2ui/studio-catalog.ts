@@ -19,6 +19,7 @@ import {
   FREESTYLE_VIDEO_MODEL_ID,
   FREESTYLE_VIDEO_MODEL_IDS,
   freestyleModelLabel,
+  freestyleVideoModelSpec,
   pickAutoImageModels,
   secondaryImageModelFor,
   type FreestyleImageModelId,
@@ -55,7 +56,7 @@ export const ExtraEditsStepSchema = z.object({
   kind: z.literal('extra_edits'),
   note: z.string().max(2_000),
   aspect: z.enum(FREESTYLE_ASPECTS),
-  durationSeconds: z.number().int().min(4).max(15),
+  durationSeconds: z.number().int().min(2).max(45),
 });
 export type ExtraEditsStep = z.infer<typeof ExtraEditsStepSchema>;
 
@@ -91,7 +92,7 @@ export const StudioQuoteRequestSchema = z.object({
   aspect: z.enum(FREESTYLE_ASPECTS).optional(),
   imageResolution: z.enum(FREESTYLE_IMAGE_RESOLUTIONS).optional(),
   videoResolution: z.enum(FREESTYLE_VIDEO_RESOLUTIONS).optional(),
-  durationSeconds: z.number().int().min(4).max(15).optional(),
+  durationSeconds: z.number().int().min(2).max(45).optional(),
   videoMode: z.enum(['direct_reference', 'blueprint', 'image_to_video', 'text_to_video']).optional(),
   modelId: z.enum(FREESTYLE_IMAGE_MODEL_IDS).optional(),
   videoModelId: z.enum(FREESTYLE_VIDEO_MODEL_IDS).optional(),
@@ -156,7 +157,11 @@ export function buildStudioCostConfirmCard(input: {
     const isFinalize = input.mode === 'finalize';
     const videoModelId = isFinalize ? FREESTYLE_VIDEO_MODEL_ID : input.videoModelId ?? FREESTYLE_VIDEO_MODEL_ID;
     const resolution = isFinalize ? '1080p' : input.videoResolution ?? '480p';
-    const duration = Math.max(4, Math.min(15, Math.round(input.durationSeconds ?? 5)));
+    const videoSpec = freestyleVideoModelSpec(videoModelId);
+    const duration = Math.max(
+      videoSpec.minSeconds,
+      Math.min(videoSpec.maxSeconds, Math.round(input.durationSeconds ?? videoSpec.defaultSeconds)),
+    );
     const videoMode = input.videoMode ?? 'text_to_video';
     const credits =
       typeof input.explicitVideoCredits === 'number' && input.explicitVideoCredits > 0

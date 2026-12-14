@@ -23,6 +23,7 @@ import {
 } from "@/lib/brand-studio/contracts";
 import type { StudioVideoModel } from "@/lib/brand-studio/models";
 import type { StudioVideoModesCopy } from "@/messages/studio-video-modes";
+import { DurationSlider } from "@/components/ui/duration-slider";
 import { virtualMentionTag } from "../at-mention-menu";
 import { fill, type StudioCopy } from "../copy";
 import { activeMultiClipPlan, type DockDraft } from "../dock-model";
@@ -118,41 +119,53 @@ function VideoLengthOptions({
   const singles = singleLengthChoices(model, draft.seconds);
   const multis = mode === "re_architect" ? multiLengthChoices(model) : [];
   return (
-    <div className="bs-keep" role="group" aria-label={copy.length} data-video-length-options>
-      {singles.map((sec) => {
-        const selected = plannedClips === 1 && draft.seconds === sec;
-        return (
-          <button
-            key={`s-${sec}`}
-            type="button"
-            className="bs-chip bs-num"
-            data-size="sm"
-            data-length-option={`1x${sec}`}
-            data-selected={selected ? "" : undefined}
-            aria-pressed={selected}
-            onClick={() => onDraft(applyCardLengthPlan(draft, sec, 1, videoSeconds, model))}
-          >
-            {fill(copy.lengthSingle, { seconds: sec })}
-          </button>
-        );
-      })}
-      {multis.map((opt) => {
-        const selected = plannedClips === opt.clips && plannedTotal === opt.total;
-        return (
-          <button
-            key={`m-${opt.total}`}
-            type="button"
-            className="bs-chip bs-num"
-            data-size="sm"
-            data-length-option={`${opt.clips}x${opt.total}`}
-            data-selected={selected ? "" : undefined}
-            aria-pressed={selected}
-            onClick={() => onDraft(applyCardLengthPlan(draft, opt.total, opt.clips, videoSeconds, model))}
-          >
-            {fill(copy.lengthMulti, { total: opt.total, clips: opt.clips })}
-          </button>
-        );
-      })}
+    <div style={{ display: "grid", gap: 10 }}>
+      <DurationSlider
+        variant="inline"
+        min={model.minSeconds}
+        max={model.maxSeconds}
+        value={plannedClips === 1 ? draft.seconds : model.defaultSeconds}
+        label={copy.length}
+        formatValue={(sec) => fill(copy.lengthSingle, { seconds: sec })}
+        onChange={(sec) => onDraft(applyCardLengthPlan(draft, sec, 1, videoSeconds, model))}
+        data-control="video-mode-duration"
+      />
+      <div className="bs-keep" role="group" aria-label={copy.length} data-video-length-options>
+        {singles.map((sec) => {
+          const selected = plannedClips === 1 && draft.seconds === sec;
+          return (
+            <button
+              key={`s-${sec}`}
+              type="button"
+              className="bs-chip bs-num"
+              data-size="sm"
+              data-length-option={`1x${sec}`}
+              data-selected={selected ? "" : undefined}
+              aria-pressed={selected}
+              onClick={() => onDraft(applyCardLengthPlan(draft, sec, 1, videoSeconds, model))}
+            >
+              {fill(copy.lengthSingle, { seconds: sec })}
+            </button>
+          );
+        })}
+        {multis.map((opt) => {
+          const selected = plannedClips === opt.clips && plannedTotal === opt.total;
+          return (
+            <button
+              key={`m-${opt.total}`}
+              type="button"
+              className="bs-chip bs-num"
+              data-size="sm"
+              data-length-option={`${opt.clips}x${opt.total}`}
+              data-selected={selected ? "" : undefined}
+              aria-pressed={selected}
+              onClick={() => onDraft(applyCardLengthPlan(draft, opt.total, opt.clips, videoSeconds, model))}
+            >
+              {fill(copy.lengthMulti, { total: opt.total, clips: opt.clips })}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1031,7 +1044,7 @@ export function VideoConfirmCard({
           )}
         </div>
 
-        {mode === "motion_transfer" && draft.model === "happywan" ? (
+        {mode === "motion_transfer" && draft.model === "happywan" && draft.method === "edit" ? (
           <div className="bs-vmode-card-row bs-vmode-card-row-static" data-confirm-row="length">
             <span className="bs-vmode-card-label">{c.length}</span>
             <span className="bs-vmode-card-val bs-vmode-card-static bs-num">

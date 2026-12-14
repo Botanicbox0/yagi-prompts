@@ -97,8 +97,8 @@ describe('TWINGS Design System v2.2 standardized tokens & contract', () => {
     expect(contrastRatio('#71717A', '#F4F4F5')).toBeLessThan(4.5);
   });
 
-  it('documents Negative Constraints and all 10 canonical Usage Contracts (including Generative UX) in DESIGN_SYSTEM.md', () => {
-    expect(COMPONENT_USAGE_CONTRACTS.length).toBe(10);
+  it('documents Negative Constraints and all 11 canonical Usage Contracts (including Generative UX) in DESIGN_SYSTEM.md', () => {
+    expect(COMPONENT_USAGE_CONTRACTS.length).toBe(11);
     expect(designSystemDoc).toContain('Negative Constraints');
     expect(designSystemDoc).toContain('#FFFFFF');
     expect(designSystemDoc).toContain('#FF58AE');

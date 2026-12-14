@@ -34,6 +34,7 @@
  * Imports from ./engines are used inside functions only (engines.ts imports this module back).
  */
 import { SUNRA_TOPUP_FEE_MULTIPLIER, SunraError, fromSunraTaskId, sunraConfigFromEnv, createSunraClient, toSunraTaskId, type SunraClient, type SunraQueueResult, type SunraQueueState } from '@/lib/sunra/client';
+import { classifySunraRefusal } from '@/lib/sunra/error-classify';
 import { Magi2RequestError, estimateMagi2Usd, magi2ReferenceRequest } from '@/lib/sunra/magi2';
 import {
   HappyWanRequestError,
@@ -129,14 +130,10 @@ async function recordCharge(deps: SunraRenderDeps, taskId: string | null, usd: n
 
 /* ------------------------------------------------------------------ classification */
 
-const UNSAFE = new Set(['unsafe_content', 'PREDICTION_UNSAFE_CONTENT', 'content_policy_violation', 'copyright', 'SENSITIVE_WORD_ERROR']);
-/** Sunra's moderation categories and relay statuses (lib/brand-studio/provider/sunra-api.ts). */
-const REFUSAL = /moderation|unsafe|sensitive|copyright|real[-_ ]?person|content[-_ ]?policy/i;
-const REAL_PERSON = /real[-_ ]?person/i;
-
 function policyFailure(code: string, reason: string, message: string): RenderFailure | null {
-  if (!UNSAFE.has(code) && !REFUSAL.test(code) && !REFUSAL.test(reason)) return null;
-  const face = REAL_PERSON.test(code) || REAL_PERSON.test(reason) || looksLikeFaceRefusal(message);
+  const kind = classifySunraRefusal({ code, reason, message });
+  if (!kind) return null;
+  const face = kind === 'real_person' || looksLikeFaceRefusal(message);
   return new RenderFailure(face ? 'face_policy' : 'moderated', message || code, false);
 }
 

@@ -16,6 +16,7 @@ import { createFakeTossGateway } from '@/lib/billing/toss-fake';
 import { createMemoryMediaStore } from '@/lib/brand-studio/media-store';
 import { DEFAULT_VIDEO_MODEL } from '@/lib/brand-studio/models';
 import { createFakeStudioProvider } from '@/lib/brand-studio/provider/fake';
+import { StudioProviderError } from '@/lib/brand-studio/provider/types';
 import {
   buildStudioA2UiSurface,
   validateOwnedAssetIds,
@@ -120,7 +121,7 @@ describe('Phase 4 Twing Studio Guardrails (HappyWan, Fashion Mask, A2UI, v1->v2,
       sql: h.sql,
       media,
       provider,
-      env: { PLAYBOOK_MODE: 'local', TWINGS_HAPPYWAN_PERSON_REF: 'off' },
+      env: { PLAYBOOK_MODE: 'local', TWINGS_HAPPYWAN_PERSON_REF: 'off', NEXT_PUBLIC_APP_URL: 'https://twings.app' },
       now: () => now,
     };
 
@@ -165,26 +166,76 @@ describe('Phase 4 Twing Studio Guardrails (HappyWan, Fashion Mask, A2UI, v1->v2,
       expect(submitSpy.mock.calls[0]![0].endpoint).toBe('alibaba/happywan/generate');
     }
 
-    // Uploading a portrait disguised as role: 'reference' is ALSO blocked on HappyWan while flag is off
-    const disguisedRef = await uploadFreestyleAsset(deps, USER.userId!, sessionId, {
+    // Uploading role: 'reference' is NOT blocked even when TWINGS_HAPPYWAN_PERSON_REF is 'off'
+    const sceneRef = await uploadFreestyleAsset(deps, USER.userId!, sessionId, {
       bytes: await makePngBytes(),
-      filename: 'disguised-portrait.png',
+      filename: 'scene-ref.png',
       role: 'reference',
       locale: 'ko',
     });
-    expect(disguisedRef.ok).toBe(true);
-    if (disguisedRef.ok) {
-      const gatedRef = await startFreestyleGeneration(deps, USER.userId!, sessionId, {
+    expect(sceneRef.ok).toBe(true);
+    if (sceneRef.ok) {
+      const okRef = await startFreestyleGeneration(deps, USER.userId!, sessionId, {
         medium: 'video',
         mode: 'video',
         videoModelId: 'happywan',
         videoResolution: '480p',
         durationSeconds: 5,
-        assetIds: [disguisedRef.asset.id],
+        assetIds: [sceneRef.asset.id],
         prompt: 'Walk through neon alley',
         costConfirmed: true,
       });
-      expect(gatedRef).toEqual({ ok: false, code: 'happywan_person_ref_gated' });
+      expect(okRef.ok).toBe(true);
+      expect(submitSpy).toHaveBeenCalledTimes(2);
+    }
+
+    // Default env (without TWINGS_HAPPYWAN_PERSON_REF='off') allows person refs & 2-45s native HappyWan durations
+    const openDeps = {
+      sql: h.sql,
+      media,
+      provider,
+      env: { PLAYBOOK_MODE: 'local', NEXT_PUBLIC_APP_URL: 'https://twings.app' },
+      now: () => now,
+    };
+    const openSession = await createFreestyleSession(h.sql, USER.userId!, { locale: 'ko' }, media);
+    const openPerson = await uploadFreestyleAsset(openDeps, USER.userId!, openSession!.id, {
+      bytes: await makePngBytes(),
+      filename: 'open-portrait.png',
+      role: 'person',
+      locale: 'ko',
+    });
+    expect(openPerson.ok).toBe(true);
+    if (openPerson.ok) {
+      const okOpen = await startFreestyleGeneration(openDeps, USER.userId!, openSession!.id, {
+        medium: 'video',
+        mode: 'video',
+        videoModelId: 'happywan',
+        videoResolution: '720p',
+        durationSeconds: 45,
+        assetIds: [openPerson.asset.id],
+        prompt: 'Walk cleanly through architectural sunlight @Image1',
+        costConfirmed: true,
+      });
+      expect(okOpen.ok).toBe(true);
+      if (okOpen.ok) {
+        expect(okOpen.runs[0]!.durationSeconds).toBe(45);
+      }
+
+      // Seedance still clamps requested duration above 15s back down to 15s
+      const okSeedance = await startFreestyleGeneration(openDeps, USER.userId!, openSession!.id, {
+        medium: 'video',
+        mode: 'video',
+        videoModelId: 'seedance-2.5',
+        videoResolution: '480p',
+        durationSeconds: 45,
+        assetIds: [openPerson.asset.id],
+        prompt: 'Slow gimbal orbit @Image1',
+        costConfirmed: true,
+      });
+      expect(okSeedance.ok).toBe(true);
+      if (okSeedance.ok) {
+        expect(okSeedance.runs[0]!.durationSeconds).toBe(15);
+      }
     }
   });
 
@@ -197,7 +248,7 @@ describe('Phase 4 Twing Studio Guardrails (HappyWan, Fashion Mask, A2UI, v1->v2,
       sql: h.sql,
       media,
       provider,
-      env: { PLAYBOOK_MODE: 'local', TWINGS_HAPPYWAN_PERSON_REF: 'off' },
+      env: { PLAYBOOK_MODE: 'local', TWINGS_HAPPYWAN_PERSON_REF: 'off', NEXT_PUBLIC_APP_URL: 'https://twings.app' },
       now: () => now,
     };
 
@@ -544,5 +595,56 @@ describe('Phase 4 Twing Studio Guardrails (HappyWan, Fashion Mask, A2UI, v1->v2,
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }
+  });
+
+  it('surfaces copyright and safety filter refusals cleanly across submit and poll instead of swallowing as provider_unavailable', async () => {
+    await grantTopupPack(h, now);
+    const media = createMemoryMediaStore();
+    const provider = createFakeStudioProvider({ pollsBeforeDone: 1 });
+    const deps = {
+      sql: h.sql,
+      media,
+      provider,
+      env: { PLAYBOOK_MODE: 'local', NEXT_PUBLIC_APP_URL: 'https://twings.app' },
+      now: () => now,
+    };
+    const session = await createFreestyleSession(h.sql, USER.userId!, { locale: 'ko' }, media);
+
+    const submitSpy = vi.spyOn(provider, 'submit').mockRejectedValueOnce(
+      new StudioProviderError('provider_copyright', 'copyright infringement: protected character blocked', false),
+    );
+    const submitBlocked = await startFreestyleGeneration(deps, USER.userId!, session!.id, {
+      medium: 'video',
+      mode: 'video',
+      videoModelId: 'happywan',
+      videoResolution: '480p',
+      durationSeconds: 5,
+      prompt: 'Protected character walking',
+      costConfirmed: true,
+    });
+    expect(submitBlocked).toEqual({ ok: false, code: 'provider_copyright' });
+    submitSpy.mockRestore();
+
+    const okSubmit = await startFreestyleGeneration(deps, USER.userId!, session!.id, {
+      medium: 'video',
+      mode: 'video',
+      videoModelId: 'happywan',
+      videoResolution: '480p',
+      durationSeconds: 5,
+      prompt: 'Scene test',
+      costConfirmed: true,
+    });
+    expect(okSubmit.ok).toBe(true);
+    if (!okSubmit.ok) return;
+
+    const statusSpy = vi.spyOn(provider, 'status').mockResolvedValueOnce({
+      state: 'failed',
+      code: 'failed',
+      detail: 'Generation was declined by the provider safety filter.',
+    });
+    const polled = await pollFreestyleRun(deps, USER.userId!, okSubmit.runs[0]!.id);
+    expect(polled?.status).toBe('failed');
+    expect(polled?.errorCode).toBe('provider_rejected');
+    statusSpy.mockRestore();
   });
 });

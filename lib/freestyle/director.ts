@@ -42,6 +42,7 @@ import {
 } from './credit-packs';
 import {
   FREESTYLE_IMAGE_MODEL_IDS,
+  freestyleVideoModelSpec,
   isFreestyleImageModelId,
   pickAutoImageModels,
   secondaryImageModelFor,
@@ -234,7 +235,7 @@ const DirectorPlanZod = z.object({
   recommendedVideoMode: z.enum(['direct_reference', 'blueprint', 'image_to_video', 'text_to_video']),
   videoModeRationale: z.string().trim().max(400),
   suggestedAspect: z.enum(FREESTYLE_ASPECTS),
-  suggestedDurationSeconds: z.number().int().min(4).max(15),
+  suggestedDurationSeconds: z.number().int().min(2).max(45),
   suggestedVideoResolution: z.enum(FREESTYLE_VIDEO_RESOLUTIONS),
   compiledImagePrompts: z.object({
     primary: z.string().trim().min(8).max(8000),
@@ -452,7 +453,8 @@ function deterministicFallbackPlan(input: FreestyleDirectorTurnInput): Freestyle
       ? 'image_to_video'
       : 'text_to_video';
 
-  const duration = Math.max(4, Math.min(15, settings.durationSeconds));
+  const videoSpec = freestyleVideoModelSpec(settings.selectedVideoModel);
+  const duration = Math.max(videoSpec.minSeconds, Math.min(videoSpec.maxSeconds, settings.durationSeconds));
   const refLines: string[] = [];
   if (hasVideo && videoMode === 'direct_reference') {
     refLines.push('@Video1 supplies the reference camera choreography, pacing, and spatial staging.');
