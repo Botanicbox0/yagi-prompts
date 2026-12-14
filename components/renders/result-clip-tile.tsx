@@ -23,7 +23,11 @@ export function ResultClipTile({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if ((videoRef.current?.readyState ?? 0) >= 2) {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.error || video.networkState === 3) {
+      setStatus('error');
+    } else if (video.readyState >= 2) {
       setStatus('ready');
     }
   }, [clip.view, retryKey]);

@@ -169,17 +169,32 @@ export interface ResolveTemplateMoodOptions {
   useCases?: readonly string[];
 }
 
+export interface CastMediumCounts {
+  pet: { video: number; image: number };
+  couple: { video: number; image: number };
+}
+
 /**
  * Returns only category pills backed by active home shelves so flag-gated sections (`pet`, `couple`)
- * never show empty dead filters.
+ * never show empty dead filters. When `castCounts` is supplied, pills also match the active medium.
  */
 export function visibleMoodOptionsFor(flags: {
   hasPetTemplates: boolean;
   hasCoupleTemplates: boolean;
+  activeMedium?: GalleryMediumTab;
+  castCounts?: CastMediumCounts;
 }): EditorialMoodOption[] {
+  const { hasPetTemplates, hasCoupleTemplates, activeMedium = 'all', castCounts } = flags;
+  const hasCastInMedium = (counts: { video: number; image: number }) =>
+    activeMedium === 'video'
+      ? counts.video > 0
+      : activeMedium === 'image'
+        ? counts.image > 0
+        : counts.video + counts.image > 0;
+
   return EDITORIAL_MOOD_OPTIONS.filter((opt) => {
-    if (opt.id === 'pet') return flags.hasPetTemplates;
-    if (opt.id === 'couple') return flags.hasCoupleTemplates;
+    if (opt.id === 'pet') return castCounts ? hasCastInMedium(castCounts.pet) : hasPetTemplates;
+    if (opt.id === 'couple') return castCounts ? hasCastInMedium(castCounts.couple) : hasCoupleTemplates;
     return true;
   });
 }

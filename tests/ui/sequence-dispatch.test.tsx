@@ -232,6 +232,36 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     );
     expect(videoOnlyEn).toContain(dictEn.creatorJourney.sequenceDispatch.weeklySubcopyVideoOnly);
     expect(videoOnlyEn).not.toContain('photo shoots');
+
+    // Photo-only pet shelf omits `pet` pill when activeMedium is `'video'`, while keeping `couple` (video)
+    const castCounts = { pet: { video: 0, image: 2 }, couple: { video: 1, image: 0 } };
+    expect(
+      visibleMoodOptionsFor({ hasPetTemplates: true, hasCoupleTemplates: true, activeMedium: 'video', castCounts }).map(
+        (o) => o.id,
+      ),
+    ).not.toContain('pet');
+    expect(
+      visibleMoodOptionsFor({ hasPetTemplates: true, hasCoupleTemplates: true, activeMedium: 'image', castCounts }).map(
+        (o) => o.id,
+      ),
+    ).toContain('pet');
+
+    const htmlWithCastCounts = renderToStaticMarkup(
+      <SequenceDispatchSection
+        locale="ko"
+        hotVideos={[makeCard({ slug: 'aquarium-goldfish' })]}
+        imageSeries={[threeShotSet]}
+        cardSecondsPattern="{seconds}초"
+        cardAuthorPattern="by @{handle}"
+        cardAuthorAnonymous="메이커"
+        hasPetTemplates={true}
+        hasCoupleTemplates={true}
+        castCounts={castCounts}
+      />,
+    );
+    expect(htmlWithCastCounts).toMatch(/data-medium-tab="all"[^>]*>전체(?:<!-- -->)?<span[^>]*>5<\/span>/);
+    expect(htmlWithCastCounts).toMatch(/data-medium-tab="video"[^>]*>영상(?:<!-- -->)?<span[^>]*>2<\/span>/);
+    expect(htmlWithCastCounts).toMatch(/data-medium-tab="image"[^>]*>이미지(?:<!-- -->)?<span[^>]*>3<\/span>/);
   });
 
   it('prioritizes 5-shot photo series first when initialPlanTier is image_only (lowest subscription tier)', () => {

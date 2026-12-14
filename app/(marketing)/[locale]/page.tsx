@@ -3,7 +3,7 @@ import { DEFAULT_LOCALE, isLocale, type Locale } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { CAST_SECTIONS, castShelf, castShelfSize, soloCatalog } from '@/lib/prompts/catalog';
-import { CastShelfSection } from '@/components/templates/cast-shelf';
+import { CastShelfSection, HOME_CAST_CARDS } from '@/components/templates/cast-shelf';
 import { getCampaignCatalog } from '@/lib/campaigns/public-catalog';
 import { USE_CASES } from '@/lib/prompts/schemas';
 import { templatesHref } from '@/lib/prompts/links';
@@ -53,6 +53,18 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
   const castShelves = CAST_SECTIONS.map((cast) => ({ cast, shelf: castShelf(catalog, cast) })).filter(({ shelf }) => castShelfSize(shelf) > 0);
   const hasPetTemplates = castShelves.some(({ cast }) => cast === 'pet');
   const hasCoupleTemplates = castShelves.some(({ cast }) => cast === 'couple');
+  const petShelf = castShelves.find((item) => item.cast === 'pet')?.shelf;
+  const coupleShelf = castShelves.find((item) => item.cast === 'couple')?.shelf;
+  const castCounts = {
+    pet: {
+      video: Math.min(petShelf?.video.length ?? 0, HOME_CAST_CARDS),
+      image: Math.min(petShelf?.image.length ?? 0, HOME_CAST_CARDS),
+    },
+    couple: {
+      video: Math.min(coupleShelf?.video.length ?? 0, HOME_CAST_CARDS),
+      image: Math.min(coupleShelf?.image.length ?? 0, HOME_CAST_CARDS),
+    },
+  };
   const labels = promptLabels(dict);
   const useCaseLabels = Object.fromEntries(USE_CASES.map(value => [value, useCaseLabel(dict, value)]));
   const recruiting = campaigns.campaigns.filter(campaign => campaign.status === 'recruiting');
@@ -70,7 +82,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
     <main id="main" data-creator-home>
       <CreatorHero locale={locale} dict={dict} featured={featured} evidence={evidenceWithMedia({ ...DEFAULT_HERO_EVIDENCE, ...heroEvidence() }, media)} />
       <section id="gallery" data-section data-theme="light" className="section">
-        <div className="audience-shell border-t border-hairline pt-8 pb-16 lg:pb-24">
+        <div className="audience-shell border-t border-hairline pt-8 pb-12 lg:pb-16">
           <h2 className="sr-only">{dict.creatorJourney.libraryHeading}</h2>
           <SequenceDispatchSection
             locale={locale}
@@ -82,6 +94,8 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
             copy={dict.creatorJourney.sequenceDispatch}
             hasPetTemplates={hasPetTemplates}
             hasCoupleTemplates={hasCoupleTemplates}
+            castCounts={castCounts}
+            filteredEmptyLabel={dict.prompts.filterEmpty}
             showDirectDoor={false}
             {...(lookOpen ? { look: true } : {})}
           />
@@ -99,10 +113,14 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
           </div>
           {templates.image.length > 0 ? <div id="image" className="scroll-mt-24"><PromptRail id="image" heading={t.image.rail} lede={t.image.railLede} cards={templates.image} locale={locale} labels={labels} useCaseLabels={useCaseLabels} emptyLabel={t.image.emptyTitle} filteredEmptyLabel={dict.prompts.filterEmpty} /></div>
             : <aside data-image-soon className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6"><p className="max-w-xl text-sm opacity-55">{t.imageSoonTitle}</p><a href={templatesHref(locale,'image')} className="text-sm underline underline-offset-4">{t.ctaImage} ↗</a></aside>}
-          <DirectSceneDoor locale={locale} copy={dict.creatorJourney.sequenceDispatch} className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6" />
         </div>
       </section>
-      {castShelves.length > 0 && <section data-cast-home data-section data-theme="light" className="section"><div className="audience-shell pb-16 lg:pb-24">{castShelves.map(({ cast, shelf }) => <CastShelfSection key={cast} locale={locale} dict={dict} cast={cast} shelf={shelf} mode="home" />)}</div></section>}
+      {castShelves.length > 0 && <section data-cast-home data-section data-theme="light" className="section"><div className="audience-shell pb-12 lg:pb-16">{castShelves.map(({ cast, shelf }) => <CastShelfSection key={cast} locale={locale} dict={dict} cast={cast} shelf={shelf} mode="home" />)}</div></section>}
+      <section data-section data-theme="light" className="section">
+        <div className="audience-shell pb-16 lg:pb-24">
+          <DirectSceneDoor locale={locale} copy={dict.creatorJourney.sequenceDispatch} className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6" />
+        </div>
+      </section>
       <CreatorHowItWorks dict={dict} />
       <MakerMonetizationShowcase dict={dict} locale={locale} />
       {recruiting.length > 0 ? <section data-section data-theme="light" className="section"><div className="audience-shell py-16"><CampaignRail id="campaigns" heading={dict.campaigns.railRecruiting} lede={dict.campaigns.railRecruitingLede} cards={recruiting} styles={styles} locale={locale} labels={campaignLabels(dict)} now={Date.now()} /><a href={campaignsHref(locale)} className="mt-8 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{dict.creatorJourney.campaignCta} ↗</a></div></section> : <CreatorCampaignDoor dict={dict} locale={locale} />}

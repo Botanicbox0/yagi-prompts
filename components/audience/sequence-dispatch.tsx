@@ -21,6 +21,7 @@ import {
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
   visibleMoodOptionsFor,
+  type CastMediumCounts,
   type EditorialMoodId,
   type EditorialMoodOption,
   type GalleryMediumTab,
@@ -37,6 +38,7 @@ export {
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
   visibleMoodOptionsFor,
+  type CastMediumCounts,
   type EditorialMoodId,
   type EditorialMoodOption,
   type GalleryMediumTab,
@@ -63,6 +65,10 @@ export interface SequenceDispatchProps {
   hasPetTemplates?: boolean;
   /** True when the couple shelf is enabled and has at least one published template on the home page. */
   hasCoupleTemplates?: boolean;
+  /** Home-rendered cast card counts per medium so tab totals and pills stay synchronized. */
+  castCounts?: CastMediumCounts;
+  /** Localized message shown when a chosen filter combination matches zero templates. */
+  filteredEmptyLabel?: string;
   /** Render the maker entry door inline below the mood curator (home passes `false` and renders it after the rails). */
   showDirectDoor?: boolean;
 }
@@ -85,6 +91,8 @@ export function SequenceDispatchSection({
   look = false,
   hasPetTemplates = false,
   hasCoupleTemplates = false,
+  castCounts,
+  filteredEmptyLabel,
   showDirectDoor = true,
 }: SequenceDispatchProps) {
   const copy = copyProp ?? getDictionary(locale).creatorJourney.sequenceDispatch;
@@ -100,6 +108,50 @@ export function SequenceDispatchSection({
 
   const handleSelectMedium = (medium: GalleryMediumTab) => {
     setActiveMedium(medium);
+    if (activeMood === 'all') return;
+    const nextVisible = visibleMoodOptionsFor({
+      hasPetTemplates,
+      hasCoupleTemplates,
+      activeMedium: medium,
+      ...(castCounts ? { castCounts } : {}),
+    });
+    if (!nextVisible.some((opt) => opt.id === activeMood)) {
+      setActiveMood('all');
+      return;
+    }
+    if (
+      medium === 'image' &&
+      activeMood !== 'pet' &&
+      activeMood !== 'couple' &&
+      !imageSeries.some((card) =>
+        matchesDispatchFilter({
+          slug: card.slug,
+          medium: 'image',
+          cast: card.cast ?? 'solo',
+          useCases: card.useCase,
+          activeMedium: 'image',
+          activeMood,
+        }),
+      )
+    ) {
+      setActiveMood('all');
+    } else if (
+      medium === 'video' &&
+      activeMood !== 'pet' &&
+      activeMood !== 'couple' &&
+      !hotVideos.some((card) =>
+        matchesDispatchFilter({
+          slug: card.slug,
+          medium: 'video',
+          cast: card.cast ?? 'solo',
+          useCases: card.useCase,
+          activeMedium: 'video',
+          activeMood,
+        }),
+      )
+    ) {
+      setActiveMood('all');
+    }
   };
 
   const handleSelectMood = (mood: EditorialMoodId) => {
@@ -206,20 +258,24 @@ export function SequenceDispatchSection({
     }
 
     if (castHome) {
-      const showCastHome = activeMood === 'all' || isCastMood;
-      castHome.style.display = showCastHome ? '' : 'none';
-      for (const section of castSections) {
-        const sectionCast = section.dataset.castSection;
-        const sectionVisible = !isCastMood || sectionCast === activeMood;
-        section.style.display = sectionVisible ? '' : 'none';
-      }
       for (const rail of castRails) {
         const key = rail.dataset.castRail ?? '';
         const hideByMedium =
           (effectiveImageOnly && key.endsWith('-video')) ||
           (effectiveVideoOnly && key.endsWith('-image'));
-        rail.style.display = hideByMedium ? 'none' : '';
+        const railVisibleItems = rail.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
+        rail.style.display = hideByMedium || railVisibleItems === 0 ? 'none' : '';
       }
+      let visibleCastSections = 0;
+      for (const section of castSections) {
+        const sectionCast = section.dataset.castSection;
+        const visibleInSection = section.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
+        const sectionVisible = (!isCastMood || sectionCast === activeMood) && visibleInSection > 0;
+        section.style.display = sectionVisible ? '' : 'none';
+        if (sectionVisible) visibleCastSections += 1;
+      }
+      const showCastHome = (activeMood === 'all' || isCastMood) && visibleCastSections > 0;
+      castHome.style.display = showCastHome ? '' : 'none';
     }
 
     setVisibleCount(activeMood === 'all' && activeMedium === 'all' ? null : matched);
@@ -286,7 +342,12 @@ export function SequenceDispatchSection({
       .replace(/\b5 images\b/gi, `${featuredShotCount} images`);
   };
   const secondarySeries = sortedImageSeries.filter((s) => s.slug !== featuredImageSet?.slug);
-  const visibleMoodOptions = visibleMoodOptionsFor({ hasPetTemplates, hasCoupleTemplates });
+  const visibleMoodOptions = visibleMoodOptionsFor({
+    hasPetTemplates,
+    hasCoupleTemplates,
+    activeMedium,
+    ...(castCounts ? { castCounts } : {}),
+  });
   const activeMoodObj =
     visibleMoodOptions.find((opt) => opt.id === activeMood) ?? visibleMoodOptions[0] ?? EDITORIAL_MOOD_OPTIONS[0]!;
   const moodDescriptionRaw =
@@ -305,10 +366,14 @@ export function SequenceDispatchSection({
       ),
     ),
   ].slice(0, 3);
+  const castVideoCount = (castCounts?.pet.video ?? 0) + (castCounts?.couple.video ?? 0);
+  const castImageCount = (castCounts?.pet.image ?? 0) + (castCounts?.couple.image ?? 0);
+  const totalVideoCount = hotVideos.length + castVideoCount;
+  const totalImageCount = imageSeries.length + castImageCount;
   const tabs: readonly { id: GalleryMediumTab; label: string; count: number }[] = [
-    { id: 'all', label: copy.tabAll, count: hotVideos.length + imageSeries.length },
-    { id: 'video', label: copy.tabVideo, count: hotVideos.length },
-    ...(imageSeries.length > 0 ? [{ id: 'image' as const, label: copy.tabImage, count: imageSeries.length }] : []),
+    { id: 'all', label: copy.tabAll, count: totalVideoCount + totalImageCount },
+    { id: 'video', label: copy.tabVideo, count: totalVideoCount },
+    ...(totalImageCount > 0 ? [{ id: 'image' as const, label: copy.tabImage, count: totalImageCount }] : []),
   ];
   const filterStyle =
     'inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-[var(--ds-text-muted)] transition-colors hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-accent-focus)] aria-selected:font-bold aria-selected:text-zinc-950 aria-pressed:font-bold aria-pressed:text-zinc-950 aria-pressed:shadow-[inset_0_-2px_currentColor]';
@@ -468,7 +533,8 @@ export function SequenceDispatchSection({
                     type="button"
                     data-dispatch-image-switch
                     onClick={() => {
-                      handleSelectMedium('image');
+                      setActiveMedium('image');
+                      setActiveMood('all');
                       document.querySelector('[data-editorial-mood-curator]')?.scrollIntoView({ block: 'start' });
                     }}
                     className="min-h-11 font-medium underline-offset-4 hover:underline"
@@ -594,6 +660,11 @@ export function SequenceDispatchSection({
             </div>
           )}
         </div>
+        {visibleCount === 0 && (activeMood === 'pet' || activeMood === 'couple') && filteredEmptyLabel && (
+          <p data-dispatch-filtered-empty className="mt-3 text-sm text-[var(--ds-text-muted)]">
+            {filteredEmptyLabel}
+          </p>
+        )}
         {/* 3. Make Your Own Video & Publish as a Template Maker */}
         {showDirectDoor && <DirectSceneDoor locale={locale} copy={copy} />}
       </div>
