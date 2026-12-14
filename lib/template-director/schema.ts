@@ -113,7 +113,7 @@ export type CleanupMode = (typeof CLEANUP_MODES)[number];
 export const CLEANUP_ENGINES = [
   'seedream-5.5',
   'nano-banana-2.1',
-  'gpt-image-2.5-sunburst',
+  'gpt-image-2.6-sunburst',
   'seedvr2-local'
 ] as const;
 export type CleanupEngineId = (typeof CLEANUP_ENGINES)[number];
@@ -197,7 +197,7 @@ export interface PhotoInspectionVerdict {
 export type ModelSpecificImageEngine =
   | 'seedream-5.5'
   | 'nano-banana-2.1'
-  | 'gpt-image-2.5-sunburst';
+  | 'gpt-image-2.6-sunburst';
 
 export interface MultiPhotoIdentityInput {
   photos: ReadonlyArray<{

@@ -47,14 +47,11 @@ export default async function RecipeEditorPage({ params, searchParams }: { param
     : [null, false];
   const creatorsOpen = Boolean(access?.creators || openMaker);
   const open = !!sql && creatorsOpen && await recipeSchemaReady(sql) && await approvedCreator(sql, viewer.userId);
-  const shell = (state: string, children: React.ReactNode) => <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
+  const shell = (state: string, children: React.ReactNode) => <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen bg-[#F6F6F7]">
     <AppHeader locale={locale} dict={dict} rest={path} />
-    <main id="main" data-recipe-editor-page data-recipe-editor-state={state} className={`${ds.dsRoot} mx-auto w-full max-w-[1280px] px-5 pt-4 pb-20 sm:px-8 lg:px-12 lg:pt-6`}>
-      <a href={CREATOR_WORKSPACE_PATH} className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--ds-text-muted)] hover:text-zinc-950">← {t.back}</a>
-      <h1 className="mt-2 text-[28px] leading-tight font-bold tracking-[-0.035em] sm:text-4xl">{id === 'new' ? t.metaTitle : state === 'accepted' ? t.editPublishedTitle : t.editTitle}</h1>
-      <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-[var(--ds-text-muted)]">{t.lede}</p>
-      <p className="mt-2 text-xs text-[var(--ds-text-muted)] lg:hidden">{t.desktopHint}</p>
-      <div className="mt-7 max-sm:[&_[data-studio-step-tab]>span[aria-hidden]]:hidden max-sm:[&_[data-studio-step-tab]]:whitespace-nowrap max-sm:[&_[role=tablist]:has(>[data-studio-step-tab])]:gap-1 [&_[data-studio-step]_h2]:text-[22px] [&_[data-studio-step]_h2]:tracking-tight [&_[data-studio-step]_h2+p]:mt-2 [&_[data-studio-step]_h2+p]:text-sm [&_[data-studio-step]_h2+p]:text-[var(--ds-text-muted)] [&_[data-studio-step-tab]]:min-h-11 [&_[data-studio-step-tab]]:px-2 [&_[data-studio-step-tab]]:text-[13px] sm:[&_[data-studio-step-tab]]:px-4 [&_[data-recipe-primary-title]]:text-lg [&_[data-recipe-primary-title]]:font-semibold">{children}</div>
+    <main id="main" data-recipe-editor-page data-recipe-editor-state={state} className={`${ds.dsRoot} mx-auto w-full max-w-[1440px] px-4 py-3 sm:px-6 lg:py-4`}>
+      <h1 className="sr-only">{id === 'new' ? t.metaTitle : state === 'accepted' ? t.editPublishedTitle : t.editTitle}</h1>
+      <div className="max-sm:[&_[data-studio-step-tab]>span[aria-hidden]]:hidden max-sm:[&_[data-studio-step-tab]]:whitespace-nowrap max-sm:[&_[role=tablist]:has(>[data-studio-step-tab])]:gap-1 [&_[data-studio-step]_h2]:text-[22px] [&_[data-studio-step]_h2]:tracking-tight [&_[data-studio-step]_h2+p]:mt-2 [&_[data-studio-step]_h2+p]:text-sm [&_[data-studio-step]_h2+p]:text-[var(--ds-text-muted)] [&_[data-studio-step-tab]]:min-h-11 [&_[data-studio-step-tab]]:px-2 [&_[data-studio-step-tab]]:text-[13px] sm:[&_[data-studio-step-tab]]:px-4 [&_[data-recipe-primary-title]]:text-lg [&_[data-recipe-primary-title]]:font-semibold">{children}</div>
     </main>
   </div></PersonalIdentity>;
   if (!open || !sql || !access) return shell('unavailable', <p role="status">{t.errors.not_open}</p>);

@@ -306,7 +306,7 @@ describe('Step 0: Photo Inspection & Cleanup Model Routing (Gemini 4 Hydrogen)',
     expect(unwrappedNanoFallback).toContain('SURGICAL IN-PLACE IDENTITY LOCK');
     expect(unwrapServerOnlyPrompt(plan.dualCandidatePromptsEn['nano-banana-2.1'])).toBe(unwrappedNanoFallback);
 
-    const gptBrief = compileModelSpecificIdentityPrompt('gpt-image-2.5-sunburst', {
+    const gptBrief = compileModelSpecificIdentityPrompt('gpt-image-2.6-sunburst', {
       extractedIdentityLockEn: 'almond eyes with porcelain skin',
       extractedHairLockEn: 'straight black hair with full blunt bangs',
       rawSurgicalPromptEn: 'remove earphone cord and soften dewy glow'

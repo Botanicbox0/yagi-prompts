@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_IMAGE_ASPECT,
-  GPT_IMAGE_25,
+  GPT_IMAGE_26,
   GPT_IMAGE_MAX,
   IMAGE_ASPECTS,
   IMAGE_ENGINES,
@@ -23,6 +23,7 @@ import {
   isSunraEngine,
   isSunraImageEngine,
   isVideoEngine,
+  normalizeLegacyEngineId,
   sizeString,
 } from '@/lib/images/engines';
 import { MAKER_ENGINE_IDS, STUDIO_RECIPE_ENGINE_IDS } from '@/lib/recipes/schema';
@@ -39,10 +40,13 @@ function ratioOf(aspect: string): number {
 }
 
 describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
-  it('names the two founder-chosen families and defaults images to GPT Image 2.5 Flare (founder, 2026-10-24, after its real-selfie smoke)', () => {
-    expect(IMAGE_ENGINE_IDS).toEqual(['gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-2.5-sunburst', 'seedream-5.5', 'seedream-5.0-lite', 'nano-banana-2.1', 'nano-banana-pro']);
-    expect(defaultEngine('image')).toBe('gpt-image-2.5-flare');
+  it('names the two founder-chosen families and defaults images to GPT Image 2.6 Flare (with Nano Banana 3 and legacy alias normalization)', () => {
+    expect(IMAGE_ENGINE_IDS).toEqual(['gpt-image-2.6-flare', 'gpt-image-2', 'gpt-image-2.6-sunburst', 'seedream-5.5', 'seedream-5.0-lite', 'nano-banana-3', 'nano-banana-2.1', 'nano-banana-pro']);
+    expect(defaultEngine('image')).toBe('gpt-image-2.6-flare');
     expect(defaultEngine('video')).toBe('seedance-2.0');
+    expect(normalizeLegacyEngineId('gpt-image-2.5-flare')).toBe('gpt-image-2.6-flare');
+    expect(normalizeLegacyEngineId('gpt-image-2.5')).toBe('gpt-image-2.6-flare');
+    expect(normalizeLegacyEngineId('gpt-image-2.5-sunburst')).toBe('gpt-image-2.6-sunburst');
     expect(enginesForMedium('video')).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'happywan']);
     expect(enginesForMedium('video', { includeMagi2: false })).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'happywan']);
     expect(enginesForMedium('video', { includeMagi2: true })).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'magi-2', 'happywan']);
@@ -63,20 +67,25 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(engineProvider('seedream-5.0-lite')).toBe('modelark');
     expect(MAKER_ENGINE_IDS).not.toContain('magi-2');
     expect(STUDIO_RECIPE_ENGINE_IDS).not.toContain('magi-2');
-    expect(isOpenAiEngine('gpt-image-2.5-sunburst')).toBe(true);
+    expect(isOpenAiEngine('gpt-image-2.6-sunburst')).toBe(true);
     expect(isOpenAiEngine('seedream-5.5')).toBe(false);
-    for (const id of ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst', 'gpt-image-2'] as const) {
+    for (const id of ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'gpt-image-2'] as const) {
       expect(IMAGE_ENGINES[id].provider).toBe('openai');
       expect(IMAGE_ENGINES[id].model).toBe(id);
     }
+    expect(isGoogleEngine('nano-banana-3')).toBe(true);
+    expect(IMAGE_ENGINES['nano-banana-3'].model).toBe('gemini-nano-banana-3');
+    expect(MAKER_ENGINE_IDS).toContain('nano-banana-3');
+    expect(MAKER_ENGINE_IDS).toContain('gpt-image-2.6-flare');
+    expect(MAKER_ENGINE_IDS).not.toContain('gpt-image-2.5-flare');
   });
 
   it('renders every OpenAI engine at its top tier — never below high (founder, 2026-09-06)', () => {
     expect(IMAGE_ENGINES['gpt-image-2'].quality).toBe('high');
-    for (const id of ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'] as const) {
+    for (const id of ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'] as const) {
       expect(['high', 'xhigh', 'max']).toContain(IMAGE_ENGINES[id].quality);
     }
-    for (const id of ['seedream-5.5', 'seedream-5.0-lite', 'nano-banana-2.1'] as const) expect(IMAGE_ENGINES[id].quality).toBeUndefined();
+    for (const id of ['seedream-5.5', 'seedream-5.0-lite', 'nano-banana-3', 'nano-banana-2.1'] as const) expect(IMAGE_ENGINES[id].quality).toBeUndefined();
   });
 
   it('renders Nano Banana 2.1 at Gemini’s own 2K sizes and prices it at the 2K rate (PLATFORM-2.0 §9.2, R2)', () => {
@@ -93,15 +102,15 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(estimateImageUsd('nano-banana-2.1', 0)).toBe(0.05);
   });
 
-  it('keeps the GPT Image 2.5 sizes inside the documented window (16-grid, 1:3–3:1, ≤3840 edge, 655,360–8,294,400 px)', () => {
-    for (const engine of ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'] as const) {
+  it('keeps the GPT Image 2.6 sizes inside the documented window (16-grid, 1:3–3:1, ≤3840 edge, 655,360–8,294,400 px)', () => {
+    for (const engine of ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'] as const) {
       for (const aspect of IMAGE_ASPECTS) {
         const { width, height } = imageSizeFor(engine, aspect);
         expect(width % 16, `${engine} ${aspect}`).toBe(0);
         expect(height % 16, `${engine} ${aspect}`).toBe(0);
-        expect(Math.max(width, height)).toBeLessThanOrEqual(GPT_IMAGE_25.maxEdge);
-        expect(width * height).toBeGreaterThanOrEqual(GPT_IMAGE_25.minPixels);
-        expect(width * height).toBeLessThanOrEqual(GPT_IMAGE_25.maxPixels);
+        expect(Math.max(width, height)).toBeLessThanOrEqual(GPT_IMAGE_26.maxEdge);
+        expect(width * height).toBeGreaterThanOrEqual(GPT_IMAGE_26.minPixels);
+        expect(width * height).toBeLessThanOrEqual(GPT_IMAGE_26.maxPixels);
         expect(width / height).toBeGreaterThanOrEqual(1 / 3);
         expect(width / height).toBeLessThanOrEqual(3);
       }
@@ -185,8 +194,8 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(estimateImageUsd('seedream-5.0-lite', 1)).toBe(0.035);
     expect(estimateImageUsd('gpt-image-2', 1)).toBe(0.24);
     // Measured 2026-10-24: $0.082 a render + $0.012 for the selfie — below gpt-image-2 high, the token count sets the bill.
-    expect(estimateImageUsd('gpt-image-2.5-flare', 1)).toBe(0.094);
-    expect(estimateImageUsd('gpt-image-2.5-sunburst', 1)).toBeGreaterThanOrEqual(estimateImageUsd('gpt-image-2.5-flare', 1));
+    expect(estimateImageUsd('gpt-image-2.6-flare', 1)).toBe(0.094);
+    expect(estimateImageUsd('gpt-image-2.6-sunburst', 1)).toBeGreaterThanOrEqual(estimateImageUsd('gpt-image-2.6-flare', 1));
     expect(IMAGE_ENGINES['gpt-image-2'].maxReferenceImages).toBe(16);
     expect(IMAGE_ENGINES['seedream-5.5'].model).toBe('bytedance/seedream-5.5');
     expect(IMAGE_ENGINES['seedream-5.5'].provider).toBe('sunra');

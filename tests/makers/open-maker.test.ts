@@ -181,8 +181,8 @@ describe('Open Maker OWL-P onboarding, audio references & accruing payout UI', (
       expect(parseRecipe(invalidImageWithAudio).ok).toBe(false);
     }
 
-    // Audio over 25 MiB rejected cleanly, unknown bytes > 4 MiB still report too_large
-    expect(MAKER_AV_FILE_MAX_BYTES).toBe(25 * 1024 * 1024);
+    // Audio/video up to 200 MiB supported, unknown bytes > 4 MiB still report too_large
+    expect(MAKER_AV_FILE_MAX_BYTES).toBe(200 * 1024 * 1024);
     expect(
       await storeMakerFile(h.sql, store, { formatId, userId: member.userId!, role: 'reference', bytes: new Uint8Array(MAKER_FILE_MAX_BYTES + 1) }),
     ).toEqual({ ok: false, code: 'too_large' });

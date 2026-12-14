@@ -42,8 +42,8 @@ import { SELFIE_SLOT, engineStepPrompt, parseRecipe } from '@/lib/recipes/schema
  *   npm run image:smoke -- --engine seedream-5.5 --ratio 4:5
  *   npm run image:smoke -- --engine seedream-5.5 --ratio 3:4 --photo ./tmp/me.jpg --manifest <manifest.json> --frame 2
  *   npm run image:smoke -- --engine seedream-5.5 --ratio 1:1 --resolution 2K --background transparent
- *   npm run image:smoke -- --engine gpt-image-2.5-flare --ratio 4:5 --photo ./tmp/me.jpg
- *   npm run image:smoke -- --engine gpt-image-2.5-sunburst --ratio 4:5 --photo ./tmp/me.jpg --quality max   # measure a tier
+ *   npm run image:smoke -- --engine gpt-image-2.6-flare --ratio 4:5 --photo ./tmp/me.jpg
+ *   npm run image:smoke -- --engine gpt-image-2.6-sunburst --ratio 4:5 --photo ./tmp/me.jpg --quality max   # measure a tier
  *   npm run image:smoke -- --engine gpt-image-2 --dry
  */
 

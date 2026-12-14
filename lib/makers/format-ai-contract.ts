@@ -23,8 +23,13 @@ import { videoEngineSpec } from '@/lib/video/models';
  * - AI Workflow Copilot (`/api/makers/formats/copilot`)
  */
 
-export const MAKER_AI_MAX_IMAGES = 2;
-export const MAKER_AI_MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAKER_AI_MAX_IMAGES = 4;
+export const MAKER_AI_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+export const MAKER_AI_MAX_DOCS = 3;
+export const MAKER_AI_MAX_PDF_BYTES = 12 * 1024 * 1024;
+export const MAKER_AI_MAX_DOC_CHARS = 24_000;
+export const MAKER_AI_MAX_MEDIA = 6;
+export const MAKER_AI_MAX_AV_BYTES = 200 * 1024 * 1024;
 
 export const TranslateTitleRequestSchema = z.object({
   text: z.string().trim().min(2).max(120),
@@ -115,11 +120,38 @@ export const MakerCopilotRequestSchema = z.object({
   attachedImages: z
     .array(
       z.object({
+        name: z.string().trim().max(160).optional(),
         mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
-        base64: z.string().max(Math.ceil((MAKER_AI_MAX_IMAGE_BYTES * 4) / 3) + 64),
+        base64: z.string().max(Math.ceil((MAKER_AI_MAX_IMAGE_BYTES * 4) / 3) + 128),
       }),
     )
     .max(MAKER_AI_MAX_IMAGES)
+    .optional(),
+  attachedDocuments: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(160),
+        kind: z.enum(['pdf', 'docx', 'text']),
+        mime: z.string().trim().min(1).max(120),
+        textContent: z.string().max(MAKER_AI_MAX_DOC_CHARS).optional(),
+        base64: z.string().max(Math.ceil((MAKER_AI_MAX_PDF_BYTES * 4) / 3) + 128).optional(),
+      }),
+    )
+    .max(MAKER_AI_MAX_DOCS)
+    .optional(),
+  attachedMedia: z
+    .array(
+      z.object({
+        assetId: z.string().trim().max(48).optional(),
+        name: z.string().trim().min(1).max(160),
+        kind: z.enum(['video', 'audio']),
+        mime: z.string().trim().min(1).max(80),
+        bytes: z.number().int().positive().max(MAKER_AI_MAX_AV_BYTES),
+        durationSec: z.number().min(0).max(3600).optional(),
+        role: z.enum(['reference', 'example']).optional(),
+      }),
+    )
+    .max(MAKER_AI_MAX_MEDIA)
     .optional(),
 });
 export type MakerCopilotRequest = z.infer<typeof MakerCopilotRequestSchema>;

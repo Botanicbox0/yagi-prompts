@@ -11,6 +11,7 @@ import sharp from 'sharp';
 import { BRAND_STORIES } from '@/lib/campaigns/brand-stories';
 import { DEFAULT_LOCAL_SNAPSHOT } from '@/lib/db/connect-shared';
 import {
+  ALL_ATLAS_CAPTURE_SCREENS,
   SCREEN_ATLAS,
   type ScreenAtlasEntry,
   type ScreenAuthRole,
@@ -821,7 +822,7 @@ async function startLocalDevServer(
     CAMPAIGN_COLLABORATION_PUBLIC: 'on',
     CONTESTS_ADMIN: 'on',
     RENDER_PIPELINE_PUBLIC: 'on',
-    TWINGS_SINGLE_PURCHASE: 'on',
+    TWINGS_SINGLE_PURCHASE: 'off',
     TWINGS_COUPLE_TEMPLATES: 'on',
     TWINGS_PET_TEMPLATES: 'on',
     TWINGS_MAKER_BLOG: 'on',
@@ -1000,7 +1001,7 @@ async function captureScreenViewport(
       return { ok: false, reason: `http-${docStatus}` };
     }
 
-    // Wait for fonts & skeleton shimmer clear, trigger lazy images, then measure full height.
+    // Wait for fonts & skeleton shimmer clear, open #make dialog if requested, trigger lazy images, then measure full height.
     const settleEval = await pageCdp.send<{ result?: { value?: { scrollHeight: number; warning?: string } } }>(
       'Runtime.evaluate',
       {
@@ -1013,21 +1014,41 @@ async function captureScreenViewport(
           while (Date.now() < deadline && document.querySelectorAll(busySel).length > 0) {
             await new Promise((r) => setTimeout(r, 150));
           }
-          const fullH = Math.max(
-            document.documentElement?.scrollHeight || 0,
-            document.body?.scrollHeight || 0,
-          );
-          for (let y = 600; y <= fullH; y += 600) {
-            window.scrollTo(0, y);
-            await new Promise((r) => setTimeout(r, 90));
+          if (window.location.hash === '#make') {
+            const isOpen = () => Boolean(document.querySelector('dialog[open], [role="dialog"]'));
+            const modalDeadline = Date.now() + 3500;
+            let clicked = false;
+            while (Date.now() < modalDeadline && !isOpen()) {
+              if (!clicked && Date.now() > modalDeadline - 2900) {
+                clicked = true;
+                const trigger = document.querySelector('a[href="#make"], [data-make-cta]');
+                if (trigger instanceof HTMLElement) trigger.click();
+              }
+              await new Promise((r) => setTimeout(r, 150));
+            }
           }
-          await new Promise((r) => setTimeout(r, 450));
-          window.scrollTo(0, 0);
-          await new Promise((r) => setTimeout(r, 300));
-          const sh = Math.max(
-            document.documentElement?.scrollHeight || 0,
-            document.body?.scrollHeight || 0,
-          );
+          const modalOpen = Boolean(document.querySelector('dialog[open], [role="dialog"]'));
+          if (!modalOpen) {
+            const fullH = Math.max(
+              document.documentElement?.scrollHeight || 0,
+              document.body?.scrollHeight || 0,
+            );
+            for (let y = 600; y <= fullH; y += 600) {
+              window.scrollTo(0, y);
+              await new Promise((r) => setTimeout(r, 90));
+            }
+            await new Promise((r) => setTimeout(r, 450));
+            window.scrollTo(0, 0);
+            await new Promise((r) => setTimeout(r, 300));
+          } else {
+            await new Promise((r) => setTimeout(r, 250));
+          }
+          const sh = modalOpen
+            ? window.innerHeight
+            : Math.max(
+                document.documentElement?.scrollHeight || 0,
+                document.body?.scrollHeight || 0,
+              );
           const text = (document.body?.innerText || '').slice(0, 2000);
           let warning;
           if (text.includes('이 워크스페이스에 접근할 수 없습니다')) {
@@ -1102,7 +1123,7 @@ async function main() {
     const targets: Array<{ entry: ScreenAtlasEntry; path: string }> = [];
     const consideredIds: string[] = [];
 
-    for (const entry of SCREEN_ATLAS) {
+    for (const entry of ALL_ATLAS_CAPTURE_SCREENS) {
       if (opts.surface !== 'all' && entry.surface !== opts.surface) continue;
       if (opts.role !== 'all' && entry.authRole !== opts.role) continue;
       if (opts.screenIds && !opts.screenIds.has(entry.id)) continue;

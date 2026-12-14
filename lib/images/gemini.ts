@@ -34,7 +34,7 @@ import type { ReferenceImage } from './openai';
 export const GEMINI_DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 /** 2K: the same "sell the higher tier" call Seedream Pro got (founder, 2026-09-06). */
 export const GEMINI_IMAGE_SIZE = '2K' as const;
-export const DEFAULT_GOOGLE_ENGINE: GoogleEngineId = 'nano-banana-2.1';
+export const DEFAULT_GOOGLE_ENGINE: GoogleEngineId = 'nano-banana-3';
 
 export interface GeminiConfig {
   apiKey: string;

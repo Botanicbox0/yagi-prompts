@@ -28,25 +28,25 @@ function fakeFetch(status: number, body: unknown, capture?: { url?: string; init
 }
 
 const PHOTO = { bytes: new Uint8Array([0xff, 0xd8, 0xff]), mime: 'image/jpeg' as const };
-const config = { apiKey: 'g-key', baseUrl: GEMINI_DEFAULT_BASE_URL, model: 'gemini-nano-banana-2.1' };
+const config = { apiKey: 'g-key', baseUrl: GEMINI_DEFAULT_BASE_URL, model: 'gemini-nano-banana-3' };
 
-describe('Gemini image client (Nano Banana 2.1 via /interactions)', () => {
+describe('Gemini image client (Nano Banana 3 default via /interactions)', () => {
   it('reads GEMINI_API_KEY only and lets GEMINI_IMAGE_MODEL rename the wire model', () => {
     expect(geminiConfigFromEnv({})).toBeNull();
-    expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g' })).toEqual({ apiKey: 'g', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-nano-banana-2.1' });
-    expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g', GEMINI_IMAGE_MODEL: 'gemini-nano-banana-3' })?.model).toBe('gemini-nano-banana-3');
-    expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g', GEMINI_IMAGE_MODEL: 'not a model!' })?.model).toBe('gemini-nano-banana-2.1');
+    expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g' })).toEqual({ apiKey: 'g', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-nano-banana-3' });
+    expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g', GEMINI_IMAGE_MODEL: 'gemini-nano-banana-2.1' })?.model).toBe('gemini-nano-banana-2.1');
+    expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g', GEMINI_IMAGE_MODEL: 'not a model!' })?.model).toBe('gemini-nano-banana-3');
     expect(geminiConfigFromEnv({ GEMINI_API_KEY: 'g', GEMINI_BASE_URL: 'https://proxy.test/v1beta/' })?.baseUrl).toBe('https://proxy.test/v1beta');
   });
 
   it('spells the body the way the guide does: text then inline images, a JPEG at the table’s aspect and 2K', () => {
-    expect(toGeminiBody({ prompt: 'p', aspect: '4:5', references: [PHOTO] }, 'gemini-nano-banana-2.1')).toEqual({
-      model: 'gemini-nano-banana-2.1',
+    expect(toGeminiBody({ prompt: 'p', aspect: '4:5', references: [PHOTO] }, 'gemini-nano-banana-3')).toEqual({
+      model: 'gemini-nano-banana-3',
       input: [{ type: 'text', text: 'p' }, { type: 'image', mime_type: 'image/jpeg', data: '/9j/' }],
       response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: '4:5', image_size: GEMINI_IMAGE_SIZE },
     });
     expect((toGeminiBody({ prompt: 'p', aspect: '1:1' }, 'm').input as unknown[]).length).toBe(1);
-    expect(() => toGeminiBody({ prompt: 'p', aspect: '1:1', references: new Array(IMAGE_ENGINES['nano-banana-2.1'].maxReferenceImages + 1).fill(PHOTO) }, 'm')).toThrow(RangeError);
+    expect(() => toGeminiBody({ prompt: 'p', aspect: '1:1', references: new Array(IMAGE_ENGINES['nano-banana-3'].maxReferenceImages + 1).fill(PHOTO) }, 'm')).toThrow(RangeError);
   });
 
   it('returns the last image the model produced, the usage and the booked price', async () => {
@@ -65,7 +65,7 @@ describe('Gemini image client (Nano Banana 2.1 via /interactions)', () => {
     expect(result).toEqual({
       b64: 'QUJD', mime: 'image/jpeg', size: '1856x2304', interactionId: 'int-1',
       usage: { inputTokens: 1400, outputTokens: 1680, outputImageTokens: 1680 },
-      usd: geminiImageUsd('nano-banana-2.1', { inputTokens: 1400 }),
+      usd: geminiImageUsd('nano-banana-3', { inputTokens: 1400 }),
     });
     // $0.0504 per 2K image + 1,400 input tokens at $1.50/M.
     expect(result.usd).toBeCloseTo(0.0504 + 0.0021, 4);

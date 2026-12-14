@@ -11,8 +11,7 @@ import { getRenderStore } from '@/lib/renders/store';
 
 /**
  * `POST /api/makers/formats/{id}/files?role=reference|example` — one file as the raw request body.
- * The body is counted as it arrives (4 MB), the type is read from the bytes, images are re-encoded
- * without metadata (lib/recipes/assets.ts). Only the owner's own draft takes files.
+ * Up to 4 MB for images and 200 MB for video/audio; the type is verified from magic bytes inside `storeMakerFile`.
  */
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -28,9 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (role !== 'reference' && role !== 'example') return json({ code: 'invalid' }, 400);
   const containsPerson = role === 'reference' && url.searchParams.get('containsPerson') === '1';
   const contentType = (request.headers.get('content-type') ?? '').toLowerCase();
-  const limit = contentType.startsWith('video/') || contentType.startsWith('audio/')
-    ? MAKER_AV_FILE_MAX_BYTES
-    : MAKER_FILE_MAX_BYTES;
+  const limit = contentType.startsWith('image/') ? MAKER_FILE_MAX_BYTES : MAKER_AV_FILE_MAX_BYTES;
   try {
     const bytes = await readBoundedBody(request, limit);
     if (!bytes) return json({ code: 'too_large' }, 413);

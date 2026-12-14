@@ -253,8 +253,8 @@ export function compileModelSpecificIdentityPrompt(
     return `${part1RefRole} ${part2SceneProse} ${part3OpticsSkin} ${part4CleanFrame}`;
   }
 
-  if (engine === 'gpt-image-2.5-sunburst') {
-    // Official OpenAI GPT Image 2.5 Formula: 5-Tier Creative Brief Hierarchy
+  if (engine === 'gpt-image-2.6-sunburst') {
+    // Official OpenAI GPT Image 2.6 Formula: 5-Tier Creative Brief Hierarchy
     return [
       '1. Deliverable & Framing: A high-end editorial bust-up portrait in vertical 3:4 format.',
       `2. Reference Authority (Identity Lock): Use Reference Image 1 strictly for the facial identity of ${subject} (${identityLock}) and their exact hairstyle (${hairLock}). Ignore any tilted selfie angle, hand on face, earphone cord, or cluttered background.`,

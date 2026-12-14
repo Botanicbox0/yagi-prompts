@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import sharp from 'sharp';
-import { SCREEN_ATLAS, type ScreenAtlasEntry } from '@/lib/design/screen-atlas';
+import { ALL_ATLAS_CAPTURE_SCREENS, type ScreenAtlasEntry } from '@/lib/design/screen-atlas';
 import {
   ATLAS_FIG_DESIGN_SYSTEM_PAGE,
   ATLAS_FIG_GEOMETRY,
@@ -138,7 +138,7 @@ function readManifest(): ShotsManifest {
 
 async function resolveShotDimensions(manifest: ShotsManifest): Promise<Record<string, AtlasShotSize>> {
   const dims: Record<string, AtlasShotSize> = { ...(manifest.shotDimensions ?? {}) };
-  for (const entry of SCREEN_ATLAS) {
+  for (const entry of ALL_ATLAS_CAPTURE_SCREENS) {
     for (const suffix of ['desktop', 'mobile'] as const) {
       const filename = `${entry.id}-${suffix}.webp`;
       if (dims[filename]) continue;
@@ -1294,7 +1294,7 @@ async function buildCardPayload(
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   for (const id of [...(opts.screenIds ?? []), ...(opts.forkScreenIds ?? [])]) {
-    if (!SCREEN_ATLAS.some((entry) => entry.id === id)) {
+    if (!ALL_ATLAS_CAPTURE_SCREENS.some((entry) => entry.id === id)) {
       throw new Error(
         `Unknown screen id "${id}". Check docs/design/SCREEN_INVENTORY.md or lib/design/screen-atlas.ts.`,
       );
@@ -1303,7 +1303,7 @@ async function main() {
 
   const manifest = readManifest();
   const shotDimensions = await resolveShotDimensions(manifest);
-  const buckets = getAtlasFigPages(SCREEN_ATLAS);
+  const buckets = getAtlasFigPages(ALL_ATLAS_CAPTURE_SCREENS);
 
   const payloads: SerializedPagePayload[] = [];
   const forkPayloads: SerializedCardPayload[] = [];

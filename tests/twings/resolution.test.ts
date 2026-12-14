@@ -255,12 +255,13 @@ describe('image cost floor — one price per engine (founder, 2026-10-21)', () =
     const floors = Object.fromEntries(imageCostTable().map((row) => [row.engine, row.proposedKrw]));
     expect(floors).toEqual({
       'gpt-image-2': 500,
-      // Measured 2026-10-24 ($0.094 with the selfie): the 5% floor is 159원, lifted to the 200원 minimum.
-      'gpt-image-2.5-flare': 200,
-      'gpt-image-2.5-sunburst': 1100,
+      // Measured ($0.094 with the selfie): the 5% floor is 159원, lifted to the 200원 minimum.
+      'gpt-image-2.6-flare': 200,
+      'gpt-image-2.6-sunburst': 1100,
       'seedream-5.5': 200,
       // The 5% floor is 100원; the founder's 200원 minimum per image lifts it (2026-10-21).
       'seedream-5.0-lite': 200,
+      'nano-banana-3': 200,
       // R2: ≈73원 at 2K with one reference — the same 200원 minimum applies (PLATFORM-2.0 §9.2).
       'nano-banana-2.1': 200,
       // Studio sets only: $0.136 with one reference at the 5% rule.
@@ -270,7 +271,7 @@ describe('image cost floor — one price per engine (founder, 2026-10-21)', () =
 
   it('never proposes an image below the 200원 minimum, and leaves pricier engines on their own floor', () => {
     for (const row of imageCostTable()) expect(row.proposedKrw, row.engine).toBeGreaterThanOrEqual(IMAGE_MIN_PRICE_KRW);
-    expect(imageCostFloor({ engine: 'gpt-image-2.5-sunburst' }).proposedKrw).toBe(1100);
+    expect(imageCostFloor({ engine: 'gpt-image-2.6-sunburst' }).proposedKrw).toBe(1100);
   });
 
   it('meets the 5% revenue margin and no more than a 100-won rounding above it', () => {

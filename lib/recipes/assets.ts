@@ -8,18 +8,18 @@ import { ASSET_HANDLE } from './schema';
  * A maker's reference files and uploaded example (0059 platform_format_assets), private in the
  * renders bucket as `{formatId}/ast_<hex>.{ext}`. Bounded by construction:
  *
- *   · 4 MB a file (under the 4.5 MB a Vercel function accepts), six reference files and one example
- *     a format, 20 MB a format in all;
+ *   · 4 MB per image and 200 MB per video/audio file, up to six reference files and one example
+ *     per format, 500 MB per format in all;
  *   · the type is the BYTES' type (magic numbers), never the client's header: JPEG/PNG/WebP images,
- *     MP4/MOV films;
+ *     MP4/MOV films, MP3/WAV/M4A/AAC audio;
  *   · images are decoded and re-encoded (orientation applied, every metadata byte — GPS included —
  *     dropped), so what the bucket holds is what the engines receive.
  */
 
 export const MAKER_FILE_MAX_BYTES = 4 * 1024 * 1024;
-export const MAKER_AV_FILE_MAX_BYTES = 25 * 1024 * 1024;
+export const MAKER_AV_FILE_MAX_BYTES = 200 * 1024 * 1024;
 export const MAKER_REFERENCE_FILES = 6;
-export const MAKER_FORMAT_MAX_BYTES = 60 * 1024 * 1024;
+export const MAKER_FORMAT_MAX_BYTES = 500 * 1024 * 1024;
 export const MAKER_PRESIGN_TTL_SECONDS = 300;
 const IMAGE_MAX_SIDE = 2048;
 

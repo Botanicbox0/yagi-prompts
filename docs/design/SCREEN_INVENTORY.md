@@ -7,7 +7,7 @@
 
 - **Total screens**: 143
 - **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 48
-- **By status**: `live` 91 · `flag_off` 46 · `legacy` 6
+- **By status**: `live` 91 · `flag_off` 44 · `legacy` 8
 - **Captured WebP shots**: 286 (captured 2026-12-14 12:33)
 
 ## 1. 진입 · 포맷 탐색 (`consumer-public`, 6)
@@ -55,7 +55,7 @@ B2B 고객이 브랜드 스튜디오를 이해하고 문의·사례·공개 캠�
 
 | # | ID | 경로 | 화면명 | 상태 | 기획 의도 | 핵심 행동 (CTA) | 소스 파일 | 연결 도메인 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `consumer-pricing` | `/[locale]/pricing` | 요금제 안내 | `live` | 통합 크레딧 구독 4티어(또는 단건 가격 정책)를 투명하게 비교하고 가입을 유도한다. | 구독 플랜 시작 / 포맷 둘러보기 | `app/(marketing)/[locale]/pricing/page.tsx` | `creator-subscriptions`, `twings`, `prompts`, `flags` |
+| 1 | `consumer-pricing` | `/[locale]/pricing` | 요금제 안내 | `live` | 통합 크레딧 월 구독 4티어와 크레딧 환산을 투명하게 비교하고 구독 가입을 유도한다. | 월간 구독 시작 / 포맷 둘러보기 | `app/(marketing)/[locale]/pricing/page.tsx` | `creator-subscriptions`, `twings`, `prompts`, `flags` |
 | 2 | `consumer-faq` | `/[locale]/faq` | 자주 묻는 질문 (FAQ) | `live` | 이용 방법, 초상권·얼굴 보호, 결제/환불, 브랜드 문의를 카테고리별로 명확히 답한다. | 원하는 포맷 보러 가기 | `app/(marketing)/[locale]/faq/page.tsx` | `faq`, `creator-subscriptions`, `seo` |
 | 3 | `consumer-legal-doc` | `/[locale]/legal/[doc]` | 약관 · 개인정보 · 환불정책 | `live` | 서비스 절차·얼굴 처리·환불 규정의 법적 단일 원본 문서를 제공한다. | 약관 조항 확인 | `app/(marketing)/[locale]/legal/[doc]/page.tsx` | `legal`, `creator-subscriptions` |
 | 4 | `consumer-delete-account-guide` | `/[locale]/delete-account` | 계정·얼굴 데이터 삭제 안내 | `live` | 앱스토어/플레이스토어 심사 및 개인정보 규정 준수를 위해 공개 URL에서 계정 삭제 절차를 안내한다. | 로그인 후 내 계정 삭제 열기 | `app/(marketing)/[locale]/delete-account/page.tsx` | `account`, `legal`, `seo` |
@@ -76,9 +76,9 @@ OAuth/인앱 탈출 로그인, 정면 셀카 등록·보관, 성인·SNS 인증 
 | 7 | `app-account` | `/account` | 내 계정 · 셀카 · 알림 · 구독 현황 | `live` | 내 셀카 라이브러리, 구독 크레딧 잔액, 이메일·웹푸시 알림 설정, 로그아웃을 한 곳에서 관리한다. | 셀카/알림/구독 관리 | `app/(app)/account/page.tsx` | `account`, `identity`, `notify`, `creator-subscriptions`, `template-look` |
 | 8 | `app-account-delete` | `/account/delete` | 회원 탈퇴 · 데이터 영구 삭제 | `live` | 사용자가 직접 계정과 얼굴 사진·생성 이력을 영구 삭제 신청할 수 있는 셀프 탈퇴 화면. | 계정 영구 삭제 확인 | `app/(app)/account/delete/page.tsx` | `account`, `legal`, `auth` |
 
-## 6. 구독 · 크레딧 · 토스 결제 (`consumer-app`, 12)
+## 6. 구독 · 크레딧 · 결제 관리 (`consumer-app`, 12)
 
-월 구독 가입·업그레이드, 단건·크레딧 팩 결제창 및 은퇴한 구형 Stripe 복귀 화면
+월 구독 가입·업그레이드, 크레딧 팩 주문 및 은퇴한 구형 단건·Stripe 복귀 화면
 
 | # | ID | 경로 | 화면명 | 상태 | 기획 의도 | 핵심 행동 (CTA) | 소스 파일 | 연결 도메인 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -89,8 +89,8 @@ OAuth/인앱 탈출 로그인, 정면 셀카 등록·보관, 성인·SNS 인증 
 | 5 | `app-billing-subscription-status` | `/billing/subscription/[id]` | 구독 결제 상세 상태 | `flag_off` (`CREATOR_SUBSCRIPTION_PUBLIC`) | 특정 구독 등록 건의 처리 상태와 크레딧 지급 완료 여부를 표시한다. | 포맷 만들러 가기 / 계정 이동 | `app/(app)/billing/subscription/[id]/page.tsx` | `creator-subscriptions`, `mobile` |
 | 6 | `app-billing-credit-pack` | `/billing/credit-packs/[id]` | 프리스타일 크레딧 팩 결제 | `flag_off` (`FREESTYLE_CREDIT_PACKS`) | 자유 스튜디오용 추가 크레딧 팩 주문을 토스 결제위젯으로 승인받는다. | 크레딧 팩 결제하기 | `app/(app)/billing/credit-packs/[id]/page.tsx` | `freestyle`, `billing` |
 | 7 | `app-billing-credit-pack-return` | `/billing/credit-packs/return` | 크레딧 팩 결제 승인 복귀 | `flag_off` (`FREESTYLE_CREDIT_PACKS`) | 토스 인증 리다이렉트 이후 크레딧 팩 결제를 최종 확정하고 스튜디오로 돌린다. | 스튜디오로 돌아가기 | `app/(app)/billing/credit-packs/return/page.tsx` | `i18n`, `billing` |
-| 8 | `app-billing-toss-checkout` | `/billing/toss/[id]` | 토스 단건 템플릿 결제창 | `flag_off` (`TWINGS_SINGLE_PURCHASE`) | 단건 결제 주문의 결제위젯 실행·만료/거절 상태 안내 및 재시도를 처리한다(구독 전환 후 플래그). | 토스페이먼츠로 결제하기 | `app/(app)/billing/toss/[id]/page.tsx` | `billing`, `prompts` |
-| 9 | `app-billing-toss-return` | `/billing/toss/return` | 토스 단건 결제 승인 복귀 | `flag_off` (`TWINGS_SINGLE_PURCHASE`) | 결제 인증 완료 후 서버 confirm API를 호출하고 렌더 대기 페이지로 이동한다. | 렌더 상태 페이지 이동 | `app/(app)/billing/toss/return/page.tsx` | `i18n`, `billing` |
+| 8 | `app-billing-toss-checkout` | `/billing/toss/[id]` | [레거시] 토스 단건 템플릿 결제창 | `legacy` (`TWINGS_SINGLE_PURCHASE`) | 월간 구독 전환에 따라 은퇴한 과거 단건 결제 주문의 상태 조회·환불 확인용 레거시 경로. | 월간 구독으로 이동 / 주문 확인 | `app/(app)/billing/toss/[id]/page.tsx` | `billing`, `prompts` |
+| 9 | `app-billing-toss-return` | `/billing/toss/return` | [레거시] 토스 단건 결제 승인 복귀 | `legacy` (`TWINGS_SINGLE_PURCHASE`) | 구형 단건 결제 인증 완료 콜백을 처리하고 구독/작품 보관함으로 안내하는 레거시 경로. | 렌더 상태 페이지 이동(레거시) | `app/(app)/billing/toss/return/page.tsx` | `i18n`, `billing` |
 | 10 | `app-billing-legacy-success` | `/billing/success` | [레거시] 구형 Stripe 결제 성공 리다이렉트 | `legacy` | 은퇴한 월 $9 Stripe 구독 성공 경로를 현행 안내 페이지로 안전하게 리다이렉트한다. | 현행 계정/요금으로 이동 | `app/(app)/billing/success/page.tsx` | `billing` |
 | 11 | `app-billing-legacy-cancelled` | `/billing/cancelled` | [레거시] 구형 Stripe 결제 취소 리다이렉트 | `legacy` | 은퇴한 Stripe 결제 취소 복귀 URL 리다이렉트 처리. | 요금제로 복귀 | `app/(app)/billing/cancelled/page.tsx` | `billing` |
 | 12 | `app-billing-legacy-upgrade` | `/billing/upgrade` | [레거시] 구형 Stripe 업그레이드 리다이렉트 | `legacy` | 은퇴한 Stripe 업그레이드 URL을 현행 요금/구독 경로로 리다이렉트한다. | 현행 업그레이드로 이동 | `app/(app)/billing/upgrade/page.tsx` | `billing` |

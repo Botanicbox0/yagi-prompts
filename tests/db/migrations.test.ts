@@ -575,10 +575,16 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     await expect(
       db.query(
         `insert into maker_work_uploads (upload_id, user_id, storage_key, mime, bytes, expires_at)
-         values ($1, $2, $3, 'video/mp4', 52428801, now() + interval '5 minutes')`,
+         values ($1, $2, $3, 'video/mp4', 209715201, now() + interval '5 minutes')`,
         [`upl_${'d'.repeat(32)}`, user, `${user}/upl_${'d'.repeat(32)}.mp4`],
       ),
     ).rejects.toThrow();
+    const audioId = `upl_${'1'.repeat(32)}`;
+    await db.query(
+      `insert into maker_work_uploads (upload_id, user_id, storage_key, mime, bytes, expires_at)
+       values ($1, $2, $3, 'audio/mpeg', 209715200, now() + interval '5 minutes')`,
+      [audioId, user, `${user}/${audioId}.mp3`],
+    );
     await expect(
       db.query(
         `insert into maker_work_uploads (upload_id, user_id, storage_key, mime, bytes, expires_at)
@@ -595,7 +601,8 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     ).rejects.toThrow();
 
     await db.exec(readFileSync(join(MIGRATIONS_DIR, '0210_core_maker_work_uploads.sql'), 'utf8'));
-    expect((await db.query<{ n: number }>('select count(*)::int as n from maker_work_uploads')).rows[0]!.n).toBe(1);
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0246_core_format_av_200mb.sql'), 'utf8'));
+    expect((await db.query<{ n: number }>('select count(*)::int as n from maker_work_uploads')).rows[0]!.n).toBe(2);
     await db.close();
 
     const glue = readFileSync(join(MIGRATIONS_DIR, '0211_glue_maker_work_uploads.sql'), 'utf8');
@@ -604,7 +611,7 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('force row level security');
     expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
     expect(glue).not.toMatch(/create\s+policy/i);
-    for (const file of ['0210_core_maker_work_uploads.sql', '0211_glue_maker_work_uploads.sql']) {
+    for (const file of ['0210_core_maker_work_uploads.sql', '0211_glue_maker_work_uploads.sql', '0246_core_format_av_200mb.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });

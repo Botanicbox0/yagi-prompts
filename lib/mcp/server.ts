@@ -142,7 +142,7 @@ export const MCP_TOOLS = [
   tool('whoami', 'Who am I', 'Your TWINGS creative account: handle, public profile URL, whether the program and self-publishing are open, and your limits.', {}, [], true),
   tool('get_recipe_guide', 'Recipe guide', 'How a TWINGS template recipe (version 2) is written: slots, steps, display-only clip cards (guide[]), engines, aspects, durations, notes, file limits, disclosure and complete examples (including multi-clip). Read this before save_template.', {}, [], true),
   tool('validate_recipe', 'Validate a recipe', 'Checks a recipe JSON against every rule without saving it. Returns ok or the list of issues to fix, plus non-blocking warnings if guide[] clip prompts use unknown {{name}} tokens.', { recipe: { type: 'object' } }, ['recipe'], true),
-  tool('compile_template', 'Compile template via SOTA engine', 'Compiles natural-language creative intent or a raw prompt + target look (female/male/any) + optional garment ast_ handles into a direct-selfie v2 recipe (Video Auto defaults to happywan 2–45s, Image Auto defaults to seedream-5.5/gpt-image-2.5-flare) with bilingual titles.', {
+  tool('compile_template', 'Compile template via SOTA engine', 'Compiles natural-language creative intent or a raw prompt + target look (female/male/any) + optional garment ast_ handles into a direct-selfie v2 recipe (Video Auto defaults to happywan 2–45s, Image Auto defaults to seedream-5.5/gpt-image-2.6-flare) with bilingual titles.', {
     medium: { type: 'string', enum: ['video', 'image'], default: 'video' },
     look: { type: 'string', enum: ['any', 'female', 'male'], default: 'any' },
     prompt: { type: 'string', description: 'Creative brief or prompt to compile into direct-selfie SOTA structure.' },
@@ -155,7 +155,7 @@ export const MCP_TOOLS = [
     garment_mode: {
       type: 'string',
       enum: ['two_panel_sheet', 'grey_masked_direct'],
-      description: 'Wardrobe strategy when garment_asset_handles are supplied: "two_panel_sheet" (default for video) runs seedream-5.5 16:9 to extract a person-free front/back 2-panel garment sheet first; "grey_masked_direct" skips image generation and passes the #808080 grey face+hair masked image directly.',
+      description: 'Wardrobe strategy when garment_asset_handles are supplied: "two_panel_sheet" (default for video) runs nano-banana-3 16:9 to extract a person-free front/back 2-panel garment sheet first; "grey_masked_direct" skips image generation and passes the #808080 grey face+hair masked image directly.',
     },
   }, ['prompt'], true),
   tool('list_templates', 'My templates', 'Your templates (drafts, in review, published, declined) with status, review note and how many members opened each published recipe.', {}, [], true),
@@ -301,7 +301,7 @@ export function recipeGuide() {
       : { id, kind: 'image', aspects: IMAGE_ASPECTS, promptMaxChars: promptCharLimit(id) })),
     imageEngines: makerEnginesFor('image'),
     videoEngines: makerEnginesFor('video'),
-    directSelfiePolicy: 'Protagonist video and image recipes feed raw customer {{selfie}} directly alongside optional face-masked front/back garment refs (NEVER generate a 3-panel character turnaround sheet or intermediate portrait image into video). Video Auto defaults to happywan (up to 15 seconds) and Seedance 2.5 beyond 15 seconds; Image Auto defaults to seedream-5.5 (or gpt-image-2.5-flare for typography/posters).',
+    directSelfiePolicy: 'Protagonist video and image recipes feed raw customer {{selfie}} directly alongside optional face-masked front/back garment refs (NEVER generate a 3-panel character turnaround sheet or intermediate portrait image into video). Video Auto defaults to happywan (up to 15 seconds) and Seedance 2.5 beyond 15 seconds; Image Auto defaults to seedream-5.5 (or gpt-image-2.6-flare for typography/posters).',
     publishing: 'publish_template makes the draft a live template with no studio review once: the recipe passes, an example FILE is uploaded (role "example"), and one test_render has succeeded. test_render makes the image steps only; a template with no image step to test needs an example VIDEO file instead. Price = cost floor + royalty_krw, set automatically.',
     disclosure: 'show_prompts / show_files decide what signed-in members see on the template page. Anonymous visitors only see an outline (steps, engines, inputs, and clip card titles only) and are asked to sign in. Off by default.',
     presentation: '"make-first": example → make → how it was made. "story-first": your story and steps first.',
@@ -322,7 +322,7 @@ export function recipeGuide() {
       version: 2,
       slots: { selfie: { kind: 'image', source: 'user', required: true }, scene: { kind: 'image', source: 'creator', asset: 'ast_<32 hex from upload_file>' } },
       steps: [
-        { id: 'still', kind: 'image', engine: 'gpt-image-2.5-flare', inputs: ['selfie', 'scene'], prompt: 'Full-body studio portrait of the person in {{selfie}} standing inside the set of {{scene}}, soft daylight, 35mm film look.', note: 'Front-facing selfies with even light keep the likeness best.', params: { aspect: '9:16' } },
+        { id: 'still', kind: 'image', engine: 'gpt-image-2.6-flare', inputs: ['selfie', 'scene'], prompt: 'Full-body studio portrait of the person in {{selfie}} standing inside the set of {{scene}}, soft daylight, 35mm film look.', note: 'Front-facing selfies with even light keep the likeness best.', params: { aspect: '9:16' } },
         { id: 'film', kind: 'video', engine: 'seedance-2.5', inputs: ['still'], prompt: 'The person in {{still}} turns toward the camera and smiles as the light slowly warms. One unbroken shot, locked-off camera.', params: { aspect: '9:16', duration: 10, resolution: '720p' } },
       ],
       output: { from: 'film' },

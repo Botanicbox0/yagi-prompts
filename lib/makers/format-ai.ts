@@ -10,7 +10,9 @@ import {
 } from '@/lib/renders/post-process-contract';
 import { TEMPLATE_AUDIENCES } from '@/lib/template-look/look';
 import {
+  MAKER_AI_MAX_DOC_CHARS,
   MAKER_AI_MAX_IMAGE_BYTES,
+  MAKER_AI_MAX_PDF_BYTES,
   MakerCopilotReplySchema,
   TranslateTitleResponseSchema,
   sanitizeMakerCopilotPatch,
@@ -199,10 +201,10 @@ export async function assistMakerWorkflow(
     `ALWAYS write human placeholder tokens inside step prompts (\`patch.steps[].text\`):`,
     `- Customer face/identity token: \`${tokenSelfie}\` (every final result must carry ${tokenSelfie} directly — NEVER build a 3-panel character turnaround sheet or intermediate face-prep image to pass into HappyWan/Seedance video).`,
     `- Uploaded reference files (in order 1..N): \`${tokenRefFmt}\` (e.g. [참조 1] or [Reference 1]). Only reference indices present in \`currentState.references\` (non-audio for visual steps).`,
-    `- Wardrobe / Fashion References (2 Approved Paths ONLY): (A) Person-Free 2-Panel Garment Sheet — put a \`seedream-5.5\` (\`16:9\`) image step reading ONLY \`${tokenRefFmt.replace('N', '1')}\` (NO ${tokenSelfie}) to remove the model/background and generate a clean studio Front (left) + Back (right) outfit sheet, then pass ${tokenSelfie} + ${tokenStepFmt.replace('N', '1')} into HappyWan/Seedance video; OR (B) Zero-Gen Direct Masked Ref — pass \`${tokenRefFmt.replace('N', '1')}\` directly into video ONLY when the model face and hair are solid #808080 grey masked.`,
+    `- Wardrobe / Fashion References (2 Approved Paths ONLY): (A) Person-Free 2-Panel Garment Sheet — put a \`nano-banana-3\` (\`16:9\`) image step reading ONLY \`${tokenRefFmt.replace('N', '1')}\` (NO ${tokenSelfie}) to remove the model/background and generate a clean studio Front (left) + Back (right) outfit sheet, then pass ${tokenSelfie} + ${tokenStepFmt.replace('N', '1')} into HappyWan/Seedance video; OR (B) Zero-Gen Direct Masked Ref — pass \`${tokenRefFmt.replace('N', '1')}\` directly into video ONLY when the model face and hair are solid #808080 grey masked.`,
     `- Output of an earlier image step (1..M): \`${tokenStepFmt}\`. Never feed a video step into another step.`,
     `Allowed engines (${MAKER_ENGINE_IDS.join(', ')}):`,
-    `- Image (Auto defaults to seedream-5.5, or gpt-image-2.5-flare for typography/posters): gpt-image-2.5-flare, gpt-image-2, seedream-5.5, seedream-5.0-lite (aspects: ${IMAGE_ASPECTS.join(', ')}; max 8,000 chars).`,
+    `- Image (Auto defaults to seedream-5.5, or gpt-image-2.6-flare for typography/posters; nano-banana-3 is default for 2-panel front/back garment sheets): gpt-image-2.6-flare, gpt-image-2, seedream-5.5, seedream-5.0-lite, nano-banana-3 (aspects: ${IMAGE_ASPECTS.join(', ')}; max 8,000 chars).`,
     `- Video (Auto defaults to happywan 2–45s): happywan (2–45s, 720p/1080p, max 15,000 chars per clip), seedance-2.5 (4–30s, 720p/1080p, max 20,000 chars per clip), seedance-2.0 (4–15s, 720p, max 8,000 chars) (aspects: ${VIDEO_ASPECTS.join(', ')}).`,
     'Populate BOTH `patch.title` (English) and `patch.titleKo` (Korean) whenever generating or updating a draft.',
     'For multi-clip stitched video workflows, output multiple `video` steps in sequence, set `patch.useStitchedSegments: true`, and if an audio reference exists in `references` you may bind `patch.audioRefIndex`.',
@@ -214,6 +216,14 @@ export async function assistMakerWorkflow(
     {
       text: JSON.stringify({
         currentState: request.currentState ?? {},
+        attachedMedia: request.attachedMedia ?? [],
+        attachedDocuments: (request.attachedDocuments ?? [])
+          .filter((doc) => doc.kind !== 'pdf' && doc.textContent)
+          .map((doc) => ({
+            name: doc.name,
+            kind: doc.kind,
+            textContent: doc.textContent!.slice(0, MAKER_AI_MAX_DOC_CHARS),
+          })),
         conversation: request.messages,
       }),
     },
@@ -223,6 +233,14 @@ export async function assistMakerWorkflow(
     const bytes = new Uint8Array(Buffer.from(cleaned, 'base64'));
     if (bytes.byteLength > 0 && bytes.byteLength <= MAKER_AI_MAX_IMAGE_BYTES) {
       parts.push(inlinePart(bytes, img.mime));
+    }
+  }
+  for (const doc of request.attachedDocuments ?? []) {
+    if (doc.kind !== 'pdf' || !doc.base64) continue;
+    const cleaned = doc.base64.replace(/^data:[^;]+;base64,/i, '');
+    const bytes = new Uint8Array(Buffer.from(cleaned, 'base64'));
+    if (bytes.byteLength > 0 && bytes.byteLength <= MAKER_AI_MAX_PDF_BYTES) {
+      parts.push(inlinePart(bytes, 'application/pdf'));
     }
   }
 

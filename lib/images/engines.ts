@@ -1,7 +1,7 @@
 /**
  * The IMAGE engines TWINGS renders with (founder decisions, 2026-09-06: "이미지 템플릿 엔진은
- * seedream5.0이랑 gpt image2으로 가자", "openai api key는 무조건 high만"; 2026-09-10: "gpt image2.5가
- * 나왔다고 해서 이것도 포함시켜야할 것 같은데"), and the one table every image surface reads: which
+ * seedream5.0이랑 gpt image2으로 가자", "openai api key는 무조건 high만"; upgraded to GPT Image 2.6
+ * Flare/Sunburst and Nano Banana 3 default). Keeps one table every image surface reads: which
  * aspect ratios a template may be made in, what pixel size that means on each engine, which quality
  * tier it renders at, and roughly what one render costs.
  *
@@ -55,7 +55,7 @@
 import type { TemplateMedium } from '@/lib/prompts/schemas';
 
 /** Order is the admin picker's order: the recommended default first. */
-export const IMAGE_ENGINE_IDS = ['gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-2.5-sunburst', 'seedream-5.5', 'seedream-5.0-lite', 'nano-banana-2.1', 'nano-banana-pro'] as const;
+export const IMAGE_ENGINE_IDS = ['gpt-image-2.6-flare', 'gpt-image-2', 'gpt-image-2.6-sunburst', 'seedream-5.5', 'seedream-5.0-lite', 'nano-banana-3', 'nano-banana-2.1', 'nano-banana-pro'] as const;
 export type ImageEngineId = (typeof IMAGE_ENGINE_IDS)[number];
 
 export const VIDEO_ENGINE_IDS = ['seedance-2.0', 'seedance-2.5', 'kling-omni', 'magi-2', 'happywan'] as const;
@@ -67,8 +67,8 @@ export type EngineId = ImageEngineId | VideoEngineId;
 export type EngineProvider = 'openai' | 'modelark' | 'google' | 'kling' | 'sunra';
 
 /** The OpenAI third of the image table, the Google engine, the Sunra engine, and the Seedream rest. */
-export type OpenAiEngineId = 'gpt-image-2.5-flare' | 'gpt-image-2.5-sunburst' | 'gpt-image-2';
-export type GoogleEngineId = 'nano-banana-2.1' | 'nano-banana-pro';
+export type OpenAiEngineId = 'gpt-image-2.6-flare' | 'gpt-image-2.6-sunburst' | 'gpt-image-2';
+export type GoogleEngineId = 'nano-banana-3' | 'nano-banana-2.1' | 'nano-banana-pro';
 export type SunraEngineId = 'magi-2' | 'happywan';
 export type SunraImageEngineId = 'seedream-5.5';
 export type SeedreamEngineId = Exclude<ImageEngineId, OpenAiEngineId | GoogleEngineId>;
@@ -140,7 +140,7 @@ export function enginesForMedium(medium: TemplateMedium, opts: EngineListOptions
  * for the rows that already name it.
  */
 export function defaultEngine(medium: TemplateMedium): EngineId {
-  return medium === 'image' ? 'gpt-image-2.5-flare' : 'seedance-2.0';
+  return medium === 'image' ? 'gpt-image-2.6-flare' : 'seedance-2.0';
 }
 
 /** The chip text for an engine — the image table's label, or the video table's. */
@@ -151,6 +151,8 @@ export function engineLabel(id: EngineId): string {
 /** Map superseded legacy engine ids (DB rows / historical templates) to their current replacement. */
 export function normalizeLegacyEngineId(engine: string | null): string | null {
   if (engine === 'seedream-5.0-pro' || engine === 'seedream-5-pro') return 'seedream-5.5';
+  if (engine === 'gpt-image-2.5-flare' || engine === 'gpt-image-2.5') return 'gpt-image-2.6-flare';
+  if (engine === 'gpt-image-2.5-sunburst') return 'gpt-image-2.6-sunburst';
   return engine;
 }
 
@@ -286,25 +288,22 @@ const GPT_IMAGE_SIZES: Record<ImageAspect, ImageSize> = {
 };
 
 export const IMAGE_ENGINES: Record<ImageEngineId, ImageEngine> = {
-  'gpt-image-2.5-flare': {
-    id: 'gpt-image-2.5-flare',
-    label: 'GPT IMAGE 2.5 FLARE',
+  'gpt-image-2.6-flare': {
+    id: 'gpt-image-2.6-flare',
+    label: 'GPT IMAGE 2.6 FLARE',
     provider: 'openai',
-    model: 'gpt-image-2.5-flare',
+    model: 'gpt-image-2.6-flare',
     sizes: GPT_IMAGE_SIZES,
     quality: 'xhigh',
-    // Measured 2026-10-24 (smoke, 1024×1280 xhigh): text-only $0.0813 (2,702 output tokens at $30/M +
-    // 46 text tokens), one reference selfie $0.0929 (1,450 image input tokens at $8/M ≈ $0.012).
-    // Cheaper than gpt-image-2 high despite the higher tier — the token count, not the tier, sets the bill.
     usdPerRender: 0.082,
     usdPerReference: 0.012,
     maxReferenceImages: 16,
   },
-  'gpt-image-2.5-sunburst': {
-    id: 'gpt-image-2.5-sunburst',
-    label: 'GPT IMAGE 2.5 SUNBURST',
+  'gpt-image-2.6-sunburst': {
+    id: 'gpt-image-2.6-sunburst',
+    label: 'GPT IMAGE 2.6 SUNBURST',
     provider: 'openai',
-    model: 'gpt-image-2.5-sunburst',
+    model: 'gpt-image-2.6-sunburst',
     sizes: GPT_IMAGE_SIZES,
     quality: 'max',
     usdPerRender: 0.6,
@@ -349,6 +348,16 @@ export const IMAGE_ENGINES: Record<ImageEngineId, ImageEngine> = {
     usdPerRender: 0.035,
     usdPerReference: 0,
     maxReferenceImages: 10,
+  },
+  'nano-banana-3': {
+    id: 'nano-banana-3',
+    label: 'NANO BANANA 3',
+    provider: 'google',
+    model: 'gemini-nano-banana-3',
+    sizes: NANO_BANANA_2K,
+    usdPerRender: 0.0504,
+    usdPerReference: 0.002,
+    maxReferenceImages: 14,
   },
   'nano-banana-2.1': {
     id: 'nano-banana-2.1',
@@ -411,5 +420,5 @@ export const SEEDREAM_PIXELS_MAX = Math.floor(2048 * 2048 * 1.1025);
 export const SEEDREAM_PRO_CHEAP_PIXELS_MAX = 2_610_000;
 /** OpenAI's stated ceiling for gpt-image-2 and its multiple-of-16 rule. */
 export const GPT_IMAGE_MAX = { width: 3840, height: 2160 } as const;
-/** GPT Image 2.5's stated window: max edge 3840, 655,360 … 8,294,400 pixels, 1:3 … 3:1, 16-pixel grid. */
-export const GPT_IMAGE_25 = { maxEdge: 3840, minPixels: 655_360, maxPixels: 8_294_400 } as const;
+/** GPT Image 2.6's stated window: max edge 3840, 655,360 … 8,294,400 pixels, 1:3 … 3:1, 16-pixel grid. */
+export const GPT_IMAGE_26 = { maxEdge: 3840, minPixels: 655_360, maxPixels: 8_294_400 } as const;
