@@ -50,6 +50,7 @@ export interface QcTestRunnerProps {
   };
   embeddedInDialog?: boolean;
   externalOpen?: boolean;
+  initialActiveJob?: ActiveQcJob | null;
 }
 
 function initialTextValuesFor(template: QcTestableTemplate | null): Record<string, string> {
@@ -62,7 +63,7 @@ function initialTextValuesFor(template: QcTestableTemplate | null): Record<strin
   return values;
 }
 
-interface ActiveQcJob {
+export interface ActiveQcJob {
   id: string;
   status: string;
   renderDetailHref: string;
@@ -75,6 +76,33 @@ interface ActiveQcJob {
   medium: 'video' | 'image';
   outputs?: Array<{ position: number; stepId: string; mime: string }>;
   errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
+export interface QcPollPayload {
+  status?: string;
+  outputs?: Array<{ position: number; stepId: string; mime: string }>;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
+export function applyQcPollUpdate(
+  prev: ActiveQcJob | null,
+  jobId: string,
+  data: QcPollPayload,
+): ActiveQcJob | null {
+  if (!prev || prev.id !== jobId || typeof data.status !== 'string') return prev;
+  const trimmedErrorMessage =
+    typeof data.errorMessage === 'string' && data.errorMessage.trim().length > 0
+      ? data.errorMessage.trim()
+      : null;
+  return {
+    ...prev,
+    status: data.status,
+    outputs: Array.isArray(data.outputs) ? data.outputs : prev.outputs,
+    errorCode: data.errorCode ?? null,
+    errorMessage: trimmedErrorMessage,
+  };
 }
 
 /**
@@ -98,6 +126,7 @@ export function QcTestRunner({
   textInputsCopy,
   embeddedInDialog = false,
   externalOpen,
+  initialActiveJob = null,
 }: QcTestRunnerProps) {
   const router = useRouter();
   const sectionId = useId();
@@ -152,7 +181,7 @@ export function QcTestRunner({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeJob, setActiveJob] = useState<ActiveQcJob | null>(null);
+  const [activeJob, setActiveJob] = useState<ActiveQcJob | null>(initialActiveJob ?? null);
 
   useEffect(() => {
     if (initialSlug) {
@@ -206,23 +235,11 @@ export function QcTestRunner({
           credentials: 'same-origin',
         });
         if (!res.ok || cancelled) return;
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-          status?: string;
-          outputs?: Array<{ position: number; stepId: string; mime: string }>;
-          errorCode?: string | null;
-        } | null;
+        const data = (await res.json().catch(() => null)) as
+          | ({ ok?: boolean } & QcPollPayload)
+          | null;
         if (cancelled || !data?.ok || typeof data.status !== 'string') return;
-        setActiveJob((prev) =>
-          prev && prev.id === activeJob.id
-            ? {
-                ...prev,
-                status: data.status!,
-                outputs: Array.isArray(data.outputs) ? data.outputs : prev.outputs,
-                errorCode: data.errorCode ?? null,
-              }
-            : prev,
-        );
+        setActiveJob((prev) => applyQcPollUpdate(prev, activeJob.id, data));
         if (data.status === 'succeeded' || data.status === 'failed') {
           router.refresh();
         }
@@ -820,6 +837,26 @@ export function QcTestRunner({
               ) : null}
             </div>
 
+            {selected.unattachedRefs && selected.unattachedRefs.length > 0 ? (
+              <div
+                role="note"
+                data-qc-runner-missing-refs
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--admin-line-strong)] bg-[var(--admin-canvas)] px-3.5 py-2.5 text-[12px] text-[var(--admin-ink)]"
+              >
+                <span>
+                  {interpolate(copy.runnerMissingRefsWarning, {
+                    tokens: selected.unattachedRefs.join(', '),
+                  })}
+                </span>
+                <a
+                  href={`/admin/prompts/${selected.id}`}
+                  className="shrink-0 font-medium underline underline-offset-2"
+                >
+                  {copy.runnerEditTemplateLink}
+                </a>
+              </div>
+            ) : null}
+
             {error ? (
               <p role="alert" className="admin-notice" data-tone="fail">
                 {error}
@@ -863,6 +900,15 @@ export function QcTestRunner({
                     </a>
                   </div>
                 </div>
+
+                {activeJob.status === 'failed' && activeJob.errorMessage ? (
+                  <p
+                    data-qc-runner-error-detail
+                    className="break-words rounded-[8px] border border-[var(--admin-line-strong)] bg-white px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--admin-ink)]"
+                  >
+                    {activeJob.errorMessage}
+                  </p>
+                ) : null}
 
                 {activeJob.status === 'succeeded' ? (
                   <div data-qc-runner-result className="rounded-[10px] border border-hairline bg-white p-3">

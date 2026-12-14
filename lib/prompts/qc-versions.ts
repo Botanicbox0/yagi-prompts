@@ -7,14 +7,23 @@ import {
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import type { Locale } from '@/lib/i18n/config';
-import { aspectsForMedium, defaultAspect, isVideoEngine, resolveEngine } from '@/lib/images/engines';
-import type { PostProcessSpec } from '@/lib/renders/post-process-contract';
+import { aspectsForMedium, defaultAspect, isKlingEngine, isVideoEngine, resolveEngine } from '@/lib/images/engines';
+import { PostProcessSpecSchema, type PostProcessSpec } from '@/lib/renders/post-process-contract';
+import { buildRenderPrompt } from '@/lib/renders/prompt';
 import {
   ALL_RENDER_SLOTS,
   makeInputsFrom,
   type RenderSlot,
 } from '@/lib/renders/cast-inputs';
-import type { PromptFixedReference } from '@/lib/renders/studio-reference-contract';
+import {
+  computeTemplateReferenceSlots,
+  type PromptFixedReference,
+  type StudioRefKind,
+  type StudioRefRole,
+} from '@/lib/renders/studio-reference-contract';
+import { studioReferencesSchemaReady } from '@/lib/renders/studio-references';
+import { fixedVideoReferenceUrls } from '@/lib/renders/template-references';
+import { toSunraReferenceSyntax, unattachedReferences } from '@/lib/sunra/seedance';
 import type { RenderStatus } from '@/lib/renders/repo';
 import type { RenderStore } from '@/lib/renders/store';
 import { parseRecipe } from '@/lib/recipes/schema';
@@ -71,7 +80,14 @@ import {
   type QcVersionState,
 } from './qc-types';
 import { isPromptQcStatus, type PromptQcStatus } from './qc-gate';
-import { toTemplateCast, type PromptSource, type PromptStatus, type TemplateCast, type TemplateMedium } from './schemas';
+import {
+  parsePromptMedia,
+  toTemplateCast,
+  type PromptSource,
+  type PromptStatus,
+  type TemplateCast,
+  type TemplateMedium,
+} from './schemas';
 
 export {
   QC_BOARD_LIVE_FILTERS,
@@ -1648,7 +1664,63 @@ interface QcTestableTemplateRow {
   recipe: unknown;
   keyframes: unknown;
   text_inputs?: unknown;
+  post_process_spec?: unknown;
   look?: string | null;
+}
+
+export function findUnattachedTemplateRefs(args: {
+  templateId: string;
+  medium: TemplateMedium;
+  cast: TemplateCast;
+  engine: string | null;
+  promptText: string;
+  hasRecipe: boolean;
+  fixedRefs: ReadonlyArray<{
+    assetId: string;
+    kind: StudioRefKind;
+    role: StudioRefRole;
+    label: string;
+    durationSeconds?: number | null;
+    reusable?: boolean;
+  }>;
+  media: unknown;
+  postProcessSpec: unknown;
+}): string[] {
+  if (args.medium !== 'video' || args.hasRecipe) return [];
+
+  const slotPlan = computeTemplateReferenceSlots({ cast: args.cast, items: args.fixedRefs });
+  let images = slotPlan.customerImageCount + slotPlan.imageCount;
+  if (args.fixedRefs.length === 0) {
+    images += fixedVideoReferenceUrls(args.templateId, 'https://twings.app').length;
+  }
+  const videos = slotPlan.videoCount;
+  let audios = slotPlan.audioCount;
+
+  const resolvedEngine = resolveEngine(args.engine, 'video');
+  const postProcessRaw = parseJsonValue(args.postProcessSpec);
+  const pp = postProcessRaw !== null ? PostProcessSpecSchema.safeParse(postProcessRaw) : null;
+  const replacesAudio = Boolean(pp?.success && pp.data.enabled && pp.data.audio?.mode === 'replace');
+  const parsedMedia = parsePromptMedia(parseJsonValue(args.media));
+  if (
+    audios === 0 &&
+    !isKlingEngine(resolvedEngine) &&
+    !replacesAudio &&
+    parsedMedia.audio?.bucket === 'public-content' &&
+    Boolean(parsedMedia.audio.published_key)
+  ) {
+    audios = 1;
+  }
+
+  const built = buildRenderPrompt({
+    promptText: args.promptText,
+    medium: 'video',
+    hasPhoto: true,
+    cast: args.cast,
+  });
+  const counts = { images, videos, audios };
+  const rewritten = toSunraReferenceSyntax(built.text, counts);
+  const missing = unattachedReferences(rewritten, counts);
+  return Array.from(new Set(missing));
 }
 
 /**
@@ -1669,6 +1741,7 @@ export async function loadQcTestableTemplates(
             to_jsonb(prompt_items.*)->'recipe' as recipe,
             to_jsonb(prompt_items.*)->'keyframes' as keyframes,
             to_jsonb(prompt_items.*)->'text_inputs' as text_inputs,
+            to_jsonb(prompt_items.*)->'post_process_spec' as post_process_spec,
             coalesce(to_jsonb(prompt_items.*)->>'look', 'any') as look
        from prompt_items
       where audience <> 'brand'
@@ -1683,6 +1756,52 @@ export async function loadQcTestableTemplates(
                slug asc
       limit 200`,
   );
+
+  const fixedRefsByPrompt = new Map<
+    string,
+    Array<{
+      assetId: string;
+      kind: StudioRefKind;
+      role: StudioRefRole;
+      label: string;
+      durationSeconds: number | null;
+      reusable: boolean;
+    }>
+  >();
+  if (rows.length > 0 && (await studioReferencesSchemaReady(sql))) {
+    const promptIds = rows.map((row) => row.id);
+    const { rows: refRows } = await sql
+      .query<{
+        prompt_id: string;
+        asset_id: string;
+        kind: StudioRefKind;
+        role: StudioRefRole;
+        label: string;
+        duration_seconds: number | string | null;
+        reusable: boolean;
+      }>(
+        `select r.prompt_id, r.asset_id, a.kind, a.role, a.label, a.duration_seconds, a.reusable
+           from prompt_item_references r
+           join studio_reference_assets a on a.id = r.asset_id
+          where r.prompt_id = any($1::uuid[])
+            and a.archived_at is null
+          order by r.prompt_id, r.position asc`,
+        [promptIds],
+      )
+      .catch(() => ({ rows: [] }));
+    for (const ref of refRows) {
+      const list = fixedRefsByPrompt.get(ref.prompt_id) ?? [];
+      list.push({
+        assetId: ref.asset_id,
+        kind: ref.kind,
+        role: ref.role,
+        label: ref.label,
+        durationSeconds: num(ref.duration_seconds),
+        reusable: Boolean(ref.reusable),
+      });
+      fixedRefsByPrompt.set(ref.prompt_id, list);
+    }
+  }
 
   const items: QcTestableTemplate[] = [];
   for (const row of rows) {
@@ -1769,6 +1888,17 @@ export async function loadQcTestableTemplates(
       recipe,
       imageFrames: row.medium === 'image' ? Math.max(1, galleryUrls.length) : 1,
     });
+    const unattachedRefs = findUnattachedTemplateRefs({
+      templateId: row.id,
+      medium: row.medium,
+      cast,
+      engine: row.engine,
+      promptText: row.prompt_text,
+      hasRecipe: Boolean(recipe),
+      fixedRefs: fixedRefsByPrompt.get(row.id) ?? [],
+      media: row.media,
+      postProcessSpec: row.post_process_spec ?? null,
+    });
 
     items.push({
       id: row.id,
@@ -1807,6 +1937,7 @@ export async function loadQcTestableTemplates(
       look: row.look === 'female' || row.look === 'male' ? row.look : 'any',
       estimatedQcUsd: qcCost.estimatedUsd,
       estimatedQcKrw: qcCost.estimatedKrw,
+      unattachedRefs,
     });
   }
   return items;
