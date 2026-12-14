@@ -707,7 +707,7 @@ export const rawStage1SheetSchema = z.object({
 export type RawStage1SheetReading = z.output<typeof rawStage1SheetSchema>;
 
 export const rawStage2RewriteSchema = z.object({
-  rewrittenPrompt: z.string().trim().min(40).max(16_000),
+  rewrittenPrompt: z.string().trim().min(40).max(21_000),
   preservedCameraAndLighting: z.boolean(),
   preservedAudioRule: z.boolean(),
   preservedIdentityStrictLock: z.boolean()

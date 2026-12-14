@@ -21,6 +21,16 @@ export function ParticipantDetail({
       className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8"
       data-participant-detail
     >
+      {p.role === "brand" && (
+        <p className="mb-4">
+          <a
+            href={`/brand/projects/${p.projectId}#applicants`}
+            className="text-sm text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
+          >
+            ← {t.back}
+          </a>
+        </p>
+      )}
       <header className="border-b border-hairline pb-7">
         <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
         {p.creatorProfileUrl && (

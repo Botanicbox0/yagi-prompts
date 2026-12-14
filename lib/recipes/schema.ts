@@ -23,10 +23,10 @@ export const MAX_RECIPE_STEPS = 10;
 export const MAX_VIDEO_SEGMENTS = 10;
 export const MAX_STEP_INPUTS = 6;
 /**
- * The most one step's prompt may hold on any engine: 15,000 characters, Seedance 2.5's limit PER CLIP (founder,
- * 2026-11-25). Each step is then held to its own engine's limit (`promptCharLimit`, lib/engines/prompt-limits.ts):
- * 15,000 on Seedance 2.5, 8,000 elsewhere (every step's cap since 2026-10-29). A step is one generation, so the rule
- * is per step, never a total: a film of two clips has 15,000 for each. The recipe page promises the exact prompt
+ * The most one step's prompt may hold on any engine: 20,000 characters, Seedance 2.5's limit PER CLIP (founder,
+ * 2026-12-14). Each step is then held to its own engine's limit (`promptCharLimit`, lib/engines/prompt-limits.ts):
+ * 20,000 on Seedance 2.5, 15,000 on MAGI-2, 8,000 elsewhere. A step is one generation, so the rule
+ * is per step, never a total: a film of two clips has 20,000 for each. The recipe page promises the exact prompt
  * behind the post — a shortened copy would not be that.
  */
 export const MAX_STEP_PROMPT_CHARS = MAX_ENGINE_PROMPT_CHARS;
@@ -112,7 +112,7 @@ export const OUTRO_MAX = 600;
 /**
  * A recipe's size in UTF-8 bytes of its JSON (`Buffer.byteLength`, the unit it always had). Room for the largest
  * recipe the rules allow: every step at the largest prompt limit and every note full, in Korean at 3 bytes a
- * character (15,000 Korean characters are 45,000 bytes), plus 16,000 bytes for slots, ids, engines, params and an
+ * character (20,000 Korean characters are 60,000 bytes), plus 16,000 bytes for slots, ids, engines, params and an
  * export's indent. Makers and the studio get the same room since 2026-11-25 (it was 40,000 and 256,000): a recipe
  * whose steps are each within their limit is never refused for its size (Slack 1793592561.362499).
  */

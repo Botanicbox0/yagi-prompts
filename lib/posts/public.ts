@@ -176,6 +176,45 @@ function workFromColumns(row: {
   };
 }
 
+function firstMediaWorkId(blocks: readonly PublicPostBlock[]): string | null {
+  for (const block of blocks) {
+    if (block.type === 'media' && block.workId) return block.workId;
+  }
+  return null;
+}
+
+async function loadFallbackBlockMediaCovers(
+  sql: SqlRunner,
+  rows: ReadonlyArray<{ user_id: string; cover_id: string | null; blocks: readonly PublicPostBlock[] }>,
+): Promise<Map<string, PublicPostMedia>> {
+  const workIds = new Set<string>();
+  for (const row of rows) {
+    if (row.cover_id) continue;
+    const wid = firstMediaWorkId(row.blocks);
+    if (wid) workIds.add(wid);
+  }
+  const byWorkKey = new Map<string, PublicPostMedia>();
+  if (workIds.size === 0) return byWorkKey;
+  const { rows: workRows } = await sql.query<{
+    id: string;
+    user_id: string;
+    kind: 'image' | 'video';
+    mime: MakerFileMime;
+    width: number | null;
+    height: number | null;
+  }>(
+    `select id, user_id, kind, mime, width, height
+       from maker_works
+      where id = any($1::text[])`,
+    [[...workIds]],
+  );
+  for (const work of workRows) {
+    const media = workFromColumns(work);
+    if (media) byWorkKey.set(`${work.user_id}:${work.id}`, media);
+  }
+  return byWorkKey;
+}
+
 export async function countPublicPostsByHandle(sql: SqlRunner, rawHandle: string): Promise<number> {
   if (!makerBlogOpen()) return 0;
   const handle = makerHandleOf(rawHandle);
@@ -195,8 +234,8 @@ export async function listPublicPostsByHandle(sql: SqlRunner, rawHandle: string)
   const handle = makerHandleOf(rawHandle);
   if (!handle || !(await postsReady(sql))) return [];
 
-  const { rows } = await sql.query<SummaryQueryRow>(
-    `select cp.slug, cp.title, cp.summary, cp.blocks, cp.published_at, cp.updated_at,
+  const { rows } = await sql.query<SummaryQueryRow & { user_id: string }>(
+    `select cp.user_id, cp.slug, cp.title, cp.summary, cp.blocks, cp.published_at, cp.updated_at,
             mw.id as cover_id, mw.kind as cover_kind, mw.mime as cover_mime,
             mw.width as cover_width, mw.height as cover_height
        from creator_posts cp
@@ -207,9 +246,29 @@ export async function listPublicPostsByHandle(sql: SqlRunner, rawHandle: string)
     [handle],
   );
 
-  return rows.map((row) => {
+  const prepared = rows.map((row) => {
     const parsed = parsePostBlocks(row.blocks);
     const publicBlocks = parsed.ok ? toPublicBlocks(parsed.blocks) : [];
+    return { row, publicBlocks };
+  });
+  const fallbackCovers = await loadFallbackBlockMediaCovers(
+    sql,
+    prepared.map(({ row, publicBlocks }) => ({
+      user_id: row.user_id,
+      cover_id: row.cover_id,
+      blocks: publicBlocks,
+    })),
+  );
+
+  return prepared.map(({ row, publicBlocks }) => {
+    const explicitCover = workFromColumns({
+      id: row.cover_id,
+      kind: row.cover_kind,
+      mime: row.cover_mime,
+      width: row.cover_width,
+      height: row.cover_height,
+    });
+    const fallbackWid = firstMediaWorkId(publicBlocks);
     return {
       slug: row.slug,
       title: row.title,
@@ -217,13 +276,7 @@ export async function listPublicPostsByHandle(sql: SqlRunner, rawHandle: string)
       publishedAt: nullableIso(row.published_at),
       updatedAt: iso(row.updated_at),
       readingMinutes: estimateReadingMinutes(row.title, row.summary, publicBlocks),
-      cover: workFromColumns({
-        id: row.cover_id,
-        kind: row.cover_kind,
-        mime: row.cover_mime,
-        width: row.cover_width,
-        height: row.cover_height,
-      }),
+      cover: explicitCover ?? (fallbackWid ? fallbackCovers.get(`${row.user_id}:${fallbackWid}`) ?? null : null),
     };
   });
 }
@@ -514,13 +567,14 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
 
   const { rows } = await sql.query<
     SummaryQueryRow & {
+      user_id: string;
       handle: string;
       display_name: string | null;
       headline: string | null;
       avatar_key: string | null;
     }
   >(
-    `select cp.slug, cp.title, cp.summary, cp.blocks, cp.published_at, cp.updated_at,
+    `select cp.user_id, cp.slug, cp.title, cp.summary, cp.blocks, cp.published_at, cp.updated_at,
             pc.handle, to_jsonb(pc.*)->>'display_name' as display_name,
             to_jsonb(pc.*)->>'headline' as headline,
             to_jsonb(pc.*)->>'avatar_key' as avatar_key,
@@ -535,10 +589,30 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
     [safeLimit],
   );
 
-  return rows.map((row) => {
+  const prepared = rows.map((row) => {
     const parsed = parsePostBlocks(row.blocks);
     const publicBlocks = parsed.ok ? toPublicBlocks(parsed.blocks) : [];
+    return { row, publicBlocks };
+  });
+  const fallbackCovers = await loadFallbackBlockMediaCovers(
+    sql,
+    prepared.map(({ row, publicBlocks }) => ({
+      user_id: row.user_id,
+      cover_id: row.cover_id,
+      blocks: publicBlocks,
+    })),
+  );
+
+  return prepared.map(({ row, publicBlocks }) => {
     const avatarVersion = avatarVersionOf(row.avatar_key);
+    const explicitCover = workFromColumns({
+      id: row.cover_id,
+      kind: row.cover_kind,
+      mime: row.cover_mime,
+      width: row.cover_width,
+      height: row.cover_height,
+    });
+    const fallbackWid = firstMediaWorkId(publicBlocks);
     return {
       slug: row.slug,
       title: row.title,
@@ -546,13 +620,7 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
       publishedAt: nullableIso(row.published_at),
       updatedAt: iso(row.updated_at),
       readingMinutes: estimateReadingMinutes(row.title, row.summary, publicBlocks),
-      cover: workFromColumns({
-        id: row.cover_id,
-        kind: row.cover_kind,
-        mime: row.cover_mime,
-        width: row.cover_width,
-        height: row.cover_height,
-      }),
+      cover: explicitCover ?? (fallbackWid ? fallbackCovers.get(`${row.user_id}:${fallbackWid}`) ?? null : null),
       author: {
         handle: row.handle,
         displayName: row.display_name ?? null,

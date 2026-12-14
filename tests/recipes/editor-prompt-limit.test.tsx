@@ -30,16 +30,16 @@ const counters = (html: string) => [...html.matchAll(/data-recipe-prompt-count="
   .map((m) => ({ written: Number(m[1]), limit: Number(m[2]), over: Boolean(m[3]) }));
 
 describe('recipe editor prompt limit', () => {
-  it('counts each step against its own engine: 8,000 for the image, 15,000 for a Seedance 2.5 clip', () => {
+  it('counts each step against its own engine: 8,000 for the image, 20,000 for a Seedance 2.5 clip', () => {
     // The editor's [1단계 결과] becomes {{step1}} in the recipe, so the stored prompt is a little longer than the text.
     const html = render('seedance-2.5', 12_000);
     expect(html).toMatch(/maxlength="8000"/i);
-    expect(html).toMatch(/maxlength="15000"/i);
+    expect(html).toMatch(/maxlength="20000"/i);
     const [still, film] = counters(html);
     expect(still).toMatchObject({ limit: 8_000, over: false });
-    expect(film).toMatchObject({ limit: 15_000, over: false });
+    expect(film).toMatchObject({ limit: 20_000, over: false });
     expect(film!.written).toBeGreaterThan(12_000);
-    expect(html).toContain('/ 15,000자');
+    expect(html).toContain('/ 20,000자');
     expect(html).toContain(ko.makerRecipe.checksOk);
   });
 

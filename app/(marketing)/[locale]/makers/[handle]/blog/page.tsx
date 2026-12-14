@@ -16,6 +16,7 @@ import { MakerBlogEmptyOwnerCta } from '@/components/makers/owner-actions';
 import { makerBlogListRest, makerBlogPostHref, postEditorHref } from '@/lib/posts/links';
 import { postListMetadata } from '@/lib/posts/seo';
 import { ProfileTabs } from '@/components/posts/profile-tabs';
+import { PostCoverFrame } from '@/components/posts/post-cards';
 
 /**
  * `/[locale]/makers/[handle]/blog` — AI creative's public blog list (Batch 3).
@@ -162,30 +163,9 @@ export default async function MakerBlogListPage({ params }: RouteParams) {
                         data-maker-blog-card={post.slug}
                         className="group flex h-full flex-col overflow-hidden rounded-[16px] border border-[#09090B]/[0.08] bg-white transition-colors hover:border-[#09090B]/[0.2]"
                       >
-                        {post.cover ? (
-                          <div className="aspect-[16/9] overflow-hidden bg-[#F4F4F5]">
-                            {post.cover.kind === 'image' ? (
-                              // eslint-disable-next-line @next/next/no-img-element -- gateway-served creative work
-                              <img
-                                src={post.cover.src}
-                                alt={post.title}
-                                width={post.cover.width ?? undefined}
-                                height={post.cover.height ?? undefined}
-                                loading="lazy"
-                                decoding="async"
-                                className="h-full w-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]"
-                              />
-                            ) : (
-                              <video
-                                src={`${post.cover.src}#t=0.1`}
-                                muted
-                                playsInline
-                                preload="metadata"
-                                className="h-full w-full object-cover"
-                              />
-                            )}
-                          </div>
-                        ) : null}
+                        <div className="aspect-[16/9] overflow-hidden bg-[#F4F4F5]">
+                          <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
+                        </div>
                         <div className="flex flex-1 flex-col justify-between p-5 sm:p-6">
                           <div>
                             <h2 className="line-clamp-2 break-keep text-lg font-semibold leading-[1.3] tracking-[-0.02em] text-[#09090B] group-hover:underline">

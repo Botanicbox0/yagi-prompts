@@ -2328,7 +2328,7 @@ export function FreestyleStudio({
                             onClick={() => handleRecreateItem(item)}
                             className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.28]"
                           >
-                            {copy.recreateActionCta}
+                            {item.previewKind === 'image' ? copy.recreateImageActionCta : copy.recreateActionCta}
                           </button>
                           <a
                             href={item.detailHref}

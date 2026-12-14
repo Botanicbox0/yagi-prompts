@@ -135,9 +135,10 @@ describe('recipeTeaser — clip outline and guideless identity rule', () => {
     expect(html).not.toContain('data-recipe-toggle-all');
   });
 
-  it('bumps the cached public recipe key past public-recipe-v8', () => {
+  it('uses the v10 public recipe cache and retires the older keys', () => {
     const src = readFileSync(join(process.cwd(), 'lib', 'recipes', 'cached-public.ts'), 'utf8');
-    expect(src).toContain('public-recipe-v9');
+    expect(src).toContain("['public-recipe-v10', resolveRuntimeMode()]");
+    expect(src).not.toContain("['public-recipe-v9'");
     expect(src).not.toContain("['public-recipe-v8'");
   });
 });

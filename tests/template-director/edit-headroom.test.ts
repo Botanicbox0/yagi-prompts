@@ -81,7 +81,7 @@ describe('the rewrite is told its budget only near the limit', () => {
 describe('a compile that cannot fit says over_limit', () => {
   it('a rewrite over budget is tried again, then the fallback; still over: the template whole, its blocks kept, one warning', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const template = base(14_879);
+    const template = base(19_879);
     const fetchMock = vi.fn(async () => geminiJson(rewrite(SEEDANCE_25_PROMPT_CHARS + 200)));
     const result = await compileDirectorPromptDetailed({ basePrompt: template, medium: 'video', directorSpec: note }, { env: KEY, fetch: fetchMock as unknown as typeof fetch });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -93,7 +93,7 @@ describe('a compile that cannot fit says over_limit', () => {
 
   it('the deterministic paths say over_limit too, and `unchanged` still means nothing was asked', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const template = base(14_879);
+    const template = base(19_879);
     expect(await compileDirectorPromptDetailed({ basePrompt: template, medium: 'video', directorSpec: note }, { env: {} })).toEqual({ prompt: template, path: 'over_limit' });
     expect(await compileDirectorPromptDetailed({ basePrompt: template, medium: 'video' }, { env: {} })).toEqual({ prompt: template, path: 'unchanged' });
   });
@@ -101,18 +101,18 @@ describe('a compile that cannot fit says over_limit', () => {
 
 describe('edit headroom', () => {
   it('is the verified limit less the compiled length, or nothing without a verified limit', () => {
-    expect(editHeadroom('seedance-2.5', 14_000)).toBe(1_000);
-    expect(editHeadroom('seedance-2.0', 14_000)).toBeNull();
+    expect(editHeadroom('seedance-2.5', 19_000)).toBe(1_000);
+    expect(editHeadroom('seedance-2.0', 19_000)).toBeNull();
     expect(editHeadroom('gpt-image-2', 100)).toBeNull();
   });
 
-  it('closes edits on a 14,879-character template and leaves a 9,000-character one open', () => {
+  it('closes edits on a 19,879-character template and leaves a 9,000-character one open', () => {
     const film = (chars: number) => ({ promptText: base(chars), medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 10, cast: 'solo' as const });
-    expect(templateEditsClosed(film(14_879))).toBe(true);
+    expect(templateEditsClosed(film(19_879))).toBe(true);
     expect(templateEditsClosed(film(9_000))).toBe(false);
     // The text the compile receives carries the render's identity line (the base names no photo).
     expect(templateEditHeadroom(film(9_000))[0]!.compiledChars).toBeGreaterThan(9_000);
-    expect(templateEditsClosed({ ...film(14_879), engine: 'seedance-2.0' })).toBe(false);
+    expect(templateEditsClosed({ ...film(19_879), engine: 'seedance-2.0' })).toBe(false);
   });
 
   it('the floor is one "내 사진 그대로" switch at its largest (re-measured: 120-character styled lines, solo as the render compiles)', () => {
@@ -171,7 +171,7 @@ describe('the per-request fit check', () => {
     const next = rng(20261125);
     const failing = vi.fn(async () => new Response('down', { status: 500 }));
     let accepted = 0, refused = 0;
-    for (const chars of [13_854, 14_000, 14_300, 14_600, 14_879, 14_920, 9_000]) {
+    for (const chars of [18_854, 19_000, 19_300, 19_600, 19_879, 19_920, 9_000]) {
       const input = template(chars);
       const clip = templateCompileClips(input)[0]!;
       for (let i = 0; i < 40; i += 1) {
@@ -194,8 +194,8 @@ describe('the per-request fit check', () => {
     expect(refused).toBeGreaterThan(20);
   });
 
-  it('measures what an edit adds: a short one fits a 13,854-character template, a long one does not', () => {
-    const input = template(13_854);
+  it('measures what an edit adds: a short one fits an 18,854-character template, a long one does not', () => {
+    const input = template(18_854);
     expect(editFit(input, { audioMode: 'ambient', userMessage: 'Give her a black leather jacket.' } as PersonalDirectorSpec).fits).toBe(true);
     expect(editFit(input, { audioMode: 'bgm', bgmMood: 'cinematic', userMessage: t(1000, 'n') } as PersonalDirectorSpec).fits).toBe(false);
   });
@@ -234,17 +234,17 @@ describe('the catalogue card', () => {
   }) as PromptRow;
 
   it('marks a template with no room for edits, and only that one', () => {
-    expect(toPromptCard(row(base(14_879))).editsClosed).toBe(true);
+    expect(toPromptCard(row(base(19_879))).editsClosed).toBe(true);
     const open = toPromptCard(row(base(9_000)));
     expect('editsClosed' in open).toBe(false);
     expect('editRoom' in open).toBe(false);
   });
 
   it('carries the room numbers only when not every "내 사진 그대로" switch fits together', () => {
-    const tight = toPromptCard(row(base(13_854)));
+    const tight = toPromptCard(row(base(18_854)));
     expect('editsClosed' in tight).toBe(false);
     const room = tight.editRoom!;
-    expect(room.headroom).toBe(SEEDANCE_25_PROMPT_CHARS - templateCompileClips({ promptText: base(13_854), medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 10 })[0]!.base.length);
+    expect(room.headroom).toBe(SEEDANCE_25_PROMPT_CHARS - templateCompileClips({ promptText: base(18_854), medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 10 })[0]!.base.length);
     expect(room.own.hair! + room.own.makeup!).toBeGreaterThan(room.headroom);
     expect(Math.min(room.own.hair!, room.own.makeup!)).toBeLessThanOrEqual(room.headroom);
     // Names and numbers only.

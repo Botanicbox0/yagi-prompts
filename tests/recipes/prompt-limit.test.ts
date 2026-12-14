@@ -65,14 +65,14 @@ const stillFilmSent = (sent: number, char = 'x'): string =>
   fill('{{still}} ', sent - filmOverhead('{{still}} ', (p) => stillThenFilm('{{selfie}} stands in a white studio.', p), 1), char);
 
 describe('a step prompt is held to its own engine', () => {
-  it('takes a Seedance 2.5 clip the engine reads as exactly 15,000 characters, in English or Korean, and refuses one more', () => {
+  it('takes a Seedance 2.5 clip the engine reads as exactly 20,000 characters, in English or Korean, and refuses one more', () => {
     for (const char of ['x', '가']) {
       const exact = film('seedance-2.5', filmSent(SEEDANCE_25_PROMPT_CHARS, char));
-      expect(engineStepPrompt(exact, exact.steps[0]!)).toHaveLength(15_000);
+      expect(engineStepPrompt(exact, exact.steps[0]!)).toHaveLength(20_000);
       expect(codes(exact), char).toEqual([]);
       expect(codes(exact, true), char).toEqual([]);
       expect(codes(film('seedance-2.5', `${filmSent(SEEDANCE_25_PROMPT_CHARS, char)}${char}`)), char).toContain('shape');
-      // Written at exactly 15,000, it would go out longer (its person line): refused (founder 2026-11-25).
+      // Written at exactly 20,000, it would go out longer (its person line): refused.
       expect(codes(film('seedance-2.5', fill('{{selfie}} ', SEEDANCE_25_PROMPT_CHARS, char))), char).toContain('shape');
     }
   });
@@ -80,8 +80,8 @@ describe('a step prompt is held to its own engine', () => {
   it('counts per clip, not per recipe: an image step and a film each at their own limit pass together', () => {
     // main allows one film per recipe (image → film); several clips per recipe arrive with the multi-part branch.
     const recipe = stillThenFilm(fill('{{selfie}} ', DEFAULT_PROMPT_CHARS, '가'), stillFilmSent(SEEDANCE_25_PROMPT_CHARS, '가'));
-    expect(engineStepPrompt(recipe, recipe.steps[1]!)).toHaveLength(15_000);
-    expect(recipe.steps[0]!.prompt.length + recipe.steps[1]!.prompt.length).toBeGreaterThan(22_000);
+    expect(engineStepPrompt(recipe, recipe.steps[1]!)).toHaveLength(20_000);
+    expect(recipe.steps[0]!.prompt.length + recipe.steps[1]!.prompt.length).toBeGreaterThan(27_000);
     expect(codes(recipe)).toEqual([]);
   });
 
@@ -105,7 +105,7 @@ describe('the recipe byte caps admit the largest legitimate recipe', () => {
   // UTF-8 bytes (Buffer.byteLength), as before: a Korean syllable is 3 bytes, so 15,000 of them are 45,000 bytes.
   const largest = [
     ['ten Korean frames at the image limit, every note full', carousel(MAX_RECIPE_STEPS, fill('{{selfie}} ', DEFAULT_PROMPT_CHARS, '가'), true)],
-    ['a Korean still and a Korean 15,000-character film, every note full', stillThenFilm(fill('{{selfie}} ', DEFAULT_PROMPT_CHARS, '가'), stillFilmSent(SEEDANCE_25_PROMPT_CHARS, '가'), true)],
+    ['a Korean still and a Korean 20,000-character film, every note full', stillThenFilm(fill('{{selfie}} ', DEFAULT_PROMPT_CHARS, '가'), stillFilmSent(SEEDANCE_25_PROMPT_CHARS, '가'), true)],
   ] as const;
 
   it.each(largest)('%s', (_name, recipe) => {

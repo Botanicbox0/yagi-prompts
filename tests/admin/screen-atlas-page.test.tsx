@@ -43,6 +43,7 @@ describe('/admin/screen-atlas canvas governance board', () => {
       expect(markup).toContain('data-atlas-surface-tab="consumer-app"');
       expect(markup).toContain('data-atlas-surface-tab="brand"');
       expect(markup).toContain('data-atlas-surface-tab="admin"');
+      expect(markup).toContain('data-atlas-surface-tab="legacy"');
       expect(markup).toContain('data-atlas-status-filter="live"');
       expect(markup).toContain('data-atlas-viewport="desktop"');
       expect(markup).toContain('data-atlas-viewport="mobile"');

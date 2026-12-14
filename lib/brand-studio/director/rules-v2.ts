@@ -26,8 +26,8 @@ import type {
   PromptIntentMode,
 } from './types';
 
-/** Official Seedance 2.5 prompt ceiling per clip (characters). */
-export const SEEDANCE_25_PROMPT_CHARS = 15_000;
+/** Verified Seedance 2.5 prompt ceiling per clip (characters). */
+export const SEEDANCE_25_PROMPT_CHARS = 20_000;
 
 export const DIRECTOR_HEADER_V1 = { id: 'seedance-director', version: '2026-11-15.1' } as const;
 export const DIRECTOR_HEADER_V2 = { id: 'seedance-director', version: '2026-11-27.1' } as const;

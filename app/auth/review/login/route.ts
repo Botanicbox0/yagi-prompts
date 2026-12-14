@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
-import { authenticateReviewAccount } from '@/lib/auth/review-login';
+import { authenticateReviewAccount, reviewLoginOpen } from '@/lib/auth/review-login';
 import { createAuthServerClient, isAuthConfigured, supabaseAnonKey, supabaseUrl } from '@/lib/supabase/auth-client';
 import { createDataClient } from '@/lib/supabase/data-client';
 import { allowReviewLogin } from '@/lib/auth/review-login-limit';
@@ -14,6 +14,7 @@ function privateResponse(response: NextResponse): NextResponse {
   return response;
 }
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!reviewLoginOpen()) return privateResponse(new NextResponse(null, { status: 404 }));
   const rawUrl = new URL(request.url);
   const url = resolveRequestUrl(rawUrl, request.headers);
   if (!url || resolveSurface(rawUrl, request.headers) !== 'consumer') return privateResponse(new NextResponse(null, { status: 404 }));

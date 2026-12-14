@@ -104,6 +104,12 @@ export const brandBillingEn = {
         b2b_69: 'Plan 69',
         project_only: 'Project only',
       },
+      tierSpecs: {
+        b2b_29: '200 GB storage · Core studio',
+        b2b_49: '400 GB storage · Full studio & credits',
+        b2b_69: '800 GB storage · High-volume studio & sound',
+        project_only: '50 GB storage · 90-day archive',
+      },
     },
     usageSection: {
       explainer:
@@ -328,6 +334,12 @@ export const brandBillingKo: typeof brandBillingEn = {
         b2b_49: '49 플랜',
         b2b_69: '69 플랜',
         project_only: '프로젝트 전용',
+      },
+      tierSpecs: {
+        b2b_29: '기본 저장 200 GB · 이미지·영상 제작',
+        b2b_49: '기본 저장 400 GB · 확장 크레딧·전 기능',
+        b2b_69: '기본 저장 800 GB · 대용량 제작·편집·사운드',
+        project_only: '기본 저장 50 GB · 종료 후 90일 보관',
       },
     },
     usageSection: {

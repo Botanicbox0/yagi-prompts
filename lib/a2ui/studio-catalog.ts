@@ -95,8 +95,8 @@ export const StudioQuoteRequestSchema = z.object({
   videoMode: z.enum(['direct_reference', 'blueprint', 'image_to_video', 'text_to_video']).optional(),
   modelId: z.enum(FREESTYLE_IMAGE_MODEL_IDS).optional(),
   videoModelId: z.enum(FREESTYLE_VIDEO_MODEL_IDS).optional(),
-  note: z.string().max(15_000).optional(),
-  prompt: z.string().max(15_000).optional(),
+  note: z.string().max(20_000).optional(),
+  prompt: z.string().max(20_000).optional(),
   fashionMode: z.enum(['keep', 'reference']).optional(),
 });
 export type StudioQuoteRequest = z.infer<typeof StudioQuoteRequestSchema>;

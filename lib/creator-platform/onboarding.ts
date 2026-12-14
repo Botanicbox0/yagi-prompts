@@ -50,7 +50,6 @@ export async function submitCreatorApplication(sql: SqlRunner, viewer: Viewer, r
     if (!post) throw new ApplicationFieldError('samples');
     samples.set(post.key, post.url);
   }
-  if (!samples.size) throw new ApplicationFieldError('samples');
   const mediums = [...new Set(input.mediums)];
   return sql.transaction(async (tx) => {
     await lockUser(tx, viewer.userId!);
@@ -75,6 +74,8 @@ export type TemplateState = 'pending' | 'published' | 'rejected' | 'archived';
 export interface WorkspaceFormat {
   /** `draft` exists only with 0059: a recipe (v2) the maker is still editing. */
   id: string; title: string; medium: 'image' | 'video'; status: 'draft' | 'submitted' | 'accepted' | 'rejected';
+  preview?: { id: string; kind: 'image' | 'video' } | null;
+  updatedAt?: string;
   exampleUrl: string | null; createdAt: string; reviewNote: string | null; reviewedAt: string | null; revisionOf: string | null;
   /** Public catalog state only. Internal moderation text, price and engine stay with the studio. */
   template: { state: TemplateState; slug: string | null } | null;
@@ -99,7 +100,7 @@ const isoOrNull = (value: unknown): string | null => (value === null || value ==
  * Explicit allowlist. Never selects recipe, cost, fees, tax, payment keys, other users, email or
  * audit reasons. `onboarding=false` (0051 not applied) returns the older submission view.
  */
-export async function loadCreatorWorkspace(sql: SqlRunner, viewer: Viewer, access: { onboarding: boolean }): Promise<CreatorWorkspace> {
+export async function loadCreatorWorkspace(sql: SqlRunner, viewer: Viewer, access: { onboarding: boolean; examples?: boolean }): Promise<CreatorWorkspace> {
   demand(viewer.userId, 'sign_in_required');
   const userId = viewer.userId;
   const application = access.onboarding
@@ -109,8 +110,13 @@ export async function loadCreatorWorkspace(sql: SqlRunner, viewer: Viewer, acces
     : null;
   const creator = (await sql.query<{ active: boolean; contract_version: string; created_at: unknown }>('select active,contract_version,created_at from platform_creators where user_id=$1', [userId])).rows[0] ?? null;
   const feedback = access.onboarding ? 'f.review_note,f.reviewed_at,f.revision_of' : 'null::text review_note,null::timestamptz reviewed_at,null::uuid revision_of';
-  const formats = await sql.query<{ id: string; title: string; medium: 'image' | 'video'; status: WorkspaceFormat['status']; example_url: string | null; created_at: unknown; review_note: string | null; reviewed_at: unknown; revision_of: string | null; template_state: TemplateState | null; template_slug: string | null }>(
-    `select f.id,f.title,f.medium,f.status,f.example_url,f.created_at,${feedback},
+  // 0059 may be absent. Select only the owner's latest example, never source references or storage keys.
+  const preview = access.examples ? `f.updated_at,
+    (select json_build_object('id', a.id, 'kind', a.kind) from platform_format_assets a
+      where a.format_id=f.id and a.user_id=$1 and a.role='example' and a.kind in ('image','video')
+      order by a.created_at desc, a.id limit 1) as preview,` : 'f.created_at as updated_at,null as preview,';
+  const formats = await sql.query<{ preview: WorkspaceFormat['preview']; updated_at: unknown; id: string; title: string; medium: 'image' | 'video'; status: WorkspaceFormat['status']; example_url: string | null; created_at: unknown; review_note: string | null; reviewed_at: unknown; revision_of: string | null; template_state: TemplateState | null; template_slug: string | null }>(
+    `select f.id,f.title,f.medium,f.status,f.example_url,f.created_at,${preview}${feedback},
             p.status template_state,case when p.status='published' and p.audience='public' then p.slug end template_slug
        from platform_formats f left join prompt_items p on p.id=f.template_id
       where f.user_id=$1 order by f.created_at desc limit 50`, [userId]);
@@ -132,6 +138,7 @@ export async function loadCreatorWorkspace(sql: SqlRunner, viewer: Viewer, acces
     },
     creator: creator && { active: creator.active, contractVersion: creator.contract_version, registeredAt: iso(creator.created_at) },
     formats: formats.rows.map((row) => ({
+      preview: row.preview, updatedAt: iso(row.updated_at),
       id: row.id, title: row.title, medium: row.medium, status: row.status, exampleUrl: row.example_url, createdAt: iso(row.created_at),
       reviewNote: row.review_note, reviewedAt: isoOrNull(row.reviewed_at), revisionOf: row.revision_of,
       template: row.template_state ? { state: row.template_state, slug: row.template_slug } : null,

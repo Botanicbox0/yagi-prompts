@@ -227,7 +227,7 @@ describe('admin template trash (30-day recovery) & scheduled purge', () => {
       models: ['seedance-2.5'],
       title: 'Over Limit Legacy Film',
       titleKo: '길이 초과 레거시',
-      promptText: `${'a'.repeat(15100)} @Image 1.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      promptText: `${'a'.repeat(20100)} @Image 1.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
       textVisibility: 'pro',
       media: null,
       useCase: ['mv'],
@@ -247,7 +247,7 @@ describe('admin template trash (30-day recovery) & scheduled purge', () => {
     const expiredRestore = await restorePrompt(sql, { id, actorId: ADMIN_VIEWER.userId!, now: expiredAt });
     expect(expiredRestore).toMatchObject({ ok: false, code: 'badTransition' });
 
-    // Within 30 days, restoring an over-15,000-char published template falls back safely to 'archived'.
+    // Within 30 days, restoring an over-20,000-char published template falls back safely to 'archived'.
     const withinWindow = new Date('2026-10-15T00:00:00.000Z');
     const restored = await restorePrompt(sql, { id, actorId: ADMIN_VIEWER.userId!, now: withinWindow });
     expect(restored).toMatchObject({ ok: true, restoredStatus: 'archived' });

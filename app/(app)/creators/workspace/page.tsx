@@ -14,7 +14,9 @@ import { AppHeader } from '@/components/app/app-header';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FormatSubmitForm } from '@/components/creators/format-form';
 import { OpenMakerCard } from '@/components/creators/open-maker-card';
-import { EarningsTable, FormatList, formatDate, recipeEditorHref } from '@/components/creators/workspace';
+import ds from '@/components/ui/tokens.module.css';
+import { makerWorkSrc } from '@/lib/makers/links';
+import { StudioCover, EarningsTable, FormatList, formatDate, recipeEditorHref } from '@/components/creators/workspace';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { BUTTON, BUTTON_OUTLINE, PANEL } from '@/components/creators/styles';
 import { MakerProfilePanel } from '@/components/creators/maker-profile';
@@ -48,17 +50,17 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
     ? await Promise.all([platformAccess(sql), openMakerEnabled(sql)])
     : [null, false];
   const creatorsOpen = Boolean(access?.creators || openMaker);
-  const data = sql && creatorsOpen ? await loadCreatorWorkspace(sql, viewer, access ?? { onboarding: false }) : null;
   // docs/PLATFORM-2.0.md §7.4: with 0059 the submission is the recipe editor; before it, the older form.
   // A failed probe means the older form, never a broken page.
-  const recipeEditor = !!sql && !!data && await recipeSchemaReady(sql).catch(() => false);
+  const recipeEditor = !!sql && creatorsOpen && await recipeSchemaReady(sql).catch(() => false);
+  const data = sql && creatorsOpen ? await loadCreatorWorkspace(sql, viewer, { onboarding: !!access?.onboarding, examples: recipeEditor }) : null;
   const shell = (state: string, children: React.ReactNode) => <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
     <AppHeader locale={locale} dict={dict} rest={CREATOR_WORKSPACE_PATH} />
-    <main id="main" data-creator-workspace data-creator-state={state} className="band py-12 lg:py-16">
-      <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">{t.workspaceTitle}</h1>
-      <p className="mt-5 max-w-2xl text-base leading-relaxed opacity-65">{t.workspaceLede}</p>
+    <main id="main" data-creator-workspace data-creator-state={state} className={`${ds.dsRoot} mx-auto w-full max-w-[1080px] px-5 pt-8 pb-20 sm:px-8 lg:pt-12`}>
+      <h1 className="text-3xl font-bold tracking-[-0.035em] sm:text-[38px]">{t.workspaceTitle}</h1>
+      {state !== 'approved' && <p className="mt-3 max-w-2xl text-base text-[var(--ds-text-muted)]">{t.workspaceLede}</p>}
       {query.ok === 'applied' || query.ok === 'format' ? <p role="status" className="mt-8 max-w-2xl rounded-xl border border-hairline p-4 text-sm">{query.ok === 'applied' ? t.applied : t.formatSent}</p> : null}
-      <div className="mt-10 max-w-3xl space-y-8">{children}</div>
+      <div className="mt-6 space-y-10">{children}</div>
     </main>
   </div></PersonalIdentity>;
   if (!data || !access) return shell('unavailable', <p role="status">{t.unavailable}</p>);
@@ -89,33 +91,36 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
     const origin = extended ? (await requestSurface().then((surface) => surface.origin).catch(() => null)) ?? siteUrl() : siteUrl();
     const p = t;
     const b = dict.makerBlog;
+    const workIndex = new Map(works.map((work) => [work.id, work]));
     return shell('approved', <>
-      <p className="text-sm opacity-70">{interpolate(t.approvedLine, { date: formatDate(creator.registeredAt, locale), contract: creator.contractVersion })}</p>
-      {application?.status === 'approved' ? note(application.decisionNote) : null}
-      <section id="submit" className={`scroll-mt-24 ${PANEL}`}>
-        <h2 className="text-xl font-semibold">{revising ? interpolate(t.revisionHeading, { title: revising.title }) : t.submitHeading}</h2>
-        <p className="text-sm leading-relaxed opacity-70">{dict.community.formatHint}</p>
-        {revising ? <a href={CREATOR_WORKSPACE_PATH} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t.cancelRevision}</a> : null}
-        {recipeEditor
-          ? <a href={recipeEditorHref('new', revising?.id)} data-recipe-new className={BUTTON}>{dict.makerRecipe.newCta} →</a>
-          : <FormatSubmitForm key={revising?.id ?? 'new'} copy={formCopy} revision={revising && { id: revising.id, title: revising.title, medium: revising.medium, exampleUrl: revising.exampleUrl ?? '' }} />}
+      <section id="submit" className="scroll-mt-24 space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {blogEnabled && <a href={postEditorHref('new')} data-creative-blog-new className={BUTTON}>+ {b.workspaceNewCta}</a>}
+          {recipeEditor && <a href={recipeEditorHref('new', revising?.id)} data-recipe-new className={blogEnabled ? BUTTON_OUTLINE : BUTTON}>
+            + {revising ? interpolate(t.revisionHeading, { title: revising.title }) : t.newTemplate}
+          </a>}
+          {revising && <a href={CREATOR_WORKSPACE_PATH} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t.cancelRevision}</a>}
+          <nav className="flex gap-4 text-sm text-[var(--ds-text-muted)] sm:ml-auto [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a:hover]:text-zinc-950">
+            <a href="#profile">{t.profile.heading}</a>
+            {extended && <><a href="#works">{p.works.heading}</a><a href="#connect">{b.aiDockTabMcp}</a></>}
+          </nav>
+        </div>
+        {application?.status === 'approved' ? note(application.decisionNote) : null}
+        {!recipeEditor && <details open={!!revising} className="max-w-2xl space-y-4">
+          <summary className="cursor-pointer py-2 text-lg font-semibold">{revising ? interpolate(t.revisionHeading, { title: revising.title }) : t.newTemplate}</summary>
+          <p className="text-sm leading-relaxed text-[var(--ds-text-muted)]">{dict.community.formatHint}</p>
+          <FormatSubmitForm key={revising?.id ?? 'new'} copy={formCopy} revision={revising && { id: revising.id, title: revising.title, medium: revising.medium, exampleUrl: revising.exampleUrl ?? '' }} />
+        </details>}
       </section>
       {blogEnabled && (
         <section id="blog" data-creative-blog className={`scroll-mt-24 ${PANEL}`}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold">{b.workspaceHeading}</h2>
-              <p className="mt-1 text-sm leading-relaxed opacity-70">{b.workspaceLede}</p>
-            </div>
-            <a href={postEditorHref('new')} data-creative-blog-new className={BUTTON}>
-              {b.workspaceNewCta}
-            </a>
-          </div>
+          <h2 className="text-xl font-semibold tracking-tight">{b.workspaceHeading}</h2>
           {!posts.length ? (
             <p className="text-sm opacity-65">{b.workspaceEmpty}</p>
           ) : (
-            <ul className="space-y-3">
+            <ul className="grid gap-x-9 gap-y-6 lg:grid-cols-2">
               {posts.map((post) => {
+                const cover = post.coverWorkId ? workIndex.get(post.coverWorkId) : undefined;
                 const statusText =
                   post.status === 'published'
                     ? b.statusPublished
@@ -131,21 +136,21 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
                     key={post.id}
                     data-creative-blog-row={post.id}
                     data-status={post.status}
-                    className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4"
+                    className="flex items-start gap-4"
                   >
-                    <div className="min-w-0 space-y-1">
+                    <a href={postEditorHref(post.id)} aria-label={post.title}><StudioCover title={post.title} src={cover && makerWorkSrc(cover.id, cover.mime)} video={cover?.kind === 'video'} /></a>
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="break-words text-base font-semibold">{post.title}</h3>
-                        <span className="inline-flex min-h-6 items-center rounded-full border border-hairline px-2.5 text-xs">
+                        <h3 className="line-clamp-2 text-[17px] font-semibold tracking-tight [overflow-wrap:anywhere]">{post.title}</h3>
+                        <span className="inline-flex min-h-6 items-center rounded-full bg-[var(--ds-bg-surface)] px-2.5 text-xs font-medium text-[var(--ds-text-secondary)]">
                           {statusText}
                         </span>
                       </div>
                       <p className="text-xs opacity-60 tabular-nums">
-                        {formatPostDate(post.publishedAt ?? post.updatedAt, locale)}
+                        {formatPostDate(post.updatedAt, locale)}
                       </p>
-                    </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <a href={postEditorHref(post.id)} className={BUTTON_OUTLINE}>
+                      <a href={postEditorHref(post.id)} className="inline-flex min-h-10 items-center text-[13px] font-semibold underline-offset-4 hover:underline">
                         {b.workspaceEdit}
                       </a>
                       {liveHref ? (
@@ -159,6 +164,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
                         </a>
                       ) : null}
                     </div>
+                    </div>
                   </li>
                 );
               })}
@@ -166,6 +172,8 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
           )}
         </section>
       )}
+      {records}
+      <p className="text-xs text-[var(--ds-text-muted)]">{interpolate(t.approvedLine, { date: formatDate(creator.registeredAt, locale), contract: creator.contractVersion })}</p>
       <MakerProfilePanel settings={makerSettings} dict={dict} locale={locale} saved={query.ok === 'profile'} error={typeof query.profile === 'string' ? query.profile : null} />
       {extended && <>
         <section id="works" data-creative-works-panel className={`scroll-mt-24 ${PANEL}`}>
@@ -181,7 +189,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
               <table className="w-full min-w-[28rem] text-left text-sm">
                 <thead className="text-xs opacity-60"><tr><th className="py-2 font-medium">{p.stats.colTemplate}</th><th className="py-2 text-right font-medium">{p.stats.colMembers}</th><th className="py-2 text-right font-medium">{p.stats.col7d}</th><th className="py-2 text-right font-medium">{p.stats.colOpens}</th></tr></thead>
                 <tbody className="divide-y divide-hairline">{stats.map((row) => (
-                  <tr key={row.slug}><td className="py-2.5"><a href={`/${locale}/t/${row.slug}`} className="underline-offset-4 hover:underline">{row.title}</a></td><td className="py-2.5 text-right font-mono">{row.members}</td><td className="py-2.5 text-right font-mono">{row.members7d}</td><td className="py-2.5 text-right font-mono">{row.opens}</td></tr>
+                  <tr key={row.slug}><td className="py-2.5"><a href={`/${locale}/t/${row.slug}`} className="underline-offset-4 hover:underline">{row.title}</a></td><td className="py-2.5 text-right tabular-nums">{row.members}</td><td className="py-2.5 text-right tabular-nums">{row.members7d}</td><td className="py-2.5 text-right tabular-nums">{row.opens}</td></tr>
                 ))}</tbody>
               </table>
             </div>
@@ -193,7 +201,6 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
           <McpConnect initial={tokens} endpoint={`${origin}/api/mcp`} locale={locale} copy={p.connect} />
         </section>
       </>}
-      {records}
     </>);
   }
   // A revoked supplier may apply again: show that application's state next to their read-only records.
@@ -206,7 +213,12 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
     <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
       <dt className="opacity-60">{t.fieldName}</dt><dd className="break-words">{reviewing.displayName}</dd>
       <dt className="opacity-60">{t.fields.portfolioUrl}</dt><dd className="break-all">{reviewing.portfolioUrl}</dd>
-      <dt className="opacity-60">{t.fields.samples}</dt><dd>{interpolate(t.summary, { samples: reviewing.sampleCount, mediums: reviewing.mediums.map((m) => dict.community[m]).join(' · ') })}</dd>
+      <dt className="opacity-60">{t.fieldMediums}</dt>
+      <dd>{reviewing.mediums.map((medium) => dict.community[medium]).join(' · ')}</dd>
+      {reviewing.sampleCount > 0 && <>
+        <dt className="opacity-60">{t.fields.samples}</dt>
+        <dd>{reviewing.sampleCount}</dd>
+      </>}
     </dl>
     <p className="text-xs opacity-60">{interpolate(t.sentOn, { date: formatDate(reviewing.createdAt, locale) })}</p>
   </section>;

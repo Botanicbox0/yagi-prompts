@@ -1,14 +1,17 @@
+import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getRequestLocale } from '@/lib/i18n/server';
 import { isLocale } from '@/lib/i18n/config';
 import { normalizeReturnPath } from '@/lib/auth/return-path';
+import { reviewLoginOpen } from '@/lib/auth/review-login';
 import { TwingsMark } from '@/components/brand/twings-mark';
 
 export const dynamic = 'force-dynamic';
 // Keep Origin on the same-origin form POST; do not send referrers to other sites.
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: 'same-origin' };
 export default async function ReviewLogin({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  if (!reviewLoginOpen()) notFound();
   const params = await searchParams;
   const locale = isLocale(params.locale) ? params.locale : await getRequestLocale();
   const next = normalizeReturnPath(typeof params.next === 'string' ? params.next : null);

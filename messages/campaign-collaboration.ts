@@ -34,7 +34,7 @@ export const campaignCollaborationKo = {
   files: "공유 파일",
   file: "파일",
   fileHint:
-    "PDF, JPG, PNG, WebP · 최대 3MB. 얼굴 등록용 사진은 이곳에 올리지 마세요.",
+    "PDF, JPG, PNG, WebP · 최대 3MB. 기획안·시안·참고 자료를 공유할 수 있습니다.",
   upload: "파일 공유하기",
   pending: "처리 중입니다…",
   done: "저장했습니다.",
@@ -130,7 +130,7 @@ export const campaignCollaborationEn: typeof campaignCollaborationKo = {
   files: "Shared files",
   file: "File",
   fileHint:
-    "PDF, JPG, PNG, WebP · up to 3 MB. Do not upload face registration photos here.",
+    "PDF, JPG, PNG, WebP · up to 3 MB. Share briefs, drafts, or reference files here.",
   upload: "Share file",
   pending: "Processing…",
   done: "Saved.",

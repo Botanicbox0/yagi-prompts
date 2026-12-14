@@ -61,7 +61,7 @@ async function prepared(input: Record<string, unknown>, text: string) {
   return prepareJob(deps, await made(deps, input));
 }
 
-describe('Seedance 2.5 video: up to 15,000 characters per clip', () => {
+describe('Seedance 2.5 video: up to 20,000 characters per clip', () => {
   it('keeps a 12,000-character compiled prompt whole, closing blocks included (it used to be cut at 8,000)', async () => {
     const text = compiled(12_000);
     const out = await prepared(VIDEO, text);
@@ -70,12 +70,12 @@ describe('Seedance 2.5 video: up to 15,000 characters per clip', () => {
     expect(out.finalPrompt!.endsWith(TAIL)).toBe(true);
   });
 
-  it('keeps exactly 15,000 and cuts at 15,000 above it (no structural trimmer on this path: the last resort)', async () => {
-    expect((await prepared(VIDEO, compiled(15_000))).finalPrompt).toBe(compiled(15_000));
-    const over = compiled(16_000);
+  it('keeps exactly 20,000 and cuts at 20,000 above it (no structural trimmer on this path: the last resort)', async () => {
+    expect((await prepared(VIDEO, compiled(20_000))).finalPrompt).toBe(compiled(20_000));
+    const over = compiled(21_000);
     const out = await prepared(VIDEO, over);
-    expect(out.finalPrompt).toBe(over.slice(0, 15_000));
-    expect(out.finalPrompt!.length).toBe(15_000);
+    expect(out.finalPrompt).toBe(over.slice(0, 20_000));
+    expect(out.finalPrompt!.length).toBe(20_000);
   });
 
   it('a remix of a reference video keeps its 12,000 characters too', async () => {
@@ -88,15 +88,15 @@ describe('Seedance 2.5 video: up to 15,000 characters per clip', () => {
 
   // The function on its own: in a run the line is appended only to a partial edit, which runs on an image
   // model (8,000, below), never on Seedance. This pins that whatever limit is passed holds the line too.
-  it('the selection line counts inside the limit: 12,000 + line kept whole, 16,000 + line is 15,000 in all', () => {
+  it('the selection line counts inside the limit: 12,000 + line kept whole, 21,000 + line is 20,000 in all', () => {
     const plan = planRegionWindow({ width: 640, height: 480 }, { x: 0.25, y: 0.25, w: 0.25, h: 0.25 });
     const line = selectionLine(describeSelection(plan));
     const twelve = compiled(12_000);
-    expect(withSelectionLine(twelve, plan, 15_000)).toBe(`${twelve}\n${line}`);
-    const sixteen = compiled(16_000);
-    const cut = withSelectionLine(sixteen, plan, 15_000);
-    expect(cut.length).toBe(15_000);
-    expect(cut).toBe(`${sixteen.slice(0, 15_000 - line.length - 1)}\n${line}`);
+    expect(withSelectionLine(twelve, plan, 20_000)).toBe(`${twelve}\n${line}`);
+    const twentyOne = compiled(21_000);
+    const cut = withSelectionLine(twentyOne, plan, 20_000);
+    expect(cut.length).toBe(20_000);
+    expect(cut).toBe(`${twentyOne.slice(0, 20_000 - line.length - 1)}\n${line}`);
     // At 8,000 the function answers exactly what origin/main answered.
     expect(withSelectionLine(twelve, plan, 8_000)).toBe(`${twelve.slice(0, 8_000 - line.length - 1)}\n${line}`);
   });

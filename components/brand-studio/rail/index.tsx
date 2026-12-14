@@ -39,7 +39,13 @@ export function LibraryRail(
 ) {
   const { copy, library, canCreate, attachOnPress } = props;
   const tabs = props.showBrandAssetsTab ? RAIL_TABS_WITH_BRAND : RAIL_TABS;
-  const [tab, setTab] = useState<RailTab>(props.initialTab && tabs.includes(props.initialTab) ? props.initialTab : "uploads");
+  const [tab, setTab] = useState<RailTab>(
+    props.initialTab && tabs.includes(props.initialTab)
+      ? props.initialTab
+      : props.showBrandAssetsTab
+        ? "brand_assets"
+        : "uploads",
+  );
   const [collapsed, setCollapsed] = useState(false);
   const [phone, setPhone] = useState(false);
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);

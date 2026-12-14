@@ -21,14 +21,14 @@ describe('MCP prompt limits', () => {
     const quoted = numbers(MCP_PROMPT_LIMIT_TEXT.replace(/Seedance 2\.5/g, ''));
     expect(quoted.length).toBeGreaterThan(0);
     for (const n of quoted) expect([...ALLOWED], String(n)).toContain(n);
-    expect(MCP_PROMPT_LIMIT_TEXT).toContain('15,000');
+    expect(MCP_PROMPT_LIMIT_TEXT).toContain('20,000');
     expect(MCP_PROMPT_LIMIT_TEXT).toContain('8,000');
     expect(MCP_PROMPT_LIMIT_TEXT).toMatch(/per clip/);
   });
 
   it('gives every engine in the guide its own limit', () => {
     for (const engine of recipeGuide().engines) expect(engine.promptMaxChars, engine.id).toBe(promptCharLimit(engine.id));
-    expect(recipeGuide().engines.find((e) => e.id === 'seedance-2.5')?.promptMaxChars).toBe(15_000);
+    expect(recipeGuide().engines.find((e) => e.id === 'seedance-2.5')?.promptMaxChars).toBe(20_000);
   });
 
   it('never states the old 4,000 anywhere, and the save tool repeats the rule', () => {

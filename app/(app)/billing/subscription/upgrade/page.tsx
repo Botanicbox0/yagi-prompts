@@ -71,7 +71,6 @@ export default async function SubscriptionUpgradePage({ searchParams }: { search
       ? <SubscriptionUpgrade subscriptionId={summary.id} locale={locale} copy={copy} currentPlanId={summary.planId} options={options} initialPlanId={to}
           periodEnd={periodEnd} nextBillingAt={nextBillingAt} consentVersion={SUBSCRIPTION_TERMS_VERSION} refusal={options.length ? null : refusal}
           testMode={deps?.environment === 'test'} />
-      : <p role="status" className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 text-sm leading-relaxed">{copy.preparing}</p>}
-    <a href="/account" className="mt-7 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.account}</a>
+      : <><p role="status" className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 text-sm leading-relaxed">{copy.preparing}</p><a href="/account" className="mt-7 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.account}</a></>}
   </main></PersonalIdentity>;
 }

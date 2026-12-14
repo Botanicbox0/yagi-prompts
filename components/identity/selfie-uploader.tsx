@@ -53,6 +53,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
   const [preview, setPreview] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const [consentHint, setConsentHint] = useState(false);
+  const [cutKind, setCutKind] = useState<'front' | 'full_body'>('front');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SaveCode | null>(null);
   const [limit, setLimit] = useState(1);
@@ -97,6 +98,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
     setPreviewUrl(null);
     setConsent(false);
     setConsentHint(false);
+    setCutKind('front');
     setError(null);
     if (cameraRef.current) cameraRef.current.value = '';
     if (fileRef.current) fileRef.current.value = '';
@@ -115,6 +117,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
       const image = await shrinkPhoto(file, 2_800_000);
       form.set('photo', image, image.type === 'image/png' ? 'selfie.png' : 'selfie.jpg');
       form.set('consent', 'yes');
+      if (cutKind === 'full_body') form.set('label', copy.cutFullBodyTag);
       if (replaceId) form.set('replaceId', replaceId);
       const response = await fetch('/api/identity/selfie', { method: 'POST', body: form, credentials: 'same-origin' });
       const data = (await response.json().catch(() => ({}))) as { ok?: boolean; code?: string; limit?: number; selfie?: SelfieView | null; replaced?: boolean; library?: SelfieLibrary };
@@ -220,6 +223,24 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
         <p role="status" aria-live="polite" className="text-sm leading-relaxed">{announcement}</p>
         {file ? <p className="mt-2 text-xs leading-relaxed opacity-60">{copy.photoAdvisoryHint}</p> : null}
       </section>
+
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={copy.cutTypeLabel}>
+        <span className="text-xs font-medium text-[#52525B]">{copy.cutTypeLabel}</span>
+        {(['front', 'full_body'] as const).map(kind => (
+          <button
+            key={kind}
+            type="button"
+            role="radio"
+            aria-checked={cutKind === kind}
+            data-selfie-cut={kind}
+            disabled={busy}
+            onClick={() => setCutKind(kind)}
+            className={['inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-medium transition-colors duration-[160ms]', cutKind === kind ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#D4D4D8]'].join(' ')}
+          >
+            {kind === 'front' ? copy.cutFrontLabel : copy.cutFullBodyLabel}
+          </button>
+        ))}
+      </div>
 
       <div>
         <label htmlFor={consentId} className="flex cursor-pointer items-start gap-3 text-sm leading-relaxed">

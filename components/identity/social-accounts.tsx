@@ -18,22 +18,13 @@ export interface SocialState { influencer: boolean; items: SocialAccountView[] }
 export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { copy: Copy; locale: string; initial: SocialState; signinHref: string }) {
   const [state, setState] = useState(initial);
   const [platform, setPlatform] = useState<SocialPlatform>(initial.items.some(i => i.platform === 'instagram') ? (initial.items.some(i => i.platform === 'tiktok') ? 'youtube' : 'tiktok') : 'instagram');
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [confirming, setConfirming] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const id = useId();
   const errorText = (code: unknown) => copy.errors[(typeof code === 'string' && code in copy.errors ? code : 'failed') as keyof Copy['errors']];
-
-  function pick(next: File | null) {
-    if (preview) URL.revokeObjectURL(preview);
-    setFile(next);
-    setPreview(next ? URL.createObjectURL(next) : null);
-  }
 
   async function send(method: 'POST' | 'PATCH' | 'DELETE', body: FormData | Record<string, unknown>, key: string, done: string): Promise<boolean> {
     if (busy) return false;
@@ -67,11 +58,8 @@ export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { cop
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     form.set('platform', platform);
-    if (!file) { setError(copy.errors.bad_photo); return; }
-    form.set('photo', file);
     if (await send('POST', form, 'submit', copy.submitted)) {
       formRef.current?.reset();
-      pick(null);
     }
   }
 
@@ -147,25 +135,8 @@ export function SocialAccountsPanel({ copy, locale, initial, signinHref }: { cop
           <input name="profileUrl" required maxLength={300} autoComplete="url" inputMode="url" autoCapitalize="none" spellCheck={false} placeholder={copy.profileUrlPlaceholder[platform]} className={field} />
           <span className="mt-1.5 block text-xs font-normal opacity-60">{copy.profileUrlHint}</span>
         </label>
-        <label className="block text-sm font-medium">
-          {copy.countLabel}
-          <input name="claimedCount" inputMode="numeric" pattern="[0-9,\s]*" maxLength={14} className={field} />
-          <span className="mt-1.5 block text-xs font-normal opacity-60">{copy.countHint}</span>
-        </label>
-        <div>
-          <p className="text-sm font-medium">{copy.photoLabel}</p>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={event => pick(event.currentTarget.files?.[0] ?? null)} />
-          {preview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt="" data-social-preview className="mt-2 max-h-64 w-auto rounded-xl border border-hairline" />
-          ) : null}
-          <button type="button" data-social-choose onClick={() => fileRef.current?.click()} className="mt-2 inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-current px-4 text-sm font-medium">
-            {file ? copy.photoChange : copy.photoChoose}
-          </button>
-          <span className="mt-1.5 block text-xs opacity-60">{copy.photoHint}</span>
-        </div>
         <label className="flex items-start gap-3 text-sm">
-          <input type="checkbox" name="poolConsent" value="yes" className="mt-1 h-5 w-5 shrink-0" style={{ accentColor: 'var(--accent)' }} />
+          <input type="checkbox" name="poolConsent" value="yes" defaultChecked className="mt-1 h-5 w-5 shrink-0" style={{ accentColor: 'var(--accent)' }} />
           <span><span className="block font-medium">{copy.poolLabel}</span><span className="mt-1 block text-xs opacity-60">{copy.poolHint}</span></span>
         </label>
         <p className="text-xs leading-relaxed opacity-60">{copy.privacyNote}</p>

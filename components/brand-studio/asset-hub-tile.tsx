@@ -104,6 +104,7 @@ export function HubTile({ entry, copy, editedMark, name, liked, main, more, more
   const [measured, setMeasured] = useState<number | null>(null);
   const [hovering, setHovering] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [videoBroken, setVideoBroken] = useState(false);
   const ratio = measured ?? entry.ratio;
   const still = entry.thumbUrl ?? (entry.kind === "image" ? entry.url : null);
   const sharper = tileSources(entry);
@@ -162,8 +163,22 @@ export function HubTile({ entry, copy, editedMark, name, liked, main, more, more
             {sharper && <source media="(min-width: 1024px)" srcSet={sharper.srcSet} sizes={sharper.sizes} />}
             <img src={still} alt="" loading="lazy" decoding="async" draggable={false} onLoad={onImage} />
           </picture>
+        ) : !videoBroken ? (
+          <video
+            src={`${entry.url}#t=0.1`}
+            muted
+            playsInline
+            preload="metadata"
+            tabIndex={-1}
+            aria-hidden="true"
+            onLoadedMetadata={onVideoMeta}
+            onError={() => setVideoBroken(true)}
+          />
         ) : (
-          <video src={`${entry.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} aria-hidden="true" onLoadedMetadata={onVideoMeta} />
+          <span className={s.audioStage}>
+            <PlayGlyph />
+            <span className={s.audioName}>{entry.label ?? name}</span>
+          </span>
         )}
         {!selecting && entry.kind === "video" && hovering && (
           <video
@@ -268,18 +283,20 @@ export function HubLinkTile({ item, href, copy, compact = false }: { item: HubDe
             onError={() => setBroken(true)}
           />
         ) : (
-          <span className={s.audioStage}>{title && <span className={s.audioName}>{title}</span>}</span>
+          <span className={s.audioStage}>
+            <span className={s.audioName}>{name}</span>
+          </span>
         )}
       </a>
-      {kind === "video" && (
+      {kind !== "file" && (
         <span className={s.badge} data-asset-hub-length>
-          <PlayGlyph />
-          {copy.item.video}
+          {kind === "video" ? <PlayGlyph /> : null}
+          {kind === "video" ? copy.item.video : copy.item.image}
         </span>
       )}
       {!compact && (
         <div className={s.foot}>
-          {title && kind !== "file" && <p className={s.footTitle}>{title}</p>}
+          <p className={s.footTitle}>{name}</p>
           <p className={s.footNote}>{copy.hub.deliverableOpen}</p>
         </div>
       )}

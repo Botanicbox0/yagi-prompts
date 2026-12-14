@@ -100,7 +100,7 @@ export function freestyleVideoModelSpec(
     minSeconds: seedance.minSeconds,
     maxSeconds: seedance.maxSeconds,
     defaultSeconds: seedance.defaultSeconds,
-    promptMaxChars: 15_000,
+    promptMaxChars: 20_000,
     supportsDraftFinalize: true,
     requiresPersonRefFlag: false,
   };

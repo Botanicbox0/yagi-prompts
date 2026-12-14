@@ -158,7 +158,11 @@ export function readRailPrefs(
     const value = JSON.parse(raw) as Partial<RailPrefs>;
     return {
       collapsed: value.collapsed === true,
-      tab: allowedTabs.includes(value.tab as RailTab) ? (value.tab as RailTab) : "uploads",
+      tab: allowedTabs.includes(value.tab as RailTab)
+        ? (value.tab as RailTab)
+        : allowedTabs.includes("brand_assets")
+          ? "brand_assets"
+          : "uploads",
     };
   } catch {
     return null;

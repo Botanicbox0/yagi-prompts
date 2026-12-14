@@ -7,12 +7,15 @@ import { ko } from '@/messages/ko';
 
 const formTag=(html:string)=>html.match(/<form[^>]*>/)![0];
 const t=ko.creatorProgram,c=ko.community;
-const applicationCopy={fieldName:t.fieldName,fieldNameHint:t.fieldNameHint,fieldPortfolio:t.fieldPortfolio,fieldPortfolioHint:t.fieldPortfolioHint,fieldSamples:t.fieldSamples,fieldSamplesHint:t.fieldSamplesHint,fieldMediums:t.fieldMediums,fieldTools:t.fieldTools,fieldMessage:t.fieldMessage,fieldMessageHint:t.fieldMessageHint,rights:t.rights,program:t.program,programLink:t.programLink,submit:t.submit,busy:t.busy,errors:t.errors,fields:t.fields};
+const applicationCopy={optionalHeading:t.optionalHeading,fieldName:t.fieldName,fieldNameHint:t.fieldNameHint,fieldPortfolio:t.fieldPortfolio,fieldPortfolioHint:t.fieldPortfolioHint,fieldSamples:t.fieldSamples,fieldSamplesHint:t.fieldSamplesHint,fieldMediums:t.fieldMediums,fieldTools:t.fieldTools,fieldMessage:t.fieldMessage,fieldMessageHint:t.fieldMessageHint,rights:t.rights,program:t.program,programLink:t.programLink,submit:t.submit,busy:t.busy,errors:t.errors,fields:t.fields};
 const formatCopy={formatName:c.formatName,medium:c.medium,video:c.video,image:c.image,example:c.example,recipe:c.recipe,rights:c.rights,busy:c.busy,submitFormat:c.submitFormat,error:c.error,errors:c.errors,formatNeedsScript:c.formatNeedsScript};
 
 describe('creator forms before hydration',()=>{
  it('never lets the application fall back to a GET carrying answers in the URL',()=>{
   const html=renderToString(<CreatorApplicationForm copy={applicationCopy} media={{image:c.image,video:c.video}} displayName="" programHref="/ko/creators" requestId="f0000000-0000-4000-8000-0000000000aa" initialError={null}/>);
+  expect(html).toMatch(/<details(?![^>]*open)[^>]*>.*name="sample1".*name="tools".*name="message".*<\/details>/s);
+  for(const input of html.match(/<(?:input|textarea)[^>]*name="(?:sample[123]|tools|message)"[^>]*>/g)!) expect(input).not.toMatch(/required|minLength/i);
+  expect(html).toMatch(/<input(?=[^>]*name="portfolioUrl")(?=[^>]*required)/);
   const tag=formTag(html);
   // A function action always renders an action attribute (Next: the server-action POST; here a throwing guard), never an implicit GET.
   expect(tag).toMatch(/\saction="/);

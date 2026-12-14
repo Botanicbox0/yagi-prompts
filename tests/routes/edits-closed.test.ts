@@ -90,8 +90,8 @@ afterEach(async () => {
 });
 
 describe('a template with no room for edits', () => {
-  it('knows which templates are closed: 14,879 characters yes, 9,000 no', async () => {
-    expect(await loadTemplateEditsClosed(h.sql, await template(14_879))).toBe(true);
+  it('knows which templates are closed: 19,879 characters yes, 9,000 no', async () => {
+    expect(await loadTemplateEditsClosed(h.sql, await template(19_879))).toBe(true);
     expect(await loadTemplateEditsClosed(h.sql, await template(9_000))).toBe(false);
     expect(directorSpecAsksEdits(JSON.parse(EDIT))).toBe(true);
     expect(directorSpecAsksEdits(JSON.parse(OWN))).toBe(true);
@@ -99,7 +99,7 @@ describe('a template with no room for edits', () => {
   });
 
   it('the paid order with an edit or an own part answers edits_closed (409) before any order exists', async () => {
-    const closed = await template(14_879);
+    const closed = await template(19_879);
     for (const spec of [EDIT, OWN]) {
       const response = await orderPOST(new NextRequest(`${ORIGIN}/api/billing/toss/orders`, { method: 'POST', headers: { origin: ORIGIN }, body: form(closed, { directorSpec: spec }) }));
       expect(response.status).toBe(409);
@@ -116,7 +116,7 @@ describe('a template with no room for edits', () => {
   });
 
   it('the operator render and the store-credit render answer the same, before anything is made', async () => {
-    const closed = await template(14_879);
+    const closed = await template(19_879);
     mocks.viewer.mockResolvedValue(ADMIN_VIEWER);
     const free = await rendersPOST(new NextRequest(`${ORIGIN}/api/renders`, { method: 'POST', body: form(closed, { directorSpec: EDIT }) }));
     expect(free.status).toBe(409);
@@ -130,7 +130,7 @@ describe('a template with no room for edits', () => {
   });
 
   it('the director takes no turn for it', async () => {
-    const closed = await template(14_879);
+    const closed = await template(19_879);
     const turn = (slug: string) => {
       const data = new FormData();
       data.set('template', slug);
@@ -151,7 +151,7 @@ describe('an edit too long for the template it is for', () => {
   const SHORT = JSON.stringify({ audioMode: 'ambient', userMessage: '검은 가죽 재킷을 입혀 주세요.' });
 
   it('every order entry answers edit_too_long (422) before anything exists; a short edit and a roomy template go on', async () => {
-    const tight = await template(13_900);
+    const tight = await template(18_900);
     expect(await loadTemplateEditsClosed(h.sql, tight)).toBe(false);
     const order = await orderPOST(new NextRequest(`${ORIGIN}/api/billing/toss/orders`, { method: 'POST', headers: { origin: ORIGIN }, body: form(tight, { directorSpec: NOTE }) }));
     expect(order.status).toBe(422);
@@ -184,7 +184,7 @@ describe('an edit too long for the template it is for', () => {
       data.set('sheet', JSON.stringify(prior));
       return directorPOST(new NextRequest(`${ORIGIN}/api/template-director`, { method: 'POST', headers: { origin: ORIGIN }, body: data }));
     };
-    const refused = await turn(await template(13_900));
+    const refused = await turn(await template(18_900));
     expect(refused.status).toBe(422);
     expect(await refused.json()).toEqual({ ok: false, code: 'too_long', message: '요청이 길어 이 템플릿에 다 담을 수 없어요. 고칠 내용을 줄여 주세요.' });
     const roomy = await turn(await template(9_000));

@@ -12,10 +12,10 @@ import { StoreSubscriptionPaywall } from '@/components/billing/store-subscriptio
 import { buildSubscriptionRenderForm, parsePremiumEditBudget, PremiumEditBudgetNotice, SubscriptionPaymentChoice } from '@/components/twings/studio';
 
 const plans = [
-  { id: 'starter' as const, price: '4,900원', monthlyCredits: 430, allowsVideo: false, imageMakes: { min: 6, max: 61 }, draft10sCount: 0, filmCounts: { 10: 0, 15: 0, 30: 0 } },
-  { id: 'creator' as const, price: '24,900원', monthlyCredits: 2180, allowsVideo: true, imageMakes: { min: 32, max: 311 }, draft10sCount: 14, filmCounts: { 10: 6, 15: 4, 30: 2 } },
-  { id: 'pro' as const, price: '49,000원', monthlyCredits: 4300, allowsVideo: true, imageMakes: { min: 63, max: 614 }, draft10sCount: 27, filmCounts: { 10: 12, 15: 8, 30: 4 } },
-  { id: 'ultra' as const, price: '99,000원', monthlyCredits: 8700, allowsVideo: true, imageMakes: { min: 127, max: 1242 }, draft10sCount: 56, filmCounts: { 10: 25, 15: 16, 30: 8 } },
+  { id: 'starter' as const, price: '4,900원', monthlyCredits: 430, allowsVideo: false, imageMakes: { min: 53, max: 61 }, draft10sCount: 0, filmCounts: { 10: 0, 15: 0, 30: 0 } },
+  { id: 'creator' as const, price: '24,900원', monthlyCredits: 2180, allowsVideo: true, imageMakes: { min: 272, max: 311 }, draft10sCount: 27, filmCounts: { 10: 13, 15: 9, 30: 4 } },
+  { id: 'pro' as const, price: '49,000원', monthlyCredits: 4300, allowsVideo: true, imageMakes: { min: 537, max: 614 }, draft10sCount: 54, filmCounts: { 10: 27, 15: 18, 30: 9 } },
+  { id: 'ultra' as const, price: '99,000원', monthlyCredits: 8700, allowsVideo: true, imageMakes: { min: 1087, max: 1242 }, draft10sCount: 110, filmCounts: { 10: 55, 15: 37, 30: 18 } },
 ];
 const ready = {
   status: 'open' as const,
@@ -39,29 +39,31 @@ describe('monthly plans follow server readiness', () => {
     expect(html).toContain('data-subscription-plan-status="preparing"');
     expect(html).not.toMatch(/monthlyUnits|Seedance|ModelArk/);
   });
-  it('says on the Starter card that it is image only with no video, and shows image counts as the catalogue range with its basis', () => {
+  it('defaults to 10s 720p HappyWan counts and shows image counts as sheet ranges with basis', () => {
     for (const locale of ['ko', 'en'] as const) {
       const copy = getDictionary(locale).pricing;
       const html = renderToStaticMarkup(<SubscriptionPlanComparison plans={plans} copy={copy} browseHref={`/${locale}/video`} initialAvailability={ready} />);
+      // Default SSR length is 10s (720p).
+      expect(html).toContain(locale === 'ko' ? '월 최대 13편' : 'Up to 13/mo');
+      expect(html).toContain(locale === 'ko' ? '10초 720p 영상만 만들 때' : 'Making only 10s 720p videos');
       // The fixed wording, on the Starter card only.
       expect(html.match(/data-starter-image-only="card"/g)).toHaveLength(1);
       const starterCard = html.slice(html.indexOf('data-subscription-plan="starter"'), html.indexOf('data-subscription-plan="creator"'));
       expect(starterCard).toContain('data-starter-image-only="card"');
       expect(starterCard).toContain(copy.subscriptionStarterNoVideo);
       expect(copy.subscriptionStarterNoVideo).toBe(locale === 'ko' ? '이미지 전용 · 영상 생성 불가' : 'Image only · no video generation');
-      // A range when the cheapest and costliest image template differ; never the old fixed "÷8 / ÷40" figures.
-      expect(starterCard).toContain(locale === 'ko' ? '이미지 템플릿 약 6~61회' : 'About 6–61 image templates');
-      expect(html).toContain(locale === 'ko' ? '이미지 템플릿 약 32~311회' : 'About 32–311 image templates');
-      expect(html).not.toMatch(/단일 이미지 최대|이미지 세트 최대|Up to [0-9,]+ image sets|Up to [0-9,]+ images/);
+      expect(starterCard).toContain(locale === 'ko' ? '이미지 약 53~61장' : 'About 53–61 images');
+      expect(html).toContain(locale === 'ko' ? '이미지 약 272~311장' : 'About 272–311 images');
+      expect(html).not.toMatch(/단일 이미지 최대|이미지 세트 최대|Up to [0-9,]+ image sets/);
       expect(html).toContain('data-subscription-count-basis="catalog"');
       expect(html).toContain(copy.subscriptionImageBasisCatalog);
       expect(html).not.toContain(copy.subscriptionImageBasisSingle);
-      expect(copy.subscriptionCountBasis).toContain(locale === 'ko' ? '템플릿마다 필요한 크레딧이 다릅니다' : 'Each template needs a different number of credits');
+      expect(copy.subscriptionCountBasis).toContain(locale === 'ko' ? '이미지 환산 장 수는 1장 생성 기준' : 'Image counts are converted per individual image sheet');
     }
     // No image template on sale: one reference cost, one number, and the basis line says which.
     const copy = getDictionary('ko').pricing;
     const single = renderToStaticMarkup(<SubscriptionPlanComparison plans={plans.map(plan => ({ ...plan, imageMakes: { min: 53, max: 53 } }))} copy={copy} browseHref="/ko/video" initialAvailability={ready} imageBasis="single" />);
-    expect(single).toContain('이미지 템플릿 약 53회');
+    expect(single).toContain('이미지 약 53장');
     expect(single).not.toContain('53~53');
     expect(single).toContain('data-subscription-count-basis="single"');
     expect(single).toContain(copy.subscriptionImageBasisSingle);

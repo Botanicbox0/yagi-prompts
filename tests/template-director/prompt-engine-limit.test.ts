@@ -53,10 +53,10 @@ const overWarnings = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls
 afterEach(() => vi.restoreAllMocks());
 
 describe('the personal compile fits the clip it is for', () => {
-  it('a 14,900-character template whose customised text would pass 15,000 goes whole with its blocks (over_limit)', async () => {
+  it('a 19,900-character template whose customised text would pass 20,000 goes whole with its blocks (over_limit)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const template = base(14_900);
-    expect(template).toHaveLength(14_900);
+    const template = base(19_900);
+    expect(template).toHaveLength(19_900);
     // Without a verified limit (Seedance 2.0 names none) the same compile is longer than Seedance 2.5 takes.
     const unguarded = await compileDirectorPromptDetailed(input(template, { engine: 'seedance-2.0' }), { env: {} });
     expect(unguarded.path).toBe('deterministic');
@@ -99,7 +99,7 @@ describe('the personal compile fits the clip it is for', () => {
 
   it('gives the template back whole (over_limit) when neither the rewrite nor the fallback fits', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const template = base(14_900);
+    const template = base(19_900);
     const fetchMock = vi.fn(async () => geminiJson(rewrite(SEEDANCE_25_PROMPT_CHARS + 200)));
     const result = await compileDirectorPromptDetailed(input(template), { env: KEY, fetch: fetchMock as unknown as typeof fetch });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -109,7 +109,7 @@ describe('the personal compile fits the clip it is for', () => {
 
   it('holds no image, and no engine without a verified limit, to Seedance 2.5', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const template = base(14_900);
+    const template = base(19_900);
     const image = await compileDirectorPromptDetailed({ ...input(template), medium: 'image' }, { env: {} });
     expect(image.path).toBe('deterministic');
     const other = await compileDirectorPromptDetailed(input(template, { engine: 'kling-omni' }), { env: {} });

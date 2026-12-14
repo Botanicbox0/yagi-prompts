@@ -48,9 +48,9 @@ const fill = (total: number): string => {
 };
 const dict = getDictionary('ko');
 const a = dict.admin;
-const refusal = (chars: string) => `promptText: prompt length: clip 1 is ${chars} characters; Seedance 2.5 takes up to 15,000 per clip`;
+const refusal = (chars: string) => `promptText: prompt length: clip 1 is ${chars} characters; Seedance 2.5 takes up to 20,000 per clip`;
 
-describe('the 15,000-character gate on admin templates', () => {
+describe('the 20,000-character gate on admin templates', () => {
   let harness: AdminHarness;
   const sql = () => runner(harness.db);
   beforeEach(async () => {
@@ -87,90 +87,90 @@ describe('the 15,000-character gate on admin templates', () => {
     return new Response(prelude).text();
   }
 
-  it('publishes a 15,000-character Seedance 2.5 prompt and refuses 15,001, writing nothing', async () => {
-    const id = await created('Exact limit', fill(15_000));
-    expect((await textOf(id)).prompt_text).toBe(fill(15_000));
-    expect(await harness.run('prompt.create', authoring('One over', fill(15_001)))).toEqual({ ok: false, code: 'invalid', detail: refusal('15,001') });
+  it('publishes a 20,000-character Seedance 2.5 prompt and refuses 20,001, writing nothing', async () => {
+    const id = await created('Exact limit', fill(20_000));
+    expect((await textOf(id)).prompt_text).toBe(fill(20_000));
+    expect(await harness.run('prompt.create', authoring('One over', fill(20_001)))).toEqual({ ok: false, code: 'invalid', detail: refusal('20,001') });
     expect(await loadPromptBySlug(sql(), 'one-over')).toBeNull();
     // A 10-second Seedance 2.0 template has no verified limit; a 20-second one renders on 2.5 and is held to it.
-    expect(await harness.run('prompt.create', authoring('Short two', fill(20_000), 'seedance-2.0', 10))).toMatchObject({ ok: true });
-    expect(await harness.run('prompt.create', authoring('Long two', fill(15_001), 'seedance-2.0', 20))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await harness.run('prompt.create', authoring('Short two', fill(25_000), 'seedance-2.0', 10))).toMatchObject({ ok: true });
+    expect(await harness.run('prompt.create', authoring('Long two', fill(20_001), 'seedance-2.0', 20))).toMatchObject({ ok: false, code: 'invalid' });
   });
 
   it('says the refusal in a sentence on the create form and on the template page', async () => {
-    const said = interpolate(a.promptLengthRefusal, { n: '1', chars: '15,480', max: '15,000' });
-    expect(said).toBe('1번째 클립 프롬프트가 15,480자예요. Seedance 2.5는 클립당 15,000자까지 받습니다. 줄인 뒤 다시 저장해 주세요.');
+    const said = interpolate(a.promptLengthRefusal, { n: '1', chars: '20,480', max: '20,000' });
+    expect(said).toBe('1번째 클립 프롬프트가 20,480자예요. Seedance 2.5는 클립당 20,000자까지 받습니다. 줄인 뒤 다시 저장해 주세요.');
     const labels = { useCase: 'u', poster: 'p', invalid: a.errInvalid, upload: 'up', session: 's', uncertain: 'x', retained: 'r', publishing: 'pb', lengthCopy: a.promptLengthRefusal };
-    expect(refusalMessage({ ok: false, code: 'invalid', field: 'promptText', detail: refusal('15,480') }, labels).message).toBe(said);
-    const id = await created('Page refusal', fill(14_000));
-    const html = await page(id, { err: 'invalid', detail: refusal('15,480') });
+    expect(refusalMessage({ ok: false, code: 'invalid', field: 'promptText', detail: refusal('20,480') }, labels).message).toBe(said);
+    const id = await created('Page refusal', fill(19_000));
+    const html = await page(id, { err: 'invalid', detail: refusal('20,480') });
     expect(html).toContain('data-prompt-length-refusal');
     expect(html).toContain(said);
   });
 
   it('shows each clip against its limit on the template page, flagged when over', async () => {
     const fits = await page(await created('Fits fine', fill(12_340)));
-    expect(fits).toContain(interpolate(a.promptLengthLine, { chars: '12,340', max: '15,000' }));
+    expect(fits).toContain(interpolate(a.promptLengthLine, { chars: '12,340', max: '20,000' }));
     expect(fits).not.toContain('data-over="true"');
-    const over = await page(await legacy('Old long', 20_000));
-    expect(over).toContain(interpolate(a.promptLengthLine, { chars: '20,000', max: '15,000' }));
+    const over = await page(await legacy('Old long', 25_000));
+    expect(over).toContain(interpolate(a.promptLengthLine, { chars: '25,000', max: '20,000' }));
     expect(over).toContain('data-over="true"');
-    expect(over).toContain(interpolate(a.promptOverEngineLimit, { max: '15,000' }));
+    expect(over).toContain(interpolate(a.promptOverEngineLimit, { max: '20,000' }));
   });
 
   it('shows the room each clip leaves for edits, and says when a template takes no change requests', async () => {
     const roomy = await page(await created('Roomy walk', fill(9_000)));
-    expect(roomy).toContain('수정 여유 6,000자');
+    expect(roomy).toContain('수정 여유 11,000자');
     expect(roomy).not.toContain('data-prompt-edits-closed');
-    const full = await page(await created('Full walk', fill(14_879)));
+    const full = await page(await created('Full walk', fill(19_879)));
     expect(full).toContain('수정 여유 121자');
     expect(full).toContain('data-prompt-edits-closed');
     expect(full).toContain(interpolate(a.promptEditsClosed, { min: '1,000' }));
   });
 
   it('lets an older over-limit template be shortened, never lengthened, and keeps it on sale untouched', async () => {
-    const id = await legacy('Old long', 20_000);
+    const id = await legacy('Old long', 25_000);
     expect((await textOf(id)).status).toBe('published');
-    expect(await edit(id, fill(20_500))).toEqual({ ok: false, code: 'invalid', detail: refusal('20,500') });
-    expect((await textOf(id)).prompt_text).toBe(fill(20_000));
-    expect(await edit(id, fill(19_000))).toMatchObject({ ok: true, code: 'saved' });
-    expect((await textOf(id)).prompt_text).toBe(fill(19_000));
+    expect(await edit(id, fill(25_500))).toEqual({ ok: false, code: 'invalid', detail: refusal('25,500') });
+    expect((await textOf(id)).prompt_text).toBe(fill(25_000));
+    expect(await edit(id, fill(24_000))).toMatchObject({ ok: true, code: 'saved' });
+    expect((await textOf(id)).prompt_text).toBe(fill(24_000));
     // A save that keeps the text (a new title here) is never refused for its length.
-    expect(await edit(id, fill(19_000), 'Old long renamed')).toMatchObject({ ok: true, code: 'saved' });
-    expect(await edit(id, fill(15_000))).toMatchObject({ ok: true, code: 'saved' });
+    expect(await edit(id, fill(24_000), 'Old long renamed')).toMatchObject({ ok: true, code: 'saved' });
+    expect(await edit(id, fill(20_000))).toMatchObject({ ok: true, code: 'saved' });
     // Once within the limit, it stays within it.
-    expect(await edit(id, fill(15_001))).toEqual({ ok: false, code: 'invalid', detail: refusal('15,001') });
+    expect(await edit(id, fill(20_001))).toEqual({ ok: false, code: 'invalid', detail: refusal('20,001') });
   });
 
   it('refuses to approve or unarchive a template over the limit', async () => {
-    const pending = await created('Pending long', fill(14_000));
-    await sql().query("update prompt_items set status = 'pending', published_at = null, prompt_text = $2 where id = $1", [pending, fill(15_500)]);
+    const pending = await created('Pending long', fill(19_000));
+    await sql().query("update prompt_items set status = 'pending', published_at = null, prompt_text = $2 where id = $1", [pending, fill(20_500)]);
     const approve = () => harness.run('prompt.approve', { id: pending, slug: 'pending-long', useCase: 'brand-ad', featured: '' });
-    expect(await approve()).toEqual({ ok: false, code: 'invalid', detail: refusal('15,500') });
+    expect(await approve()).toEqual({ ok: false, code: 'invalid', detail: refusal('20,500') });
     expect((await textOf(pending)).status).toBe('pending');
-    await sql().query('update prompt_items set prompt_text = $2 where id = $1', [pending, fill(15_000)]);
+    await sql().query('update prompt_items set prompt_text = $2 where id = $1', [pending, fill(20_000)]);
     expect(await approve()).toMatchObject({ ok: true, code: 'approved' });
 
-    const archived = await created('Archived long', fill(14_000));
+    const archived = await created('Archived long', fill(19_000));
     expect(await harness.run('prompt.archive', { id: archived, archived: 'true' })).toMatchObject({ ok: true, code: 'archived' });
-    await sql().query('update prompt_items set prompt_text = $2 where id = $1', [archived, fill(15_500)]);
-    expect(await harness.run('prompt.archive', { id: archived, archived: '' })).toEqual({ ok: false, code: 'invalid', detail: refusal('15,500') });
+    await sql().query('update prompt_items set prompt_text = $2 where id = $1', [archived, fill(20_500)]);
+    expect(await harness.run('prompt.archive', { id: archived, archived: '' })).toEqual({ ok: false, code: 'invalid', detail: refusal('20,500') });
     expect((await textOf(archived)).status).toBe('archived');
   });
 
   it('marks the published templates over the limit on the list, from lengths only', async () => {
-    const old = await legacy('Old long', 20_000);
-    const fine = await created('Fits fine', fill(14_000));
-    const archived = await legacy('Archived long', 20_000);
+    const old = await legacy('Old long', 25_000);
+    const fine = await created('Fits fine', fill(19_000));
+    const archived = await legacy('Archived long', 25_000);
     await harness.run('prompt.archive', { id: archived, archived: 'true' });
     const over = await loadOverLimitTemplates(sql(), true);
-    expect([...over.entries()]).toEqual([[old, 15_000]]);
+    expect([...over.entries()]).toEqual([[old, 20_000]]);
     expect(over.has(fine)).toBe(false);
 
     const row = (await loadPromptBySlug(sql(), 'old-long'))!;
-    const card = await new Response((await prerender(<ul><PromptCard row={row} dict={dict} href="/admin/prompts/x" locale="ko" overLimit={15_000} /></ul>)).prelude).text();
-    expect(card).toContain('data-prompt-over-limit-chip="15000"');
-    expect(card).toContain('15,000자 초과');
+    const card = await new Response((await prerender(<ul><PromptCard row={row} dict={dict} href="/admin/prompts/x" locale="ko" overLimit={20_000} /></ul>)).prelude).text();
+    expect(card).toContain('data-prompt-over-limit-chip="20000"');
+    expect(card).toContain('20,000자 초과');
     const { prelude } = await prerender(await AdminPromptsPage({ searchParams: Promise.resolve({}) }));
     const list = await new Response(prelude).text();
     expect(list.match(/data-prompt-over-limit-chip=/g)).toHaveLength(1);
@@ -227,18 +227,18 @@ describe('prompt.declareStyling and the Seedance 2.5 limit', () => {
     return (await loadPromptBySlug(sql(), title.toLowerCase().replace(/ /g, '-')))!.id;
   }
 
-  it('refuses a block that would push a Seedance 2.5 prompt past 15,000, and writes nothing', async () => {
-    const base = fill(15_000 - 20);
+  it('refuses a block that would push a Seedance 2.5 prompt past 20,000, and writes nothing', async () => {
+    const base = fill(20_000 - 20);
     const id = await template('Near limit', base);
     const outcome = await harness.run('prompt.declareStyling', { id, block: BLOCK });
     expect(outcome).toMatchObject({ ok: false, code: 'invalid' });
-    expect(outcome.detail).toMatch(/^declareStyling: block: prompt length: clip 1 is [\d,]+ characters; Seedance 2\.5 takes up to 15,000 per clip$/);
+    expect(outcome.detail).toMatch(/^declareStyling: block: prompt length: clip 1 is [\d,]+ characters; Seedance 2\.5 takes up to 20,000 per clip$/);
     expect((await loadPromptBySlug(sql(), 'near-limit'))!.promptText).toBe(base);
   });
 
   it('still declares a block that fits', async () => {
-    const id = await template('Room left', fill(14_000));
+    const id = await template('Room left', fill(19_000));
     expect(await harness.run('prompt.declareStyling', { id, block: BLOCK })).toMatchObject({ ok: true });
-    expect((await loadPromptBySlug(sql(), 'room-left'))!.promptText.length).toBeLessThanOrEqual(15_000);
+    expect((await loadPromptBySlug(sql(), 'room-left'))!.promptText.length).toBeLessThanOrEqual(20_000);
   });
 });

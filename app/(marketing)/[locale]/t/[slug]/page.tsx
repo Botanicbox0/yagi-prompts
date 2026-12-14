@@ -534,7 +534,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                       price={shopOpen ? { value: style.price, label: t.priceLabel } : null}
                       signinHref={signInHref(`${templateHref(locale, slug)}#make`, locale)}
                       labels={{ subscribeCta: subscriptionOpen ? t.subscribeCta : t.makeCta, credits: t.credits, makeCta: t.makeCta, makeCtaClosed: t.makeCtaClosed }}
-                      stickyAfter={recipeFirst}
+                      stickyAfter={true}
                       lead={recipeFirst && !stageFrames && !petOnly ? (
                         <TransformStrip
                           lead={transformLeadVideo}

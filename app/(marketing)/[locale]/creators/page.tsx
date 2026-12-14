@@ -1,3 +1,4 @@
+import { BUTTON, BUTTON_OUTLINE } from '@/components/creators/styles';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
@@ -47,14 +48,16 @@ export default async function CreatorProgramPage({ params }: Props) {
     <MarketingNav locale={locale} dict={dict} rest={CREATOR_PROGRAM_REST} />
     <main id="main" data-creator-program>
       <section data-section data-theme="light" className="section">
-        <div className="audience-shell pt-28 pb-14 lg:pt-36 lg:pb-20">
+        <div className="audience-shell grid items-end gap-8 pt-28 pb-12 lg:grid-cols-2 lg:pt-36 lg:pb-16">
+          <div>
           <h1 className="audience-title max-w-3xl whitespace-pre-line">{t.title}</h1>
           <p className="mt-6 max-w-xl text-base leading-relaxed opacity-65">{t.body}</p>
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
-            <a href={CREATOR_APPLY_PATH} data-creator-apply-cta className="audience-button">{t.cta} →</a>
+            <a href={CREATOR_APPLY_PATH} data-creator-apply-cta className={BUTTON}>{t.cta} →</a>
             <a href={CREATOR_WORKSPACE_PATH} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t.workspaceLink}</a>
           </div>
-          <p data-service-definition className="mt-12 max-w-2xl border-t border-hairline pt-6 text-sm leading-relaxed opacity-70">{t.definition}</p>
+          </div>
+          <p data-service-definition className="max-w-lg border-t border-hairline pt-5 text-lg leading-relaxed font-medium tracking-tight text-zinc-800 lg:mb-2 lg:justify-self-end">{t.definition}</p>
         </div>
       </section>
       <section data-section data-theme="light" className="section border-t border-hairline">
@@ -64,9 +67,9 @@ export default async function CreatorProgramPage({ params }: Props) {
         </div>
       </section>
       <section data-section data-theme="light" data-creator-steps className="section border-t border-hairline">
-        <div className="audience-shell py-16 lg:py-20">
+        <div className="audience-shell py-12 lg:py-14">
           <h2 className="audience-heading max-w-2xl">{t.stepsHeading}</h2>
-          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">{steps.map(([title, body], index) => <li key={title} className="border-t border-hairline pt-5"><span className="text-xs opacity-40">0{index + 1}</span><h3 className="mt-4 text-xl font-semibold tracking-tight">{title}</h3><p className="mt-3 text-sm leading-relaxed opacity-65">{body}</p></li>)}</ol>
+          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">{steps.map(([title, body]) => <li key={title} className="border-t border-hairline pt-5"><h3 className="text-xl font-semibold tracking-tight">{title}</h3><p className="mt-3 text-sm leading-relaxed opacity-65">{body}</p></li>)}</ol>
         </div>
       </section>
       <section data-section data-theme="light" className="section border-t border-hairline">
@@ -76,7 +79,7 @@ export default async function CreatorProgramPage({ params }: Props) {
       </section>
       <aside className="audience-shell my-16 grid gap-6 border-t border-hairline pt-8 sm:grid-cols-[1fr_auto] sm:items-center">
         <p className="max-w-xl text-sm opacity-65">{t.distinction}</p>
-        <a href={CREATOR_APPLY_PATH} className="audience-button">{t.cta} →</a>
+        <a href={CREATOR_APPLY_PATH} className={BUTTON_OUTLINE}>{t.cta} →</a>
       </aside>
     </main>
     <MarketingFooter locale={locale} dict={dict} />

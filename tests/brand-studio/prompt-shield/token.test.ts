@@ -118,12 +118,12 @@ describe('token', () => {
     expect(openPromptToken(token, expect_, { VERCEL: '1' }, NOW)).toBeNull();
   });
 
-  it('carries 15,000 characters and refuses more, and garbage', () => {
-    const longest = '가'.repeat(15_000);
+  it('carries 20,000 characters and refuses more, and garbage', () => {
+    const longest = '가'.repeat(20_000);
     const token = sealPromptToken({ ...claims, prompt: longest }, LOCAL, NOW)!;
     expect(token.length).toBeLessThanOrEqual(PROMPT_TOKEN_MAX);
     expect(openPromptToken(token, expect_, LOCAL, NOW)).toBe(longest);
-    expect(sealPromptToken({ ...claims, prompt: 'a'.repeat(15_001) }, LOCAL, NOW)).toBeNull();
+    expect(sealPromptToken({ ...claims, prompt: 'a'.repeat(20_001) }, LOCAL, NOW)).toBeNull();
     expect(openPromptToken('A'.repeat(PROMPT_TOKEN_MAX + 1), expect_, LOCAL, NOW)).toBeNull();
     for (const junk of [undefined, null, 42, {}, '', 'short', 'not base64 !!!'.repeat(10)]) expect(openPromptToken(junk, expect_, LOCAL, NOW)).toBeNull();
   });

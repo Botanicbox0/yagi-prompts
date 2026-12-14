@@ -380,7 +380,7 @@ export function StoryboardTab({ organizationId, projectId, locale, copy, chatCop
         />
       ) : board.frames.length === 0 ? (
         <div className="brs-empty">
-          <p className="brs-muted">{copy.editor.empty}</p>
+          <p className="brs-muted">{editable ? copy.editor.empty : copy.editor.guestEmpty}</p>
           {editable ? (
             <button type="button" className="brs-btn" onClick={() => setEditing(true)}>
               {copy.actions.edit}
@@ -502,7 +502,7 @@ export function StoryboardReadOnly({ board, copy }: StoryboardReadOnlyProps) {
           )}
         </>
       ) : (
-        <p className="brs-muted">{c.editor.empty}</p>
+        <p className="brs-muted">{c.editor.guestEmpty}</p>
       )}
       {open != null ? <CutSheet frames={board.frames} index={open} copy={c} onIndex={setOpen} onClose={() => setOpen(null)} /> : null}
     </section>

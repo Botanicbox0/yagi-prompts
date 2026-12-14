@@ -210,6 +210,9 @@ describe('campaigns listing & detail overhaul', () => {
     });
     const detailHtml = renderToStaticMarkup(detailEl);
     expect(detailHtml).toContain('aspect-ratio:1280 / 720');
+    expect(detailHtml).toContain('data-campaign-showcase');
+    expect(detailHtml).toContain('snap-mandatory');
+    expect(detailHtml.replace(/<[^>]+>/g, '')).toContain('01 / 02');
     expect(detailHtml).not.toContain('—');
   });
 

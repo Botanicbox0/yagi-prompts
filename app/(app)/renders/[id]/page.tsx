@@ -172,7 +172,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                   {dict.nav.direct} →
                 </a>
                 {showWritePost && (
-                  <a href={postEditorHref('new')} data-result-write-post className={ACTION_SECONDARY}>
+                  <a href={postEditorHref('new')} data-result-write-post className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#09090B]/20 bg-white px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:border-[#09090B] hover:bg-[#F4F4F5]">
                     {r.writePost} →
                   </a>
                 )}
@@ -243,13 +243,13 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
 
         {/* Founder, 2026-09-11: the complaint has a place to go, on the page it is about. */}
         {finished && (
-          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-8 max-w-detail scroll-mt-24 rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
+          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-6 max-w-detail scroll-mt-24 rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
             <p className="text-xs leading-relaxed text-[#71717A]">{r.aiNote}</p>
-            <p className="mt-6 text-xl font-bold tracking-tight text-[#09090B]">{r.feedback.title}</p>
-            <p className="mt-3 text-[0.9375rem] text-[#52525B]">{r.feedback.lede}</p>
+            <p className="mt-4 text-lg font-bold tracking-tight text-[#09090B]">{r.feedback.title}</p>
+            <p className="mt-2 text-sm leading-relaxed text-[#52525B]">{r.feedback.lede}</p>
 
             {feedbackOutcome === 'sent' && (
-              <div data-feedback-sent role="status" className="mt-6 rounded-2xl border border-[#FF58AE] bg-[#FFF5FA] px-4 py-3">
+              <div data-feedback-sent role="status" className="mt-4 rounded-2xl border border-[#FF58AE] bg-[#FFF5FA] px-4 py-3">
                 <p className="text-sm font-semibold text-[#09090B]">{r.feedback.sentTitle}</p>
                 <p className="mt-1 text-[0.9rem] text-[#52525B]">{r.feedback.sentBody}</p>
               </div>

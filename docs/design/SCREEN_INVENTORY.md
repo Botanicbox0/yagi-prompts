@@ -7,8 +7,8 @@
 
 - **Total screens**: 143
 - **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 48
-- **By status**: `live` 92 · `flag_off` 46 · `legacy` 5
-- **Captured WebP shots**: 284 (captured 2026-12-13 20:51)
+- **By status**: `live` 91 · `flag_off` 46 · `legacy` 6
+- **Captured WebP shots**: 286 (captured 2026-12-14 12:33)
 
 ## 1. 진입 · 포맷 탐색 (`consumer-public`, 6)
 
@@ -19,7 +19,7 @@
 | 1 | `consumer-home` | `/[locale]` | 개인 홈 랜딩 | `live` | 내 얼굴로 트렌드 영상·사진을 만드는 서비스 가치를 3초 안에 보여주고 포맷으로 보낸다. | 인기 포맷 선택 / 내 얼굴로 만들기 | `app/(marketing)/[locale]/page.tsx` | `prompts`, `campaigns`, `creator-subscriptions`, `content` |
 | 2 | `consumer-video-catalog` | `/[locale]/video` | 영상 템플릿 카탈로그 | `live` | 추천순·용도 필터·9:16 릴스 프리뷰로 원하는 영상 포맷을 빠르게 고르게 한다. | 영상 템플릿 상세 진입 | `app/(marketing)/[locale]/video/page.tsx` | `prompts`, `seo`, `flags` |
 | 3 | `consumer-image-catalog` | `/[locale]/image` | 이미지 템플릿 카탈로그 | `live` | 4:5 화보·룩북·프로필 이미지 포맷을 한 피드로 탐색하고 선택하게 한다. | 이미지 템플릿 상세 진입 | `app/(marketing)/[locale]/image/page.tsx` | `prompts`, `seo` |
-| 4 | `consumer-couple-catalog` | `/[locale]/couple` | 둘이서(커플) 템플릿 | `flag_off` (`TWINGS_COUPLE_TEMPLATES`) | 두 사람 동의 기반으로 함께 나오는 커플 포맷만 모아 보여준다(약관 개정 전 닫힘). | 커플 포맷 선택 | `app/(marketing)/[locale]/couple/page.tsx` | `flags`, `seo` |
+| 4 | `consumer-couple-catalog` | `/[locale]/couple` | 커플 템플릿 | `flag_off` (`TWINGS_COUPLE_TEMPLATES`) | 두 사람 동의 기반으로 함께 나오는 커플 포맷만 모아 보여준다(약관 개정 전 닫힘). | 커플 포맷 선택 | `app/(marketing)/[locale]/couple/page.tsx` | `flags`, `seo` |
 | 5 | `consumer-pet-catalog` | `/[locale]/pet` | 반려동물 템플릿 | `flag_off` (`TWINGS_PET_TEMPLATES`) | 내 얼굴+반려동물 또는 반려동물 단독 포맷을 모아 탐색한다. | 반려동물 포맷 선택 | `app/(marketing)/[locale]/pet/page.tsx` | `flags`, `seo` |
 | 6 | `consumer-direct-studio` | `/[locale]/direct` | 자유 제작 / 디렉트 스튜디오 | `live` (`FREESTYLE_STUDIO`) | 정해진 템플릿 외에 내 사진으로 직접 장면을 요청·실험하는 진입 화면. | 장면 생성 시작 / 크리에이터 연결 | `app/(marketing)/[locale]/direct/page.tsx` | `freestyle`, `prompts`, `creator-platform`, `content` |
 
@@ -49,9 +49,9 @@ B2B 고객이 브랜드 스튜디오를 이해하고 문의·사례·공개 캠�
 | 4 | `consumer-campaigns-public` | `/[locale]/campaigns` | 공개 크리에이터 캠페인 목록 | `live` | 모집 중인 브랜드 캠페인을 공개하고 크리에이터·브랜드 양측의 참여 흐름을 안내한다. | 캠페인 상세 보기 | `app/(marketing)/[locale]/campaigns/page.tsx` | `campaigns`, `prompts`, `influencers`, `seo` |
 | 5 | `consumer-campaign-detail` | `/[locale]/campaigns/[slug]` | 공개 캠페인 상세 | `live` | 캠페인 보상·조건·예시 포맷을 확인하고 지원하기 화면으로 넘긴다. | 캠페인 지원하기 | `app/(marketing)/[locale]/campaigns/[slug]/page.tsx` | `campaigns`, `prompts`, `flags`, `seo` |
 
-## 4. 요금 · FAQ · 약관 · 레거시 (`consumer-public`, 5)
+## 4. 요금 · FAQ · 약관 (`consumer-public`, 5)
 
-월간 구독 요금표, 질문답변, 법적 약관, 계정 삭제 안내 및 구형 플레이북 상세
+월간 구독 요금표, 질문답변, 법적 약관 및 계정 삭제 안내 흐름
 
 | # | ID | 경로 | 화면명 | 상태 | 기획 의도 | 핵심 행동 (CTA) | 소스 파일 | 연결 도메인 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ OAuth/인앱 탈출 로그인, 정면 셀카 등록·보관, 성인·SNS 인증 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `app-auth-choose` | `/auth/choose` | 로그인 수단 선택 | `live` | 카카오·구글·애플 로그인을 제공하고 원래 작업 경로(`next`)로 안전하게 복귀시킨다. | 소셜 계정으로 계속하기 | `app/(app)/auth/choose/page.tsx` | `auth`, `mobile`, `routing`, `legal` |
 | 2 | `app-auth-open-in-browser` | `/auth/open-in-browser` | 인앱 브라우저 탈출 안내 | `live` | 인스타그램 등 인앱 브라우저에서 구글 OAuth 차단을 피하기 위해 기본 브라우저로 열게 유도한다. | 외부 브라우저로 열기 / 링크 복사 | `app/(app)/auth/open-in-browser/page.tsx` | `auth`, `routing`, `seo` |
-| 3 | `app-auth-review` | `/auth/review` | PG · 앱 심사용 계정 로그인 | `live` | 토스·스토어 심사관이 소셜 로그인 없이 지정된 테스트 계정으로 즉시 진입하는 전용 문. | 심사 계정 로그인 | `app/(app)/auth/review/page.tsx` | `auth`, `i18n` |
+| 3 | `app-auth-review` | `/auth/review` | PG · 앱 심사용 계정 로그인 (닫힘) | `legacy` (`TWINGS_REVIEW_LOGIN`) | 토스·스토어 심사 승인 완료 후 기본 비활성(404) 처리된 구 심사용 로그인 화면. | 심사 계정 로그인 (비활성) | `app/(app)/auth/review/page.tsx` | `auth`, `i18n` |
 | 4 | `app-identity-selfie` | `/identity/selfie` | 내 얼굴 셀카 등록 · 관리 | `live` | 정면 셀카를 촬영·업로드하고 초상권 동의 후 기본 얼굴로 지정·관리한다. | 정면 셀카 등록 / 기본 설정 | `app/(app)/identity/selfie/page.tsx` | `identity`, `prompts`, `auth` |
 | 5 | `app-identity-verify` | `/identity/verify` | 인물 본인 확인 (성인·라이브니스) | `live` | 필요 시 본인 확인 및 성인 여부 인증을 완료해 생성 안전장치를 통과시킨다. | 본인 확인 완료하기 | `app/(app)/identity/verify/page.tsx` | `identity`, `renders`, `billing` |
 | 6 | `app-identity-social` | `/identity/social` | SNS 계정 연동 (인플루언서 인증) | `flag_off` (`TWINGS_INFLUENCERS`) | 인스타그램/틱톡 팔로워 3,000+ 연동을 인증해 캠페인 참여 자격을 연다. | SNS 프로필 연결 · 인증 요청 | `app/(app)/identity/social/page.tsx` | `influencers`, `campaigns`, `auth` |
@@ -120,9 +120,9 @@ OAuth/인앱 탈출 로그인, 정면 셀카 등록·보관, 성인·SNS 인증 
 | 6 | `app-campaign-participation-detail` | `/campaigns/participations/[id]` | 캠페인 참여 상세 · 게시 URL 제출 | `live` | 선정된 캠페인의 제작물 확인, SNS 업로드 URL 제출, 검수 메모 및 정산 내역을 확인한다. | SNS 게시 링크 제출 | `app/(app)/campaigns/participations/[id]/page.tsx` | `campaigns`, `billing`, `auth` |
 | 7 | `app-template-pass` | `/t/[code]` | 브랜드 템플릿 패스 수령 · 서명 | `live` | 브랜드가 발급한 초대 코드로 크리에이터가 계약 동의 후 전용 템플릿 제작권을 받는다. | 동의 후 템플릿 패스 받기 | `app/(app)/t/[code]/page.tsx` | `brands`, `billing`, `auth` |
 
-## 9. AI 크리에이티브 스튜디오 · 레거시 (`consumer-app`, 6)
+## 9. AI 크리에이티브 스튜디오 · 커뮤니티 (`consumer-app`, 6)
 
-템플릿 공급자 지원·레시피 작업실·블로그 편집 및 커뮤니티·구형 라이브러리
+템플릿 공급자 지원·레시피 작업실·블로그 편집 및 커뮤니티 흐름
 
 | # | ID | 경로 | 화면명 | 상태 | 기획 의도 | 핵심 행동 (CTA) | 소스 파일 | 연결 도메인 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

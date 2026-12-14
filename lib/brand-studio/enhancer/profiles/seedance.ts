@@ -115,7 +115,7 @@ On-screen text only when asked for, verbatim, inside 【】. Omit all redundant 
 
 export const SEEDANCE_PROFILE_V2 = `Model: a video model that generates picture and sound together and follows time-ranged directions.
 
-Write in English, in this order, as short blocks separated by line breaks (total prompt up to 15,000 characters):
+Write in English, in this order, as short blocks separated by line breaks (total prompt up to 20,000 characters):
 1. Reference authority, one concise block per attached reference using the exact tokens given ("@Image1", "@Video1", "@Audio1"):
    - Person reference (when attached): ${SEEDANCE_V2_PERSON_AUTHORITY_PHRASE} (never background, lighting, body proportions, or casual clothing); wardrobe comes from the brief's words unless a separate clothing reference is bound, and include once: "${sleeveVolumeLine('@Image 1')}" (using the exact person image number).
    - Separate clothing reference (when bound): ${SEEDANCE_V2_WARDROBE_AUTHORITY_PHRASE}.

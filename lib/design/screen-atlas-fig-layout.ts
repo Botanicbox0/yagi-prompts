@@ -6,7 +6,7 @@ import {
   type ScreenSurface,
 } from './screen-atlas';
 
-export type AtlasFigPageKey = 'consumer-public' | 'consumer-app' | 'brand' | 'admin';
+export type AtlasFigPageKey = 'consumer-public' | 'consumer-app' | 'brand' | 'admin' | 'legacy';
 export type AtlasSurfaceTrack = 'all' | 'consumer' | 'brand' | 'admin';
 export type CommentViewportHint = 'desktop' | 'mobile' | 'header' | 'canvas';
 export type CommentMatchMethod = 'node_name' | 'bbox' | 'nearest' | 'unmatched';
@@ -38,7 +38,14 @@ export interface AtlasFigPageSpec {
   labelKo: string;
   lockedMirror: boolean;
   matchesSurface: (surface: ScreenSurface) => boolean;
+  matchesEntry?: (entry: ScreenAtlasEntry) => boolean;
 }
+
+export const ATLAS_FIG_DESIGN_SYSTEM_PAGE = {
+  pageKey: 'design-system',
+  prefix: '🎨 00 ·',
+  labelKo: '🎨 00 · 디자인 시스템 (TWINGS v2.4)',
+} as const;
 
 export const ATLAS_FIG_SANDBOX_PAGE = {
   pageKey: 'sandbox',
@@ -78,6 +85,15 @@ export const ATLAS_FIG_PAGE_SPECS: readonly AtlasFigPageSpec[] = [
     labelKo: '🔒 04 · 어드민',
     lockedMirror: true,
     matchesSurface: (surface) => surface === 'admin',
+  },
+  {
+    pageKey: 'legacy',
+    prefix: '🗄️ 06 ·',
+    legacyPrefix: '06 ·',
+    labelKo: '🗄️ 06 · 레거시 · 닫힌 화면',
+    lockedMirror: true,
+    matchesSurface: () => true,
+    matchesEntry: (entry) => entry.status === 'legacy',
   },
 ];
 
@@ -152,7 +168,11 @@ export function getAtlasFigPages(
   entries: readonly ScreenAtlasEntry[] = SCREEN_ATLAS,
 ): AtlasFigPageBucket[] {
   return ATLAS_FIG_PAGE_SPECS.map((spec) => {
-    const matched = entries.filter((entry) => spec.matchesSurface(entry.surface));
+    const matched = entries.filter((entry) =>
+      spec.matchesEntry
+        ? spec.matchesEntry(entry)
+        : entry.status !== 'legacy' && spec.matchesSurface(entry.surface),
+    );
     return {
       pageKey: spec.pageKey,
       prefix: spec.prefix,
@@ -348,7 +368,7 @@ function distanceToBox(
 }
 
 function stripBoardStatusPrefix(label: string): string {
-  return label.replace(/^(?:🔒|🔓|✏️)\s*/, '').trim();
+  return label.replace(/^(?:🔒|🔓|✏️|🎨|🗄️)\s*/u, '').trim();
 }
 
 function findCandidateLayouts(

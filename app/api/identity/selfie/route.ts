@@ -68,10 +68,12 @@ export async function POST(request: Request) {
     const photo = form.get('photo');
     if (!(photo instanceof File) || photo.size === 0 || photo.size > SELFIE_MAX_BYTES) return json({ ok: false, code: 'bad_photo' }, 400);
     const replace = form.get('replaceId');
+    const rawLabel = form.get('label');
     const limit = selfieLimit();
     const result = await saveSelfie({ sql, store: await getRenderStore(), limit }, gate.userId, {
       bytes: new Uint8Array(await photo.arrayBuffer()), mime: photo.type, consent: form.get('consent') === 'yes',
       ...(typeof replace === 'string' && replace ? { replaceId: replace } : {}),
+      ...(typeof rawLabel === 'string' && rawLabel.trim() ? { label: rawLabel.trim() } : {}),
     });
     // A full library says how full, so the message can name the number.
     if (!result.ok) return json(result.code === 'limit_reached' ? { ...result, limit } : result, STATUS[result.code]);

@@ -68,9 +68,9 @@ describe('pages', () => {
     expect(lines.slice(3).join(' ').replace(/ +/g, ' ').trim()).toBe(textOf(400).replace(/ +/g, ' ').trim());
   });
 
-  it('counts pages for 1, about 2,000, 8,000 and 15,000 characters', () => {
-    const counts = [1, 2_000, 8_000, 15_000].map((n) => promptPageCount(textOf(n)));
-    const hangul = [2_000, 8_000, 15_000].map((n) => promptPageCount(textOf(n, HANGUL)));
+  it('counts pages for 1, about 2,000, 8,000 and 20,000 characters', () => {
+    const counts = [1, 2_000, 8_000, 20_000].map((n) => promptPageCount(textOf(n)));
+    const hangul = [2_000, 8_000, 20_000].map((n) => promptPageCount(textOf(n, HANGUL)));
     expect(counts[0]).toBe(1);
     expect(counts[1]).toBe(2);
     expect(counts[2]).toBeGreaterThanOrEqual(3);
@@ -126,8 +126,8 @@ describe('renderPromptPage', () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  it('renders every page of a 15,000-character prompt, and no page past the last', async () => {
-    const text = textOf(15_000);
+  it('renders every page of a 20,000-character prompt, and no page past the last', async () => {
+    const text = textOf(20_000);
     const pages = promptPageCount(text);
     const timings: number[] = [];
     for (let page = 1; page <= pages; page += 1) {
@@ -138,7 +138,7 @@ describe('renderPromptPage', () => {
     }
     expect(await renderPromptPage(text, pages + 1)).toBeNull();
     expect(await renderPromptPage(text, 0)).toBeNull();
-    const mixed = textOf(15_000, `${HANGUL}${LATIN}\n`);
+    const mixed = textOf(20_000, `${HANGUL}${LATIN}\n`);
     const mixedTimings: number[] = [];
     for (let page = 1; page <= promptPageCount(mixed); page += 1) {
       const started = performance.now();
@@ -146,11 +146,11 @@ describe('renderPromptPage', () => {
       mixedTimings.push(Math.round(performance.now() - started));
     }
     // Reported, not asserted: the report quotes these lines.
-    console.log(`[prompt-shield timing] latin 15000 chars: ${pages} pages, ms per page ${timings.join(',')}`);
-    console.log(`[prompt-shield timing] mixed 15000 chars: ${mixedTimings.length} pages, ms per page ${mixedTimings.join(',')}`);
+    console.log(`[prompt-shield timing] latin 20000 chars: ${pages} pages, ms per page ${timings.join(',')}`);
+    console.log(`[prompt-shield timing] mixed 20000 chars: ${mixedTimings.length} pages, ms per page ${mixedTimings.join(',')}`);
   }, 180_000);
 
-  it('matches jobView sent.pages to rendered 720px pages across 600..15,000 chars (latin, hangul, mixed) and fits 15,000 Korean without ellipsis', async () => {
+  it('matches jobView sent.pages to rendered 720px pages across 600..20,000 chars (latin, hangul, mixed) and fits 20,000 Korean without ellipsis', async () => {
     vi.stubEnv('BRAND_STUDIO_VIDEO_PROMPT_SHIELD', 'on');
     vi.stubEnv('BRAND_STUDIO_VIDEO_PROMPT_SHIELD_ORGS', '00000000-0000-4000-8000-00000000a001');
     try {
@@ -158,7 +158,7 @@ describe('renderPromptPage', () => {
       const baseJob = jobs.find((j) => j.kind === 'video' && j.final_prompt !== null)!;
       const media = createMemoryMediaStore();
       const fullHeight = promptPageHeight(PROMPT_PAGE.linesPerPage);
-      const lengths = [600, 2_000, 6_000, 9_000, 15_000] as const;
+      const lengths = [600, 2_000, 6_000, 9_000, 20_000] as const;
       const variants = [
         ['latin', LATIN],
         ['hangul', HANGUL],
@@ -193,7 +193,7 @@ describe('renderPromptPage', () => {
           const lastStart = performance.now();
           const last = (await renderPromptPage(text, sent!.pages))!;
           const lastMs = Math.round(performance.now() - lastStart);
-          if (label === 'hangul' && n === 15_000) largestLastPageMs = lastMs;
+          if (label === 'hangul' && n === 20_000) largestLastPageMs = lastMs;
           const lastMeta = await sharp(last.png).metadata();
           expect(last.width).toBe(720);
           expect(lastMeta.width).toBe(720);
@@ -207,7 +207,7 @@ describe('renderPromptPage', () => {
           } else {
             expect(lastMeta.height!).toBe(fullHeight);
           }
-          if (n === 15_000) {
+          if (n === 20_000) {
             expect(pages.length).toBeLessThanOrEqual(PROMPT_PAGE.maxPages);
             expect(pages.at(-1)!.at(-1)).not.toBe(PROMPT_MORE);
             if (label === 'hangul') {

@@ -1,3 +1,4 @@
+import ds from '@/components/ui/tokens.module.css';
 import { randomUUID } from 'node:crypto';
 import { redirect } from 'next/navigation';
 import { getViewer } from '@/lib/auth/viewer';
@@ -36,9 +37,9 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
   const initialError = code ? { code, ...(code === 'invalid' && isApplicationField(query.field) ? { field: query.field } : {}) } : null;
   return <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
     <AppHeader locale={locale} dict={dict} rest={CREATOR_APPLY_PATH} />
-    <main id="main" data-creator-apply className="band py-12 lg:py-16">
-      <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-5xl">{t.applyTitle}</h1>
-      <p className="mt-5 max-w-2xl text-base leading-relaxed opacity-65">{t.applyLede}</p>
+    <main id="main" data-creator-apply className={`${ds.dsRoot} mx-auto max-w-xl px-5 pt-9 pb-28 sm:px-6 sm:pb-16 lg:pt-14`}>
+      <h1 className="text-[30px] leading-tight font-bold tracking-[-0.03em] sm:text-4xl">{t.applyTitle}</h1>
+      <p className="mt-2 text-[15px] leading-relaxed text-[var(--ds-text-muted)]">{t.applyLede}</p>
       {!workspace ? <p role="status" data-creator-unavailable className="mt-10">{t.unavailable}</p>
         : viewer.isAdmin ? <p role="status" className="mt-10">{t.errors.forbidden}</p>
         : pending ? <section data-creator-state="submitted" className={`mt-10 max-w-2xl ${PANEL}`}>
@@ -47,7 +48,7 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
           </section>
         : <>
             {workspace.application?.status === 'declined' ? <p className="mt-6 max-w-2xl text-sm opacity-65">{t.reapplyLimit}</p> : null}
-            <CreatorApplicationForm copy={{ fieldName: t.fieldName, fieldNameHint: t.fieldNameHint, fieldPortfolio: t.fieldPortfolio, fieldPortfolioHint: t.fieldPortfolioHint, fieldSamples: t.fieldSamples, fieldSamplesHint: t.fieldSamplesHint, fieldMediums: t.fieldMediums, fieldTools: t.fieldTools, fieldMessage: t.fieldMessage, fieldMessageHint: t.fieldMessageHint, rights: t.rights, program: t.program, programLink: t.programLink, submit: t.submit, busy: t.busy, errors: t.errors, fields: t.fields }} media={{ image: dict.community.image, video: dict.community.video }} displayName={profile?.displayName ?? ''} programHref={creatorProgramHref(locale)} requestId={randomUUID()} initialError={initialError} />
+            <CreatorApplicationForm copy={{ optionalHeading: t.optionalHeading, fieldName: t.fieldName, fieldNameHint: t.fieldNameHint, fieldPortfolio: t.fieldPortfolio, fieldPortfolioHint: t.fieldPortfolioHint, fieldSamples: t.fieldSamples, fieldSamplesHint: t.fieldSamplesHint, fieldMediums: t.fieldMediums, fieldTools: t.fieldTools, fieldMessage: t.fieldMessage, fieldMessageHint: t.fieldMessageHint, rights: t.rights, program: t.program, programLink: t.programLink, submit: t.submit, busy: t.busy, errors: t.errors, fields: t.fields }} media={{ image: dict.community.image, video: dict.community.video }} displayName={profile?.displayName ?? ''} programHref={creatorProgramHref(locale)} requestId={randomUUID()} initialError={initialError} />
           </>}
     </main>
   </div></PersonalIdentity>;

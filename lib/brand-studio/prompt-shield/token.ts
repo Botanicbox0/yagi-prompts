@@ -13,9 +13,9 @@ const FORMAT = 1;
 const IV = 12;
 const TAG = 16;
 export const PROMPT_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
-/** Longest sentence a token may carry (Seedance 2.5 takes up to 15,000 characters per clip). */
-export const PROMPT_TOKEN_TEXT_MAX = 15_000;
-/** The longest token a 15,000-character sentence can produce (every character escaped to six bytes, plus the rest). */
+/** Longest sentence a token may carry (Seedance 2.5 takes up to 20,000 characters per clip). */
+export const PROMPT_TOKEN_TEXT_MAX = 20_000;
+/** The longest token a 20,000-character sentence can produce (every character escaped to six bytes, plus the rest). */
 export const PROMPT_TOKEN_MAX = Math.ceil(((1 + IV + TAG + PROMPT_TOKEN_TEXT_MAX * 6 + 1024) * 4) / 3);
 
 export interface PromptTokenClaims {

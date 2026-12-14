@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Dictionary } from '@/messages/en';
 import type { Locale } from '@/lib/i18n/config';
 import type { MakerWork } from '@/lib/makers/works';
 import type { SanitizedMakerPostPatch } from '@/lib/makers/post-ai-contract';
 import { CREATOR_WORKSPACE_PATH } from '@/lib/creator-platform/links';
-import { BUTTON, BUTTON_OUTLINE, FIELD } from '@/components/creators/styles';
+import { Button } from '@/components/ui/button';
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -22,6 +22,7 @@ export function PostAiDock({
   templates,
   disabled = false,
   canUndo = false,
+  canManage = true,
   onApplyPatch,
   onUndoPatch,
 }: {
@@ -38,6 +39,7 @@ export function PostAiDock({
   templates: ReadonlyArray<{ slug: string; title: string }>;
   disabled?: boolean;
   canUndo?: boolean;
+  canManage?: boolean;
   onApplyPatch: (patch: SanitizedMakerPostPatch) => void;
   onUndoPatch?: () => void;
 }) {
@@ -49,6 +51,10 @@ export function PostAiDock({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
 
+  const log = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [messages, tab, open]);
   const origin =
     typeof window !== 'undefined' && window.location.origin ? window.location.origin : 'https://twings.app';
   const mcpSnippet = JSON.stringify(
@@ -128,11 +134,13 @@ export function PostAiDock({
 
   async function copyMcpConfig() {
     try {
+      setErrorText(null);
       await navigator.clipboard.writeText(mcpSnippet);
       setCopiedMcp(true);
       setTimeout(() => setCopiedMcp(false), 2000);
     } catch {
       setCopiedMcp(false);
+      setErrorText(blogCopy.aiDockCopyError);
     }
   }
 
@@ -140,165 +148,157 @@ export function PostAiDock({
     <section
       data-post-ai-dock
       data-open={open ? 'true' : 'false'}
-      className="rounded-2xl border border-[#09090B]/12 bg-white shadow-[0_8px_30px_-12px_rgba(9,9,11,0.12)]"
+      className="sticky bottom-0 z-20 max-h-[42dvh] shrink-0 overflow-y-auto overscroll-contain border-t border-hairline bg-[var(--ds-bg-glass)] px-4 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-semibold text-[#09090B]">{blogCopy.aiDockTitle}</h2>
-          {open ? (
-            <div className="inline-flex rounded-full bg-[#F4F4F5] p-0.5 text-xs">
+      <div className="mx-auto max-w-[740px]">
+        <header className="flex min-h-12 items-center gap-3 sm:gap-5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+            <svg
+              aria-hidden="true"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinejoin="round"
+            >
+              <path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4M4 6h6M7 3v6" />
+            </svg>
+            <span className={open ? 'sr-only sm:not-sr-only' : ''}>{blogCopy.aiDockTitle}</span>
+          </h2>
+          {open &&
+            (['chat', 'mcp'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                data-post-ai-tab={value}
+                aria-pressed={tab === value}
+                onClick={() => {
+                  setTab(value);
+                  setErrorText(null);
+                }}
+                className="min-h-10 text-[13px] font-medium whitespace-nowrap text-[var(--ds-text-muted)] transition-colors hover:text-zinc-950 aria-pressed:font-semibold aria-pressed:text-zinc-950 aria-pressed:underline aria-pressed:underline-offset-[6px]"
+              >
+                {value === 'chat' ? blogCopy.aiDockTabChat : blogCopy.aiDockTabMcp}
+              </button>
+            ))}
+          <div className="ml-auto flex items-center gap-2">
+            {canUndo && onUndoPatch && (
               <button
                 type="button"
-                data-post-ai-tab="chat"
-                onClick={() => setTab('chat')}
-                className={`rounded-full px-3 py-1 font-medium transition-colors ${
-                  tab === 'chat' ? 'bg-white text-[#09090B] shadow-xs' : 'text-[#52525B]'
-                }`}
+                data-post-ai-undo
+                disabled={disabled}
+                onClick={onUndoPatch}
+                className="min-h-10 text-xs underline underline-offset-4"
               >
-                {blogCopy.aiDockTabChat}
+                {blogCopy.aiDockUndo}
               </button>
-              <button
-                type="button"
-                data-post-ai-tab="mcp"
-                onClick={() => setTab('mcp')}
-                className={`rounded-full px-3 py-1 font-medium transition-colors ${
-                  tab === 'mcp' ? 'bg-white text-[#09090B] shadow-xs' : 'text-[#52525B]'
-                }`}
-              >
-                {blogCopy.aiDockTabMcp}
-              </button>
-            </div>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          {canUndo && onUndoPatch ? (
+            )}
             <button
               type="button"
-              data-post-ai-undo
-              onClick={onUndoPatch}
-              className="inline-flex min-h-9 items-center rounded-full border border-hairline px-3.5 text-xs font-medium text-[#CC1573] transition-colors hover:bg-[#F4F4F5]"
+              data-post-ai-dock-toggle
+              aria-expanded={open}
+              aria-controls="post-assistant"
+              aria-label={open ? blogCopy.aiDockHide : blogCopy.aiDockOpen}
+              onClick={() => setOpen(!open)}
+              className="grid size-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-zinc-100"
             >
-              {blogCopy.aiDockUndo}
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" className={open ? '' : 'rotate-180'}>
+                <path d="m4 7 6 6 6-6" stroke="currentColor" fill="none" strokeWidth="1.6" />
+              </svg>
             </button>
-          ) : null}
-          <button
-            type="button"
-            data-post-ai-dock-toggle
-            onClick={() => setOpen((prev) => !prev)}
-            className="inline-flex min-h-9 items-center rounded-full border border-hairline px-3.5 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F4F4F5]"
-          >
-            {open ? blogCopy.aiDockHide : blogCopy.aiDockOpen}
-          </button>
-        </div>
-      </header>
-
-      {open ? (
-        <div className="p-5">
+          </div>
+        </header>
+        <div id="post-assistant" hidden={!open} className="pb-3">
           {tab === 'chat' ? (
-            <div className="space-y-4">
-              {messages.length === 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {[blogCopy.aiDockStarter1, blogCopy.aiDockStarter2].map((starter) => (
-                    <button
-                      key={starter}
-                      type="button"
-                      disabled={busy || disabled}
-                      onClick={() => void sendInstruction(starter)}
-                      className="rounded-full border border-hairline bg-[#F4F4F5]/70 px-3.5 py-2 text-xs font-medium text-[#09090B] transition-colors hover:bg-[#F4F4F5] disabled:opacity-45"
-                    >
-                      {starter}
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <ul className="max-h-64 space-y-2.5 overflow-y-auto pr-1">
+            <>
+              {messages.length > 0 && (
+                <ul
+                  ref={log}
+                  role="log"
+                  className="mb-3 max-h-[20dvh] space-y-3 overflow-y-auto overscroll-contain pr-2 text-sm leading-relaxed"
+                >
                   {messages.map((turn, idx) => (
                     <li
                       key={idx}
-                      className={`rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-keep ${
-                        turn.role === 'user'
-                          ? 'ml-8 bg-[#09090B] text-white'
-                          : 'mr-8 border border-hairline bg-[#F4F4F5]/70 text-[#09090B]'
-                      }`}
+                      className={
+                        turn.role === 'user' ? 'ml-auto w-fit max-w-[90%] rounded-xl bg-zinc-100 px-3 py-2' : 'mr-4'
+                      }
                     >
-                      <p className="whitespace-pre-line">{turn.text}</p>
-                      {turn.role === 'assistant' && turn.patch ? (
-                        <button
-                          type="button"
+                      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{turn.text}</p>
+                      {turn.patch && (
+                        <Button
                           data-post-ai-apply
+                          disabled={disabled}
+                          variant="primary"
                           onClick={() => onApplyPatch(turn.patch!)}
-                          className="mt-2.5 inline-flex min-h-9 items-center rounded-full bg-[#FF58AE] px-4 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FF389F]"
+                          className="mt-2"
                         >
                           {blogCopy.aiDockApply}
-                        </button>
-                      ) : null}
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
-
-              {errorText ? (
-                <p role="status" className="text-xs font-medium text-[#CC1573]">
-                  {errorText}
-                </p>
-              ) : null}
-
               <form
+                className="flex items-center gap-2 rounded-[20px] border border-black/15 bg-white p-1 pl-4 focus-within:border-[var(--ds-accent-focus)]"
                 onSubmit={(event) => {
                   event.preventDefault();
                   void sendInstruction(input);
                 }}
-                className="flex flex-col gap-2 sm:flex-row sm:items-center"
               >
                 <input
                   type="text"
                   data-post-ai-input
+                  aria-label={blogCopy.aiDockTitle}
                   disabled={busy || disabled}
                   value={input}
                   maxLength={1500}
                   onChange={(event) => setInput(event.target.value)}
                   placeholder={blogCopy.aiDockPlaceholder}
-                  className={`${FIELD} mt-0 flex-1`}
+                  className="min-w-0 flex-1 bg-transparent text-base placeholder:text-[var(--ds-text-muted)] focus:outline-none sm:text-sm"
                 />
-                <button
+                <Button
                   type="submit"
                   data-post-ai-send
-                  disabled={busy || disabled || !input.trim()}
-                  className={BUTTON}
+                  variant="primary"
+                  loading={busy}
+                  disabled={disabled || !input.trim()}
                 >
                   {busy ? blogCopy.aiDockSending : blogCopy.aiDockSend}
-                </button>
+                </Button>
               </form>
-            </div>
+            </>
           ) : (
-            <div data-post-mcp-panel className="space-y-3">
-              <p className="text-sm leading-relaxed break-keep text-[#52525B]">{blogCopy.aiDockMcpIntro}</p>
-              <p className="text-xs font-mono text-[#71717A]">{blogCopy.aiDockMcpToolsLabel}</p>
-              <pre className="overflow-x-auto rounded-xl border border-hairline bg-[#09090B] p-3.5 text-xs text-white">
-                {mcpSnippet}
-              </pre>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  data-post-mcp-copy
-                  onClick={() => void copyMcpConfig()}
-                  className={BUTTON_OUTLINE}
-                >
+            <div data-post-mcp-panel className="space-y-2 text-sm leading-relaxed">
+              <p>{blogCopy.aiDockMcpToolsLabel}</p>
+              <p className="text-[var(--ds-text-muted)]">{blogCopy.aiDockMcpIntro}</p>
+              <div className="flex flex-wrap items-center gap-4">
+                <Button data-post-mcp-copy onClick={() => void copyMcpConfig()}>
                   {copiedMcp ? blogCopy.aiDockMcpCopied : blogCopy.aiDockMcpCopy}
-                </button>
-                <a
-                  href={`${CREATOR_WORKSPACE_PATH}#connect`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-10 items-center text-xs font-medium text-[#CC1573] underline-offset-4 hover:underline"
-                >
-                  {blogCopy.aiDockMcpManageTokens} →
-                </a>
+                </Button>
+                {canManage && (
+                  <a
+                    href={`${CREATOR_WORKSPACE_PATH}#connect`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center underline underline-offset-4"
+                  >
+                    {blogCopy.aiDockMcpManageTokens} ↗
+                  </a>
+                )}
               </div>
             </div>
           )}
+          {errorText && (
+            <p role="status" className="mt-2 text-sm text-[var(--ds-status-danger)]">
+              {errorText}
+            </p>
+          )}
         </div>
-      ) : null}
+      </div>
     </section>
   );
 }

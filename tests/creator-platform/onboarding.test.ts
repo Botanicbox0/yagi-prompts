@@ -40,9 +40,19 @@ describe('creator onboarding against PostgreSQL',()=>{
   await expect(submitCreatorApplication(h.sql,applicant,application(),{applications:false})).rejects.toThrow('not_open');
   await expect(submitCreatorApplication(h.sql,ADMIN_VIEWER,application(),open)).rejects.toThrow('forbidden');
   await expect(submitCreatorApplication(h.sql,applicant,{...application(),status:'approved'},open)).rejects.toThrow('invalid');
-  for(const [over,field] of [[{portfolioUrl:'http://example.com'},'portfolioUrl'],[{portfolioUrl:'https://u:p@example.com'},'portfolioUrl'],[{samples:['https://evil.test/p/1']},'samples'],[{samples:['']},'samples'],[{mediums:[]},'mediums'],[{message:'short'},'message'],[{rights:false},'rights'],[{program:false},'program']] as const)
+  for(const [over,field] of [[{portfolioUrl:'http://example.com'},'portfolioUrl'],[{portfolioUrl:'https://u:p@example.com'},'portfolioUrl'],[{samples:['https://evil.test/p/1']},'samples'],[{samples:Array(4).fill('')},'samples'],[{mediums:[]},'mediums'],[{message:'x'.repeat(2001)},'message'],[{rights:false},'rights'],[{program:false},'program']] as const)
    await expect(submitCreatorApplication(h.sql,applicant,application(over),open)).rejects.toMatchObject({code:'invalid',field});
   expect((await h.sql.query('select id from platform_creator_applications')).rows).toHaveLength(0);
+ });
+
+ it('accepts just the required fields and validates every optional link when supplied',async()=>{
+  const minimal={requestId:randomUUID(),displayName:'Rain',portfolioUrl:'https://example.com/',mediums:['video'],rights:true,program:true};
+  await expect(submitCreatorApplication(h.sql,third,{...minimal,portfolioUrl:''},open)).rejects.toMatchObject({field:'portfolioUrl'});
+  await expect(submitCreatorApplication(h.sql,third,{...minimal,samples:['','','bad']},open)).rejects.toMatchObject({field:'samples'});
+  await submitCreatorApplication(h.sql,third,minimal,open);
+  const row=await h.sql.query('select sample_urls,tools,message from platform_creator_applications where id=$1',[minimal.requestId]);
+  expect(row.rows).toEqual([{sample_urls:[],tools:'',message:''}]);
+  await h.sql.query('delete from platform_creator_applications where id=$1',[minimal.requestId]);
  });
 
  it('stores one open, normalized application per account and replays a retry',async()=>{

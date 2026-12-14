@@ -43,7 +43,7 @@ describe('public 4-tier subscription design while enrollment is closed', () => {
     expect(html).not.toContain('19,000');
     expect(html).toContain(copy.subscriptionUnavailable);
     expect(html).toContain('data-subscription-preview');
-    expect(html).toMatch(/type="radio"[^>]*checked=""[^>]*value="15"/);
+    expect(html).toMatch(/type="radio"[^>]*checked=""[^>]*value="10"/);
     expect(html).toContain('data-faq-catalog="pricing"');
     expect(html).not.toContain('data-pricing-table');
     expect(html).not.toContain('data-pricing-row');

@@ -491,9 +491,9 @@ describe('Switch-on behavior across all 8 fixed fixtures', () => {
     expect(noRefSys).not.toContain('@Image 1');
   });
 
-  it('caps extreme >15,000-character briefs cleanly at <= 15,000 characters in fallback without dropping structure', () => {
-    const hugePrompt = 'An editorial model walks slowly through a quiet limestone courtyard holding a ceramic bottle. '.repeat(220);
-    expect(hugePrompt.length).toBeGreaterThan(18_000);
+  it('caps extreme >20,000-character briefs cleanly at <= 20,000 characters in fallback without dropping structure', () => {
+    const hugePrompt = 'An editorial model walks slowly through a quiet limestone courtyard holding a ceramic bottle. '.repeat(260);
+    expect(hugePrompt.length).toBeGreaterThan(22_000);
     const out = composeDirectorFallbackPrompt(
       {
         ...SEEDANCE_PARITY_CASES[7]!.input,

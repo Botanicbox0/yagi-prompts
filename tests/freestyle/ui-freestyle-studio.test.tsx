@@ -82,9 +82,11 @@ describe('Twing Studio /{locale}/direct Obsidian v2.4 SSR UI & design guards', (
       expect(html).toContain('data-freestyle-ask-toggle');
       if (locale === 'ko') {
         expect(html).toContain('다시 만들기');
+        expect(html).toContain('이 이미지 커스텀하기');
         expect(html).toContain('내 프로젝트');
       } else {
         expect(html).toContain('Recreate');
+        expect(html).toContain('Customize this image');
         expect(html).toContain('My projects');
       }
 

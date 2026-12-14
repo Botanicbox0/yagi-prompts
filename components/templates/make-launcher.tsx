@@ -91,7 +91,7 @@ export function MakeLauncherView({ credits, price = null, signinHref, labels, ch
         aria-hidden={boxInView ? 'true' : undefined}
         inert={boxInView ? true : undefined}
         className={[
-          'fixed inset-x-0 bottom-0 z-40 border-t border-[#09090B]/[0.08] bg-white/84 px-4 pt-3 pb-safe backdrop-blur-[16px] backdrop-saturate-[1.4] md:hidden',
+          'fixed inset-x-0 bottom-0 z-40 border-t border-[#09090B]/[0.08] bg-white/84 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[16px] backdrop-saturate-[1.4] md:hidden',
           'transition-transform duration-200 ease-out motion-reduce:transition-none',
           boxInView ? 'translate-y-full' : 'translate-y-0',
         ].join(' ')}
