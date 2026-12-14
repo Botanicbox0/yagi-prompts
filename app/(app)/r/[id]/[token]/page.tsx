@@ -137,8 +137,8 @@ export default async function SharedRenderPage(props: RouteProps) {
         <section className={set ? 'mt-4 [--result-chrome:14rem] lg:[--result-chrome:15rem]' : 'mt-4 [--result-chrome:12rem] lg:flex lg:items-end lg:gap-12 lg:[--result-cap:40rem] lg:[--result-chrome:9rem]'}>
           {/* The object first (§3.2-5), sized to the screen; on a desktop the words sit beside it. */}
           <div className={set ? undefined : 'lg:shrink-0'}>
-            {set && <ResultFrames frames={frames} aspect={job.aspect} alt={titleOf(view)} labels={r.frames} />}
-            {!set && job.resultMime && <ResultMedia src={renderMediaHref(job.id, { share: token })} mime={job.resultMime} aspect={job.aspect} alt={titleOf(view)} poster={shareImageSource(job.resultMime, posterKey) === 'frame' ? renderMediaHref(job.id, { share: token, poster: true }) : null} retryLabel={dict.selfie.retry} errorHint={dict.selfie.loadError} />}
+            {set && <ResultFrames frames={frames} aspect={job.aspect} alt={titleOf(view)} labels={r.frames} retryLabel={dict.selfie.retry} errorHint={r.mediaLoadErrorImage} />}
+            {!set && job.resultMime && <ResultMedia src={renderMediaHref(job.id, { share: token })} mime={job.resultMime} aspect={job.aspect} alt={titleOf(view)} poster={shareImageSource(job.resultMime, posterKey) === 'frame' ? renderMediaHref(job.id, { share: token, poster: true }) : null} retryLabel={dict.selfie.retry} errorHint={job.resultMime.startsWith('video/') ? r.mediaLoadErrorVideo : r.mediaLoadErrorImage} />}
           </div>
 
           <div className={set ? 'min-w-0' : 'min-w-0 lg:max-w-detail lg:pb-1'}>
@@ -179,7 +179,7 @@ export default async function SharedRenderPage(props: RouteProps) {
         </section>
       )}
       {resolved.status === 'ok' && videoClips.length > 0 && (
-        <ResultVideoClips clips={videoClips} aspect={job.aspect} labels={r.videoClips} />
+        <ResultVideoClips clips={videoClips} aspect={job.aspect} labels={r.videoClips} retryLabel={dict.selfie.retry} errorHint={r.mediaLoadErrorVideo} />
       )}
     </main>
     </PersonalIdentity>

@@ -248,7 +248,8 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
       'Paper White (#FFFFFF / #F6F6F7) 캔버스 고정 — 포맷 미디어가 색을 담당',
       '오리지널·메이커 템플릿 단일 그리드 통합, 출처 섹션 분리·01 HOT FILM 장식 태그 금지',
       '화면당 #FF58AE Magic CTA 최대 1개(노글로우, #09090B 텍스트), observeCardArming(MAX_PLAYING_CARDS=2) 공용 풀 준수',
-      '390px 주간 디스패치 가로 스냅 레일(w-[152px] snap-x, reduced-motion 정지), 이미지 0개 시 화보 탭·필터·안내 문구 숨김',
+      '390px 주간 디스패치 가로 스냅 레일(w-[152px] snap-x, reduced-motion 런타임 리스너), 이미지 0개 시 화보 탭·안내 문구 숨김 + EN N Frames 동적 치환',
+      '홈 카테고리 7분류(전체 에디션/씨네마틱/화보&셀럽/유머/반려동물/커플/기타, 플래그 연동 노출), 필터-카드 직결 배치(DirectSceneDoor 그리드 하단 이동)',
       '모바일 네비 닫기·프리뷰 컨트롤 44px+ 터치 타깃, 50% 15% 얼굴 크롭, PWA 하단 탭 회피 오프셋',
     ],
   },
@@ -783,6 +784,7 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
       '얼굴 각도 자동 판정은 권고만 — 경고·미검출 상태에서도 사용자 제출 허용(약관 §5.3 동의·검수 유지)',
       'FaceAnchorSlot은 50% 15% 크롭 기준, 내부 파이프라인 용어({{selfie}} 등) 노출 금지',
       '모바일 390px 이중 외곽 카드 보더 제거·빈 드롭존 높이 축소(min-h-[250px])·44px+ 컷 필·가이드 쉐브론(▾) 통일',
+      '모바일 390px에서 닫힌 AI 컨시어지 런처 숨김(/identity/selfie 하단 저장 CTA 가림 차단)',
     ],
   },
   {
@@ -1139,8 +1141,8 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     designDecisions: [
       'GenerativeLoader(Latent Blur + 3단계 진행, 실제 ETA) 적용, 내부 job ID·가짜 퍼센트 금지',
       '완성 화면 핵심 3동작(다운로드·공유·다시 만들기) 우선 배치, AI 안내 문구 유지',
-      'held 상태를 대기 스텝과 분리(본인 인증 CTA 단독 노출), 결과 미디어 20px 라운드 로딩/재시도 안내 매트 + 모바일 --result-chrome 하단 잘림·탭 겹침 방지',
-      '모바일 액션 2열 그리드(공유 유무 대응)·모노크롬 기본 다운로드 CTA·피드백 라디오 44px+ 터치 타깃',
+      'held 상태를 대기 스텝과 분리(본인 인증 CTA 단독 노출), 결과 미디어 20px 라운드 로딩/매체별 재시도 안내 매트 + 최소 폭 13rem 하한선·모바일 --result-chrome 하단 잘림 방지',
+      '다중 프레임·개별 클립 20px 라운드·44px+ 저장/재시도 버튼 및 액션 2열 그리드·모노크롬 기본 다운로드 CTA',
     ],
   },
   {

@@ -202,11 +202,20 @@ describe('multi-clip video render delivers stitched master plus downloadable ind
     // Renders individual clips strip cleanly in Korean without internal IDs
     const dict = getDictionary('ko');
     const html = renderToStaticMarkup(
-      <ResultVideoClips clips={clips} aspect="16:9" labels={dict.renders.videoClips} />,
+      <ResultVideoClips
+        clips={clips}
+        aspect="16:9"
+        labels={dict.renders.videoClips}
+        retryLabel={dict.selfie.retry}
+        errorHint={dict.renders.mediaLoadErrorVideo}
+      />,
     );
     expect(html).toContain('data-render-video-clips="2"');
     expect(html).toContain('data-clip-download="1"');
     expect(html).toContain('data-clip-download="2"');
+    expect(html).toContain('rounded-[20px]');
+    expect(html).toContain('min-h-11');
+    expect(html).toContain('data-clip-state="loading"');
     expect(html).not.toContain('scene_a');
     expect(html).not.toContain('scene_b');
   });

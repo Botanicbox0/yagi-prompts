@@ -516,14 +516,33 @@ describe('the share card on /r/{id}/{token} (§12: their frame + "make yours")',
     expect(readyHtml).toContain('rounded-[20px]');
     expect(readyHtml).toContain('data-media-state="loading"');
     expect(readyHtml).toMatch(/data-result-media="video"[^>]*style="[^"]*100svh/);
+    expect(readyHtml).toMatch(/data-result-media="video"[^>]*style="[^"]*max\(13rem/);
 
     const { ResultMedia } = await import('@/components/renders/result-media');
     const mediaHtml = renderToStaticMarkup(
-      <ResultMedia src="/api/renders/media/demo" mime="image/png" aspect="4:5" retryLabel="다시 불러오기" errorHint="사진을 불러오지 못했습니다." />,
+      <ResultMedia src="/api/renders/media/demo" mime="image/png" aspect="4:5" retryLabel="다시 불러오기" errorHint="사진을 불러오지 못했어요." />,
     );
     expect(mediaHtml).toContain('data-result-media="image"');
     expect(mediaHtml).toContain('rounded-[20px]');
     expect(mediaHtml).toContain('data-media-state="loading"');
+
+    const { ResultFrames } = await import('@/components/renders/result-frames');
+    const framesHtml = renderToStaticMarkup(
+      <ResultFrames
+        frames={[
+          { frame: 1, view: '/api/renders/media/f1', download: '/api/renders/media/f1?download=1', filename: 'f1.jpg' },
+          { frame: 2, view: '/api/renders/media/f2', download: '/api/renders/media/f2?download=1', filename: 'f2.jpg' },
+        ]}
+        aspect="4:5"
+        alt="테스트 화보"
+        labels={getDictionary('ko').renders.frames}
+        retryLabel="다시 불러오기"
+        errorHint="사진을 불러오지 못했어요."
+      />,
+    );
+    expect(framesHtml).toContain('rounded-[20px]');
+    expect(framesHtml).toContain('min-h-11');
+    expect(framesHtml).toContain('data-frame-state="loading"');
 
     state.job = job({ status: 'running', providerTaskId: 'cgt-1' });
     state.catalog = { video: [{ slug: 'neon-alley-dolly', poster: { src: '/poster-wait.jpg', mime: 'image/jpeg' } }], image: [] };

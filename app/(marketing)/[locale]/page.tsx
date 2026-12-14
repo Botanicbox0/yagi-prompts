@@ -13,7 +13,7 @@ import { campaignLabels } from '@/components/campaigns/labels';
 import { SITE_TWITTER_CARD, siteOgImage } from '@/lib/seo/og';
 import { MarketingFooter, MarketingNav } from '@/components/marketing/chrome';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
-import { SequenceDispatchSection } from '@/components/audience/sequence-dispatch';
+import { DirectSceneDoor, SequenceDispatchSection } from '@/components/audience/sequence-dispatch';
 import { inferImageSeriesShotCount, pickHeroFeaturedTemplate } from '@/lib/prompts/sequence-curation';
 import { FaqSection } from '@/lib/seo/faq-section';
 import { PromptRail } from '@/components/prompts/rails';
@@ -51,6 +51,8 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
   // below it, each only when it has a published template (couples only while their flag is on).
   const templates = soloCatalog(catalog);
   const castShelves = CAST_SECTIONS.map((cast) => ({ cast, shelf: castShelf(catalog, cast) })).filter(({ shelf }) => castShelfSize(shelf) > 0);
+  const hasPetTemplates = castShelves.some(({ cast }) => cast === 'pet');
+  const hasCoupleTemplates = castShelves.some(({ cast }) => cast === 'couple');
   const labels = promptLabels(dict);
   const useCaseLabels = Object.fromEntries(USE_CASES.map(value => [value, useCaseLabel(dict, value)]));
   const recruiting = campaigns.campaigns.filter(campaign => campaign.status === 'recruiting');
@@ -78,6 +80,9 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
             cardAuthorPattern={labels.cardAuthor}
             cardAuthorAnonymous={labels.cardAuthorAnonymous}
             copy={dict.creatorJourney.sequenceDispatch}
+            hasPetTemplates={hasPetTemplates}
+            hasCoupleTemplates={hasCoupleTemplates}
+            showDirectDoor={false}
             {...(lookOpen ? { look: true } : {})}
           />
           <PromptRail id="video" heading={t.video.rail} lede={t.video.railLede} cards={templates.video} locale={locale} labels={labels} useCaseLabels={useCaseLabels} emptyLabel={t.video.emptyTitle} filteredEmptyLabel={dict.prompts.filterEmpty} topClassName="mt-0" />
@@ -94,6 +99,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
           </div>
           {templates.image.length > 0 ? <div id="image" className="scroll-mt-24"><PromptRail id="image" heading={t.image.rail} lede={t.image.railLede} cards={templates.image} locale={locale} labels={labels} useCaseLabels={useCaseLabels} emptyLabel={t.image.emptyTitle} filteredEmptyLabel={dict.prompts.filterEmpty} /></div>
             : <aside data-image-soon className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6"><p className="max-w-xl text-sm opacity-55">{t.imageSoonTitle}</p><a href={templatesHref(locale,'image')} className="text-sm underline underline-offset-4">{t.ctaImage} ↗</a></aside>}
+          <DirectSceneDoor locale={locale} copy={dict.creatorJourney.sequenceDispatch} className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6" />
         </div>
       </section>
       {castShelves.length > 0 && <section data-cast-home data-section data-theme="light" className="section"><div className="audience-shell pb-16 lg:pb-24">{castShelves.map(({ cast, shelf }) => <CastShelfSection key={cast} locale={locale} dict={dict} cast={cast} shelf={shelf} mode="home" />)}</div></section>}

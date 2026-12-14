@@ -656,6 +656,7 @@ export const en = {
       "weeklyEyebrow": "Weekly Curation",
       "weeklyHeading": "Popular scenes this week",
       "weeklySubcopy": "Find your next scene in this week’s films and photo shoots.",
+      "weeklySubcopyVideoOnly": "Find your next scene in this week’s popular films.",
       "spotlightBadge": "5-Shot Photo Series",
       "spotlightSoonBadge": "Soon",
       "spotlightSwitchCta": "Show photos",
@@ -4783,6 +4784,8 @@ export const en = {
       clipLabel: 'Clip {i}',
       saveOne: 'Save',
     },
+    mediaLoadErrorVideo: 'Could not load the video.',
+    mediaLoadErrorImage: 'Could not load the photo.',
     shareCard: {
       title: 'Made with my face: {template}',
       description: 'One front-facing selfie and you are in this scene too.',

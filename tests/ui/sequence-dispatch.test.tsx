@@ -3,13 +3,17 @@ import { describe, expect, it } from 'vitest';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { PROMPT_MODEL_LABEL } from '@/lib/prompts/schemas';
 import {
+  DirectSceneDoor,
   EDITORIAL_MOOD_OPTIONS,
   HERO_EDITORIAL_PRIORITY,
   SequenceDispatchSection,
+  matchesDispatchFilter,
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
-  resolveTemplateMoods
+  resolveTemplateMoods,
+  visibleMoodOptionsFor,
 } from '@/components/audience/sequence-dispatch';
+import { getDictionary } from '@/lib/i18n/dictionaries';
 
 function makeCard(overrides: Partial<PromptCard> = {}): PromptCard {
   return {
@@ -54,13 +58,35 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     expect(HERO_EDITORIAL_PRIORITY).not.toContain('you-are-a-prom-queen');
   });
 
-  it('classifies templates into meaningful protagonist worlds instead of generic cinematic tags', () => {
-    expect(resolveTemplateMoods('city-fashion-montage', 'video')).toContain('runway-editorial');
-    expect(resolveTemplateMoods('90s-seoul-interview', 'video')).toContain('retro-youth');
-    expect(resolveTemplateMoods('aquarium-goldfish', 'video')).toContain('dream-fantasy');
-    expect(resolveTemplateMoods('star-in-a-virtual-beauty-ad', 'video')).toContain('celeb-spotlight');
-    expect(resolveTemplateMoods('bridal-editorial-5-shots', 'image')).toContain('photo-series');
-    expect(resolveTemplateMoods('bridal-editorial-5-shots', 'image')).toContain('runway-editorial');
+  it('classifies templates into the 7 home discovery categories (including pet and couple casts)', () => {
+    expect(resolveTemplateMoods('city-fashion-montage', 'video')).toContain('editorial-celeb');
+    expect(resolveTemplateMoods('90s-seoul-interview', 'video')).toContain('cinematic');
+    expect(resolveTemplateMoods('aquarium-goldfish', 'video')).toContain('cinematic');
+    expect(resolveTemplateMoods('star-in-a-virtual-beauty-ad', 'video')).toContain('editorial-celeb');
+    expect(resolveTemplateMoods('dobby-is-free', 'video')).toContain('humor');
+    expect(resolveTemplateMoods('bridal-editorial-5-shots', 'image')).toContain('editorial-celeb');
+    expect(resolveTemplateMoods('daily-vlog-template', 'video', { useCases: ['vlog'] })).toContain('other');
+    expect(resolveTemplateMoods('sample-pet-walk', 'video', { cast: 'pet' })).toEqual(['all', 'pet']);
+    expect(resolveTemplateMoods('sample-couple-picnic', 'image', { cast: 'couple' })).toEqual(['all', 'couple']);
+
+    expect(
+      matchesDispatchFilter({
+        slug: 'sample-pet-walk',
+        medium: 'video',
+        cast: 'pet',
+        activeMedium: 'video',
+        activeMood: 'pet',
+      }),
+    ).toBe(true);
+    expect(
+      matchesDispatchFilter({
+        slug: 'city-fashion-montage',
+        medium: 'video',
+        cast: 'solo',
+        activeMedium: 'all',
+        activeMood: 'pet',
+      }),
+    ).toBe(false);
   });
 
   it('renders THIS WEEK IN TWINGS dispatch with top hot videos and elevated 5-shot photo series spotlight', () => {
@@ -133,16 +159,79 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     expect(htmlKo).not.toContain('FRAMES 01–05');
     expect(htmlKo).toContain('5컷 연속 화보');
 
-    // Meaningful mood curator pills
+    // Category curator pills (pet/couple gated until enabled & populated)
     expect(htmlKo).toContain('data-editorial-mood-curator');
-    for (const option of EDITORIAL_MOOD_OPTIONS) {
+    for (const option of visibleMoodOptionsFor({ hasPetTemplates: false, hasCoupleTemplates: false })) {
       expect(htmlKo).toContain(`data-mood-pill="${option.id}"`);
       expect(htmlKo).toContain(option.labelKo.replaceAll('&', '&amp;'));
     }
+    expect(htmlKo).not.toContain('data-mood-pill="pet"');
+    expect(htmlKo).not.toContain('data-mood-pill="couple"');
 
     // TWINGS Identity compliance: no YAGI red (#ED1E1E), no internal engine names
     expect(htmlKo).not.toContain('#ED1E1E');
     expect(htmlKo).not.toContain(PROMPT_MODEL_LABEL);
+  });
+
+  it('reveals pet/couple pills when cast shelves exist, moves DirectSceneDoor out when showDirectDoor=false, and fixes EN dynamic frame counts & video-only subcopy', () => {
+    const dictEn = getDictionary('en');
+    const dictKo = getDictionary('ko');
+    const threeShotSet = makeCard({
+      slug: 'summer-3-shots',
+      title: 'Summer Three Shots',
+      titleKo: '여름 3컷 화보',
+      medium: 'image',
+      runtimeSeconds: null,
+      aspectDefault: '4:5',
+      gallery: [
+        { source: 'route', src: '/img/s1.jpg', mime: 'image/jpeg', w: 1080, h: 1350 },
+        { source: 'route', src: '/img/s2.jpg', mime: 'image/jpeg', w: 1080, h: 1350 },
+        { source: 'route', src: '/img/s3.jpg', mime: 'image/jpeg', w: 1080, h: 1350 },
+      ],
+    });
+
+    const htmlAllCaps = renderToStaticMarkup(
+      <SequenceDispatchSection
+        locale="en"
+        hotVideos={[makeCard({ slug: 'aquarium-goldfish' })]}
+        imageSeries={[threeShotSet]}
+        cardSecondsPattern="{seconds}s"
+        cardAuthorPattern="by @{handle}"
+        cardAuthorAnonymous="Maker"
+        copy={dictEn.creatorJourney.sequenceDispatch}
+        hasPetTemplates={true}
+        hasCoupleTemplates={true}
+        showDirectDoor={false}
+      />,
+    );
+
+    for (const option of EDITORIAL_MOOD_OPTIONS) {
+      expect(htmlAllCaps).toContain(`data-mood-pill="${option.id}"`);
+      expect(htmlAllCaps).toContain(option.labelEn.replaceAll('&', '&amp;'));
+    }
+    expect(htmlAllCaps).toContain('3 Frames');
+    expect(htmlAllCaps).not.toContain('5 Frames');
+    expect(htmlAllCaps).not.toContain('data-direct-scene-door');
+
+    const standaloneDoor = renderToStaticMarkup(
+      <DirectSceneDoor locale="ko" copy={dictKo.creatorJourney.sequenceDispatch} />,
+    );
+    expect(standaloneDoor).toContain('data-direct-scene-door');
+    expect(standaloneDoor).toContain('data-direct-scene-link');
+
+    const videoOnlyEn = renderToStaticMarkup(
+      <SequenceDispatchSection
+        locale="en"
+        hotVideos={[makeCard({ slug: 'aquarium-goldfish' })]}
+        imageSeries={[]}
+        cardSecondsPattern="{seconds}s"
+        cardAuthorPattern="by @{handle}"
+        cardAuthorAnonymous="Maker"
+        copy={dictEn.creatorJourney.sequenceDispatch}
+      />,
+    );
+    expect(videoOnlyEn).toContain(dictEn.creatorJourney.sequenceDispatch.weeklySubcopyVideoOnly);
+    expect(videoOnlyEn).not.toContain('photo shoots');
   });
 
   it('prioritizes 5-shot photo series first when initialPlanTier is image_only (lowest subscription tier)', () => {
@@ -220,8 +309,9 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     expect(htmlWithThree).toContain('object-[50%_15%]');
     expect(htmlWithThree).not.toContain('data-dispatch-image-spotlight');
     expect(htmlWithThree).not.toContain('data-medium-tab="image"');
-    expect(htmlWithThree).not.toContain('data-mood-pill="photo-series"');
     expect(htmlWithThree).not.toContain('5장 화보집');
+    expect(htmlWithThree).toContain(getDictionary('ko').creatorJourney.sequenceDispatch.weeklySubcopyVideoOnly);
+    expect(htmlWithThree).not.toContain('영상부터 화보까지');
 
     const htmlEmpty = renderToStaticMarkup(
       <SequenceDispatchSection
@@ -236,6 +326,5 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
 
     expect(htmlEmpty).not.toContain('data-weekly-dispatch');
     expect(htmlEmpty).not.toContain('data-dispatch-image-spotlight');
-    expect(htmlEmpty).not.toContain('data-mood-pill="photo-series"');
   });
 });

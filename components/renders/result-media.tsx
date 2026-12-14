@@ -39,7 +39,7 @@ export function ResultMedia({
   const isVideo = mime.startsWith('video/');
   const style = {
     aspectRatio: ratio.css,
-    width: `min(var(--result-cap, 100%), calc((100svh - var(--result-chrome, ${DEFAULT_CHROME})) * ${ratio.w} / ${ratio.h}))`,
+    width: `min(var(--result-cap, 100%), max(13rem, calc((100svh - var(--result-chrome, ${DEFAULT_CHROME})) * ${ratio.w} / ${ratio.h})))`,
   };
 
   useEffect(() => {
