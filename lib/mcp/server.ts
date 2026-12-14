@@ -23,6 +23,9 @@ import { INTRO_MAX, MAKER_ENGINE_IDS, MIN_STEP_PROMPT_CHARS, NOTE_MAX, OUTRO_MAX
 import { GUIDE_META_MAX, GUIDE_NOTE_MAX, GUIDE_PROMPT_MAX, GUIDE_PROMPT_MIN, GUIDE_TITLE_MAX, MAX_GUIDE_CLIPS } from '@/components/recipes/guide-editor';
 import { isVideoEngine } from '@/lib/images/engines';
 import { DEFAULT_PROMPT_CHARS, SEEDANCE_25_PROMPT_CHARS, formatPromptChars, promptCharLimit } from '@/lib/engines/prompt-limits';
+import { hasThreePanelFaceBypass } from '@/lib/recipes/sota-compile-guard';
+import { compileMakerTemplateViaServer, translateFormatTitle } from '@/lib/makers/format-ai';
+import { studioGeminiConfig } from '@/lib/brand-studio/enhancer/gemini';
 import { guideTokenWarnings } from './guide-warnings';
 import { buildStudioCostConfirmCard } from '@/lib/a2ui/studio-catalog';
 import { getTossGateway } from '@/lib/billing/toss-gateway';
@@ -139,6 +142,22 @@ export const MCP_TOOLS = [
   tool('whoami', 'Who am I', 'Your TWINGS creative account: handle, public profile URL, whether the program and self-publishing are open, and your limits.', {}, [], true),
   tool('get_recipe_guide', 'Recipe guide', 'How a TWINGS template recipe (version 2) is written: slots, steps, display-only clip cards (guide[]), engines, aspects, durations, notes, file limits, disclosure and complete examples (including multi-clip). Read this before save_template.', {}, [], true),
   tool('validate_recipe', 'Validate a recipe', 'Checks a recipe JSON against every rule without saving it. Returns ok or the list of issues to fix, plus non-blocking warnings if guide[] clip prompts use unknown {{name}} tokens.', { recipe: { type: 'object' } }, ['recipe'], true),
+  tool('compile_template', 'Compile template via SOTA engine', 'Compiles natural-language creative intent or a raw prompt + target look (female/male/any) + optional garment ast_ handles into a direct-selfie v2 recipe (Video Auto defaults to happywan <= 15s, Image Auto defaults to seedream-5.5/gpt-image-2.5-flare) with bilingual titles.', {
+    medium: { type: 'string', enum: ['video', 'image'], default: 'video' },
+    look: { type: 'string', enum: ['any', 'female', 'male'], default: 'any' },
+    prompt: { type: 'string', description: 'Creative brief or prompt to compile into direct-selfie SOTA structure.' },
+    model: { type: 'string', default: 'auto', description: '"auto" (recommended) or explicit maker engine id.' },
+    title: { type: 'string', description: 'Optional English title (auto-translated if only Korean is provided).' },
+    title_ko: { type: 'string', description: 'Optional Korean title (auto-translated if only English is provided).' },
+    duration_seconds: { type: 'integer', minimum: 2, maximum: 30, default: 5 },
+    aspect: { type: 'string' },
+    garment_asset_handles: { type: 'array', items: str, maxItems: 6, description: 'Optional ast_ handles from upload_file for wardrobe/outfit references.' },
+    garment_mode: {
+      type: 'string',
+      enum: ['two_panel_sheet', 'grey_masked_direct'],
+      description: 'Wardrobe strategy when garment_asset_handles are supplied: "two_panel_sheet" (default for video) runs seedream-5.5 16:9 to extract a person-free front/back 2-panel garment sheet first; "grey_masked_direct" skips image generation and passes the #808080 grey face+hair masked image directly.',
+    },
+  }, ['prompt'], true),
   tool('list_templates', 'My templates', 'Your templates (drafts, in review, published, declined) with status, review note and how many members opened each published recipe.', {}, [], true),
   tool('get_template', 'One template', 'One of your templates with its recipe JSON, uploaded files (their ast_ ids), test renders, web editor URL (editor) and live template URL (url) when published.', { id: str }, ['id'], true),
   tool('save_template', 'Save a draft', 'Creates or updates a DRAFT. Omit id to create one. Returns the id, the web editor URL (editor), any remaining recipe issues (a draft may be incomplete), and non-blocking warnings if guide[] uses unknown {{name}} tokens.', {
@@ -282,6 +301,7 @@ export function recipeGuide() {
       : { id, kind: 'image', aspects: IMAGE_ASPECTS, promptMaxChars: promptCharLimit(id) })),
     imageEngines: makerEnginesFor('image'),
     videoEngines: makerEnginesFor('video'),
+    directSelfiePolicy: 'Protagonist video and image recipes feed raw customer {{selfie}} directly alongside optional face-masked front/back garment refs (NEVER generate a 3-panel character turnaround sheet or intermediate portrait image into video). Video Auto defaults to happywan (up to 15 seconds) and Seedance 2.5 beyond 15 seconds; Image Auto defaults to seedream-5.5 (or gpt-image-2.5-flare for typography/posters).',
     publishing: 'publish_template makes the draft a live template with no studio review once: the recipe passes, an example FILE is uploaded (role "example"), and one test_render has succeeded. test_render makes the image steps only; a template with no image step to test needs an example VIDEO file instead. Price = cost floor + royalty_krw, set automatically.',
     disclosure: 'show_prompts / show_files decide what signed-in members see on the template page. Anonymous visitors only see an outline (steps, engines, inputs, and clip card titles only) and are asked to sign in. Off by default.',
     presentation: '"make-first": example → make → how it was made. "story-first": your story and steps first.',
@@ -440,11 +460,68 @@ async function callTool(deps: McpDeps, name: string, args: Record<string, unknow
         ...(slug ? { url: `${deps.origin}/en/t/${slug}` } : {}),
       };
     }
+    case 'compile_template': {
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+      if (!prompt) throw new ToolFailure('invalid');
+      const medium = args.medium === 'image' ? 'image' : 'video';
+      const look = args.look === 'female' || args.look === 'male' ? args.look : 'any';
+      const handles = Array.isArray(args.garment_asset_handles)
+        ? args.garment_asset_handles.filter((x): x is string => typeof x === 'string' && /^ast_[0-9a-f]{32}$/.test(x))
+        : [];
+      const garmentSlots = handles.map((asset, idx) => ({
+        name: `ref_${idx + 1}`,
+        asset,
+        role: 'look' as const,
+      }));
+      const garmentMode =
+        args.garment_mode === 'grey_masked_direct' || args.garment_mode === 'two_panel_sheet'
+          ? args.garment_mode
+          : undefined;
+      const compiled = await compileMakerTemplateViaServer({
+        medium,
+        look,
+        prompt,
+        modelPreference: typeof args.model === 'string' ? args.model : 'auto',
+        ...(typeof args.title === 'string' ? { title: args.title } : {}),
+        ...(typeof args.title_ko === 'string' ? { titleKo: args.title_ko } : {}),
+        ...(typeof args.duration_seconds === 'number' ? { durationSeconds: args.duration_seconds } : {}),
+        ...(typeof args.aspect === 'string' ? { aspect: args.aspect } : {}),
+        garmentSlots,
+        ...(garmentMode ? { garmentMode } : {}),
+      });
+      if (!compiled.ok) {
+        throw new ToolFailure(compiled.code, compiled.message);
+      }
+      return {
+        ok: true,
+        model: compiled.model,
+        ...compiled.draft,
+      };
+    }
     case 'save_template': {
+      const bypass = hasThreePanelFaceBypass(args.recipe);
+      if (bypass.detected) {
+        throw new ToolFailure(
+          'three_panel_prohibited',
+          'Direct buyer selfie templates cannot use 3-panel character sheets or intermediate face portrait steps; route {{selfie}} directly.',
+        );
+      }
       const id = typeof args.id === 'string' && args.id ? args.id : randomUUID();
       const existing = typeof args.id === 'string' && args.id ? await loadMakerDraft(deps.sql, viewer, id, access) : null;
+      let resolvedTitle = typeof args.title === 'string' ? args.title : existing?.title ?? '';
+      let resolvedTitleKo =
+        typeof args.title_ko === 'string' ? args.title_ko : existing?.titleKo ?? undefined;
+      if (studioGeminiConfig(process.env)) {
+        if (resolvedTitle.trim() && !resolvedTitleKo?.trim()) {
+          const tr = await translateFormatTitle(resolvedTitle.trim()).catch(() => null);
+          if (tr?.ok && tr.titleKo.trim()) resolvedTitleKo = tr.titleKo.trim();
+        } else if (!resolvedTitle.trim() && resolvedTitleKo?.trim()) {
+          const tr = await translateFormatTitle(resolvedTitleKo.trim()).catch(() => null);
+          if (tr?.ok && tr.titleEn.trim()) resolvedTitle = tr.titleEn.trim();
+        }
+      }
       await makerAction({ sql: deps.sql, store }, viewer, {
-        action: 'save', id, title: args.title, titleKo: typeof args.title_ko === 'string' ? args.title_ko : existing?.titleKo ?? undefined, recipe: args.recipe,
+        action: 'save', id, title: resolvedTitle, titleKo: resolvedTitleKo, recipe: args.recipe,
         example: typeof args.example_url === 'string' ? args.example_url : existing?.exampleUrl ?? '',
         disclosure: { prompts: typeof args.show_prompts === 'boolean' ? args.show_prompts : existing?.disclosure.prompts ?? false, assets: typeof args.show_files === 'boolean' ? args.show_files : existing?.disclosure.assets ?? false },
         presentation: args.presentation === 'story-first' || args.presentation === 'make-first' ? args.presentation : existing?.presentation ?? 'make-first',

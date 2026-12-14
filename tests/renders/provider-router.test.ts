@@ -438,4 +438,20 @@ describe('selectVideoProvider for MAGI-2 (M1 fix 1: Sunra or nothing, never Mode
     expect(selectVideoProvider({ ...seedance, mode: 'surge_overflow' })).toEqual({ primary: 'modelark', fallback: 'sunra', reason: 'modelark_within_capacity' });
     expect(selectVideoProvider({ ...seedance, model: 'seedance-2.0', hasPersonFace: true, sunraSignedFaceAllowed: true })).toEqual({ primary: 'sunra', fallback: 'modelark', reason: 'sunra_primary_mode' });
   });
+
+  it('treats happywan as Sunra-only and pins expectedSunraVideoUsd rates', () => {
+    expect(expectedSunraVideoUsd({ model: 'happywan', resolution: '720p', seconds: 5 })).toBe(0.5);
+    expect(expectedSunraVideoUsd({ model: 'happywan', resolution: '720p', seconds: 5, includeTopupFee: true })).toBe(0.525);
+    expect(expectedSunraVideoUsd({ model: 'happywan', resolution: '1080p', seconds: 5 })).toBe(1.0);
+    expect(selectVideoProvider({
+      jobId: 'hw-1',
+      model: 'happywan',
+      mode: 'sunra_primary',
+      sunraConfigured: true,
+      circuitState: 'closed',
+      modelarkInFlight: 0,
+      hasPersonFace: true,
+      sunraSignedFaceAllowed: true,
+    })).toEqual({ primary: 'sunra', fallback: null, reason: 'sunra_only_model' });
+  });
 });

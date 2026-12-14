@@ -83,7 +83,10 @@ interface MessagePromoteRow {
 }
 
 function mapEngineForMaker(modelId: string, medium: 'image' | 'video'): Recipe['steps'][number]['engine'] {
-  if (medium === 'video') return 'seedance-2.5';
+  if (medium === 'video') {
+    if (modelId === 'happywan' || modelId === 'happywan-prime') return 'happywan';
+    return 'seedance-2.5';
+  }
   if (modelId === 'seedream-5.5') return 'seedream-5.5';
   if (modelId === 'gpt-image-2.6-flare' || modelId === 'gpt-image-2.6-sunburst') {
     return 'gpt-image-2.5-flare';

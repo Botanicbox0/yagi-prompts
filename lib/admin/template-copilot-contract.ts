@@ -33,6 +33,8 @@ import {
   type RecipeSlotRole,
   type RecipeStep,
 } from '@/lib/recipes/schema';
+import { resolveAutoTemplateEngine } from '@/lib/recipes/auto-engine';
+import { hasThreePanelFaceBypass } from '@/lib/recipes/sota-compile-guard';
 import { PostProcessSpecSchema, type PostProcessSpec } from '@/lib/renders/post-process-contract';
 import {
   STUDIO_REF_ASSET_ID_RE,
@@ -269,26 +271,38 @@ export function compileAdminWorkflowToRecipe(args: {
   const compiledSteps: RecipeStep[] = [];
   const earlierStepIds: string[] = [];
 
-  for (const step of args.workflowSteps) {
+  for (let stepIdx = 0; stepIdx < args.workflowSteps.length; stepIdx++) {
+    const step = args.workflowSteps[stepIdx]!;
     const referencedEarlier = earlierStepIds.filter((id) => hasToken(step.prompt, id));
+    const laterStepCarriesSelfie = args.workflowSteps
+      .slice(stepIdx + 1)
+      .some((later) => hasToken(later.prompt, SELFIE_SLOT) || /@image\s*1\b/i.test(later.prompt));
+    const isPersonFreePrepImage =
+      step.kind === 'image' &&
+      step.inputAssetIds.length > 0 &&
+      !hasToken(step.prompt, SELFIE_SLOT) &&
+      laterStepCarriesSelfie;
+
     const userSlots: string[] = [];
-    if (args.cast === 'solo') {
-      if (referencedEarlier.length === 0 || hasToken(step.prompt, SELFIE_SLOT) || /@image\s*1\b/i.test(step.prompt)) {
-        userSlots.push(SELFIE_SLOT);
-      }
-    } else if (args.cast === 'couple') {
-      if (referencedEarlier.length === 0 || hasToken(step.prompt, SELFIE_SLOT) || /@image\s*1\b/i.test(step.prompt)) {
-        userSlots.push(SELFIE_SLOT);
-      }
-      if (referencedEarlier.length === 0 || hasToken(step.prompt, PARTNER_SLOT) || /@image\s*2\b/i.test(step.prompt)) {
-        userSlots.push(PARTNER_SLOT);
-      }
-    } else {
-      if (referencedEarlier.length === 0 || hasToken(step.prompt, PET_SLOT) || /@image\s*1\b/i.test(step.prompt)) {
-        userSlots.push(PET_SLOT);
-      }
-      if (hasToken(step.prompt, SELFIE_SLOT)) {
-        userSlots.push(SELFIE_SLOT);
+    if (!isPersonFreePrepImage) {
+      if (args.cast === 'solo') {
+        if (referencedEarlier.length === 0 || hasToken(step.prompt, SELFIE_SLOT) || /@image\s*1\b/i.test(step.prompt)) {
+          userSlots.push(SELFIE_SLOT);
+        }
+      } else if (args.cast === 'couple') {
+        if (referencedEarlier.length === 0 || hasToken(step.prompt, SELFIE_SLOT) || /@image\s*1\b/i.test(step.prompt)) {
+          userSlots.push(SELFIE_SLOT);
+        }
+        if (referencedEarlier.length === 0 || hasToken(step.prompt, PARTNER_SLOT) || /@image\s*2\b/i.test(step.prompt)) {
+          userSlots.push(PARTNER_SLOT);
+        }
+      } else {
+        if (referencedEarlier.length === 0 || hasToken(step.prompt, PET_SLOT) || /@image\s*1\b/i.test(step.prompt)) {
+          userSlots.push(PET_SLOT);
+        }
+        if (hasToken(step.prompt, SELFIE_SLOT)) {
+          userSlots.push(SELFIE_SLOT);
+        }
       }
     }
 
@@ -324,7 +338,7 @@ export function compileAdminWorkflowToRecipe(args: {
       compiledSteps.push({
         id: step.id,
         kind: 'image',
-        engine: isImageEngine(step.engine) ? step.engine : 'gpt-image-2.5-flare',
+        engine: isImageEngine(step.engine) ? step.engine : 'seedream-5.5',
         inputs: stepInputs,
         prompt: promptText,
         params: { aspect },
@@ -334,7 +348,7 @@ export function compileAdminWorkflowToRecipe(args: {
       compiledSteps.push({
         id: step.id,
         kind: 'video',
-        engine: isVideoEngine(step.engine) ? step.engine : 'seedance-2.5',
+        engine: isVideoEngine(step.engine) ? step.engine : 'happywan',
         inputs: stepInputs,
         prompt: promptText,
         params: {
@@ -495,10 +509,17 @@ export function validateCopilotDraft(args: {
   const warnings: string[] = [];
   const medium = args.draft.medium ?? args.fallbackMedium ?? 'video';
   const cast = args.draft.cast ?? args.fallbackCast ?? 'solo';
-  const engine = args.draft.engine ?? args.fallbackEngine ?? null;
+  const rawEngine = args.draft.engine ?? args.fallbackEngine ?? 'auto';
+  const resolved = resolveAutoTemplateEngine({
+    medium,
+    selection: rawEngine,
+    durationSeconds: args.draft.runtimeSeconds ?? undefined,
+    promptHint: args.draft.promptText,
+  });
+  const engine = resolved.engine;
   const promptText = args.draft.promptText ?? '';
   let promptChars = promptText.length;
-  let promptLimitChars = SEEDANCE_25_PROMPT_CHARS;
+  let promptLimitChars = promptCharLimit(engine);
 
   if (args.draft.workflowSteps && args.draft.workflowSteps.length > 0) {
     const compiled = compileAdminWorkflowToRecipe({
@@ -511,6 +532,10 @@ export function validateCopilotDraft(args: {
     if (!compiled.ok) {
       errors.push(...compiled.errors);
     } else {
+      const bypass = cast !== 'pet' ? hasThreePanelFaceBypass(compiled.recipe) : { detected: false, reason: null };
+      if (bypass.detected) {
+        errors.push('Protagonist templates must feed {{selfie}} directly without 3-panel character sheets or intermediate face portrait steps.');
+      }
       const outIds = new Set(outputSteps(compiled.recipe));
       let longest = 0;
       for (const step of compiled.recipe.steps) {
@@ -534,11 +559,15 @@ export function validateCopilotDraft(args: {
       promptLimitChars = promptCharLimit(compiled.engine);
     }
   } else {
-    if (promptChars > SEEDANCE_25_PROMPT_CHARS) {
-      errors.push(`Prompt exceeds ${SEEDANCE_25_PROMPT_CHARS.toLocaleString('en-US')} characters (${promptChars})`);
+    if (promptChars > promptLimitChars) {
+      errors.push(`Prompt exceeds ${promptLimitChars.toLocaleString('en-US')} characters (${promptChars})`);
     }
 
     if (promptText.trim()) {
+      const bypass = cast !== 'pet' ? hasThreePanelFaceBypass(promptText) : { detected: false, reason: null };
+      if (bypass.detected) {
+        errors.push('Protagonist templates must feed {{selfie}} directly without 3-panel character sheets or intermediate face turnaround prompts.');
+      }
       const lockCheck = checkLockBlock(promptText);
       if (lockCheck.state === 'malformed' || lockCheck.state === 'header_typo') {
         errors.push(`Template locks block has syntax errors (${lockCheck.problems[0]?.kind ?? lockCheck.state})`);

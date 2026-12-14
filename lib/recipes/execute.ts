@@ -136,7 +136,7 @@ function tagged(error: unknown, step: string): RenderFailure {
 
 function isSunraRecipeVideoStep(step: RecipeStep): boolean {
   if (step.kind !== 'video') return false;
-  return step.engine === 'seedance-2.0' || step.engine === 'seedance-2.5' || step.engine === 'magi-2';
+  return step.engine === 'seedance-2.0' || step.engine === 'seedance-2.5' || step.engine === 'magi-2' || step.engine === 'happywan';
 }
 
 export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
@@ -186,7 +186,7 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
         });
       }
     }
-    const useSunraVideoStep = ctx.videoLane === 'sunra' && isSunraRecipeVideoStep(step);
+    const useSunraVideoStep = (ctx.videoLane === 'sunra' || step.engine === 'happywan') && isSunraRecipeVideoStep(step);
     const viaAsset = !useSunraVideoStep && identityPath(step.engine) === 'asset';
     if (viaAsset && step.inputs.some((input) => partners.has(input))) {
       throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);

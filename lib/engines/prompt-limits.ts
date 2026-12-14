@@ -16,6 +16,8 @@ import { isVideoModelKey, videoModelForEngine, videoModelLabel } from '@/lib/vid
 export const SEEDANCE_25_PROMPT_CHARS = 20_000;
 /** MAGI-2 (Sand.ai on Sunra) takes a prompt of up to 15,000 characters per clip. */
 export const MAGI2_PROMPT_CHARS = 15_000;
+/** HappyWan (Alibaba on Sunra) takes a prompt of up to 15,000 characters per clip. */
+export const HAPPYWAN_PROMPT_CHARS = 15_000;
 
 /**
  * Every other engine: the product's step cap since 2026-10-29 (a creative's published Seedance film prompt then ran
@@ -27,6 +29,7 @@ export const DEFAULT_PROMPT_CHARS = 8_000;
 const VERIFIED_PROMPT_CHARS: Partial<Record<EngineId, number>> = {
   'seedance-2.5': SEEDANCE_25_PROMPT_CHARS,
   'magi-2': MAGI2_PROMPT_CHARS,
+  happywan: HAPPYWAN_PROMPT_CHARS,
 };
 
 /** The longest prompt any engine accepts: what a step may hold before its own engine's rule is applied. */

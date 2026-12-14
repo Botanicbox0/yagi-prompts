@@ -35,6 +35,13 @@
  */
 import { SUNRA_TOPUP_FEE_MULTIPLIER, SunraError, fromSunraTaskId, sunraConfigFromEnv, createSunraClient, toSunraTaskId, type SunraClient, type SunraQueueResult, type SunraQueueState } from '@/lib/sunra/client';
 import { Magi2RequestError, estimateMagi2Usd, magi2ReferenceRequest } from '@/lib/sunra/magi2';
+import {
+  HappyWanRequestError,
+  estimateHappyWanUsd,
+  happyWanRequest,
+  unattachedHappyWanReferences,
+  type HappyWanRatio,
+} from '@/lib/sunra/happywan';
 import { SeedanceRequestError, estimateSeedanceUsd, seedanceReferenceRequest, toSunraReferenceSyntax, unattachedReferences, type SeedanceResolution } from '@/lib/sunra/seedance';
 import { SunraSeedreamRequestError, seedream55Request } from '@/lib/sunra/seedream';
 import { estimateImageUsd } from '@/lib/images/engines';
@@ -44,9 +51,9 @@ import { UnknownVideoEngineError, videoModelForEngine, type VideoModelKey } from
 import { evaluateSunraPriceGuardrail, type CircuitBreakerState } from './provider-router';
 import { RenderFailure, VIDEO_RESOLUTION, looksLikeFaceRefusal, type EngineOutput, type ImageRenderInput, type RenderEngineDeps, type RenderPhoto, type StartedVideo, type VideoPoll, type VideoRenderInput } from './engines';
 
-/** The default Seedance model this lane renders on; MAGI-2 also runs here when `TWINGS_PERSONAL_MAGI2=on`. */
+/** The default Seedance model this lane renders on; MAGI-2 and HappyWan also run on Sunra. */
 export const SUNRA_LANE_MODEL = 'seedance-2.5' as const;
-export type SunraLaneModel = typeof SUNRA_LANE_MODEL | 'magi-2';
+export type SunraLaneModel = typeof SUNRA_LANE_MODEL | 'magi-2' | 'happywan';
 /**
  * Written to `render_jobs.provider_task_id` by the caller BEFORE submit, replaced by `sunra:{request_id}`
  * right after. A marker that outlives `SUNRA_DISPATCH_STALE_MS` means the submit's answer was lost.
@@ -208,8 +215,8 @@ export async function startSunraRender(
   if (input.staffTest === true && model === 'seedance-2.0') {
     model = SUNRA_LANE_MODEL;
   }
-  if (model !== SUNRA_LANE_MODEL && model !== 'magi-2') {
-    throw refuse(`${input.engine} renders on ${model}; the Sunra lane renders ${SUNRA_LANE_MODEL} or magi-2 only`);
+  if (model !== SUNRA_LANE_MODEL && model !== 'magi-2' && model !== 'happywan') {
+    throw refuse(`${input.engine} renders on ${model}; the Sunra lane renders ${SUNRA_LANE_MODEL}, magi-2 or happywan only`);
   }
   if (model === 'magi-2' && !personalMagi2Open(env)) {
     throw refuse('MAGI-2 on the personal Sunra lane is closed (TWINGS_PERSONAL_MAGI2 is not on)');
@@ -255,6 +262,52 @@ export async function startSunraRender(
       throw error;
     }
     estimateUsd = sunraBookedUsd(estimateMagi2Usd(seconds));
+  } else if (model === 'happywan') {
+    const allowDraft = input.staffTest === true;
+    const resolution = laneResolution(input.resolution, allowDraft);
+    if (resolution === null) throw refuse(`the Sunra lane renders 720p or 1080p, not ${String(input.resolution)}`);
+    const images: string[] = [];
+    const videos: string[] = [];
+    const audios: string[] = [];
+    for (const reference of input.references) {
+      const type: unknown = reference.type;
+      if (type === 'image') images.push(reference.url);
+      else if (type === 'video') videos.push(reference.url);
+      else if (type === 'audio') audios.push(reference.url);
+      else throw refuse(`HappyWan takes image, video or audio references, not ${JSON.stringify(type ?? null)}`);
+    }
+
+    const counts = { images: images.length, videos: videos.length, audios: audios.length };
+    const prompt = toSunraReferenceSyntax(input.prompt, counts);
+    const missing = unattachedHappyWanReferences(prompt, counts);
+    if (missing.length) throw refuse(`the prompt names ${missing.join(', ')} that this request does not carry`);
+
+    try {
+      request = happyWanRequest({
+        model: 'happywan',
+        prompt,
+        resolution,
+        ratio: input.aspect as HappyWanRatio,
+        seconds,
+        audio: input.generateAudio ?? true,
+        ...(images.length ? { referenceImages: images } : {}),
+        ...(videos.length ? { referenceVideos: videos } : {}),
+        ...(audios.length ? { referenceAudios: audios } : {}),
+        referenceTaskType: 'reference',
+      });
+    } catch (error) {
+      if (error instanceof HappyWanRequestError) throw refuse(error.message);
+      throw error;
+    }
+    estimateUsd = estimateHappyWanUsd({
+      model: 'happywan',
+      resolution,
+      seconds,
+      ...(input.referenceVideoSeconds && input.referenceVideoSeconds > 0
+        ? { referenceVideoSeconds: input.referenceVideoSeconds }
+        : {}),
+      includeTopupFee: true,
+    });
   } else {
     const allowDraft = input.staffTest === true;
   const resolution = laneResolution(input.resolution, allowDraft);
@@ -340,10 +393,22 @@ async function failCharged(deps: SunraRenderDeps, taskId: string, failure: Rende
 }
 
 export async function pollSunraRender(taskId: string, args: SunraPollArgs, deps: SunraRenderDeps): Promise<VideoPoll> {
-  const model: SunraLaneModel = args.model === 'magi-2' ? 'magi-2' : SUNRA_LANE_MODEL;
+  const model: SunraLaneModel =
+    args.model === 'magi-2' ? 'magi-2' : args.model === 'happywan' ? 'happywan' : SUNRA_LANE_MODEL;
   const resolution: SeedanceResolution = model === 'magi-2' ? '1080p' : (laneResolution(args.resolution, true) ?? '720p');
   const refVideoSec = args.referenceVideoSeconds ?? 0;
-  const estimate = model === 'magi-2' ? sunraBookedUsd(estimateMagi2Usd(args.seconds)) : estimatedBookedUsd(resolution, args.seconds, refVideoSec);
+  const estimate =
+    model === 'magi-2'
+      ? sunraBookedUsd(estimateMagi2Usd(args.seconds))
+      : model === 'happywan'
+        ? estimateHappyWanUsd({
+            model: 'happywan',
+            resolution,
+            seconds: args.seconds,
+            ...(refVideoSec > 0 ? { referenceVideoSeconds: refVideoSec } : {}),
+            includeTopupFee: true,
+          })
+        : estimatedBookedUsd(resolution, args.seconds, refVideoSec);
 
   // The caller's marker: the submit was sent (or about to be) and its answer is not on the row yet.
   if (taskId.startsWith(SUNRA_DISPATCH_PREFIX)) {

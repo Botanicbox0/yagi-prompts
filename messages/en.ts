@@ -34,6 +34,7 @@ import { campaignHubEn } from './campaign-hub';
 import { brandHomeEn } from './brand-home';
 import { supportConciergeEn } from './support-concierge';
 import { makerRecipeStudioEn } from './maker-recipe-studio';
+import { templateChatStudioEn } from './template-chat-studio';
 import { brandBillingEn } from './brand-billing';
 /**
  * docs/PLATFORM-2.0.md §14.1 — the names live in this one object (founder decision 2026-10-24). Every
@@ -78,6 +79,7 @@ export const en = {
   roomsShare: roomsShareEn,
   intakeBrief: intakeBriefEn,
   studioShell: studioShellEn,
+  templateChatStudio: templateChatStudioEn,
   studioLibrary: studioLibraryEn,
   studioVideo: studioVideoEn,
   studioVideoModes: studioVideoModesEn,

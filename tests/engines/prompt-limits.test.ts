@@ -22,8 +22,10 @@ describe('prompt limits per engine', () => {
     expect(DEFAULT_PROMPT_CHARS).toBe(8_000);
     expect(promptCharLimit('seedance-2.5')).toBe(20_000);
     expect(promptCharLimit('magi-2')).toBe(15_000);
+    expect(promptCharLimit('happywan')).toBe(15_000);
     expect(verifiedPromptCharLimit('magi-2')).toBe(15_000);
-    for (const id of [...IMAGE_ENGINE_IDS, ...VIDEO_ENGINE_IDS].filter((id) => id !== 'seedance-2.5' && id !== 'magi-2')) {
+    expect(verifiedPromptCharLimit('happywan')).toBe(15_000);
+    for (const id of [...IMAGE_ENGINE_IDS, ...VIDEO_ENGINE_IDS].filter((id) => id !== 'seedance-2.5' && id !== 'magi-2' && id !== 'happywan')) {
       expect(promptCharLimit(id), id).toBe(8_000);
       expect(verifiedPromptCharLimit(id), id).toBeNull();
     }

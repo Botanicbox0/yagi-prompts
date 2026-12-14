@@ -11,6 +11,14 @@ import {
   MAGI2_RESOLUTIONS,
   estimateMagi2Usd,
 } from '@/lib/sunra/magi2';
+import {
+  HAPPYWAN_MAX_REFERENCE_IMAGES,
+  HAPPYWAN_MIN_SECONDS,
+  HAPPYWAN_POLICY_MAX_SECONDS,
+  HAPPYWAN_RATIOS,
+  HAPPYWAN_RESOLUTIONS,
+  estimateHappyWanUsd,
+} from '@/lib/sunra/happywan';
 
 /**
  * One view over the video model tables (ModelArk's lib/ark/models.ts, Kling's
@@ -22,7 +30,8 @@ import {
  */
 
 export type Magi2ModelKey = 'magi-2';
-export type VideoModelKey = ArkModelKey | KlingModelKey | Magi2ModelKey;
+export type HappyWanModelKey = 'happywan';
+export type VideoModelKey = ArkModelKey | KlingModelKey | Magi2ModelKey | HappyWanModelKey;
 export type VideoResolution = '480p' | '720p' | '1080p' | '4k';
 
 export class UnknownVideoEngineError extends Error {
@@ -36,8 +45,12 @@ export function isMagi2Model(model: unknown): model is Magi2ModelKey {
   return model === 'magi-2';
 }
 
+export function isHappyWanModel(model: unknown): model is HappyWanModelKey {
+  return model === 'happywan';
+}
+
 export function isVideoModelKey(value: unknown): value is VideoModelKey {
-  return typeof value === 'string' && (isArkModelKey(value) || isKlingModelKey(value) || isMagi2Model(value));
+  return typeof value === 'string' && (isArkModelKey(value) || isKlingModelKey(value) || isMagi2Model(value) || isHappyWanModel(value));
 }
 
 export function isKlingModel(model: VideoModelKey): model is KlingModelKey {
@@ -78,6 +91,12 @@ export function videoModelForEngine(engine: string | null, seconds: number, env?
       seconds: Math.min(MAGI2_MAX_SECONDS, Math.max(MAGI2_MIN_SECONDS, Math.round(seconds))),
     };
   }
+  if (engine === 'happywan') {
+    return {
+      model: 'happywan',
+      seconds: Math.min(HAPPYWAN_POLICY_MAX_SECONDS, Math.max(HAPPYWAN_MIN_SECONDS, Math.round(seconds))),
+    };
+  }
   throw new UnknownVideoEngineError(engine);
 }
 
@@ -95,6 +114,9 @@ export interface VideoEngineSpec {
 
 const MAGI2_PRODUCT_ASPECTS = VIDEO_ASPECTS.filter((aspect) =>
   (MAGI2_RATIOS as readonly string[]).includes(aspect),
+);
+const HAPPYWAN_PRODUCT_ASPECTS = VIDEO_ASPECTS.filter((aspect) =>
+  (HAPPYWAN_RATIOS as readonly string[]).includes(aspect),
 );
 
 /** What a maker's step on this engine may ask for — the recipe rules and the editor read it. */
@@ -115,6 +137,17 @@ export function videoEngineSpec(engine: VideoEngineId, env?: Record<string, stri
       maxReferenceImages: MAGI2_MAX_REFERENCE_IMAGES,
     };
   }
+  if (engine === 'happywan') {
+    return {
+      model: 'happywan',
+      label: 'HappyWan',
+      minDurationSeconds: HAPPYWAN_MIN_SECONDS,
+      maxDurationSeconds: HAPPYWAN_POLICY_MAX_SECONDS,
+      aspects: HAPPYWAN_PRODUCT_ASPECTS.length === VIDEO_ASPECTS.length ? null : HAPPYWAN_PRODUCT_ASPECTS,
+      resolutions: [...HAPPYWAN_RESOLUTIONS],
+      maxReferenceImages: HAPPYWAN_MAX_REFERENCE_IMAGES,
+    };
+  }
   if (engine === 'seedance-2.0' || engine === 'seedance-2.5') {
     const spec = ARK_MODELS[engine];
     // The engine's own range: a 2.0 step longer than 15 s is refused rather than silently moved to 2.5.
@@ -126,6 +159,7 @@ export function videoEngineSpec(engine: VideoEngineId, env?: Record<string, stri
 export function videoResolutions(model: VideoModelKey): VideoResolution[] {
   if (isKlingModel(model)) return [...KLING_MODELS[model].resolutions];
   if (isMagi2Model(model)) return [...MAGI2_RESOLUTIONS];
+  if (isHappyWanModel(model)) return [...HAPPYWAN_RESOLUTIONS];
   if (isArkModelKey(model)) return supportedResolutions(model);
   throw new UnknownVideoEngineError(String(model));
 }
@@ -158,6 +192,20 @@ export function quoteVideo(input: VideoQuoteInput): { providerUsd: number; provi
     const providerUsd = Math.round(estimateMagi2Usd(input.seconds) * SUNRA_TOPUP_FEE_MULTIPLIER * 10_000) / 10_000;
     return { providerUsd, providerTokens: null };
   }
+  if (isHappyWanModel(input.model)) {
+    if (!Number.isInteger(input.seconds) || input.seconds < HAPPYWAN_MIN_SECONDS || input.seconds > HAPPYWAN_POLICY_MAX_SECONDS) {
+      return null;
+    }
+    if (!(HAPPYWAN_RATIOS as readonly string[]).includes(input.aspect)) return null;
+    const usd = estimateHappyWanUsd({
+      model: 'happywan',
+      resolution: input.resolution,
+      seconds: input.seconds,
+      ...(input.referenceVideoSeconds !== undefined ? { referenceVideoSeconds: input.referenceVideoSeconds } : {}),
+      includeTopupFee: true,
+    });
+    return usd === null ? null : { providerUsd: usd, providerTokens: null };
+  }
   if (isArkModelKey(input.model)) {
     const quote = quoteArkVideo({
       model: input.model,
@@ -171,10 +219,11 @@ export function quoteVideo(input: VideoQuoteInput): { providerUsd: number; provi
   throw new UnknownVideoEngineError(String(input.model));
 }
 
-/** The model label beside a render button: "Seedance 2.5", "Kling 3.0 Omni", "MAGI-2". */
+/** The model label beside a render button: "Seedance 2.5", "Kling 3.0 Omni", "MAGI-2", "HappyWan". */
 export function videoModelLabel(model: VideoModelKey): string {
   if (isKlingModel(model)) return KLING_MODELS[model].label;
   if (isMagi2Model(model)) return 'MAGI-2';
+  if (isHappyWanModel(model)) return 'HappyWan';
   if (isArkModelKey(model)) return ARK_MODELS[model].label;
   throw new UnknownVideoEngineError(String(model));
 }

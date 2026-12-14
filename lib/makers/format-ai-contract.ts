@@ -69,6 +69,7 @@ export type MakerCopilotReply = z.infer<typeof MakerCopilotReplySchema>;
 
 export const MakerCopilotRequestSchema = z.object({
   locale: z.enum(['ko', 'en']).default('ko'),
+  modelPreference: z.string().trim().max(40).optional(),
   messages: z
     .array(
       z.object({
@@ -84,6 +85,7 @@ export const MakerCopilotRequestSchema = z.object({
       titleKo: z.string().max(120).optional(),
       medium: z.enum(['video', 'image', 'carousel']).optional(),
       look: z.enum(TEMPLATE_AUDIENCES).optional(),
+      modelPreference: z.string().trim().max(40).optional(),
       steps: z
         .array(
           z.object({
@@ -129,12 +131,22 @@ export function sanitizeMakerCopilotPatch(
 ): MakerCopilotPatch | null {
   if (!rawPatch) return null;
   const defaultImageEngine = makerEnginesFor('image')[0]!;
-  const defaultVideoEngine = makerEnginesFor('video')[0]!;
+  const defaultVideoEngine = 'happywan' as const;
 
   let steps = rawPatch.steps?.map((step) => {
-    const validKindEngine =
-      isMakerEngine(step.engine) &&
-      (step.kind === 'image' ? isImageEngine(step.engine) : isVideoEngine(step.engine))
+    const requestedAuto = step.engine === 'auto';
+    const autoResolved =
+      step.kind === 'video'
+        ? step.duration > 15
+          ? 'seedance-2.5'
+          : 'happywan'
+        : /poster|typography|headline|cover|포스터|타이포|표지/i.test(step.text)
+          ? 'gpt-image-2.5-flare'
+          : 'seedream-5.5';
+    const validKindEngine = requestedAuto
+      ? autoResolved
+      : isMakerEngine(step.engine) &&
+          (step.kind === 'image' ? isImageEngine(step.engine) : isVideoEngine(step.engine))
         ? step.engine
         : step.kind === 'image'
           ? defaultImageEngine

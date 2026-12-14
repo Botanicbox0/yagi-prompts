@@ -58,7 +58,7 @@ import type { TemplateMedium } from '@/lib/prompts/schemas';
 export const IMAGE_ENGINE_IDS = ['gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-2.5-sunburst', 'seedream-5.5', 'seedream-5.0-lite', 'nano-banana-2.1', 'nano-banana-pro'] as const;
 export type ImageEngineId = (typeof IMAGE_ENGINE_IDS)[number];
 
-export const VIDEO_ENGINE_IDS = ['seedance-2.0', 'seedance-2.5', 'kling-omni', 'magi-2'] as const;
+export const VIDEO_ENGINE_IDS = ['seedance-2.0', 'seedance-2.5', 'kling-omni', 'magi-2', 'happywan'] as const;
 export type VideoEngineId = (typeof VIDEO_ENGINE_IDS)[number];
 
 export type EngineId = ImageEngineId | VideoEngineId;
@@ -69,7 +69,7 @@ export type EngineProvider = 'openai' | 'modelark' | 'google' | 'kling' | 'sunra
 /** The OpenAI third of the image table, the Google engine, the Sunra engine, and the Seedream rest. */
 export type OpenAiEngineId = 'gpt-image-2.5-flare' | 'gpt-image-2.5-sunburst' | 'gpt-image-2';
 export type GoogleEngineId = 'nano-banana-2.1' | 'nano-banana-pro';
-export type SunraEngineId = 'magi-2';
+export type SunraEngineId = 'magi-2' | 'happywan';
 export type SunraImageEngineId = 'seedream-5.5';
 export type SeedreamEngineId = Exclude<ImageEngineId, OpenAiEngineId | GoogleEngineId>;
 
@@ -86,6 +86,7 @@ export const VIDEO_ENGINES: Record<VideoEngineId, VideoEngine> = {
   // The label names no version on purpose: which Kling model answers is `KLING_VIDEO_MODEL`.
   'kling-omni': { id: 'kling-omni', label: 'KLING OMNI', provider: 'kling' },
   'magi-2': { id: 'magi-2', label: 'MAGI-2', provider: 'sunra' },
+  happywan: { id: 'happywan', label: 'HAPPYWAN', provider: 'sunra' },
 };
 
 /** The `quality` vocabulary of the OpenAI images API (2.5 added xhigh · max · auto). */

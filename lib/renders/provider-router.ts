@@ -14,6 +14,7 @@
 
 import { createHash } from 'node:crypto';
 import { SUNRA_TOPUP_FEE_MULTIPLIER } from '@/lib/sunra/client';
+import { estimateHappyWanUsd } from '@/lib/sunra/happywan';
 import { estimateSeedanceUsd } from '@/lib/sunra/seedance';
 
 export const MODELARK_HARD_CONCURRENCY_LIMIT = 10 as const;
@@ -36,7 +37,7 @@ export type CircuitBreakerState =
   | 'open_insufficient_hold'
   | 'open_provider_outage';
 
-export type SunraVideoModelId = 'seedance-2.0' | 'seedance-2.5' | 'magi-2';
+export type SunraVideoModelId = 'seedance-2.0' | 'seedance-2.5' | 'magi-2' | 'happywan';
 
 /**
  * Pinned baseline display prices (USD per second, before Sunra's 5% top-up fee) from
@@ -53,6 +54,10 @@ const SUNRA_BASE_USD_PER_SEC: Readonly<Record<SunraVideoModelId, Readonly<Partia
   },
   'magi-2': {
     '1080p': 0.08
+  },
+  happywan: {
+    '720p': 0.1,
+    '1080p': 0.2
   }
 };
 
@@ -67,6 +72,19 @@ export function expectedSunraVideoUsd(input: {
   referenceVideoSeconds?: number;
   includeTopupFee?: boolean;
 }): number | null {
+  if (input.model === 'happywan') {
+    if (input.resolution !== '720p' && input.resolution !== '1080p') return null;
+    if (!Number.isInteger(input.seconds) || input.seconds <= 0) return null;
+    return estimateHappyWanUsd({
+      model: 'happywan',
+      resolution: input.resolution,
+      seconds: input.seconds,
+      ...(typeof input.referenceVideoSeconds === 'number' && input.referenceVideoSeconds > 0
+        ? { referenceVideoSeconds: input.referenceVideoSeconds }
+        : {}),
+      includeTopupFee: input.includeTopupFee === true,
+    });
+  }
   if (input.model === 'seedance-2.5' && typeof input.referenceVideoSeconds === 'number' && input.referenceVideoSeconds > 0) {
     const raw = estimateSeedanceUsd({
       resolution: input.resolution,
@@ -389,7 +407,7 @@ export type ProviderRouteDecision =
 
 /** Models only Sunra serves: no other provider renders them, so there is never a fallback to name. */
 function sunraOnlyModel(model: SunraVideoModelId): boolean {
-  return model === 'magi-2';
+  return model === 'magi-2' || model === 'happywan';
 }
 
 export function selectVideoProvider(input: SelectProviderInput): ProviderRouteDecision {
@@ -519,7 +537,7 @@ export function createProviderRouterRuntime(options?: {
         input.provider === 'sunra' &&
         typeof input.costUsd === 'number' &&
         input.costUsd > 0 &&
-        (input.model === 'seedance-2.0' || input.model === 'seedance-2.5' || input.model === 'magi-2')
+        (input.model === 'seedance-2.0' || input.model === 'seedance-2.5' || input.model === 'magi-2' || input.model === 'happywan')
       ) {
         const guardrail = evaluateSunraPriceGuardrail({
           model: input.model,

@@ -10,7 +10,7 @@ import { assetReference } from '@/lib/identity/service';
 import { quoteArkVideo } from '@/lib/ark/pricing';
 import { personalMagi2Open } from '@/lib/flags';
 import { DEFAULT_CREATOR_RESOLUTION, type CreatorResolution } from '@/lib/twings/resolution';
-import { isKlingModel, isMagi2Model, quoteVideo, videoModelForEngine, type VideoModelKey } from '@/lib/video/models';
+import { isKlingModel, isMagi2Model, isHappyWanModel, quoteVideo, videoModelForEngine, type VideoModelKey } from '@/lib/video/models';
 import type { SunraClient } from '@/lib/sunra/client';
 import type { RenderProvider } from './repo';
 import { isSunraLaneTaskId, pollSunraRender, runSunraImageRender, startSunraRender } from './engines-sunra';
@@ -359,7 +359,7 @@ export async function startVideoRender(
 ): Promise<StartedVideo> {
   if (input.lane === 'sunra') return startSunraRender(input, deps, env);
   if (isSunraEngine(input.engine)) {
-    if (!personalMagi2Open(env)) {
+    if (input.engine === 'magi-2' && !personalMagi2Open(env)) {
       throw new RenderFailure('no_engine_key', 'TWINGS_PERSONAL_MAGI2 is not enabled', false);
     }
     return startSunraRender(input, deps, env);
@@ -368,7 +368,7 @@ export async function startVideoRender(
   const client = deps.ark === undefined ? arkClientFromEnv() : deps.ark;
   if (client === null) throw new RenderFailure('no_engine_key', 'ARK_API_KEY is not set', false);
   const { model, seconds } = videoModelFor(input.engine, input.seconds);
-  if (isKlingModel(model) || isMagi2Model(model)) throw new RenderFailure('engine_error', `${input.engine} does not render on ${model}`, false);
+  if (isKlingModel(model) || isMagi2Model(model) || isHappyWanModel(model)) throw new RenderFailure('engine_error', `${input.engine} does not render on ${model}`, false);
   const content: ArkContentItem[] = [{ type: 'text', text: input.prompt }];
   if (input.references) {
     for (const reference of input.references) {
@@ -464,6 +464,7 @@ export async function pollVideoRender(args: {
   if (isSunraLaneTaskId(args.taskId)) return pollSunraRender(args.taskId, args, deps);
   if (isKlingModel(args.model)) return pollKlingRender({ ...args, model: args.model }, deps);
   if (isMagi2Model(args.model)) return { status: 'failed', failure: new RenderFailure('engine_error', 'MAGI-2 tasks must run on the Sunra lane', false) };
+  if (isHappyWanModel(args.model)) return { status: 'failed', failure: new RenderFailure('engine_error', 'HappyWan tasks must run on the Sunra lane', false) };
   const client = deps.ark === undefined ? arkClientFromEnv() : deps.ark;
   if (client === null) return { status: 'failed', failure: new RenderFailure('no_engine_key', 'ARK_API_KEY is not set', false) };
   let task;

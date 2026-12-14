@@ -2,10 +2,12 @@ import 'server-only';
 import sharp from 'sharp';
 import type { FreestyleAssetRole } from './contracts';
 
+export type FashionMaskMode = 'crop' | 'blur' | 'grey_mask';
+
 export interface FashionMaskState {
   status: 'uncertain' | 'masked' | 'clean_garment';
   cropTopPercent: number;
-  mode?: 'crop' | 'blur';
+  mode?: FashionMaskMode;
   maskedStorageKey?: string | null;
   reason?: string;
   confirmedAt?: string | null;
@@ -53,7 +55,7 @@ export async function analyzeFashionAssetMask(
 export async function applyFashionHeadMask(
   bytes: Uint8Array,
   mime: string,
-  options: { cropTopPercent?: number; mode?: 'crop' | 'blur' } = {},
+  options: { cropTopPercent?: number; mode?: FashionMaskMode } = {},
 ): Promise<{
   bytes: Uint8Array;
   mime: string;
@@ -62,7 +64,8 @@ export async function applyFashionHeadMask(
   cropTopPercent: number;
 }> {
   const cropTopPercent = clampCropPercent(options.cropTopPercent);
-  const mode = options.mode === 'blur' ? 'blur' : 'crop';
+  const mode: FashionMaskMode =
+    options.mode === 'grey_mask' ? 'grey_mask' : options.mode === 'blur' ? 'blur' : 'crop';
 
   const base = sharp(bytes).rotate();
   const meta = await base.metadata();
@@ -80,7 +83,23 @@ export async function applyFashionHeadMask(
   let outWidth = width;
   let outHeight = height;
 
-  if (mode === 'blur') {
+  if (mode === 'grey_mask') {
+    const maskLeft = Math.max(0, Math.round(width * 0.18));
+    const maskWidth = Math.max(1, Math.min(width - maskLeft, Math.round(width * 0.64)));
+    const greyOverlay = await sharp({
+      create: {
+        width: maskWidth,
+        height: topBand,
+        channels: 4,
+        background: { r: 128, g: 128, b: 128, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+    pipeline = sharp(bytes)
+      .rotate()
+      .composite([{ input: greyOverlay, top: 0, left: maskLeft }]);
+  } else if (mode === 'blur') {
     const obfuscatedBand = await sharp(bytes)
       .rotate()
       .extract({ left: 0, top: 0, width, height: topBand })
@@ -131,7 +150,7 @@ export function readFashionMaskFromAnalysis(analysis: unknown): FashionMaskState
   return {
     status,
     cropTopPercent: clampCropPercent(typeof obj.cropTopPercent === 'number' ? obj.cropTopPercent : undefined),
-    mode: obj.mode === 'blur' ? 'blur' : 'crop',
+    mode: obj.mode === 'grey_mask' ? 'grey_mask' : obj.mode === 'blur' ? 'blur' : 'crop',
     maskedStorageKey: typeof obj.maskedStorageKey === 'string' ? obj.maskedStorageKey : null,
     reason: typeof obj.reason === 'string' ? obj.reason : undefined,
     confirmedAt: typeof obj.confirmedAt === 'string' ? obj.confirmedAt : null,

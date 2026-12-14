@@ -81,6 +81,11 @@ import { MediaDrop, type MediaDropLabels } from '@/components/admin/media-drop';
 import { TemplatePostProcess } from '@/components/admin/template-post-process';
 import { TemplateStylingHelper } from '@/components/admin/template-styling-helper';
 import { TemplateTextInputs } from '@/components/admin/template-text-inputs';
+import { templateChatStudioEn, templateChatStudioKo } from '@/messages/template-chat-studio';
+import { TemplateChatWorkbench, type TemplateChatEngineOption } from '@/components/recipes/template-chat-workbench';
+import { ImportWorksModal, type ImportedAdminItem } from '@/components/recipes/import-works-modal';
+import { maskOutfitFaceHairGreyInBrowser } from '@/components/recipes/outfit-grey-mask';
+import { buildTwoPanelGarmentSheetPrompt } from '@/lib/recipes/sota-compile-guard';
 
 const CONTROL_CLS = 'admin-input w-full px-3 py-2 text-[13px] outline-none';
 const LABEL_CLS = 'admin-field-label block text-[12px] font-semibold';
@@ -177,11 +182,11 @@ function fromStudioAsset(asset: StudioReferenceAsset): AttachedAssetItem {
 }
 
 function defaultRecipeEngineFor(kind: 'image' | 'video'): string {
-  return kind === 'image' ? 'gpt-image-2.5-flare' : 'seedance-2.5';
+  return kind === 'image' ? 'seedream-5.5' : 'happywan';
 }
 
 function recipeCompatibleVideoEngines(): string[] {
-  return ['seedance-2.5', 'seedance-2.0'];
+  return ['happywan', 'seedance-2.5', 'seedance-2.0'];
 }
 
 function recipeCompatibleImageEngines(): string[] {
@@ -233,6 +238,7 @@ export function AdminTemplateStudio({
 }: AdminTemplateStudioProps) {
   const a = copy.admin;
   const ts = a.templateStudio;
+  const chatCopy = a.promptsNew === 'New template' ? templateChatStudioEn : templateChatStudioKo;
   const creating = mode === 'create';
   const isRecipeTemplate = recipeTemplate ?? Boolean(initialRecipe);
   const formAnchorRef = useRef<HTMLDivElement>(null);
@@ -372,6 +378,12 @@ export function AdminTemplateStudio({
   const [mcpSnippets, setMcpSnippets] = useState<AdminMcpClientSnippet[]>([]);
   const [mcpCopied, setMcpCopied] = useState(false);
   const [draftCheckError, setDraftCheckError] = useState<string | null>(null);
+  const [engineMode, setEngineMode] = useState<'auto' | 'manual'>(() => (!row?.engine ? 'auto' : 'manual'));
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [greyMaskOutfitOnUpload, setGreyMaskOutfitOnUpload] = useState(false);
+  const [translatingTitle, setTranslatingTitle] = useState(false);
+  const [translateTitleHint, setTranslateTitleHint] = useState<string | null>(null);
+  const translateTitleSeqRef = useRef(0);
 
   // Sync from PromptCreateFeedback draft restore / clear
   useEffect(() => {
@@ -612,6 +624,152 @@ export function AdminTemplateStudio({
     });
   }
 
+  const workbenchEngines = useMemo<TemplateChatEngineOption[]>(
+    () => [
+      ...offeredVideoEngines.map((id) => ({
+        id,
+        label: VIDEO_ENGINES[id as keyof typeof VIDEO_ENGINES]?.label ?? id,
+        kind: 'video' as const,
+      })),
+      ...IMAGE_ENGINE_IDS.map((id) => ({
+        id,
+        label: IMAGE_ENGINES[id].label,
+        kind: 'image' as const,
+      })),
+    ],
+    [offeredVideoEngines],
+  );
+
+  async function translateAdminTitle(rawText: string, force = false) {
+    const trimmed = rawText.trim();
+    if (trimmed.length < 2) return;
+    if (!force && title.trim() && titleKo.trim()) return;
+    const seq = ++translateTitleSeqRef.current;
+    setTranslatingTitle(true);
+    setTranslateTitleHint(null);
+    try {
+      const res = await fetch('/api/admin/translate-title', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: trimmed }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        titleEn?: string;
+        titleKo?: string;
+      };
+      if (seq !== translateTitleSeqRef.current) return;
+      if (!res.ok || !json.ok || !json.titleEn || !json.titleKo) {
+        setTranslateTitleHint(chatCopy.deliverableTitleHint);
+        return;
+      }
+      if (force || !title.trim()) setTitle(json.titleEn);
+      if (force || !titleKo.trim()) setTitleKo(json.titleKo);
+      setTranslateTitleHint(chatCopy.deliverableTitleHint);
+    } finally {
+      if (seq === translateTitleSeqRef.current) setTranslatingTitle(false);
+    }
+  }
+
+  function handleAdminStarter(choice: 'video' | 'image' | 'import') {
+    if (choice === 'import') {
+      setImportModalOpen(true);
+      return;
+    }
+    setMedium(choice);
+    setAspectDefault(choice === 'video' ? '9:16' : '4:5');
+    if (engineMode === 'auto') {
+      setEngine('');
+      setWorkflowSteps((prev) =>
+        prev.map((step, i) =>
+          i === prev.length - 1
+            ? {
+                ...step,
+                kind: choice,
+                engine: choice === 'video' ? 'happywan' : 'seedream-5.5',
+                aspect: choice === 'video' ? '9:16' : '4:5',
+              }
+            : step,
+        ),
+      );
+    }
+  }
+
+  function handleAdminEngineMode(nextMode: 'auto' | 'manual') {
+    setEngineMode(nextMode);
+    if (nextMode === 'auto') {
+      setEngine('');
+      const targetEngine = effectiveMedium === 'video' ? ((Number(runtimeSeconds) || 5) > 15 ? 'seedance-2.5' : 'happywan') : 'seedream-5.5';
+      setWorkflowSteps((prev) =>
+        prev.map((step, i) =>
+          i === prev.length - 1 ? { ...step, engine: targetEngine } : step,
+        ),
+      );
+    }
+  }
+
+  function handleAdminManualEngine(engineId: string) {
+    setEngineMode('manual');
+    setEngine(engineId);
+    setWorkflowSteps((prev) =>
+      prev.map((step, i) => (i === prev.length - 1 ? { ...step, engine: engineId } : step)),
+    );
+  }
+
+  function addAdminTwoPanelGarmentStep() {
+    const firstImg = attachedRefs.find((ref) => ref.kind === 'image');
+    if (!firstImg) return;
+    const dur =
+      Number(runtimeSeconds) > 0
+        ? Math.min(15, Math.max(4, Math.round(Number(runtimeSeconds))))
+        : 5;
+    const basePrompt = promptText.trim();
+    setWorkflowMode('recipe');
+    setWorkflowSteps([
+      {
+        id: 'garment_sheet',
+        kind: 'image',
+        engine: 'seedream-5.5',
+        aspect: '16:9',
+        prompt: buildTwoPanelGarmentSheetPrompt('@Image1', basePrompt),
+        inputAssetIds: [firstImg.assetId],
+      },
+      {
+        id: 'shot2',
+        kind: 'video',
+        engine: engineMode === 'manual' && engine && isVideoEngine(engine) ? engine : 'happywan',
+        aspect: aspectDefault || '9:16',
+        duration: dur,
+        resolution: '720p',
+        prompt: `Keep the exact facial features, bone structure, hairline, and natural skin tone of {{selfie}}. Dress {{selfie}} in the person-free 2-panel front/back garment sheet {{garment_sheet}}. ${basePrompt}\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`.trim(),
+        inputAssetIds: [],
+      },
+    ]);
+  }
+
+  function handleImportedAdmin(item: ImportedAdminItem) {
+    setTitle(item.title || '');
+    setTitleKo(item.titleKo ?? '');
+    const importedMedium: TemplateMedium = item.medium === 'image' ? 'image' : 'video';
+    setMedium(importedMedium);
+    if (item.engine) {
+      setEngineMode('manual');
+      setEngine(item.engine);
+    } else {
+      setEngineMode('auto');
+      setEngine('');
+    }
+    setAspectDefault(item.aspect ?? (importedMedium === 'image' ? '4:5' : '9:16'));
+    setRuntimeSeconds(item.runtimeSeconds != null ? String(item.runtimeSeconds) : '');
+    setPromptText(item.promptText || '');
+    setWorkflowMode('single');
+    if (item.title && !item.titleKo) {
+      void translateAdminTitle(item.title, false);
+    } else if (!item.title && item.titleKo) {
+      void translateAdminTitle(item.titleKo, false);
+    }
+  }
+
   async function handleChatOrBlueprintFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
     if (!referencesSchemaReady) {
@@ -620,7 +778,11 @@ export function AdminTemplateStudio({
     }
     setAssetError(null);
     const newVisionImgs: VisionImage[] = [];
-    for (const file of Array.from(fileList)) {
+    for (const rawFile of Array.from(fileList)) {
+      const file =
+        greyMaskOutfitOnUpload && rawFile.type.startsWith('image/')
+          ? await maskOutfitFaceHairGreyInBrowser(rawFile, 32)
+          : rawFile;
       try {
         const asset = await uploadStudioReferenceFile({
           file,
@@ -1083,13 +1245,25 @@ export function AdminTemplateStudio({
         </button>
       </nav>
 
-      {/* STAGE 1: Chat-First Workflow Architect (Left 60%) + Live Blueprint (Right 40%) */}
-      <div
-        data-studio-stage="workflow"
-        className={stage === 'workflow' ? 'grid items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]' : 'hidden'}
-      >
-        {/* LEFT COLUMN: Workflow Chat + Unified Drag-and-Drop Asset Uploader */}
-        <section className="flex flex-col gap-4 rounded-[12px] border border-hairline bg-[var(--surface)]/30 p-4 xl:sticky xl:top-[68px]">
+      {/* UNIFIED 2-PANE STUDIO: Left Chat & Blueprint Column + Right Sticky Deliverable Panel */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.25fr)_25rem]">
+        <div data-studio-stage="workflow" className="flex min-w-0 flex-col gap-4">
+          <TemplateChatWorkbench
+            variant="admin"
+            copy={chatCopy}
+            medium={effectiveMedium === 'video' ? 'video' : 'image'}
+            look={audienceLook}
+            engineMode={engineMode}
+            manualEngine={engine || (effectiveMedium === 'video' ? 'happywan' : 'seedream-5.5')}
+            engines={workbenchEngines}
+            onSelectStarter={handleAdminStarter}
+            onChangeLook={setAudienceLook}
+            onChangeEngineMode={handleAdminEngineMode}
+            onChangeManualEngine={handleAdminManualEngine}
+          />
+
+          {/* Workflow Chat + Unified Drag-and-Drop Asset Uploader */}
+          <section className="flex flex-col gap-4 rounded-[12px] border border-hairline bg-[var(--surface)]/30 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
             <div>
               <h3 className="text-[15px] font-semibold">{ts.chatHeading}</h3>
@@ -1325,6 +1499,28 @@ export function AdminTemplateStudio({
             <p className="text-[11.5px] opacity-65">
               {dropActive ? ts.chatDropActive : a.fixedReferences.dropZone}
             </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/60 pt-2">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-medium text-[#09090B]">
+                <input
+                  type="checkbox"
+                  data-outfit-grey-mask-toggle
+                  checked={greyMaskOutfitOnUpload}
+                  onChange={(ev) => setGreyMaskOutfitOnUpload(ev.target.checked)}
+                  className="h-3.5 w-3.5 accent-[#09090B]"
+                />
+                <span>{chatCopy.garmentGreyMaskToggle}</span>
+              </label>
+              {effectiveMedium === 'video' && attachedRefs.some((r) => r.kind === 'image') ? (
+                <button
+                  type="button"
+                  data-add-two-panel-garment-step
+                  onClick={addAdminTwoPanelGarmentStep}
+                  className="rounded border border-[var(--admin-ink)] bg-white px-2.5 py-1 text-[11px] font-semibold text-[var(--admin-ink)] hover:bg-[#ECECEF]"
+                >
+                  + {chatCopy.garmentSheetAction}
+                </button>
+              ) : null}
+            </div>
             {assetError && <p className="font-mono text-[11.5px] font-medium text-[var(--admin-ink)]">{assetError}</p>}
 
             {libraryOpen && (
@@ -1409,65 +1605,42 @@ export function AdminTemplateStudio({
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Live Workflow Blueprint */}
-        <section className="flex flex-col gap-4 rounded-[12px] border border-hairline bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
-            <h3 className="text-[15px] font-semibold">{ts.blueprintHeading}</h3>
-            <div className="inline-flex rounded border border-hairline p-0.5 font-mono text-[11px]">
-              <button
-                type="button"
-                onClick={() => setWorkflowMode('single')}
-                className={`rounded px-2.5 py-1 ${
-                  workflowMode === 'single' ? 'bg-[#ECECEF] font-semibold text-[var(--admin-ink)]' : 'opacity-75'
-                }`}
-              >
-                {ts.modeSingle}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setWorkflowMode('recipe');
-                  if (workflowSteps.length === 0) {
-                    setWorkflowSteps([createBlankStep(1, medium, aspectDefault || '9:16', cast)]);
-                  }
-                }}
-                className={`rounded px-2.5 py-1 ${
-                  workflowMode === 'recipe' ? 'bg-[#ECECEF] font-semibold text-[var(--admin-ink)]' : 'opacity-75'
-                }`}
-              >
-                {interpolate(ts.modeRecipe, { count: workflowSteps.length })}
-              </button>
+        {/* COLLAPSIBLE ADVANCED WORKFLOW BLUEPRINT */}
+        <details open={!creating} className="rounded-[12px] border border-hairline bg-white">
+          <summary className="cursor-pointer px-4 py-3 text-[13px] font-semibold text-[#09090B]">
+            {chatCopy.advancedToggle}
+          </summary>
+          <section className="flex flex-col gap-4 border-t border-hairline p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+              <h3 className="text-[15px] font-semibold">{ts.blueprintHeading}</h3>
+              <div className="inline-flex rounded border border-hairline p-0.5 font-mono text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setWorkflowMode('single')}
+                  className={`rounded px-2.5 py-1 ${
+                    workflowMode === 'single' ? 'bg-[#ECECEF] font-semibold text-[var(--admin-ink)]' : 'opacity-75'
+                  }`}
+                >
+                  {ts.modeSingle}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWorkflowMode('recipe');
+                    if (workflowSteps.length === 0) {
+                      setWorkflowSteps([createBlankStep(1, medium, aspectDefault || '9:16', cast)]);
+                    }
+                  }}
+                  className={`rounded px-2.5 py-1 ${
+                    workflowMode === 'recipe' ? 'bg-[#ECECEF] font-semibold text-[var(--admin-ink)]' : 'opacity-75'
+                  }`}
+                >
+                  {interpolate(ts.modeRecipe, { count: workflowSteps.length })}
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Identity Metadata (EN & KO Titles) */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="admin-field block">
-              <span className={LABEL_CLS}>{a.fieldPromptTitle}</span>
-              <input
-                type="text"
-                name="title"
-                required
-                minLength={3}
-                value={title}
-                onChange={(ev) => setTitle(ev.target.value)}
-                className={`mt-1 ${CONTROL_CLS}`}
-              />
-            </label>
-            <label className="admin-field block">
-              <span className={LABEL_CLS}>{a.fieldPromptTitleKo}</span>
-              <input
-                type="text"
-                name="titleKo"
-                required={creating}
-                value={titleKo}
-                onChange={(ev) => setTitleKo(ev.target.value)}
-                className={`mt-1 ${CONTROL_CLS}`}
-              />
-            </label>
-          </div>
-
-          {/* Core Configuration Strip */}
+            {/* Core Configuration Strip */}
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="admin-field block">
               <span className={LABEL_CLS}>{a.fieldTemplateMedium}</span>
@@ -2157,14 +2330,16 @@ export function AdminTemplateStudio({
               {ts.goToMediaStep}
             </button>
           </div>
-        </section>
-      </div>
+          </section>
+        </details>
+        </div>
 
-      {/* STAGE 2: Confirmed Workflow Summary + Result Video + Poster Picker + Publish */}
-      <div
-        data-studio-stage="media"
-        className={stage === 'media' ? 'flex flex-col gap-5' : 'hidden'}
-      >
+        {/* RIGHT STICKY DELIVERABLE SIDE PANEL */}
+        <div
+          data-studio-stage="media"
+          data-template-deliverable-panel
+          className="flex flex-col gap-4 xl:sticky xl:top-[68px]"
+        >
         {row?.status === 'pending' && (
           <div
             data-confirmed-draft-banner
@@ -2216,7 +2391,16 @@ export function AdminTemplateStudio({
 
         {/* Result Video + Frame-Scrubbing Poster Capture / Poster Image Upload */}
         <section className="rounded-[12px] border border-hairline bg-white p-4">
-          <h3 className="mb-3 text-[14px] font-semibold">{ts.mediaAndPosterHeading}</h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[14px] font-semibold">{ts.mediaAndPosterHeading}</h3>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="font-mono text-[11.5px] font-semibold text-[var(--admin-ink)] underline underline-offset-4"
+            >
+              {chatCopy.deliverableImportBtn}
+            </button>
+          </div>
           <MediaDrop
             labels={dropLabels}
             videoName="video"
@@ -2243,6 +2427,66 @@ export function AdminTemplateStudio({
                 </a>
               </div>
             )}
+        </section>
+
+        {/* Bilingual Auto-Translated Deliverable Titles (KO + EN editable) */}
+        <section className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[14px] font-semibold">{chatCopy.deliverableHeading}</h3>
+            <button
+              type="button"
+              disabled={translatingTitle || (titleKo.trim().length < 2 && title.trim().length < 2)}
+              onClick={() => void translateAdminTitle(titleKo.trim() || title.trim(), true)}
+              className="admin-btn border border-hairline px-2.5 py-1 text-[11px] disabled:opacity-40"
+            >
+              {translatingTitle ? chatCopy.composerRunning : chatCopy.deliverableTranslateBtn}
+            </button>
+          </div>
+
+          <label className="admin-field block">
+            <span className={LABEL_CLS}>{a.fieldPromptTitleKo}</span>
+            <input
+              type="text"
+              name="titleKo"
+              data-deliverable-title-ko
+              required={creating}
+              value={titleKo}
+              onChange={(ev) => setTitleKo(ev.target.value)}
+              onBlur={(ev) => {
+                const next = ev.target.value.trim();
+                if (next.length >= 2 && !title.trim()) {
+                  void translateAdminTitle(next, false);
+                }
+              }}
+              placeholder={chatCopy.deliverableTitleKoPlaceholder}
+              className={`mt-1 ${CONTROL_CLS}`}
+            />
+          </label>
+
+          <label className="admin-field block">
+            <span className={LABEL_CLS}>{a.fieldPromptTitle}</span>
+            <input
+              type="text"
+              name="title"
+              data-deliverable-title-en
+              required
+              minLength={3}
+              value={title}
+              onChange={(ev) => setTitle(ev.target.value)}
+              onBlur={(ev) => {
+                const next = ev.target.value.trim();
+                if (next.length >= 2 && !titleKo.trim()) {
+                  void translateAdminTitle(next, false);
+                }
+              }}
+              placeholder={chatCopy.deliverableTitleEnPlaceholder}
+              className={`mt-1 ${CONTROL_CLS}`}
+            />
+          </label>
+
+          <p className="text-[11px] text-[var(--admin-muted)]">
+            {translateTitleHint ?? chatCopy.deliverableTitleHint}
+          </p>
         </section>
 
         {/* Classification, Pricing, Visibility & Publish */}
@@ -2630,6 +2874,15 @@ export function AdminTemplateStudio({
           </div>
         </section>
       </div>
+      </div>
+
+      <ImportWorksModal
+        open={importModalOpen}
+        mode="admin"
+        copy={chatCopy}
+        onClose={() => setImportModalOpen(false)}
+        onImportedAdmin={handleImportedAdmin}
+      />
     </div>
   );
 }
