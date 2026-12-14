@@ -88,6 +88,10 @@ const PRESIGNABLE_MIMES = new Set<MakerFileMime>([
   'image/webp',
   'video/mp4',
   'video/quicktime',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/mp4',
+  'audio/aac',
 ]);
 
 const Title = z.string().trim().min(3).max(120);
@@ -839,38 +843,45 @@ export async function presignMakerFormatUpload(
   const key = `${userId}/${uploadId}.${extensionFor(mime)}`;
   demand(UPLOAD_STORAGE_KEY.test(key), 'invalid');
 
-  await deps.sql.transaction(async (tx) => {
-    const row = await ensureWritableFormatForUpload(tx, userId, input.formatId);
-    const [totalsRes, leaseStatsRes] = await Promise.all([
-      tx.query<{ n: number; total: string }>(
-        `select count(*) filter (where role='reference')::int n, coalesce(sum(bytes),0)::text total
-           from platform_format_assets where format_id=$1`,
-        [row.id],
-      ),
-      tx.query<{ hourly: number; active: number; active_bytes: string }>(
-        `select count(*) filter (where created_at > now() - interval '1 hour')::int as hourly,
-                count(*) filter (where completed_at is null and swept_at is null and expires_at > now())::int as active,
-                coalesce(sum(bytes) filter (where completed_at is null and swept_at is null and expires_at > now()), 0)::text as active_bytes
-           from maker_work_uploads
-          where user_id = $1`,
-        [userId],
-      ),
-    ]);
-    const totals = totalsRes.rows[0]!;
-    const leases = leaseStatsRes.rows[0]!;
-    demand(
-      leases.hourly < PRESIGN_HOURLY_LIMIT &&
-        leases.active < PRESIGN_PENDING_MAX &&
-        (input.role !== 'reference' || totals.n < MAKER_REFERENCE_FILES) &&
-        Number(totals.total) + size <= MAKER_FORMAT_MAX_BYTES,
-      'limit_reached',
-    );
-    await tx.query(
-      `insert into maker_work_uploads (upload_id, user_id, storage_key, mime, bytes, expires_at)
-       values ($1, $2, $3, $4, $5, now() + ($6::text || ' seconds')::interval)`,
-      [uploadId, userId, key, mime, size, String(UPLOAD_TTL_SECONDS)],
-    );
-  });
+  try {
+    await deps.sql.transaction(async (tx) => {
+      const row = await ensureWritableFormatForUpload(tx, userId, input.formatId);
+      const [totalsRes, leaseStatsRes] = await Promise.all([
+        tx.query<{ n: number; total: string }>(
+          `select count(*) filter (where role='reference')::int n, coalesce(sum(bytes),0)::text total
+             from platform_format_assets where format_id=$1`,
+          [row.id],
+        ),
+        tx.query<{ hourly: number; active: number; active_bytes: string }>(
+          `select count(*) filter (where created_at > now() - interval '1 hour')::int as hourly,
+                  count(*) filter (where completed_at is null and swept_at is null and expires_at > now())::int as active,
+                  coalesce(sum(bytes) filter (where completed_at is null and swept_at is null and expires_at > now()), 0)::text as active_bytes
+             from maker_work_uploads
+            where user_id = $1`,
+          [userId],
+        ),
+      ]);
+      const totals = totalsRes.rows[0]!;
+      const leases = leaseStatsRes.rows[0]!;
+      demand(
+        leases.hourly < PRESIGN_HOURLY_LIMIT &&
+          leases.active < PRESIGN_PENDING_MAX &&
+          (input.role !== 'reference' || totals.n < MAKER_REFERENCE_FILES) &&
+          Number(totals.total) + size <= MAKER_FORMAT_MAX_BYTES,
+        'limit_reached',
+      );
+      await tx.query(
+        `insert into maker_work_uploads (upload_id, user_id, storage_key, mime, bytes, expires_at)
+         values ($1, $2, $3, $4, $5, now() + ($6::text || ' seconds')::interval)`,
+        [uploadId, userId, key, mime, size, String(UPLOAD_TTL_SECONDS)],
+      );
+    });
+  } catch (err) {
+    if ((err as { code?: string } | null)?.code === '23514') {
+      return { mode: 'direct', mime };
+    }
+    throw err;
+  }
 
   let uploadUrl: string | null = null;
   try {
@@ -901,6 +912,7 @@ export async function completeMakerFormatUpload(
 
   const uploadId = input.uploadId;
   const declaredMime = input.mime as MakerFileMime;
+  demand(!(input.role === 'example' && declaredMime.startsWith('audio/')), 'bad_file');
   const lease = (
     await deps.sql.query<{
       storage_key: string;
@@ -937,7 +949,7 @@ export async function completeMakerFormatUpload(
     if (deps.store.readRange) {
       const header = await deps.store.readRange(rawKey, 0, 63).catch(() => new Uint8Array(0));
       const headerMime = sniffMakerFile(header);
-      if (!headerMime || !PRESIGNABLE_MIMES.has(headerMime) || headerMime.startsWith('image/') !== declaredMime.startsWith('image/')) {
+      if (!headerMime || !PRESIGNABLE_MIMES.has(headerMime) || headerMime.split('/')[0] !== declaredMime.split('/')[0]) {
         throw new PlatformError('bad_file');
       }
     }

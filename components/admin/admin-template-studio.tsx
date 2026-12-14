@@ -732,7 +732,7 @@ export function AdminTemplateStudio({
       {
         id: 'garment_sheet',
         kind: 'image',
-        engine: 'seedream-5.5',
+        engine: 'nano-banana-3',
         aspect: '16:9',
         prompt: buildTwoPanelGarmentSheetPrompt('@Image1', basePrompt),
         inputAssetIds: [firstImg.assetId],

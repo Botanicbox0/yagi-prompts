@@ -354,7 +354,7 @@ describe('Blog SOTA media (50MB presign) & unlisted inline selfie make-card', ()
             {
               id: 'still',
               kind: 'image',
-              engine: 'gpt-image-2.5-flare',
+              engine: 'gpt-image-2.6-flare',
               inputs: ['selfie'],
               prompt: 'Editorial portrait starring {{selfie}} under studio key light.',
               params: { aspect: '4:5' },

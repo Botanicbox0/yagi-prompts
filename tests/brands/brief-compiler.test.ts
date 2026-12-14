@@ -187,9 +187,9 @@ describe('routing table & 7 model prompt grammars (knowhow-corpus.md §2.1–2.4
   it('compiles all 7 model grammars with zero lint errors on valid specs', () => {
     expect(COMPILER_GRAMMAR_IDS).toHaveLength(7);
 
-    // 1. GPT Image 2.5 (faceless product shot)
-    const gpt = compilePrompt(baseSpec, IDENTITY, undefined, { target: 'gpt-image-2.5-flare' });
-    expect(gpt.params.grammar).toBe('gpt-image-2.5');
+    // 1. GPT Image 2.6 (faceless product shot)
+    const gpt = compilePrompt(baseSpec, IDENTITY, undefined, { target: 'gpt-image-2.6-flare' });
+    expect(gpt.params.grammar).toBe('gpt-image-2.6');
     expect(gpt.params.variant).toBe('sunburst');
     expect(gpt.prompt).toContain('[1. MEDIUM & CROP]');
     expect(gpt.prompt).toContain('[2. REFERENCE AUTHORITY]');
@@ -241,8 +241,8 @@ describe('routing table & 7 model prompt grammars (knowhow-corpus.md §2.1–2.4
 
     // People may be made with GPT Image (founder 2026-11-19; the old ban was about GPT Image 2.0 lookbooks):
     // a person shot on GPT Image compiles with its people skin contract and no lint error.
-    const gptPerson = compilePrompt(personSpec, IDENTITY, undefined, { target: 'gpt-image-2.5-flare' });
-    expect(gptPerson.params.grammar).toBe('gpt-image-2.5');
+    const gptPerson = compilePrompt(personSpec, IDENTITY, undefined, { target: 'gpt-image-2.6-flare' });
+    expect(gptPerson.params.grammar).toBe('gpt-image-2.6');
     expect(gptPerson.prompt).toContain(SKIN_MATTE_CONTRACT_A10);
     expect(gptPerson.lint).toEqual([]);
 
@@ -398,7 +398,7 @@ describe('routing table & 7 model prompt grammars (knowhow-corpus.md §2.1–2.4
 
     // GPT Image with a person is no longer a lint error of its own (the other hardlines still apply).
     const gptWithPerson = compilePrompt(badSpec, IDENTITY, undefined, {
-      target: 'gpt-image-2.5-flare'
+      target: 'gpt-image-2.6-flare'
     });
     const gptRules = gptWithPerson.lint.map((i) => i.rule as string);
     expect(gptRules).not.toContain('gpt_image_person_disallowed');
@@ -423,8 +423,8 @@ describe('people briefs on GPT Image (founder 2026-11-19)', () => {
     // No target: the routing table decides, and it never picked GPT Image for people (before or after).
     expect(routeShotEngine(peopleSpec).engineId).toBe('nano-banana-pro');
     expect(routeShotEngine({ ...peopleSpec, cutKind: 'editorial_full_body' }).engineId).toBe('text2image_soul_v2');
-    const draft = createDraftBrief({ organizationId: '11111111-1111-4111-8111-111111111111', spec: peopleSpec, identity: IDENTITY, target: 'gpt-image-2.5-flare' });
-    expect(draft.compiled.params.engineId).toBe('gpt-image-2.5-flare');
+    const draft = createDraftBrief({ organizationId: '11111111-1111-4111-8111-111111111111', spec: peopleSpec, identity: IDENTITY, target: 'gpt-image-2.6-flare' });
+    expect(draft.compiled.params.engineId).toBe('gpt-image-2.6-flare');
     expect(draft.compiled.lint.filter((issue) => issue.severity === 'error')).toEqual([]);
     const approved = approveBrief(draft, { approvedBy: 'pd-user-1', aestheticGatePassed: true });
     expect(approved.ok).toBe(true);
@@ -674,8 +674,8 @@ describe('Seedance 2.5 video skin split, glossy guard & 20,000-char limit (SB-1)
 
   it('keeps still-image outputs byte-identical to pre-change snapshots and preserves SKIN_MATTE_CONTRACT_A10 on stills', () => {
     const compiledStills = {
-      gpt_base: compilePrompt(baseSpec, IDENTITY, undefined, { target: 'gpt-image-2.5-flare' }).prompt,
-      gpt_person: compilePrompt(personSpec, IDENTITY, undefined, { target: 'gpt-image-2.5-flare' }).prompt,
+      gpt_base: compilePrompt(baseSpec, IDENTITY, undefined, { target: 'gpt-image-2.6-flare' }).prompt,
+      gpt_person: compilePrompt(personSpec, IDENTITY, undefined, { target: 'gpt-image-2.6-flare' }).prompt,
       nb_pro_base: compilePrompt(baseSpec, IDENTITY, undefined, { target: 'nano-banana-pro', finalResolution: '4k' }).prompt,
       nb_pro_person: compilePrompt(personSpec, IDENTITY, undefined, { target: 'nano-banana-pro' }).prompt,
       nb_21_person: compilePrompt(personSpec, IDENTITY, undefined, { target: 'nano-banana-2.1' }).prompt,

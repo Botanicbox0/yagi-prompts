@@ -135,7 +135,7 @@ describe('Template Chat Studio, HappyWan Auto Router & Dual Garment Architecture
       mode: 'auto',
     });
     expect(resolveAutoTemplateEngine({ medium: 'image', selection: 'auto', promptHint: 'Bold magazine poster typography headline' })).toMatchObject({
-      engine: 'gpt-image-2.5-flare',
+      engine: 'gpt-image-2.6-flare',
       mode: 'auto',
     });
     expect(resolveAutoTemplateEngine({ medium: 'video', selection: 'seedance-2.5', durationSeconds: 5 })).toMatchObject({
@@ -164,7 +164,7 @@ describe('Template Chat Studio, HappyWan Auto Router & Dual Garment Architecture
     expect(twoStep.recipe.steps[0]).toMatchObject({
       id: 'garment_sheet',
       kind: 'image',
-      engine: 'seedream-5.5',
+      engine: 'nano-banana-3',
       inputs: ['ref_1'],
       params: { aspect: '16:9' },
     });

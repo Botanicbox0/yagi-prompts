@@ -76,7 +76,7 @@ describe('Seedream client (ModelArk images/generations)', () => {
   });
 });
 
-describe('GPT Image client (OpenAI images: 2.5 Flare · 2.5 Sunburst · 2)', () => {
+describe('GPT Image client (OpenAI images: 2.6 Flare · 2.6 Sunburst · 2)', () => {
   it('prefers OPENAI_TWINGS_INDIVIDUAL over OPENAI_API_KEY and falls back cleanly', () => {
     expect(openAiConfigFromEnv({})).toBeNull();
     expect(openAiConfigFromEnv({ OPENAI_API_KEY: 'sk' })).toEqual({ apiKey: 'sk', baseUrl: 'https://api.openai.com/v1' });
@@ -93,10 +93,10 @@ describe('GPT Image client (OpenAI images: 2.5 Flare · 2.5 Sunburst · 2)', () 
     const body = toGenerationBody({ engine: 'gpt-image-2', prompt: 'p', aspect: '4:5' });
     expect(body).toEqual({ model: 'gpt-image-2', prompt: 'p', size: '1024x1280', quality: 'high', output_format: 'png', moderation: 'auto', n: 1 });
     expect(toGenerationBody({ prompt: 'p', aspect: '4:5' })).toMatchObject({ model: 'gpt-image-2', quality: 'high' });
-    expect(toGenerationBody({ engine: 'gpt-image-2.5-flare', prompt: 'p', aspect: '4:5' })).toMatchObject({ model: 'gpt-image-2.5-flare', quality: IMAGE_ENGINES['gpt-image-2.5-flare'].quality });
-    expect(toGenerationBody({ engine: 'gpt-image-2.5-sunburst', prompt: 'p', aspect: '1:1' })).toMatchObject({ model: 'gpt-image-2.5-sunburst', size: '1024x1024', quality: IMAGE_ENGINES['gpt-image-2.5-sunburst'].quality });
+    expect(toGenerationBody({ engine: 'gpt-image-2.6-flare', prompt: 'p', aspect: '4:5' })).toMatchObject({ model: 'gpt-image-2.6-flare', quality: IMAGE_ENGINES['gpt-image-2.6-flare'].quality });
+    expect(toGenerationBody({ engine: 'gpt-image-2.6-sunburst', prompt: 'p', aspect: '1:1' })).toMatchObject({ model: 'gpt-image-2.6-sunburst', size: '1024x1024', quality: IMAGE_ENGINES['gpt-image-2.6-sunburst'].quality });
     // The override exists for the smoke script's measurements; the render pass never names a quality.
-    expect(toGenerationBody({ engine: 'gpt-image-2.5-flare', prompt: 'p', aspect: '4:5', quality: 'max' })).toMatchObject({ quality: 'max' });
+    expect(toGenerationBody({ engine: 'gpt-image-2.6-flare', prompt: 'p', aspect: '4:5', quality: 'max' })).toMatchObject({ quality: 'max' });
     expect(readFileSync(join(process.cwd(), 'lib', 'renders', 'engines.ts'), 'utf8')).not.toMatch(/quality\s*:/);
   });
 

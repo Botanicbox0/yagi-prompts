@@ -5,7 +5,13 @@ import { isSameOrigin } from '@/lib/billing/toss-runtime';
 import { readBoundedBody } from '@/lib/creator-subscriptions/http';
 import { PlatformError } from '@/lib/creator-platform/contract';
 import { openMakerEnabled, platformAccess } from '@/lib/creator-platform/runtime';
-import { MAKER_AI_MAX_IMAGE_BYTES, MAKER_AI_MAX_IMAGES, MakerCopilotRequestSchema } from '@/lib/makers/format-ai-contract';
+import {
+  MAKER_AI_MAX_DOCS,
+  MAKER_AI_MAX_IMAGE_BYTES,
+  MAKER_AI_MAX_IMAGES,
+  MAKER_AI_MAX_PDF_BYTES,
+  MakerCopilotRequestSchema,
+} from '@/lib/makers/format-ai-contract';
 import { assistMakerWorkflow, enforceMakerAiRateLimit } from '@/lib/makers/format-ai';
 import { makerGate } from '@/lib/recipes/maker';
 
@@ -23,7 +29,10 @@ const STATUS: Record<string, number> = {
   unavailable: 503,
 };
 
-const MAX_COPILOT_BODY_BYTES = 120_000 + MAKER_AI_MAX_IMAGES * Math.ceil((MAKER_AI_MAX_IMAGE_BYTES * 4) / 3);
+const MAX_COPILOT_BODY_BYTES =
+  256_000 +
+  MAKER_AI_MAX_IMAGES * Math.ceil((MAKER_AI_MAX_IMAGE_BYTES * 4) / 3) +
+  MAKER_AI_MAX_DOCS * Math.ceil((MAKER_AI_MAX_PDF_BYTES * 4) / 3);
 
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return json({ code: 'forbidden' }, 403);

@@ -118,8 +118,9 @@ function mapSourceEngine(modelId: string, medium: 'image' | 'video', durationSec
     }).engine;
   }
   if (modelId === 'seedream-5.5') return 'seedream-5.5';
+  if (modelId === 'nano-banana-3') return 'nano-banana-3';
   if (modelId === 'gpt-image-2.5-flare' || modelId === 'gpt-image-2.6-flare' || modelId === 'gpt-image-2.6-sunburst') {
-    return 'gpt-image-2.5-flare';
+    return 'gpt-image-2.6-flare';
   }
   return resolveAutoTemplateEngine({ medium: 'image', selection: 'auto', promptHint: prompt }).engine;
 }

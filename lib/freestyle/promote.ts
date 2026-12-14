@@ -88,8 +88,9 @@ function mapEngineForMaker(modelId: string, medium: 'image' | 'video'): Recipe['
     return 'seedance-2.5';
   }
   if (modelId === 'seedream-5.5') return 'seedream-5.5';
-  if (modelId === 'gpt-image-2.6-flare' || modelId === 'gpt-image-2.6-sunburst') {
-    return 'gpt-image-2.5-flare';
+  if (modelId === 'nano-banana-3') return 'nano-banana-3';
+  if (modelId === 'gpt-image-2.5-flare' || modelId === 'gpt-image-2.6-flare' || modelId === 'gpt-image-2.6-sunburst') {
+    return 'gpt-image-2.6-flare';
   }
   return 'seedream-5.5';
 }
@@ -470,7 +471,7 @@ export async function promoteSessionToTemplateDraft(
           : {
               id: stepId,
               kind: 'image',
-              engine: engine as 'gpt-image-2.5-flare' | 'gpt-image-2' | 'seedream-5.5' | 'seedream-5.0-lite',
+              engine: engine as 'gpt-image-2.6-flare' | 'gpt-image-2' | 'seedream-5.5' | 'seedream-5.0-lite' | 'nano-banana-3',
               inputs: stepInputs,
               prompt: stepPrompt,
               params: {

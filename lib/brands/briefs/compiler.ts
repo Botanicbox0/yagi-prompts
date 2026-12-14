@@ -9,7 +9,7 @@ import {
 } from './schema';
 
 export const COMPILER_GRAMMAR_IDS = [
-  'gpt-image-2.5',
+  'gpt-image-2.6',
   'nano-banana-pro',
   'seedream-5.5',
   'flux-kontext',
@@ -20,7 +20,7 @@ export const COMPILER_GRAMMAR_IDS = [
 export type CompilerGrammarId = (typeof COMPILER_GRAMMAR_IDS)[number];
 
 export const COMPILER_TARGET_IDS = [
-  'gpt-image-2.5-flare',
+  'gpt-image-2.6-flare',
   'gpt-image-2',
   'nano-banana-pro',
   'nano-banana-2.1',
@@ -195,9 +195,9 @@ export const SHOT_ROUTING_TABLE: Record<ShotCutKind, ShotRoutingDecision> = {
 
 export function grammarForTarget(target: CompilerTargetId): CompilerGrammarId {
   switch (target) {
-    case 'gpt-image-2.5-flare':
+    case 'gpt-image-2.6-flare':
     case 'gpt-image-2':
-      return 'gpt-image-2.5';
+      return 'gpt-image-2.6';
     case 'nano-banana-pro':
     case 'nano-banana-2.1':
       return 'nano-banana-pro';
@@ -748,7 +748,7 @@ export function compilePrompt(
 
   let prompt: string;
   switch (grammar) {
-    case 'gpt-image-2.5':
+    case 'gpt-image-2.6':
       prompt = serializeGptImage(spec, hasPerson);
       break;
     case 'nano-banana-pro':
@@ -798,7 +798,7 @@ export function compilePrompt(
       : {}),
     ...(target === 'nano-banana-2.1' ? { thinkingLevel: 'high' as const } : {}),
     ...(target === 'ideogram-4.5' ? { magicPrompt: 'off' as const, quality: 'high' as const } : {}),
-    ...(target === 'gpt-image-2.5-flare' || target === 'gpt-image-2'
+    ...(target === 'gpt-image-2.6-flare' || target === 'gpt-image-2'
       ? { variant: 'sunburst' as const, quality: 'high' as const }
       : {}),
     ...(grammar === 'soul-2.0' ? { quality: '2k' as const } : {})

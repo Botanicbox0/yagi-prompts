@@ -38,7 +38,7 @@ const CAROUSEL_WITH_SETUP_RECIPE: Recipe = {
     {
       id: 'character_sheet',
       kind: 'image',
-      engine: 'gpt-image-2.5-sunburst',
+      engine: 'gpt-image-2.6-sunburst',
       inputs: ['selfie'],
       prompt: 'Identity reference turnaround sheet for {{selfie}} on neutral gray studio background.',
       params: { aspect: '4:5' },

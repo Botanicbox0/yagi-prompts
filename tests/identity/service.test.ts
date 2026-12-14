@@ -111,8 +111,8 @@ describe('the real-person identity', () => {
     expect(needsIdentity('seedream-5.5')).toBe(false);
     expect(needsIdentity('seedream-5.0-lite')).toBe(false);
     expect(needsIdentity('gpt-image-2')).toBe(false);
-    expect(needsIdentity('gpt-image-2.5-flare')).toBe(false);
-    // R2 (docs/PLATFORM-2.0.md §7.3 matrix): both take the photo itself; their own moderation decides.
+    expect(needsIdentity('gpt-image-2.6-flare')).toBe(false);
+    expect(needsIdentity('nano-banana-3')).toBe(false);
     expect(needsIdentity('nano-banana-2.1')).toBe(false);
     expect(needsIdentity('kling-omni')).toBe(false);
   });

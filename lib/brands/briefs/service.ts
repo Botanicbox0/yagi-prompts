@@ -163,7 +163,7 @@ const GRAMMAR_VIEW_MAP: Record<
   CompilerGrammarId,
   { code: CustomerGrammarCode; ko: string; en: string }
 > = {
-  'gpt-image-2.5': {
+  'gpt-image-2.6': {
     code: 'G1_structured_blocks',
     ko: '문법 1 · 5블록 디렉팅 명세',
     en: 'Grammar 1 · 5-Block Direction Spec'

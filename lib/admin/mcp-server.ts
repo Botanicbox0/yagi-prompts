@@ -130,9 +130,9 @@ ${TEMPLATE_STYLING_DEFAULT_BLOCK}
    - MCP tools create or edit \`pending\` drafts only. Final publishing & pricing confirmation happens on https://admin.twings.app/admin/prompts.
 
 6. **Direct-Selfie & Engine Auto Policy**:
-   - Use \`admin_compile_template\` (or \`engine: "auto"\`): Video Auto defaults to \`happywan\` (<= 15 s, \`seedance-2.5\` > 15 s); Image Auto defaults to \`seedream-5.5\` (\`gpt-image-2.5-flare\` for posters/typography).
+   - Use \`admin_compile_template\` (or \`engine: "auto"\`): Video Auto defaults to \`happywan\` (<= 15 s, \`seedance-2.5\` > 15 s); Image Auto defaults to \`seedream-5.5\` (\`gpt-image-2.6-flare\` for posters/typography).
    - Real-person templates feed raw buyer \`{{selfie}}\` (\`@Image1\`) directly. NEVER generate 3-panel character turnaround sheets of \`{{selfie}}\`.
-   - For fashion/wardrobe templates, use ONLY: (A) \`garmentMode: "two_panel_sheet"\` (image step on \`seedream-5.5\` or \`nano-banana-pro\` stripping the model/background into a person-free 16:9 front/back 2-panel garment sheet -> final video reads \`["selfie", "garment_sheet"]\`), OR (B) \`garmentMode: "grey_masked_direct"\` passing the outfit photo directly only when its model face+hair are solid \`#808080\` grey masked.
+   - For fashion/wardrobe templates, use ONLY: (A) \`garmentMode: "two_panel_sheet"\` (image step on \`nano-banana-3\` default stripping the model/background into a person-free 16:9 front/back 2-panel garment sheet -> final video reads \`["selfie", "garment_sheet"]\`), OR (B) \`garmentMode: "grey_masked_direct"\` passing the outfit photo directly only when its model face+hair are solid \`#808080\` grey masked.
 `;
 
 export const ADMIN_MCP_TOOL_DEFINITIONS = [

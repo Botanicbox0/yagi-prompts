@@ -1,7 +1,7 @@
 import { isVideoEngine, IMAGE_ASPECTS, VIDEO_ASPECTS, type EngineId, type ImageAspect, type VideoAspect } from '@/lib/images/engines';
 import { promptCharLimit } from '@/lib/engines/prompt-limits';
 import { videoEngineSpec } from '@/lib/video/models';
-import { resolveAutoTemplateEngine } from './auto-engine';
+import { resolveAutoTemplateEngine, DEFAULT_GARMENT_SHEET_ENGINE } from './auto-engine';
 import type { Recipe, RecipeSlot, RecipeSlotRole, RecipeStep } from './schema';
 import type { TemplateAudience } from '@/lib/template-look/look';
 
@@ -21,7 +21,7 @@ export const SOTA_DIRECT_SELFIE_RULES = [
   'Direct-Selfie Protagonist Architecture (MANDATORY):',
   '- Always feed the buyer raw `{{selfie}}` directly into the final image or video step as the primary identity anchor (`Image 1` / `{{selfie}}`).',
   '- NEVER generate or ask for a 3-panel character turnaround sheet, triptych, or intermediate Seedream portrait just to wrap/carry a real person face into HappyWan or Seedance video.',
-  '- Wardrobe / Garment References (2 Approved Paths ONLY): (A) Person-Free Front/Back 2-Panel Garment Sheet — run an image step (`seedream-5.5` or `nano-banana-pro`, `16:9`, NO `{{selfie}}`) on `{{ref_1}}` to strip away the reference model/background and output a clean `#F7F7F8` 2-panel Front (left) + Back (right) flat/ghost outfit sheet (`{{garment_sheet}}`), then pass `["selfie", "garment_sheet"]` to HappyWan/Seedance; OR (B) Zero-Gen Direct Masked Ref — attach `{{ref_1}}` (`role: "look"`) directly ONLY after masking out the reference model face and hair in solid neutral `#808080` grey.',
+  '- Wardrobe / Garment References (2 Approved Paths ONLY): (A) Person-Free Front/Back 2-Panel Garment Sheet — run an image step (`nano-banana-3` default, `16:9`, NO `{{selfie}}`) on `{{ref_1}}` to strip away the reference model/background and output a clean `#F7F7F8` 2-panel Front (left) + Back (right) flat/ghost outfit sheet (`{{garment_sheet}}`), then pass `["selfie", "garment_sheet"]` to HappyWan/Seedance; OR (B) Zero-Gen Direct Masked Ref — attach `{{ref_1}}` (`role: "look"`) directly ONLY after masking out the reference model face and hair in solid neutral `#808080` grey.',
   '- Skin & Hair Integrity (Light-Adaptive Matte-Satin Skin Law): preserve raw `{{selfie}}` bone structure, natural skin undertone, hairline/bangs presence, and micro-pore texture under matte-satin optical physics. Adapt specular response naturally to the scene (low-key moody `#14171C` studio vs clean natural daylight) with zero unprompted blush, heavy contouring, or cyan/neon spill onto skin.',
   '- Composition & Copy Safety: compose vertical 9:16 key framing inside the safe zone (`x ∈ [130, 950]`, `y ≤ 1440`), keep every clip prompt concise and within the active engine character cap (15,000 chars for HappyWan / Seedance 2.5), and never expose engine names, internal vendor names, or slot placeholders in customer-facing titles.',
 ].join('\n');
@@ -279,7 +279,7 @@ export function buildDirectSelfieFallbackDraft(input: DirectSelfieDraftInput): C
         {
           id: 'garment_sheet',
           kind: 'image',
-          engine: 'seedream-5.5',
+          engine: DEFAULT_GARMENT_SHEET_ENGINE,
           inputs: garmentSlotNames,
           prompt: buildTwoPanelGarmentSheetPrompt(
             garmentSlotNames.map((n) => `{{${n}}}`).join(' and '),

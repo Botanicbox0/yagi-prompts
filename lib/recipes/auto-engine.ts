@@ -5,7 +5,8 @@ export type TemplateEngineSelection = 'auto' | EngineId;
 export const DEFAULT_AUTO_VIDEO_ENGINE: VideoEngineId = 'happywan';
 export const DEFAULT_AUTO_IMAGE_ENGINE: ImageEngineId = 'seedream-5.5';
 export const FALLBACK_LONG_VIDEO_ENGINE: VideoEngineId = 'seedance-2.5';
-export const TYPOGRAPHY_IMAGE_ENGINE: ImageEngineId = 'gpt-image-2.5-flare';
+export const TYPOGRAPHY_IMAGE_ENGINE: ImageEngineId = 'gpt-image-2.6-flare';
+export const DEFAULT_GARMENT_SHEET_ENGINE: ImageEngineId = 'nano-banana-3';
 
 export interface AutoEngineContext {
   medium: 'image' | 'video';
@@ -30,7 +31,7 @@ const TYPOGRAPHY_HINT_RE =
  * - Video Auto defaults to `happywan` (native 2–45 s) so buyer raw `{{selfie}}` + optional garment refs
  *   go directly through without an intermediate Seedream face-prep step; only falls back to
  *   `seedance-2.5` when HappyWan is explicitly disallowed on the caller surface.
- * - Image Auto defaults to `seedream-5.5`, switching to `gpt-image-2.5-flare` when the prompt asks
+ * - Image Auto defaults to `seedream-5.5`, switching to `gpt-image-2.6-flare` when the prompt asks
  *   for rendered typography/posters/covers.
  */
 export function resolveAutoTemplateEngine(ctx: AutoEngineContext): {

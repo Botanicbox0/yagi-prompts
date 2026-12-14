@@ -166,7 +166,7 @@ describe('P0-2 shot boundaries keep the edit the template wrote', () => {
 });
 
 describe('P0-3 no assumed gender or ethnicity in identity prompts', () => {
-  const engines: ModelSpecificImageEngine[] = ['seedream-5.5', 'nano-banana-2.1', 'gpt-image-2.5-sunburst'];
+  const engines: ModelSpecificImageEngine[] = ['seedream-5.5', 'nano-banana-2.1', 'gpt-image-2.6-sunburst'];
   const spec = {
     extractedIdentityLockEn: 'almond eyes and a straight nose bridge',
     extractedHairLockEn: 'short black hair with a side part',

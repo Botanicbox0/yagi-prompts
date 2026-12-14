@@ -2,12 +2,12 @@ import { IMAGE_ENGINES, imageSizeFor, sizeString, type GptImageQuality, type Ima
 
 /**
  * OpenAI — the Images API for the GPT Image family, as ONE boundary (developers.openai.com API
- * reference, read 2026-09-06; GPT Image 2.5 model pages + guide, read 2026-09-10).
+ * reference; GPT Image 2.6 model family).
  *
  *   POST https://api.openai.com/v1/images/generations   (JSON)      text → image
  *   POST https://api.openai.com/v1/images/edits         (multipart) image[] + prompt → image
- *     model gpt-image-2.5-flare | gpt-image-2.5-sunburst | gpt-image-2 · size `WxH` (multiples of
- *     16, 1:3 … 3:1) · quality (2.5: low … max; gpt-image-2: low/medium/high) · output_format
+ *     model gpt-image-2.6-flare | gpt-image-2.6-sunburst | gpt-image-2 · size `WxH` (multiples of
+ *     16, 1:3 … 3:1) · quality (2.6: low … max; gpt-image-2: low/medium/high) · output_format
  *     png|jpeg|webp · moderation auto|low (no input_fidelity on any of them)
  *     → { created, data: [{ b64_json }], usage: { input_tokens, output_tokens,
  *         input_tokens_details: { image_tokens, text_tokens } } }
@@ -96,7 +96,7 @@ export class OpenAiImageError extends Error {
   }
 }
 
-/** Published per-million token prices (same for gpt-image-2 and both 2.5 models, 2026-09-10). */
+/** Published per-million token prices for GPT Image 2 and 2.6 models. */
 export const GPT_IMAGE_USD_PER_M = { textIn: 5, imageIn: 8, imageOut: 30 } as const;
 
 export function gptImageUsd(usage: { inputImageTokens: number; inputTextTokens: number; outputTokens: number }): number {

@@ -44,7 +44,7 @@ export type MicroRoiMode = (typeof MICRO_ROI_MODES)[number];
 export const MICRO_ROI_PATCH_ENGINES = [
   'nano-banana-pro',
   'nano-banana-2.1',
-  'gpt-image-2.5'
+  'gpt-image-2.6'
 ] as const;
 
 export type MicroRoiPatchEngine = (typeof MICRO_ROI_PATCH_ENGINES)[number];

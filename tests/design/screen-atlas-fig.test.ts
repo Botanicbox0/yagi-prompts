@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
+import {
+  ALL_ATLAS_CAPTURE_SCREENS,
+  AUTHENTICATED_ATLAS_COMPANIONS,
+  SCREEN_ATLAS,
+} from '@/lib/design/screen-atlas';
 import {
   ATLAS_FIG_GEOMETRY,
   ATLAS_FIG_SANDBOX_PAGE,
@@ -217,5 +221,40 @@ describe('screen-atlas-fig-layout', () => {
     );
     expect(lockedPin.entry?.id).toBe('consumer-home');
     expect(lockedPin.pageKey).toBe('consumer-public');
+  });
+
+  it('includes 8 signed-in companion journeys in consumer-app and moves retired single-order Toss routes to legacy', () => {
+    expect(AUTHENTICATED_ATLAS_COMPANIONS).toHaveLength(8);
+    const companionIds = new Set<string>();
+    for (const entry of AUTHENTICATED_ATLAS_COMPANIONS) {
+      expect(entry.id.startsWith('auth-')).toBe(true);
+      expect(entry.authRole).toBe('member');
+      expect(entry.surface).toBe('consumer-app');
+      expect(entry.flowId).toBe('app-signed-in-journeys');
+      expect(entry.status).toBe('live');
+      expect(companionIds.has(entry.id)).toBe(false);
+      companionIds.add(entry.id);
+    }
+
+    const pages = getAtlasFigPages(ALL_ATLAS_CAPTURE_SCREENS);
+    const consumerAppPage = pages.find((p) => p.pageKey === 'consumer-app')!;
+    const legacyPage = pages.find((p) => p.pageKey === 'legacy')!;
+
+    for (const id of [
+      'auth-consumer-home',
+      'auth-consumer-direct',
+      'auth-consumer-pricing',
+      'auth-consumer-template-make',
+      'auth-consumer-maker-profile',
+      'auth-consumer-campaign-detail',
+      'auth-creator-format-new',
+      'auth-creator-post-new',
+    ]) {
+      expect(consumerAppPage.entries.some((e) => e.id === id)).toBe(true);
+    }
+
+    expect(legacyPage.entries.some((e) => e.id === 'app-billing-toss-checkout')).toBe(true);
+    expect(legacyPage.entries.some((e) => e.id === 'app-billing-toss-return')).toBe(true);
+    expect(consumerAppPage.entries.some((e) => e.id === 'app-billing-toss-checkout')).toBe(false);
   });
 });

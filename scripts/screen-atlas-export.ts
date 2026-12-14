@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import {
+  ALL_ATLAS_CAPTURE_SCREENS,
   SCREEN_ATLAS,
   SCREEN_FLOW_LANES,
   atlasSummaryCounts,
@@ -75,7 +76,7 @@ function buildStandaloneHtml(
     generatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
     capturedAt: manifest.capturedAt ?? null,
     lanes: SCREEN_FLOW_LANES,
-    screens: SCREEN_ATLAS as readonly ScreenAtlasEntry[],
+    screens: ALL_ATLAS_CAPTURE_SCREENS as readonly ScreenAtlasEntry[],
     resolvedSamplePaths: manifest.resolvedSamplePaths ?? {},
     shotDataUrls,
   };
