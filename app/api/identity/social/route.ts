@@ -74,15 +74,18 @@ export async function POST(request: Request) {
     const sql = await getSqlRunner();
     if (!sql) return json(UNAVAILABLE, 503);
     const form = await request.formData();
+    const profileUrl = form.get('profileUrl');
+    if (typeof profileUrl !== 'string' || !profileUrl.trim()) return json({ ok: false, code: 'bad_url' }, 400);
     const photo = form.get('photo');
-    if (!(photo instanceof File) || photo.size === 0 || photo.size > SOCIAL_EVIDENCE_MAX_BYTES) return json({ ok: false, code: 'bad_photo' }, 400);
+    if (photo !== null && (!(photo instanceof File) || photo.size === 0 || photo.size > SOCIAL_EVIDENCE_MAX_BYTES)) {
+      return json({ ok: false, code: 'bad_photo' }, 400);
+    }
     const result = await submitSocialAccount({ sql, store: await getRenderStore() }, gate.userId, {
       platform: form.get('platform'),
-      profileUrl: form.get('profileUrl'),
+      profileUrl,
       claimedCount: form.get('claimedCount'),
       poolConsent: form.get('poolConsent') === 'yes',
-      bytes: new Uint8Array(await photo.arrayBuffer()),
-      mime: photo.type,
+      ...(photo instanceof File ? { bytes: new Uint8Array(await photo.arrayBuffer()), mime: photo.type } : {}),
     });
     if (!result.ok) return json(result, STATUS[result.code]);
     return json({ ...(await state(gate.userId)), id: result.id }, 201);

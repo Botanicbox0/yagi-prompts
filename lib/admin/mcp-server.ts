@@ -101,7 +101,7 @@ export interface AdminMcpContext {
 export const ADMIN_SOTA_GUIDELINES_TEXT = `# TWINGS Admin Template Authoring SOTA Rules
 
 1. **Prompt Length & Engine Parity**:
-   - Seedance 2.5 limit: **15,000 characters** per clip.
+   - Seedance 2.5 limit: **20,000 characters** per clip.
    - Do NOT insert flat digital vector logos or baked subtitles inside live-action R2V prompts (transfers flat CGI shaders). Put logos & subtitles in \`postProcessSpec\` instead.
    - Light-Adaptive Anti-Plastic Skin: match ambient light temperature and shadow floor with unretouched matte-satin skin micro-relief and natural flyaway hairs. Avoid porcelain/glass-skin buzzwords.
 
@@ -224,7 +224,7 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
   },
   {
     name: 'admin_validate_template_draft',
-    description: 'Validate a template draft against TWINGS 15,000-char limit, styling/lock blocks, fixed reference caps, and postProcessSpec.',
+    description: 'Validate a template draft against TWINGS 20,000-char limit (Seedance 2.5), styling/lock blocks, fixed reference caps, and postProcessSpec.',
     inputSchema: {
       type: 'object',
       required: ['promptText'],

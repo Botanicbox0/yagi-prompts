@@ -81,7 +81,7 @@ export function AppHeader({
       }`}
     >
       <div className="mx-auto flex h-16 max-w-shell items-center justify-between px-gutter">
-        <div className="flex min-w-0 items-center gap-2 min-[360px]:gap-3 sm:gap-5">
+        <div className="flex min-w-0 items-center gap-1.5 min-[360px]:gap-2 sm:gap-5">
           <a
             href={`/${locale}`}
             className={`flex min-h-10 shrink-0 items-center ${dark ? 'text-[#EFEFF1]' : ''}`}
@@ -89,7 +89,7 @@ export function AppHeader({
           >
             <TwingsLogo
               size={16}
-              className="[&_[data-twings-mark]]:hidden min-[360px]:[&_[data-twings-mark]]:inline-block"
+              className="[&_[data-twings-mark]]:hidden sm:[&_[data-twings-mark]]:inline-block"
             />
           </a>
           <div
@@ -104,7 +104,7 @@ export function AppHeader({
               href={`/${locale}`}
               aria-current="page"
               data-audience="creator"
-              className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-3 transition-colors sm:px-3.5 ${
+              className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
                 dark ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
               }`}
             >
@@ -113,7 +113,7 @@ export function AppHeader({
             <a
               href={brandsHref(locale)}
               data-audience="brand"
-              className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-3 transition-colors sm:px-3.5 ${
+              className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
                 dark
                   ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
                   : 'text-[#52525B] hover:text-[#09090B]'
@@ -124,7 +124,7 @@ export function AppHeader({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-4">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:gap-4">
           <nav aria-label={dict.nav.primary} className="hidden items-center gap-5 lg:flex">
             {links.map((link) => (
               <a

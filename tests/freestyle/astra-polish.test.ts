@@ -46,26 +46,26 @@ describe('Astra 5-track adversarial polish regressions', () => {
     }
   });
 
-  it('allows up to 15,000 chars in StudioQuoteRequestSchema and honors explicit image mode in a video session', () => {
+  it('allows up to 20,000 chars in StudioQuoteRequestSchema and honors explicit image mode in a video session', () => {
     expect(
       StudioQuoteRequestSchema.safeParse({
         medium: 'video',
-        note: 'a'.repeat(15_000),
-        prompt: 'b'.repeat(15_000),
+        note: 'a'.repeat(20_000),
+        prompt: 'b'.repeat(20_000),
       }).success,
     ).toBe(true);
 
     expect(
       StudioQuoteRequestSchema.safeParse({
         medium: 'video',
-        note: 'a'.repeat(15_001),
+        note: 'a'.repeat(20_001),
       }).success,
     ).toBe(false);
 
     expect(
       StudioQuoteRequestSchema.safeParse({
         medium: 'video',
-        prompt: 'b'.repeat(15_001),
+        prompt: 'b'.repeat(20_001),
       }).success,
     ).toBe(false);
 

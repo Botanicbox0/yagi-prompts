@@ -133,10 +133,12 @@ async function restoreSelfieFile(store: RenderStore, row: SelfieRow, bytes: Uint
  * needs a free slot, and the account's first one becomes the default. The object is written before
  * the row so a crash leaves an orphan file, never a row without bytes.
  */
-export async function saveSelfie(d: SelfieDeps, userId: string | null, input: { bytes: Uint8Array; mime: string; consent: boolean; replaceId?: string }): Promise<SaveSelfieResult> {
+export async function saveSelfie(d: SelfieDeps, userId: string | null, input: { bytes: Uint8Array; mime: string; consent: boolean; replaceId?: string; label?: string | null }): Promise<SaveSelfieResult> {
   if (!userId) return { ok: false, code: 'sign_in_required' };
   if (!input.consent) return { ok: false, code: 'consent_required' };
   if (input.replaceId !== undefined && !uuid.test(input.replaceId)) return { ok: false, code: 'not_found' };
+  const labelResult = input.label === undefined ? null : normalizeSelfieLabel(input.label);
+  if (labelResult && !labelResult.ok) return { ok: false, code: 'bad_photo' };
   let clean: Awaited<ReturnType<typeof cleanSelfie>>;
   try { clean = await cleanSelfie(input.bytes, input.mime); } catch { return { ok: false, code: 'bad_photo' }; }
   const sha256 = createHash('sha256').update(clean.bytes).digest('hex');
@@ -161,8 +163,9 @@ export async function saveSelfie(d: SelfieDeps, userId: string | null, input: { 
     // Close the old row first: the default index must never see two active defaults.
     if (target) await sql.query('update identity_selfies set replaced_at=$2, is_default=false where id=$1', [target.id, now]);
     const isDefault = target ? target.is_default : !active.some(row => row.is_default);
-    await sql.query(`insert into identity_selfies(id,user_id,input_key,sha256,width,height,consent_at,created_at,is_default)
-      values($1,$2,$3,$4,$5,$6,$7,$7,$8)`, [id, userId, selfieKey(id), sha256, clean.width, clean.height, now, isDefault]);
+    const labelValue = labelResult?.ok ? labelResult.label : null;
+    await sql.query(`insert into identity_selfies(id,user_id,input_key,sha256,width,height,consent_at,created_at,is_default,label)
+      values($1,$2,$3,$4,$5,$6,$7,$7,$8,$9)`, [id, userId, selfieKey(id), sha256, clean.width, clean.height, now, isDefault, labelValue]);
     return { ok: true, id, replaced: target !== null, unchanged: false };
   });
 }

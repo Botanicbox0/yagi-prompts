@@ -854,13 +854,20 @@ const CHROME_UA =
  */
 async function sweepWebViewSignin(): Promise<void> {
   console.log('\n/auth/signin — the embedded-WebView gate (F1)');
-  for (const locale of ['ko', 'en']) {
-    const review = await request(`/auth/review?locale=${locale}`);
-    expectEqual(`${locale}: review login is reachable`, review.status, 200);
-    expectPresent(`${locale}: review login form`, review.body, 'data-review-login');
-    expectPresent(`${locale}: review login is not indexed`, review.body, 'noindex');
-    expectPresent(`${locale}: review credentials are not cached`, review.cacheControl ?? '', 'no-store');
-    expectPresent(`${locale}: review password uses POST`, review.body, 'action="/auth/review/login"');
+  if (process.env.TWINGS_REVIEW_LOGIN === 'on') {
+    for (const locale of ['ko', 'en']) {
+      const review = await request(`/auth/review?locale=${locale}`);
+      expectEqual(`${locale}: review login is reachable`, review.status, 200);
+      expectPresent(`${locale}: review login form`, review.body, 'data-review-login');
+      expectPresent(`${locale}: review login is not indexed`, review.body, 'noindex');
+      expectPresent(`${locale}: review credentials are not cached`, review.cacheControl ?? '', 'no-store');
+      expectPresent(`${locale}: review password uses POST`, review.body, 'action="/auth/review/login"');
+    }
+  } else {
+    for (const locale of ['ko', 'en']) {
+      const review = await request(`/auth/review?locale=${locale}`);
+      expectEqual(`${locale}: review login is closed (404)`, review.status, 404);
+    }
   }
 
   // docs/TEMPLATES-IA.md §8 — no provider named: the chooser, in the reader's language, with both doors.
@@ -871,6 +878,10 @@ async function sweepWebViewSignin(): Promise<void> {
   else fail('bare signin redirect target', `expected /auth/choose, got ${bare.location}`);
   const chooser = await request('/auth/choose?next=%2Fko%2Fvideo&locale=ko', { headers: { 'user-agent': CHROME_UA } });
   expectEqual('the chooser renders 200', chooser.status, 200);
+  if (process.env.TWINGS_REVIEW_LOGIN !== 'on') {
+    if (chooser.body.includes('data-auth-review')) fail('chooser hides closed review login', 'data-auth-review is present while TWINGS_REVIEW_LOGIN is off');
+    else ok('…hides closed review login');
+  }
   expectPresent('…as the designed page', chooser.body, 'data-auth-choose');
   expectPresent('…beside the personal stage', chooser.body, 'data-personal-auth-stage');
   expectPresent('…with the three leads', chooser.body, '/reel/landing/entry-lead.mp4');

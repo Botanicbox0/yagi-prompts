@@ -341,6 +341,7 @@ export function BillingPageClient({
                         {formatKrwAmount(tier.monthlyKrw, locale)}
                       </span>
                       <span className={s.planTierMeta}>{copy.planSection.vatSeparate}</span>
+                      <span className={s.planTierMeta}>{copy.planSection.tierSpecs[tier.id]}</span>
                     </button>
                   );
                 })}

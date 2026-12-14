@@ -24,7 +24,7 @@ describe('Admin Template Copilot contract & endpoint', () => {
     vi.unstubAllEnvs();
   });
 
-  it('enforces Seedance 2.5 15,000-char cap, styling/lock header syntax, fixed reference tokens, and slug normalization', () => {
+  it('enforces Seedance 2.5 20,000-char cap, styling/lock header syntax, fixed reference tokens, and slug normalization', () => {
     expect(normalizeCopilotSlug(undefined, 'Neon Alley Perfume Walk')).toBe('neon-alley-perfume-walk');
     expect(normalizeCopilotSlug('  ', '네온 골목')).toBe('template');
 
@@ -37,7 +37,7 @@ describe('Admin Template Copilot contract & endpoint', () => {
       },
     });
     expect(tooLong.ok).toBe(false);
-    expect(tooLong.errors.some((e) => e.includes('15,000'))).toBe(true);
+    expect(tooLong.errors.some((e) => e.includes('20,000'))).toBe(true);
 
     const badLock = validateCopilotDraft({
       draft: {

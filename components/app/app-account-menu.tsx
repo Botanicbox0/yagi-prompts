@@ -24,12 +24,12 @@ export function AppAccountMenu({
   const session = useCreatorSession(true);
   const activeCount = session.signedIn ? (session.activeRenders ?? 0) : 0;
   return (
-    <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
       <a
         href="/renders"
         data-nav-results
         aria-current={rendersCurrent ? 'page' : undefined}
-        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+        className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors sm:px-3 ${
           rendersCurrent
             ? dark
               ? 'border-[#EFEFF1] bg-[#EFEFF1] text-[#09090B]'

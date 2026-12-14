@@ -23,7 +23,7 @@ import { studioLog } from '@/lib/brand-studio/runtime';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** Pictures one person may have drawn per minute (a 15,000-character prompt is at most 24 pages). */
+/** Pictures one person may have drawn per minute (a 20,000-character prompt fits cleanly within maxPages). */
 const PICTURES_PER_MINUTE = 120;
 const POST_BODY_MAX = PROMPT_TOKEN_MAX + 1_024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

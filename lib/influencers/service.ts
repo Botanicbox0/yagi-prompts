@@ -90,7 +90,7 @@ export async function ownSocialEvidence(sql: SqlRunner, userId: string, id: stri
 export async function submitSocialAccount(
   d: SocialDeps,
   userId: string | null,
-  input: { platform: unknown; profileUrl: unknown; claimedCount?: unknown; poolConsent: boolean; bytes: Uint8Array; mime: string },
+  input: { platform: unknown; profileUrl: unknown; claimedCount?: unknown; poolConsent: boolean; bytes?: Uint8Array | null; mime?: string | null },
 ): Promise<SubmitResult> {
   if (!userId) return { ok: false, code: 'sign_in_required' };
   if (!isSocialPlatform(input.platform)) return { ok: false, code: 'bad_platform' };
@@ -99,8 +99,11 @@ export async function submitSocialAccount(
   if (!profile) return { ok: false, code: 'bad_url' };
   const claimed = parseFollowerCount(input.claimedCount);
   if (claimed === undefined) return { ok: false, code: 'bad_count' };
-  let evidence: Uint8Array;
-  try { evidence = await cleanEvidence(input.bytes, input.mime); } catch { return { ok: false, code: 'bad_photo' }; }
+  const hasEvidence = (input.bytes != null && input.bytes.length > 0) || (typeof input.mime === 'string' && input.mime.length > 0);
+  let evidence: Uint8Array | null = null;
+  if (hasEvidence) {
+    try { evidence = await cleanEvidence(input.bytes ?? new Uint8Array(), input.mime ?? ''); } catch { return { ok: false, code: 'bad_photo' }; }
+  }
   if (!(await socialReady(d.sql))) return { ok: false, code: 'unavailable' };
   const now = d.now ?? new Date();
   return d.sql.transaction(async sql => {
@@ -110,8 +113,8 @@ export async function submitSocialAccount(
     const existing = (await sql.query<SocialRow>('select * from social_accounts where user_id=$1 and platform=$2 for update', [userId, platform])).rows[0] ?? null;
     if (existing && socialState(existing, now) === 'verified' && existing.handle === profile.handle) return { ok: false, code: 'already_verified' };
     const id = existing?.id ?? randomUUID();
-    const key = socialEvidenceKey(id);
-    await d.store.put(key, evidence, 'image/jpeg');
+    const key = evidence ? socialEvidenceKey(id) : null;
+    if (evidence && key) await d.store.put(key, evidence, 'image/jpeg');
     const consent = input.poolConsent ? now : null;
     if (!existing) {
       await sql.query(

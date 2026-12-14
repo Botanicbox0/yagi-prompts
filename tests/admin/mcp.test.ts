@@ -137,7 +137,7 @@ describe('Admin MCP tokens & server (twadm_)', () => {
     });
     if (resRead.kind === 'json' && !Array.isArray(resRead.payload)) {
       const contents = (resRead.payload.result as { contents: Array<{ text: string }> }).contents;
-      expect(contents[0]?.text).toContain('15,000 characters');
+      expect(contents[0]?.text).toContain('20,000 characters');
     }
 
     // Upload transparent PNG logo (role = 'logo') + create pending draft with fixedReferenceIds + postProcessSpec.

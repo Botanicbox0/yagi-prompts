@@ -57,7 +57,7 @@ export function SubscriptionPlanComparison({ plans, copy, browseHref, imageBrows
   /** The shell this page runs in. Left out, it is read from the browser (the page itself is static). */
   storePlatform?: StorePlatform;
 }) {
-  const [seconds, setSeconds] = useState<FilmLength>(15);
+  const [seconds, setSeconds] = useState<FilmLength>(10);
   const availability = useSubscriptionAvailability(initialAvailability);
   const open = availability.status === 'open';
   const paused = availability.status === 'paused';

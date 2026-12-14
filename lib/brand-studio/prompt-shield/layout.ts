@@ -16,8 +16,8 @@ export const PROMPT_PAGE = {
   fontSize: 30,
   lineHeight: 48,
   linesPerPage: 24,
-  /** Cap so a 15,000-character Korean or mixed prompt fits without truncation; past this the last line says it goes on. */
-  maxPages: 32,
+  /** Cap so a 20,000-character Korean or mixed prompt fits without truncation; past this the last line says it goes on. */
+  maxPages: 45,
   /** Lines are filled to this share of the text width, a margin for kerning. */
   fill: 0.97,
 } as const;

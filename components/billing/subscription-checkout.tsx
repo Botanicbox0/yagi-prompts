@@ -94,6 +94,7 @@ export function SubscriptionAuthorization({ subscriptionId, clientKey, customerK
   const payment = useRef<BillingPayment | null>(null);
   const inFlight = useRef(false);
   const [ready, setReady] = useState(false);
+  const [widgetUnavailable, setWidgetUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   function initialize() {
@@ -101,8 +102,11 @@ export function SubscriptionAuthorization({ subscriptionId, clientKey, customerK
       const sdk = (window as BillingWindow).TossPayments;
       if (!sdk || !clientKey || !customerKey) throw new Error('sdk unavailable');
       payment.current = sdk(clientKey).payment({ customerKey });
+      setWidgetUnavailable(false);
       setReady(true);
-    } catch { setError(copy.error); }
+    } catch {
+      setWidgetUnavailable(true);
+    }
   }
   async function register() {
     if (!payment.current || !ready || inFlight.current) return;
@@ -119,13 +123,25 @@ export function SubscriptionAuthorization({ subscriptionId, clientKey, customerK
     } catch { setError(copy.error); inFlight.current = false; setBusy(false); }
   }
   return <section data-subscription-authorization className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 sm:p-7">
-    <Script src="https://js.tosspayments.com/v2/standard" onReady={initialize} onError={() => setError(copy.error)} />
+    <Script src="https://js.tosspayments.com/v2/standard" onReady={initialize} onError={() => setWidgetUnavailable(true)} />
     <h2 className="text-xl font-semibold">{planName}</h2><p className="mt-3 text-2xl font-semibold">{interpolate(copy.monthlyPrice, { price })}</p>
     {imageOnly && <StarterImageOnlyNotice step="authorize" locale={locale} copy={copy} />}
     {liveQa ? <p data-subscription-live-qa className="mt-4 text-sm font-medium text-accent">{copy.liveQaMode}</p> : testMode && <p className="mt-4 text-sm text-accent">{copy.testMode}</p>}
     <SubscriptionEditLimit limit={premiumEditLimit} locale={locale} copy={copy} />
     <p className="mt-5 text-sm leading-relaxed opacity-75">{copy.registerBody}</p>
-    {!ready && !error && <p role="status" className="mt-4 text-sm">{copy.sdkLoading}</p>}
+    {!ready && !widgetUnavailable && !error && <p role="status" className="mt-4 text-sm">{copy.sdkLoading}</p>}
+    {widgetUnavailable && (
+      <div className="mt-4 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-4 text-sm text-[#52525B]">
+        <p>{copy.sdkLoading}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-3 inline-flex min-h-10 items-center rounded-full border border-[#09090B]/20 bg-white px-4 text-xs font-semibold text-[#09090B]"
+        >
+          {copy.retryConfirm}
+        </button>
+      </div>
+    )}
     <button data-subscription-register type="button" disabled={!ready || busy} onClick={() => void register()} className="mt-6 min-h-12 w-full rounded-full bg-black px-5 py-3 text-sm font-semibold text-white disabled:opacity-35">{busy ? copy.busy : copy.register}</button>
     {error && <p role="alert" className="mt-4 text-sm text-accent">{error}</p>}
   </section>;

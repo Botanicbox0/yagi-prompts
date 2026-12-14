@@ -1013,8 +1013,15 @@ async function captureScreenViewport(
           while (Date.now() < deadline && document.querySelectorAll(busySel).length > 0) {
             await new Promise((r) => setTimeout(r, 150));
           }
-          window.scrollTo(0, 800);
-          await new Promise((r) => setTimeout(r, 250));
+          const fullH = Math.max(
+            document.documentElement?.scrollHeight || 0,
+            document.body?.scrollHeight || 0,
+          );
+          for (let y = 600; y <= fullH; y += 600) {
+            window.scrollTo(0, y);
+            await new Promise((r) => setTimeout(r, 90));
+          }
+          await new Promise((r) => setTimeout(r, 450));
           window.scrollTo(0, 0);
           await new Promise((r) => setTimeout(r, 300));
           const sh = Math.max(

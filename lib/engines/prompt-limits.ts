@@ -10,11 +10,10 @@ import { isVideoModelKey, videoModelForEngine, videoModelLabel } from '@/lib/vid
  */
 
 /**
- * Seedance 2.5 takes a prompt of up to 15,000 characters PER CLIP — one generation. A film made of two clips has
- * 15,000 for each clip, not 15,000 in total. Founder, 2026-11-25: "seedance2.5의 최대 글자 수 제한은 15000자야",
- * "한 클립당 … 15000자라서 클립 2개면 각각 클립당 15000자씩임".
+ * Seedance 2.5 takes a prompt of up to 20,000 characters PER CLIP — one generation. A film made of two clips has
+ * 20,000 for each clip, not 20,000 in total. Founder, 2026-12-14: raised from 15,000 to 20,000 after verification.
  */
-export const SEEDANCE_25_PROMPT_CHARS = 15_000;
+export const SEEDANCE_25_PROMPT_CHARS = 20_000;
 /** MAGI-2 (Sand.ai on Sunra) takes a prompt of up to 15,000 characters per clip. */
 export const MAGI2_PROMPT_CHARS = 15_000;
 

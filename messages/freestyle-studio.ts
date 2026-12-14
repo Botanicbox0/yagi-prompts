@@ -104,6 +104,7 @@ export interface FreestyleStudioCopy {
   myProjectsTabLabel: string;
   recreateSectionDesc: string;
   recreateActionCta: string;
+  recreateImageActionCta: string;
   recreateDetailCta: string;
   recreateEmptyLabel: string;
   recreateChipLabel: string;
@@ -292,7 +293,8 @@ const KO: FreestyleStudioCopy = {
   recreateTabLabel: '다시 만들기',
   myProjectsTabLabel: '내 프로젝트',
   recreateSectionDesc: '마음에 드는 장면을 골라 내 얼굴과 스타일에 맞춰 다시 만들어 보세요.',
-  recreateActionCta: '다시 만들기',
+  recreateActionCta: '이 영상 커스텀하기',
+  recreateImageActionCta: '이 이미지 커스텀하기',
   recreateDetailCta: '자세히 보기',
   recreateEmptyLabel: '공개된 다시 만들기 작품이 아직 없습니다.',
   recreateChipLabel: '기준 작품',
@@ -498,7 +500,8 @@ const EN: FreestyleStudioCopy = {
   recreateTabLabel: 'Recreate',
   myProjectsTabLabel: 'My projects',
   recreateSectionDesc: 'Pick any showcase look below and recreate it with your own face and styling.',
-  recreateActionCta: 'Recreate',
+  recreateActionCta: 'Customize this video',
+  recreateImageActionCta: 'Customize this image',
   recreateDetailCta: 'View details',
   recreateEmptyLabel: 'No public Recreate items yet.',
   recreateChipLabel: 'Reference',

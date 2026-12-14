@@ -88,6 +88,6 @@ describe('cast shelves (docs/CAST-CATEGORIES.md §5)', () => {
     catalog.image = [card('ci1', 'image', 'couple')];
     const html = renderToStaticMarkup(await CastPage({ locale: 'ko', cast: 'couple' }));
     expect(html).toContain('data-cast-rail="couple-image"');
-    expect(html).toContain('둘이서');
+    expect(html).toContain('커플 템플릿');
   });
 });

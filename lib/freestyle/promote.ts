@@ -483,8 +483,8 @@ export async function promoteSessionToTemplateDraft(
         notes: {
           intro:
             session.locale === 'ko'
-              ? 'Freestyle Studio 작업에서 전환된 템플릿 초안입니다.'
-              : 'Template draft promoted from Freestyle Studio.',
+              ? 'Twing Studio 작업에서 전환된 템플릿 초안입니다.'
+              : 'Template draft promoted from Twing Studio.',
         },
       };
 
@@ -641,9 +641,9 @@ export async function createBlogDraftFromSession(
     session.title && session.title.length >= 3
       ? session.title
       : session.locale === 'ko'
-        ? 'Freestyle Studio 제작기'
-        : 'Freestyle Studio Making-Of';
-  const postTitle = cleanSingleLine(input.title ?? defaultTitle, 120, 'Freestyle Studio');
+        ? 'Twing Studio 제작기'
+        : 'Twing Studio Making-Of';
+  const postTitle = cleanSingleLine(input.title ?? defaultTitle, 120, 'Twing Studio');
   if (postTitle.length < 3) return { ok: false, code: 'invalid' };
 
   let storedWorkId: string;

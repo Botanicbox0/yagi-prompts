@@ -18,21 +18,40 @@ const COVER_FALLBACK_DARK = [
 export function PostCoverFrame({
   cover,
   alt,
+  title,
   eager = false,
   theme = 'light',
 }: {
   cover: PublicPostMedia | null;
   alt: string;
+  title?: string;
   eager?: boolean;
   theme?: 'light' | 'dark';
 }) {
   if (!cover) {
     return (
       <div
-        aria-hidden="true"
-        className="h-full w-full"
+        aria-hidden={title ? undefined : true}
+        className={`relative flex h-full w-full flex-col justify-between overflow-hidden p-4 ${
+          theme === 'dark' ? 'text-[#EFEFF1]' : 'text-[#09090B]'
+        }`}
         style={{ background: theme === 'dark' ? COVER_FALLBACK_DARK : COVER_FALLBACK_WASH }}
-      />
+      >
+        <span
+          className={`inline-flex w-fit rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-[0.06em] uppercase ${
+            theme === 'dark'
+              ? 'border border-white/15 bg-white/[0.06] text-[#EFEFF1]/70'
+              : 'border border-[#09090B]/10 bg-white/75 text-[#52525B]'
+          }`}
+        >
+          PRODUCTION NOTE
+        </span>
+        {title ? (
+          <p className="font-display line-clamp-2 text-base font-bold leading-snug tracking-[-0.02em] break-keep">
+            {title}
+          </p>
+        ) : null}
+      </div>
     );
   }
   if (cover.kind === 'video') {
@@ -97,7 +116,7 @@ export function FeaturedFeedCard({
     >
       <div className="grid gap-5 p-4 sm:gap-7 sm:p-6 md:grid-cols-12 md:items-center">
         <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[#F4F4F5] md:col-span-7">
-          <PostCoverFrame cover={post.cover} alt={post.title} eager />
+          <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} eager />
         </div>
         <div className="flex flex-col justify-between md:col-span-5">
           <div>
@@ -161,7 +180,7 @@ export function FeedPostCard({
       className="group relative flex flex-col overflow-hidden rounded-[16px] border border-[#09090B]/[0.08] bg-[#FFFFFF] p-4 transition-[border-color] duration-200 hover:border-[#09090B]/20"
     >
       <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[#F4F4F5]">
-        <PostCoverFrame cover={post.cover} alt={post.title} />
+        <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
       </div>
       <div className="mt-4 flex flex-1 flex-col">
         <h2 className="font-display line-clamp-2 text-lg font-semibold leading-snug tracking-[-0.015em] break-keep text-[#09090B]">
@@ -222,7 +241,7 @@ export function ProfilePostCard({
       className="group relative flex flex-col overflow-hidden rounded-[16px] border border-[#09090B]/[0.08] bg-[#FFFFFF] p-4 transition-[border-color] duration-200 hover:border-[#09090B]/20"
     >
       <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[#F4F4F5]">
-        <PostCoverFrame cover={post.cover} alt={post.title} />
+        <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
       </div>
       <div className="mt-4 flex flex-1 flex-col">
         <h3 className="font-display line-clamp-2 text-lg font-semibold leading-snug tracking-[-0.015em] break-keep text-[#09090B]">

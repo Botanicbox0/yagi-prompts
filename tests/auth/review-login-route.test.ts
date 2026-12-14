@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 const state = vi.hoisted(() => ({ auth: vi.fn(), setSession: vi.fn(), profile: vi.fn(), revoke: vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { signInWithPassword: state.auth, signOut: state.revoke } }) }));
@@ -9,7 +9,18 @@ function request(host = 'twings.app', origin = `https://${host}`, body = 'email=
   return new NextRequest(`https://${host}/auth/review/login`, { method: 'POST', headers: { host, origin, 'content-type': type }, body });
 }
 describe('review login HTTP boundary', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('returns 404 when TWINGS_REVIEW_LOGIN is not enabled (default closed after Toss approval)', async () => {
+    state.auth.mockClear();
+    expect((await POST(request())).status).toBe(404);
+    expect(state.auth).not.toHaveBeenCalled();
+  });
+
   it('rejects cross-origin requests, workspace hosts, oversized bodies and wrong content type before authentication', async () => {
+    vi.stubEnv('TWINGS_REVIEW_LOGIN', 'on');
     state.auth.mockClear();
     expect((await POST(request('twings.app', 'https://evil.invalid'))).status).toBe(403);
     expect((await POST(request('admin.twings.app'))).status).toBe(404);
@@ -19,6 +30,7 @@ describe('review login HTTP boundary', () => {
     expect(state.auth).not.toHaveBeenCalled();
   });
   it('sets the verified ordinary session and redirects without secrets in the URL', async () => {
+    vi.stubEnv('TWINGS_REVIEW_LOGIN', 'on');
     state.auth.mockResolvedValue({ data: { user: { id: 'review-id', app_metadata: { purpose: 'toss_review' } }, session: { access_token: 'test-access', refresh_token: 'test-refresh' } }, error: null });
     state.profile.mockResolvedValue({ data: { is_admin: false }, error: null });
     state.setSession.mockResolvedValue({ error: null });
@@ -31,6 +43,7 @@ describe('review login HTTP boundary', () => {
     expect(state.setSession).toHaveBeenCalledWith({ access_token: 'test-access', refresh_token: 'test-refresh' });
   });
   it('returns the reviewer to the template they came from, and never to another origin', async () => {
+    vi.stubEnv('TWINGS_REVIEW_LOGIN', 'on');
     state.auth.mockResolvedValue({ data: { user: { id: 'review-id', app_metadata: { purpose: 'toss_review' } }, session: { access_token: 'test-access', refresh_token: 'test-refresh' } }, error: null });
     state.profile.mockResolvedValue({ data: { is_admin: false }, error: null });
     state.setSession.mockResolvedValue({ error: null });
@@ -40,6 +53,7 @@ describe('review login HTTP boundary', () => {
     expect(forged.headers.get('location')).toBe('https://twings.app/ko/video');
   });
   it('never commits a profile with admin access and returns only a generic error', async () => {
+    vi.stubEnv('TWINGS_REVIEW_LOGIN', 'on');
     state.setSession.mockClear();
     state.auth.mockResolvedValue({ data: { user: { id: 'review-id', app_metadata: { purpose: 'toss_review' } }, session: { access_token: 'test-access', refresh_token: 'test-refresh' } }, error: null });
     state.profile.mockResolvedValue({ data: { is_admin: true }, error: null });

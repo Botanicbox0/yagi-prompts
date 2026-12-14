@@ -1,6 +1,7 @@
 import type { PromptCard } from '@/lib/prompts/catalog';
-import { estimateImageUsd } from '@/lib/images/engines';
+import { VIDEO_ASPECTS, estimateImageUsd } from '@/lib/images/engines';
 import { quoteArkVideo } from '@/lib/ark/pricing';
+import { estimateHappyWanUsd } from '@/lib/sunra/happywan';
 import { SUBSCRIPTION_PLANS, SUBSCRIPTION_PLAN_IDS } from '@/lib/creator-subscriptions/plans';
 import type { SubscriptionPlanId } from '@/lib/creator-subscriptions/types';
 import { COST_ASSUMPTIONS } from './cost-model';
@@ -139,10 +140,24 @@ export function appStoreEconomics(planId: CreatorPlanId, currency: 'KRW' | 'USD'
 }
 
 export function quoteSubscriptionVideo(
-  input: { seconds: number; resolution: PersonalVideoResolution; aspect: string },
+  input: { seconds: number; resolution: PersonalVideoResolution; aspect: string; model?: 'happywan' | 'seedance-2.5' },
   planId: CreatorPlanId = 'creator',
 ) {
-  const quote = quoteArkVideo({ ...input, model: 'seedance-2.5' });
+  if (!Number.isInteger(input.seconds) || input.seconds < 4 || input.seconds > 30) return null;
+  if (!(VIDEO_ASPECTS as readonly string[]).includes(input.aspect)) return null;
+  const model = input.model ?? 'happywan';
+  const quote =
+    model === 'seedance-2.5'
+      ? quoteArkVideo({ seconds: input.seconds, resolution: input.resolution, aspect: input.aspect, model: 'seedance-2.5' })
+      : {
+          providerUsd: estimateHappyWanUsd({
+            model: 'happywan',
+            resolution: input.resolution,
+            seconds: input.seconds,
+            includeTopupFee: true,
+          }),
+          providerTokens: null,
+        };
   if (!quote) return null;
   const plan = CREATOR_PLANS[planId];
   const credits = baseCredits({ medium: 'video', providerUsd: quote.providerUsd });

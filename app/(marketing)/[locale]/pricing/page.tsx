@@ -63,13 +63,17 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   const p = dict.pricing;
 
   const [catalog, availability] = await Promise.all([getPromptCatalog(), cachedSubscriptionAvailability()]);
-  // Image counts come from what is on sale, not from one engine's price: the costliest and the cheapest image
-  // template a plan can make today (each card's own quote, lib/twings/subscription-credits.ts). With no image
-  // template on sale, one image at the default engine's base credits stands in, and the basis line says so.
+  // Image counts are expressed as individual image sheets (장) rather than multi-shot template packages:
+  // each for-sale image template's credit cost is normalized per frame, falling back to 1 image at the default engine.
   const imageCredits = catalog.image
     .filter((card) => isForSale(card) && engineOrdersOpen(card))
-    .map((card) => card.subscriptionCredits?.default ?? templateCredits(card))
-    .filter((credits): credits is number => typeof credits === 'number' && Number.isSafeInteger(credits) && credits > 0);
+    .map((card) => {
+      const total = card.subscriptionCredits?.default ?? templateCredits(card);
+      if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) return null;
+      const frames = card.gallery && card.gallery.length > 1 ? card.gallery.length : 1;
+      return Math.max(1, Math.ceil(total / frames));
+    })
+    .filter((credits): credits is number => credits !== null);
   const imageBasis = imageCredits.length > 0 ? 'catalog' as const : 'single' as const;
   const oneImageCredits = templateCredits({ medium: 'image', engine: null, runtimeSeconds: null, aspectDefault: null, gallery: [] }) ?? 1;
   const cheapestImage = imageCredits.length > 0 ? Math.min(...imageCredits) : oneImageCredits;

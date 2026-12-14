@@ -5,6 +5,7 @@ import { isAppPath, isLocale, type Locale } from '@/lib/i18n/config';
 import { getRequestLocale } from '@/lib/i18n/server';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { chooseProviderHref, providersForLocale, signInWithProviderHref, type AuthProvider } from '@/lib/auth/providers';
+import { reviewLoginOpen } from '@/lib/auth/review-login';
 import { detectStorePlatform } from '@/lib/mobile/store-bridge';
 import { legalDocument } from '@/lib/legal/documents';
 import { legalHref } from '@/lib/legal/links';
@@ -218,7 +219,9 @@ export default async function ChooseProviderPage(props: RouteProps) {
             </section>
             <footer className={styles.footer}>
               <a href={consumerBack} data-auth-back>← {dict.auth.chooseBack}</a>
-              <a href={`/auth/review?locale=${locale}&next=${encodeURIComponent(next)}`} data-auth-review className={styles.footerQuiet}>{dict.auth.review.entryLink}</a>
+              {reviewLoginOpen() ? (
+                <a href={`/auth/review?locale=${locale}&next=${encodeURIComponent(next)}`} data-auth-review className={styles.footerQuiet}>{dict.auth.review.entryLink}</a>
+              ) : null}
             </footer>
           </div>
         </div>

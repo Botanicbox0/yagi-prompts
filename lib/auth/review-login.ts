@@ -1,3 +1,8 @@
+/** PG review login is closed after Toss MID approval unless explicitly re-enabled via env. */
+export function reviewLoginOpen(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.TWINGS_REVIEW_LOGIN === 'on';
+}
+
 /** PG review is a normal Supabase user, never an auth or payment bypass. */
 export interface ReviewSession { access_token: string; refresh_token: string }
 export interface ReviewLoginDependencies {

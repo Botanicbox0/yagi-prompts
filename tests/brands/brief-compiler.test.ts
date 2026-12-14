@@ -546,7 +546,7 @@ describe('draft (480p) -> approve -> final state machine & baseline+delta gate',
   });
 });
 
-describe('Seedance 2.5 video skin split, glossy guard & 15,000-char limit (SB-1)', () => {
+describe('Seedance 2.5 video skin split, glossy guard & 20,000-char limit (SB-1)', () => {
   const CANONICAL_VIDEO_SKIN_FORMULA =
     'looking like scanned, slightly underexposed 35mm film: soft contrast, cool lifted blacks (#14171C), fine organic grain, gentle halation on the brightest whites; one soft key light a stop under; skin stays natural and warm, unretouched matte-satin with visible micro-pores and fine stray flyaway hairs, never over-lit or glossy, with no blush';
 
@@ -771,7 +771,7 @@ describe('Seedance 2.5 video skin split, glossy guard & 15,000-char limit (SB-1)
     }
   });
 
-  it('keeps compiled Seedance 2.5 video prompts within 15,000 characters for presets and the largest 15-shot fixture', () => {
+  it('keeps compiled Seedance 2.5 video prompts within 20,000 characters for presets and the largest 15-shot fixture', () => {
     for (const [presetId, analysis] of Object.entries(VIDEO_REVERSE_PRESETS)) {
       const adapted = compileVideoReverseAdaptation({
         analysis,
