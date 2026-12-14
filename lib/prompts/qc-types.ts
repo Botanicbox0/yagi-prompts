@@ -167,4 +167,5 @@ export interface QcTestableTemplate {
   look?: 'any' | 'female' | 'male';
   estimatedQcUsd?: number | null;
   estimatedQcKrw?: number | null;
+  unattachedRefs?: string[];
 }
