@@ -16,12 +16,17 @@ import {
   EDITORIAL_MOOD_OPTIONS,
   HERO_EDITORIAL_PRIORITY,
   inferImageSeriesShotCount,
+  matchesDispatchFilter,
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
+  shouldResetMoodOnMediumChange,
+  visibleMoodOptionsFor,
+  type CastMediumCounts,
   type EditorialMoodId,
   type EditorialMoodOption,
   type GalleryMediumTab,
+  type ResolveTemplateMoodOptions,
   type ViewerPlanTier,
 } from '@/lib/prompts/sequence-curation';
 
@@ -29,12 +34,17 @@ export {
   EDITORIAL_MOOD_OPTIONS,
   HERO_EDITORIAL_PRIORITY,
   inferImageSeriesShotCount,
+  matchesDispatchFilter,
   pickHeroFeaturedTemplate,
   resolveDefaultMediumForPlan,
   resolveTemplateMoods,
+  shouldResetMoodOnMediumChange,
+  visibleMoodOptionsFor,
+  type CastMediumCounts,
   type EditorialMoodId,
   type EditorialMoodOption,
   type GalleryMediumTab,
+  type ResolveTemplateMoodOptions,
   type ViewerPlanTier,
 };
 
@@ -53,6 +63,16 @@ export interface SequenceDispatchProps {
    * second island fighting over the attribute, and the three films and the photo series above skip the other style.
    */
   look?: boolean;
+  /** True when the pet shelf has at least one published template on the home page. */
+  hasPetTemplates?: boolean;
+  /** True when the couple shelf is enabled and has at least one published template on the home page. */
+  hasCoupleTemplates?: boolean;
+  /** Home-rendered cast card counts per medium so tab totals and pills stay synchronized. */
+  castCounts?: CastMediumCounts;
+  /** Localized message shown when a chosen filter combination matches zero templates. */
+  filteredEmptyLabel?: string;
+  /** Render the maker entry door inline below the mood curator (home passes `false` and renders it after the rails). */
+  showDirectDoor?: boolean;
 }
 
 /**
@@ -71,6 +91,11 @@ export function SequenceDispatchSection({
   initialPlanTier = 'standard',
   copy: copyProp,
   look = false,
+  hasPetTemplates = false,
+  hasCoupleTemplates = false,
+  castCounts,
+  filteredEmptyLabel,
+  showDirectDoor = true,
 }: SequenceDispatchProps) {
   const copy = copyProp ?? getDictionary(locale).creatorJourney.sequenceDispatch;
   const viewer = useViewerLook(look);
@@ -85,35 +110,50 @@ export function SequenceDispatchSection({
 
   const handleSelectMedium = (medium: GalleryMediumTab) => {
     setActiveMedium(medium);
-    if (medium === 'image' && activeMood !== 'all') {
-      setActiveMood('photo-series');
-    } else if (medium === 'video' && activeMood === 'photo-series') {
-      setActiveMood('all');
-    } else if (medium === 'all' && activeMood === 'photo-series') {
+    if (
+      shouldResetMoodOnMediumChange({
+        activeMood,
+        nextMedium: medium,
+        hotVideos,
+        imageSeries,
+        hasPetTemplates,
+        hasCoupleTemplates,
+        ...(castCounts ? { castCounts } : {}),
+      })
+    ) {
       setActiveMood('all');
     }
   };
 
   const handleSelectMood = (mood: EditorialMoodId) => {
     setActiveMood(mood);
-    if (mood === 'photo-series') {
-      setActiveMedium('image');
-    } else if (activeMedium === 'image' && mood !== 'all') {
-      setActiveMedium('all');
-    }
   };
 
   // A layout effect so a chosen template style is applied before the hydrated page paints (§3.4.10).
   useLayoutEffect(() => {
-    const videoRail = document.querySelector<HTMLElement>('[data-rail="video"]');
-    const imageRail = document.querySelector<HTMLElement>('[data-rail="image"]');
+    const galleryRoot = document.getElementById('gallery');
+    const castHome = document.querySelector<HTMLElement>('[data-cast-home]');
+    const videoRail =
+      galleryRoot?.querySelector<HTMLElement>('[data-rail="video"]') ??
+      document.querySelector<HTMLElement>('[data-rail="video"]');
+    const imageRail =
+      galleryRoot?.querySelector<HTMLElement>('[data-rail="image"]') ??
+      document.querySelector<HTMLElement>('[data-rail="image"]');
+    const imageSoon = galleryRoot?.querySelector<HTMLElement>('[data-image-soon]') ?? null;
+    const allVideoScope = galleryRoot ?? document;
     const allVideoLink =
-      document.querySelector<HTMLElement>('[data-all-video]')?.parentElement ??
-      document.querySelector<HTMLElement>('[data-all-video]');
-    const items = document.querySelectorAll<HTMLElement>('[data-prompt-item]');
+      allVideoScope.querySelector<HTMLElement>('[data-all-video]')?.parentElement ??
+      allVideoScope.querySelector<HTMLElement>('[data-all-video]');
+    const items =
+      galleryRoot || castHome
+        ? document.querySelectorAll<HTMLElement>('#gallery [data-prompt-item], [data-cast-home] [data-prompt-item]')
+        : document.querySelectorAll<HTMLElement>('[data-prompt-item]');
+    const castSections = castHome ? castHome.querySelectorAll<HTMLElement>('[data-cast-section]') : [];
+    const castRails = castHome ? castHome.querySelectorAll<HTMLElement>('[data-cast-rail]') : [];
 
-    const effectiveImageOnly = activeMedium === 'image' || activeMood === 'photo-series';
+    const effectiveImageOnly = activeMedium === 'image';
     const effectiveVideoOnly = activeMedium === 'video';
+    const isCastMood = activeMood === 'pet' || activeMood === 'couple';
     // §3.4.10: per rail, what the style alone took away (drives each rail's "다른 스타일도 보기").
     const styleState = look ? { look: viewerStyle, showAll: viewerShowAll } : null;
     const perRail = new Map<HTMLElement, { visible: number; lookHidden: number }>();
@@ -123,19 +163,19 @@ export function SequenceDispatchSection({
       const cardEl = item.querySelector<HTMLElement>('[data-prompt-card]');
       const slug = cardEl?.dataset.promptCard ?? '';
       const medium = (cardEl?.dataset.medium === 'image' ? 'image' : 'video') as 'video' | 'image';
-      const moods = resolveTemplateMoods(slug, medium);
+      const facets = facetsFromDataset(item.dataset);
 
-      const mediumMatch =
-        (effectiveImageOnly && medium === 'image') ||
-        (effectiveVideoOnly && medium === 'video') ||
-        (!effectiveImageOnly && !effectiveVideoOnly);
-
-      const moodMatch = activeMood === 'all' || activeMood === 'photo-series' || moods.includes(activeMood);
-
-      const curated = mediumMatch && moodMatch;
+      const curated = matchesDispatchFilter({
+        slug,
+        medium,
+        cast: facets.cast,
+        useCases: facets.useCase,
+        activeMedium,
+        activeMood,
+      });
       // The one visibility rule (lib/prompts/facets.ts): no chips here, the viewer's style only. Without the switch the
       // style state is null and this is `curated` exactly as before.
-      const show = curated && cardVisible(facetsFromDataset(item.dataset), {}, styleState);
+      const show = curated && cardVisible(facets, {}, styleState);
       item.hidden = !show;
       if (show) matched += 1;
       if (styleState) {
@@ -163,8 +203,8 @@ export function SequenceDispatchSection({
     if (videoRail) {
       const videoMatches = videoRail.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
       const emptyLine = videoRail.querySelector<HTMLElement>('[data-rail-filtered-empty]');
-      if (emptyLine) emptyLine.hidden = videoMatches > 0 || effectiveImageOnly;
-      if (effectiveImageOnly) {
+      if (emptyLine) emptyLine.hidden = videoMatches > 0 || effectiveImageOnly || isCastMood;
+      if (effectiveImageOnly || isCastMood) {
         videoRail.style.display = 'none';
         if (allVideoLink) allVideoLink.style.display = 'none';
       } else {
@@ -176,12 +216,46 @@ export function SequenceDispatchSection({
     if (imageRail) {
       const imageMatches = imageRail.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
       const emptyLine = imageRail.querySelector<HTMLElement>('[data-rail-filtered-empty]');
-      if (emptyLine) emptyLine.hidden = imageMatches > 0 || effectiveVideoOnly;
-      if (effectiveVideoOnly) {
+      if (emptyLine) emptyLine.hidden = imageMatches > 0 || effectiveVideoOnly || isCastMood;
+      if (effectiveVideoOnly || isCastMood) {
         imageRail.style.display = 'none';
       } else {
         imageRail.style.display = '';
       }
+    }
+
+    if (imageSoon) {
+      imageSoon.style.display = effectiveVideoOnly || isCastMood ? 'none' : '';
+    }
+
+    if (castHome) {
+      for (const rail of castRails) {
+        const key = rail.dataset.castRail ?? '';
+        const hideByMedium =
+          (effectiveImageOnly && key.endsWith('-video')) ||
+          (effectiveVideoOnly && key.endsWith('-image'));
+        const innerRail = rail.querySelector<HTMLElement>('[data-rail]');
+        const railCounts = innerRail ? perRail.get(innerRail) : undefined;
+        const hasLookReveal = Boolean(
+          styleState && railCounts && railCounts.visible === 0 && railCounts.lookHidden > 0,
+        );
+        const railVisibleItems = rail.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length;
+        rail.style.display = hideByMedium || (railVisibleItems === 0 && !hasLookReveal) ? 'none' : '';
+      }
+      let visibleCastSections = 0;
+      for (const section of castSections) {
+        const sectionCast = section.dataset.castSection;
+        const sectionCastRails = Array.from(section.querySelectorAll<HTMLElement>('[data-cast-rail]'));
+        const sectionHasVisibleRail =
+          sectionCastRails.length > 0
+            ? sectionCastRails.some((rail) => rail.style.display !== 'none')
+            : section.querySelectorAll<HTMLElement>('[data-prompt-item]:not([hidden])').length > 0;
+        const sectionVisible = (!isCastMood || sectionCast === activeMood) && sectionHasVisibleRail;
+        section.style.display = sectionVisible ? '' : 'none';
+        if (sectionVisible) visibleCastSections += 1;
+      }
+      const showCastHome = (activeMood === 'all' || isCastMood) && visibleCastSections > 0;
+      castHome.style.display = showCastHome ? '' : 'none';
     }
 
     setVisibleCount(activeMood === 'all' && activeMedium === 'all' ? null : matched);
@@ -212,7 +286,11 @@ export function SequenceDispatchSection({
       }
       if (videoRail) videoRail.style.display = '';
       if (imageRail) imageRail.style.display = '';
+      if (imageSoon) imageSoon.style.display = '';
       if (allVideoLink) allVideoLink.style.display = '';
+      if (castHome) castHome.style.display = '';
+      for (const section of castSections) section.style.display = '';
+      for (const rail of castRails) rail.style.display = '';
     };
   }, [activeMood, activeMedium, look, viewerStyle, viewerShowAll]);
 
@@ -235,25 +313,36 @@ export function SequenceDispatchSection({
       .replace(/5컷/g, `${featuredShotCount}컷`)
       .replace(/5-shot/gi, `${featuredShotCount}-shot`)
       .replace(/5-frame/gi, `${featuredShotCount}-frame`)
+      .replace(/\b5\s+frames?\b/gi, (match) => {
+        const upper = match.includes('F');
+        const noun = featuredShotCount === 1 ? (upper ? 'Frame' : 'frame') : upper ? 'Frames' : 'frames';
+        return `${featuredShotCount} ${noun}`;
+      })
       .replace(/\b5 photos\b/gi, `${featuredShotCount} photos`)
       .replace(/\b5 images\b/gi, `${featuredShotCount} images`);
   };
   const secondarySeries = sortedImageSeries.filter((s) => s.slug !== featuredImageSet?.slug);
-  const visibleMoodOptions =
-    imageSeries.length > 0
-      ? EDITORIAL_MOOD_OPTIONS
-      : EDITORIAL_MOOD_OPTIONS.filter((opt) => opt.id !== 'photo-series');
+  const castVideoCount = (castCounts?.pet.video ?? 0) + (castCounts?.couple.video ?? 0);
+  const castImageCount = (castCounts?.pet.image ?? 0) + (castCounts?.couple.image ?? 0);
+  const totalVideoCount = hotVideos.length + castVideoCount;
+  const totalImageCount = imageSeries.length + castImageCount;
+  const visibleMoodOptions = visibleMoodOptionsFor({
+    hasPetTemplates,
+    hasCoupleTemplates,
+    activeMedium,
+    ...(castCounts ? { castCounts } : {}),
+  });
   const activeMoodObj =
     visibleMoodOptions.find((opt) => opt.id === activeMood) ?? visibleMoodOptions[0] ?? EDITORIAL_MOOD_OPTIONS[0]!;
   const moodDescriptionRaw =
-    imageSeries.length === 0 && activeMoodObj.id === 'all'
+    totalImageCount === 0 && activeMoodObj.id === 'all'
       ? locale === 'en'
         ? (activeMoodObj.descVideoOnlyEn ?? activeMoodObj.descEn)
         : (activeMoodObj.descVideoOnlyKo ?? activeMoodObj.descKo)
       : locale === 'en'
         ? activeMoodObj.descEn
         : activeMoodObj.descKo;
-  const moodDescription = imageSeries.length > 0 ? formatSpotlightText(moodDescriptionRaw) : moodDescriptionRaw;
+  const moodDescription = totalImageCount > 0 ? formatSpotlightText(moodDescriptionRaw) : moodDescriptionRaw;
   const frames = [
     ...new Set(
       [...(featuredImageSet?.gallery ?? []).map((item) => item.src), featuredImageSet?.poster?.src].filter(
@@ -262,9 +351,9 @@ export function SequenceDispatchSection({
     ),
   ].slice(0, 3);
   const tabs: readonly { id: GalleryMediumTab; label: string; count: number }[] = [
-    { id: 'all', label: copy.tabAll, count: hotVideos.length + imageSeries.length },
-    { id: 'video', label: copy.tabVideo, count: hotVideos.length },
-    ...(imageSeries.length > 0 ? [{ id: 'image' as const, label: copy.tabImage, count: imageSeries.length }] : []),
+    { id: 'all', label: copy.tabAll, count: totalVideoCount + totalImageCount },
+    { id: 'video', label: copy.tabVideo, count: totalVideoCount },
+    ...(totalImageCount > 0 ? [{ id: 'image' as const, label: copy.tabImage, count: totalImageCount }] : []),
   ];
   const filterStyle =
     'inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-[var(--ds-text-muted)] transition-colors hover:text-zinc-950 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ds-accent-focus)] aria-selected:font-bold aria-selected:text-zinc-950 aria-pressed:font-bold aria-pressed:text-zinc-950 aria-pressed:shadow-[inset_0_-2px_currentColor]';
@@ -287,7 +376,11 @@ export function SequenceDispatchSection({
               {copy.weeklyHeading}
             </h2>
           </div>
-          <p className="max-w-md text-xs leading-relaxed text-[#63636B]">{formatSpotlightText(copy.weeklySubcopy)}</p>
+          <p className="max-w-md text-xs leading-relaxed text-[#63636B]">
+            {totalImageCount === 0
+              ? (copy.weeklySubcopyVideoOnly ?? copy.weeklySubcopy)
+              : formatSpotlightText(copy.weeklySubcopy)}
+          </p>
         </div>
 
         {/* Asymmetric Sequence Magazine Spread: 3 Video Dispatches (capped at 2 autoplay) + 1 Photo Series Spotlight */}
@@ -420,7 +513,8 @@ export function SequenceDispatchSection({
                     type="button"
                     data-dispatch-image-switch
                     onClick={() => {
-                      handleSelectMedium('image');
+                      setActiveMedium('image');
+                      setActiveMood('all');
                       document.querySelector('[data-editorial-mood-curator]')?.scrollIntoView({ block: 'start' });
                     }}
                     className="min-h-11 font-medium underline-offset-4 hover:underline"
@@ -546,26 +640,42 @@ export function SequenceDispatchSection({
             </div>
           )}
         </div>
+        {visibleCount === 0 && (activeMood === 'pet' || activeMood === 'couple') && filteredEmptyLabel && (
+          <p data-dispatch-filtered-empty className="mt-3 text-sm text-[var(--ds-text-muted)]">
+            {filteredEmptyLabel}
+          </p>
+        )}
         {/* 3. Make Your Own Video & Publish as a Template Maker */}
-        <div
-          data-direct-scene-door
-          className="mt-6 flex flex-wrap items-center justify-between gap-4 border-y border-hairline py-4"
-        >
-          <div className="max-w-2xl">
-            <p className="text-[13px] font-medium text-[var(--ds-text-muted)]">{copy.directDoorEyebrow}</p>
-            <p className="mt-1 text-sm font-bold tracking-[-0.01em] text-[#09090B]" style={{ wordBreak: 'keep-all' }}>
-              {copy.directDoorBody}
-            </p>
-          </div>
-          <a
-            href={`/${locale}/direct`}
-            data-direct-scene-link
-            className="audience-button-quiet shrink-0 min-h-10 px-4 text-xs"
-          >
-            {copy.directDoorCta}
-          </a>
-        </div>
+        {showDirectDoor && <DirectSceneDoor locale={locale} copy={copy} />}
       </div>
+    </div>
+  );
+}
+
+export function DirectSceneDoor({
+  locale,
+  copy,
+  className = 'mt-6 flex flex-wrap items-center justify-between gap-4 border-y border-hairline py-4',
+}: {
+  locale: Locale;
+  copy: Pick<Dictionary['creatorJourney']['sequenceDispatch'], 'directDoorEyebrow' | 'directDoorBody' | 'directDoorCta'>;
+  className?: string;
+}) {
+  return (
+    <div data-direct-scene-door className={className}>
+      <div className="max-w-2xl">
+        <p className="text-[13px] font-medium text-[var(--ds-text-muted)]">{copy.directDoorEyebrow}</p>
+        <p className="mt-1 text-sm font-bold tracking-[-0.01em] text-[#09090B]" style={{ wordBreak: 'keep-all' }}>
+          {copy.directDoorBody}
+        </p>
+      </div>
+      <a
+        href={`/${locale}/direct`}
+        data-direct-scene-link
+        className="audience-button-quiet shrink-0 min-h-10 px-4 text-xs"
+      >
+        {copy.directDoorCta}
+      </a>
     </div>
   );
 }
@@ -588,10 +698,16 @@ function DispatchVideoPreview({
 
   useEffect(() => {
     const mediaQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (mediaQuery?.matches) setReducedMotion(true);
+    setReducedMotion(Boolean(mediaQuery?.matches));
+    const onMotionChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
+    mediaQuery?.addEventListener?.('change', onMotionChange);
     const root = rootRef.current;
-    if (!root || typeof IntersectionObserver === 'undefined') return;
-    return observeCardArming(root, setArmed);
+    const stopObserving =
+      root && typeof IntersectionObserver !== 'undefined' ? observeCardArming(root, setArmed) : undefined;
+    return () => {
+      mediaQuery?.removeEventListener?.('change', onMotionChange);
+      stopObserving?.();
+    };
   }, []);
 
   useEffect(() => {

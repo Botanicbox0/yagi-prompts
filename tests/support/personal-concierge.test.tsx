@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { freshDb, runner } from '@/tests/helpers/pglite';
 import { seedProfile } from '@/tests/helpers/billing';
-import { TwingsAiConcierge } from '@/components/support/twings-ai-concierge';
+import { shouldHideMobileConciergeLauncher, TwingsAiConcierge } from '@/components/support/twings-ai-concierge';
 import {
   answerPersonalConciergeQuery,
   getPersonalConciergeFaqs,
@@ -16,11 +16,17 @@ import {
 import { runTeamNoticeDeliveryPass, syncSlackSupportReplies } from '@/lib/brands/team-notice-outbox';
 
 describe('TWINGS Personal AI Concierge & Durable Escalation', () => {
-  it('renders the floating circular TWINGS logo launcher at bottom-right when closed', () => {
+  it('renders the floating circular TWINGS logo launcher at bottom-right when closed and hides it cleanly on selfie & detail pages', () => {
     const html = renderToStaticMarkup(<TwingsAiConcierge locale="ko" defaultOpen={false} />);
     expect(html).toContain('data-twings-ai-concierge-launcher');
     expect(html).toContain('data-twings-mark');
     expect(html).not.toContain('data-twings-ai-concierge-dialog');
+
+    expect(shouldHideMobileConciergeLauncher('/identity/selfie', false)).toBe(true);
+    expect(shouldHideMobileConciergeLauncher('/identity/selfie', true)).toBe(false);
+    expect(shouldHideMobileConciergeLauncher('/ko/t/city-fashion-montage', false)).toBe(true);
+    expect(shouldHideMobileConciergeLauncher('/renders/abc', false)).toBe(true);
+    expect(shouldHideMobileConciergeLauncher('/ko', false)).toBe(false);
   });
 
   it('renders the dialog with circular TWINGS mark and FAQ list, never naming Slack or webhooks', () => {

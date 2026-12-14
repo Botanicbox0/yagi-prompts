@@ -80,6 +80,16 @@ function readConciergeUidCookie(): string | null {
   return null;
 }
 
+export function shouldHideMobileConciergeLauncher(pathname: string, isOpen: boolean): boolean {
+  if (isOpen) return false;
+  return (
+    pathname.includes('/t/') ||
+    /^\/renders\/[^/]+/.test(pathname) ||
+    pathname.includes('/creators/workspace/posts/') ||
+    pathname.startsWith('/identity/selfie')
+  );
+}
+
 export function TwingsAiConcierge({
   locale = 'ko',
   defaultOpen = false,
@@ -477,11 +487,9 @@ export function TwingsAiConcierge({
   }
 
   const isTemplateDetail = pathname.includes('/t/');
-  const isRenderDetail = /^\/renders\/[^/]+/.test(pathname);
-  const isPostEditor = pathname.includes('/creators/workspace/posts/');
   const isDarkSurface =
     pathname.includes('/direct') || pathname === '/account' || pathname.includes('/makers/');
-  const hideMobileLauncher = (isTemplateDetail || isRenderDetail || isPostEditor) && !isOpen;
+  const hideMobileLauncher = shouldHideMobileConciergeLauncher(pathname, isOpen);
 
   return (
     <div

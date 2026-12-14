@@ -665,6 +665,7 @@ export const ko: Dictionary = {
       "weeklyEyebrow": "이번 주 큐레이션",
       "weeklyHeading": "요즘 많이 만드는 장면",
       "weeklySubcopy": "영상부터 화보까지, 마음에 드는 장면을 골라 보세요.",
+      "weeklySubcopyVideoOnly": "이번 주 가장 많이 선택된 영상 장면을 골라 보세요.",
       "spotlightBadge": "5장 에디토리얼 화보 세트",
       "spotlightSoonBadge": "곧 오픈",
       "spotlightSwitchCta": "화보만 보기",
@@ -4773,6 +4774,8 @@ export const ko: Dictionary = {
       clipLabel: '클립 {i}',
       saveOne: '저장',
     },
+    mediaLoadErrorVideo: '영상을 불러오지 못했어요.',
+    mediaLoadErrorImage: '사진을 불러오지 못했어요.',
     shareCard: {
       title: '내 얼굴로 만든 {template}',
       description: '정면 셀카 한 장이면 나도 이 장면의 주인공이 돼요.',

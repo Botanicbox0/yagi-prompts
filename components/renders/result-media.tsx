@@ -39,14 +39,19 @@ export function ResultMedia({
   const isVideo = mime.startsWith('video/');
   const style = {
     aspectRatio: ratio.css,
-    width: `min(var(--result-cap, 100%), calc((100svh - var(--result-chrome, ${DEFAULT_CHROME})) * ${ratio.w} / ${ratio.h}))`,
+    width: `min(var(--result-cap, 100%), max(13rem, calc((100svh - var(--result-chrome, ${DEFAULT_CHROME})) * ${ratio.w} / ${ratio.h})))`,
   };
 
   useEffect(() => {
     if (isVideo) {
-      if ((videoRef.current?.readyState ?? 0) >= 2) setStatus('ready');
-    } else if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
-      setStatus('ready');
+      const video = videoRef.current;
+      if (!video) return;
+      if (video.error || video.networkState === 3) setStatus('error');
+      else if (video.readyState >= 2) setStatus('ready');
+    } else {
+      const img = imgRef.current;
+      if (!img || !img.complete) return;
+      setStatus(img.naturalWidth > 0 ? 'ready' : 'error');
     }
   }, [isVideo, src, retryKey]);
 

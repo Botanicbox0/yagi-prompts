@@ -1,6 +1,7 @@
 import { interpolate } from '@/lib/i18n/format';
 import type { RenderVideoClip } from '@/lib/renders/frames';
 import { ratioOf } from './media-aspect';
+import { ResultClipTile } from './result-clip-tile';
 
 export interface ResultVideoClipsLabels {
   /** "개별 클립 {n}개" / "{n} individual clips" */
@@ -21,10 +22,14 @@ export function ResultVideoClips({
   clips,
   aspect,
   labels,
+  retryLabel,
+  errorHint,
 }: {
   clips: RenderVideoClip[];
   aspect: string;
   labels: ResultVideoClipsLabels;
+  retryLabel?: string;
+  errorHint?: string;
 }) {
   if (clips.length === 0) return null;
   const ratio = ratioOf(aspect);
@@ -44,31 +49,15 @@ export function ResultVideoClips({
         {clips.map((item) => {
           const clipTitle = interpolate(labels.clipLabel, { i: String(item.clip).padStart(2, '0') });
           return (
-            <li
+            <ResultClipTile
               key={item.clip}
-              data-render-video-clip={item.clip}
-              className="overflow-hidden rounded-2xl border border-[#09090B]/[0.08] bg-white"
-            >
-              <video
-                src={`${item.view}#t=0.1`}
-                controls
-                playsInline
-                preload="metadata"
-                style={{ aspectRatio: ratio.css }}
-                className="block w-full bg-black object-contain"
-              />
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <span className="text-xs font-semibold tabular-nums text-[#09090B]">{clipTitle}</span>
-                <a
-                  href={item.download}
-                  download={item.filename}
-                  data-clip-download={item.clip}
-                  className="inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-medium text-[#09090B] transition-colors hover:border-[#D4D4D8] hover:bg-[#F4F4F5]"
-                >
-                  {labels.saveOne} ↓
-                </a>
-              </div>
-            </li>
+              clip={item}
+              title={clipTitle}
+              aspectCss={ratio.css}
+              saveOneLabel={labels.saveOne}
+              {...(retryLabel === undefined ? {} : { retryLabel })}
+              {...(errorHint === undefined ? {} : { errorHint })}
+            />
           );
         })}
       </ol>

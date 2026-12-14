@@ -144,9 +144,9 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
           >
             <div className={set ? undefined : 'lg:shrink-0'}>
               {set ? (
-                <ResultFrames frames={frames} aspect={job.aspect} alt={title} labels={r.frames} />
+                <ResultFrames frames={frames} aspect={job.aspect} alt={title} labels={r.frames} retryLabel={dict.selfie.retry} errorHint={r.mediaLoadErrorImage} />
               ) : (
-                <ResultMedia src={mediaSrc} mime={job.resultMime!} aspect={job.aspect} alt={title} retryLabel={dict.selfie.retry} errorHint={dict.selfie.loadError} />
+                <ResultMedia src={mediaSrc} mime={job.resultMime!} aspect={job.aspect} alt={title} retryLabel={dict.selfie.retry} errorHint={job.resultMime!.startsWith('video/') ? r.mediaLoadErrorVideo : r.mediaLoadErrorImage} />
               )}
               {captureFrame && <PosterCapture renderId={job.id} src={mediaSrc} />}
             </div>
@@ -195,7 +195,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
         )}
 
         {ready && videoClips.length > 0 && (
-          <ResultVideoClips clips={videoClips} aspect={job.aspect} labels={r.videoClips} />
+          <ResultVideoClips clips={videoClips} aspect={job.aspect} labels={r.videoClips} retryLabel={dict.selfie.retry} errorHint={r.mediaLoadErrorVideo} />
         )}
 
         {!ready && (
