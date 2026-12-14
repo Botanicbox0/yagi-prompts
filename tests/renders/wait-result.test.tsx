@@ -492,4 +492,46 @@ describe('the share card on /r/{id}/{token} (§12: their frame + "make yours")',
     expect(html.indexOf('data-make-yours')).toBeGreaterThan(html.indexOf('data-result-media'));
     expect(html).toContain('내 얼굴로 만든 네온 골목');
   });
+
+  it('decouples held status from 3-stage waiting copy and uses Paper White v2.4 monochrome CTAs & 2-col mobile actions', async () => {
+    state.job = job({ status: 'held', providerTaskId: null });
+    const heldHtml = await renderPage();
+    expect(heldHtml).toContain('data-render-held');
+    expect(heldHtml).toContain('data-identity-door');
+    expect(heldHtml).not.toContain('data-render-waiting');
+    expect(heldHtml).toContain('bg-[#09090B]');
+
+    state.job = job({
+      status: 'succeeded',
+      resultMime: 'video/mp4',
+      shareToken: null,
+      shareExpiresAt: null,
+      aspect: '9:16',
+    });
+    const readyHtml = await renderPage();
+    expect(readyHtml).toContain('data-render-result-wrap');
+    expect(readyHtml).toContain('grid-cols-2');
+    expect(readyHtml).toContain('col-span-2');
+    expect(readyHtml).toContain('min-h-11 items-center gap-3');
+    expect(readyHtml).toContain('rounded-[20px]');
+    expect(readyHtml).toContain('data-media-state="loading"');
+    expect(readyHtml).toMatch(/data-result-media="video"[^>]*style="[^"]*100svh/);
+
+    const { ResultMedia } = await import('@/components/renders/result-media');
+    const mediaHtml = renderToStaticMarkup(
+      <ResultMedia src="/api/renders/media/demo" mime="image/png" aspect="4:5" retryLabel="다시 불러오기" errorHint="사진을 불러오지 못했습니다." />,
+    );
+    expect(mediaHtml).toContain('data-result-media="image"');
+    expect(mediaHtml).toContain('rounded-[20px]');
+    expect(mediaHtml).toContain('data-media-state="loading"');
+
+    state.job = job({ status: 'running', providerTaskId: 'cgt-1' });
+    state.catalog = { video: [{ slug: 'neon-alley-dolly', poster: { src: '/poster-wait.jpg', mime: 'image/jpeg' } }], image: [] };
+    const waitHtml = await renderPage();
+    expect(waitHtml).toContain('data-render-waiting');
+    expect(waitHtml).toContain('data-render-eta');
+    expect(waitHtml).toContain('src="/poster-wait.jpg"');
+    expect(waitHtml).toContain('role="status"');
+    expect(waitHtml).not.toContain('약 18초');
+  });
 });

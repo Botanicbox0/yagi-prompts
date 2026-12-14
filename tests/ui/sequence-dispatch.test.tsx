@@ -195,4 +195,47 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
 
     expect(html).toContain('data-dispatch-image-featured="bridal-editorial-5-shots"');
   });
+
+  it('uses shared arming pool on weekly dispatch with mobile horizontal snap rail and omits image mood filter when imageSeries is empty', () => {
+    const htmlWithThree = renderToStaticMarkup(
+      <SequenceDispatchSection
+        locale="ko"
+        hotVideos={[
+          makeCard({ slug: 'v1', video: { source: 'route', src: '/v1.mp4', mime: 'video/mp4' } }),
+          makeCard({ slug: 'v2', video: { source: 'route', src: '/v2.mp4', mime: 'video/mp4' } }),
+          makeCard({ slug: 'v3', video: { source: 'route', src: '/v3.mp4', mime: 'video/mp4' } }),
+        ]}
+        imageSeries={[]}
+        cardSecondsPattern="{seconds}초"
+        cardAuthorPattern="by @{handle}"
+        cardAuthorAnonymous="제작"
+      />
+    );
+
+    expect(htmlWithThree.match(/data-dispatch-video=/g)).toHaveLength(3);
+    expect(htmlWithThree.match(/data-dispatch-arming="pool"/g)).toHaveLength(3);
+    expect(htmlWithThree).not.toMatch(/data-dispatch-video=[^>]*\bautoPlay\b/i);
+    expect(htmlWithThree).toContain('snap-x');
+    expect(htmlWithThree).toContain('w-[152px]');
+    expect(htmlWithThree).toContain('object-[50%_15%]');
+    expect(htmlWithThree).not.toContain('data-dispatch-image-spotlight');
+    expect(htmlWithThree).not.toContain('data-medium-tab="image"');
+    expect(htmlWithThree).not.toContain('data-mood-pill="photo-series"');
+    expect(htmlWithThree).not.toContain('5장 화보집');
+
+    const htmlEmpty = renderToStaticMarkup(
+      <SequenceDispatchSection
+        locale="ko"
+        hotVideos={[]}
+        imageSeries={[]}
+        cardSecondsPattern="{seconds}초"
+        cardAuthorPattern="by @{handle}"
+        cardAuthorAnonymous="제작"
+      />
+    );
+
+    expect(htmlEmpty).not.toContain('data-weekly-dispatch');
+    expect(htmlEmpty).not.toContain('data-dispatch-image-spotlight');
+    expect(htmlEmpty).not.toContain('data-mood-pill="photo-series"');
+  });
 });

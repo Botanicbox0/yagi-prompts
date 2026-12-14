@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { interpolate } from '@/lib/i18n/format';
-import { serverViewerAccess, subscribeViewerAccess, viewerAccessSnapshot, type ViewerAccess } from '@/lib/twings/viewer-access';
+import { requestViewerAccessRefresh, serverViewerAccess, subscribeViewerAccess, viewerAccessSnapshot, type ViewerAccess } from '@/lib/twings/viewer-access';
 
 export interface MakeLauncherLabels {
   /** The signed-out reader's one line where a price used to be (founder 2026-10-29). */
@@ -11,6 +11,7 @@ export interface MakeLauncherLabels {
   credits: string;
   makeCta: string;
   makeCtaClosed: string;
+  retryAccess?: string;
 }
 
 const CTA = 'audience-button w-full';
@@ -47,32 +48,126 @@ export function MakeLauncher(props: MakeLauncherProps) {
   return <MakeLauncherView {...props} access={access} />;
 }
 
+/** Stops premature navigation whenever access is still unresolved, even on repeated taps. */
+export function handlePendingAccessTap(
+  access: ViewerAccess | null,
+  waitingAccess: boolean,
+  preventDefault: () => void,
+  startRefresh: () => void,
+): boolean {
+  if (access !== null) return false;
+  preventDefault();
+  if (!waitingAccess) startRefresh();
+  return true;
+}
+
 /** The launcher for a known (or not yet known: `null`) reader. */
+function viewerAccessAttr(access: ViewerAccess | null): 'unknown' | 'error' | 'member' | 'visitor' {
+  if (access === null) return 'unknown';
+  if (access.error) return 'error';
+  return access.signedIn ? 'member' : 'visitor';
+}
+
 export function MakeLauncherView({ credits, price = null, signinHref, labels, children, lead, stickyAfter = false, access }: MakeLauncherProps & { access: ViewerAccess | null }) {
   const boxRef = useRef<HTMLElement>(null);
   const ctaWrapRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<'in' | 'ahead' | 'passed'>('in');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [waitingAccess, setWaitingAccess] = useState(false);
+
   useEffect(() => {
     const target = ctaWrapRef.current ?? boxRef.current;
     if (!target || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry) return;
-      setBox(entry.isIntersecting ? 'in' : entry.boundingClientRect.top < 0 ? 'passed' : 'ahead');
-    });
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        setBox(entry.isIntersecting ? 'in' : entry.boundingClientRect.top < 64 ? 'passed' : 'ahead');
+      },
+      { rootMargin: '-64px 0px 0px 0px', threshold: 0 },
+    );
     observer.observe(target);
     return () => observer.disconnect();
   }, []);
-  const boxInView = box === 'in' || (stickyAfter && box === 'ahead');
 
+  useEffect(() => {
+    const dialog = document.querySelector<HTMLDialogElement>('dialog[data-make-sheet]');
+    if (!dialog) return;
+    const sync = () => setSheetOpen(dialog.open);
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    dialog.addEventListener('close', sync);
+    return () => {
+      observer.disconnect();
+      dialog.removeEventListener('close', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!waitingAccess) return;
+    if (access !== null) {
+      setWaitingAccess(false);
+      if (access.signedIn) {
+        if (window.location.hash !== '#make') window.history.replaceState(null, '', '#make');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      } else if (!access.error) {
+        window.location.assign(signinHref);
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => setWaitingAccess(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [access, signinHref, waitingAccess]);
+
+  const shouldShowSticky = !(box === 'in' || (stickyAfter && box === 'ahead') || sheetOpen);
+  const boxInView = !shouldShowSticky;
+
+  const accessError = access?.error === true;
   const signedIn = access?.signedIn === true;
   const cost = !price && signedIn && credits !== null ? interpolate(labels.credits, { n: String(credits) }) : null;
-  const cta = (where: 'launcher' | 'sticky') => signedIn
-    ? <a href="#make" data-make-cta={where} className={CTA}>{access?.live ? labels.makeCta : labels.makeCtaClosed}</a>
-    : <a href={signinHref} data-make-cta={where} data-make-subscribe className={CTA}>{labels.subscribeCta}</a>;
+
+  const onPendingClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    handlePendingAccessTap(
+      access,
+      waitingAccess,
+      () => event.preventDefault(),
+      () => {
+        setWaitingAccess(true);
+        requestViewerAccessRefresh();
+      },
+    );
+  };
+
+  const cta = (where: 'launcher' | 'sticky') => {
+    if (accessError) {
+      return (
+        <button
+          type="button"
+          data-make-cta={where}
+          data-make-retry
+          onClick={() => {
+            setWaitingAccess(true);
+            requestViewerAccessRefresh();
+          }}
+          className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-[background-color,transform] duration-[120ms] hover:bg-[#27272A] active:scale-[0.985]"
+        >
+          {labels.retryAccess ?? labels.makeCta}
+        </button>
+      );
+    }
+    if (signedIn) {
+      return <a href="#make" data-make-cta={where} className={CTA}>{access?.live ? labels.makeCta : labels.makeCtaClosed}</a>;
+    }
+    return (
+      <a href={signinHref} data-make-cta={where} data-make-subscribe aria-busy={waitingAccess || undefined} onClick={onPendingClick} className={CTA}>
+        {labels.subscribeCta}
+      </a>
+    );
+  };
 
   return (
     <>
-      <section ref={boxRef} data-template-make-launcher data-viewer={access === null ? 'unknown' : signedIn ? 'member' : 'visitor'} className="mt-6 rounded-[20px] bg-[#F6F6F7] p-5 shadow-none sm:p-6">
+      <section ref={boxRef} data-template-make-launcher data-viewer={viewerAccessAttr(access)} className="mt-6 rounded-[20px] bg-[#F6F6F7] p-5 shadow-none sm:p-6">
         {lead && <div data-make-lead className="mb-5">{lead}</div>}
         {cost && <p data-template-credits className="font-display text-[2rem] leading-none font-bold tabular-nums">{cost}</p>}
         {price && (

@@ -18,10 +18,10 @@ export function HeroEvidence({
 }) {
   if (pair === null) return null;
   return (
-    <figure data-hero-evidence className="mt-5 w-full max-w-[26rem] rounded-[16px] bg-[#F4F4F5] p-3 sm:mt-6">
+    <figure data-hero-evidence className="mt-5 w-full max-w-[26rem] rounded-[20px] bg-[#F6F6F7] p-3 sm:mt-6">
       <div className="grid grid-cols-[0.8fr_auto_1.2fr] items-center gap-2.5">
         <EvidenceFrame src={pair.before} alt={copy.evidenceSelfieAlt} label={copy.evidenceSelfie} />
-        <span aria-hidden="true" className="-mt-4 text-xs text-[#71717A]">→</span>
+        <span aria-hidden="true" className="-mt-4 text-xs text-[#63636B]">→</span>
         <EvidenceFrame src={pair.after} videoSrc={pair.afterVideo} alt={copy.evidenceSceneAlt} label={copy.evidenceScene} wide />
       </div>
       <figcaption className="mt-2.5 border-t border-black/[0.06] pt-2 text-xs font-medium tracking-[-0.01em] text-[#09090B]">{copy.evidenceLine}</figcaption>
@@ -44,7 +44,7 @@ function EvidenceFrame({
 }) {
   return (
     <div className="flex min-w-0 flex-col">
-      <div className={`relative w-full overflow-hidden rounded-[12px] bg-white max-h-36 ${wide ? 'aspect-[4/3]' : 'aspect-[4/5]'}`}>
+      <div className={`relative w-full overflow-hidden rounded-[16px] bg-white max-h-36 ${wide ? 'aspect-[4/3]' : 'aspect-[4/5]'}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a content slot URL, any host */}
         <img
           src={src}
@@ -53,7 +53,7 @@ function EvidenceFrame({
           height={wide ? 480 : 500}
           decoding="async"
           fetchPriority="high"
-          className={`h-full w-full object-cover ${wide ? 'object-center' : 'object-[50%_22%]'}`}
+          className={`h-full w-full object-cover ${wide ? 'object-center' : 'object-[50%_15%]'}`}
         />
         {videoSrc && (
           <video

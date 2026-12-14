@@ -126,7 +126,7 @@ export default async function SharedRenderPage(props: RouteProps) {
 
       {resolved.status === 'expired' ? (
         <section data-share-expired className="mt-16 max-w-detail">
-          <p className="text-xs font-medium text-[#71717A]">{r.detailEyebrow}</p>
+          <p className="text-xs font-medium text-[#63636B]">{r.detailEyebrow}</p>
           <h1 className="audience-title mt-4 text-[#09090B]">{r.expiredTitle}</h1>
           <p className="mt-5 text-[0.9375rem] leading-relaxed text-[#52525B]">{r.expiredBody}</p>
           <a href={signInHref(renderHref(id), locale)} className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
@@ -138,14 +138,14 @@ export default async function SharedRenderPage(props: RouteProps) {
           {/* The object first (§3.2-5), sized to the screen; on a desktop the words sit beside it. */}
           <div className={set ? undefined : 'lg:shrink-0'}>
             {set && <ResultFrames frames={frames} aspect={job.aspect} alt={titleOf(view)} labels={r.frames} />}
-            {!set && job.resultMime && <ResultMedia src={renderMediaHref(job.id, { share: token })} mime={job.resultMime} aspect={job.aspect} alt={titleOf(view)} poster={shareImageSource(job.resultMime, posterKey) === 'frame' ? renderMediaHref(job.id, { share: token, poster: true }) : null} />}
+            {!set && job.resultMime && <ResultMedia src={renderMediaHref(job.id, { share: token })} mime={job.resultMime} aspect={job.aspect} alt={titleOf(view)} poster={shareImageSource(job.resultMime, posterKey) === 'frame' ? renderMediaHref(job.id, { share: token, poster: true }) : null} retryLabel={dict.selfie.retry} errorHint={dict.selfie.loadError} />}
           </div>
 
           <div className={set ? 'min-w-0' : 'min-w-0 lg:max-w-detail lg:pb-1'}>
             <h1 className="mt-6 max-w-[40rem] text-[clamp(1.4rem,3.2vw,2.2rem)] leading-tight font-bold break-keep text-[#09090B]">
               {interpolate(r.shareCard.title, { template: titleOf(view) })}
             </h1>
-            <p className="mt-2 text-xs text-[#71717A] tabular-nums">
+            <p className="mt-2 text-xs text-[#63636B] tabular-nums">
               {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
             </p>
 
@@ -159,7 +159,7 @@ export default async function SharedRenderPage(props: RouteProps) {
               )}
             </div>
             {job.shareExpiresAt && (
-              <p className="mt-3 max-w-detail text-xs text-[#71717A] tabular-nums">
+              <p className="mt-3 max-w-detail text-xs text-[#63636B] tabular-nums">
                 {interpolate(r.shareNote, { date: formatDate(job.shareExpiresAt, locale) ?? '' })}
               </p>
             )}

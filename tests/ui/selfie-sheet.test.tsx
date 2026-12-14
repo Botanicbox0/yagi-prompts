@@ -114,4 +114,23 @@ describe('selfie sheet — keyboard', () => {
     expect(trapFocusIndex(-1, 3, true)).toBe(2);
     expect(trapFocusIndex(0, 0, false)).toBeNull();
   });
+
+  it('uses face-safe 50% 15% cropping and 44px+ buttons in the prompt sheet', () => {
+    const copy = getDictionary('ko').selfie;
+    const html = renderToStaticMarkup(
+      <SelfieSheet
+        copy={copy}
+        locale="ko"
+        suggested={view(1)}
+        chosen={null}
+        onChoose={noop}
+        initialOpen
+        initialLibrary={{ limit: 10, defaultId: id(1), items: [view(1), view(2)] }}
+      />,
+    );
+    expect(html).toContain('object-[50%_15%]');
+    expect(html).toContain('bg-[#F6F6F7]');
+    expect(allButtonsReachable(html)).toBe(true);
+    expect(sheetKeyAction('Escape')).toBe('close');
+  });
 });

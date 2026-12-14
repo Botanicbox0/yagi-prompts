@@ -157,13 +157,13 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
     return (
       <div data-selfie-uploader data-selfie-state="saved" className="flex flex-col gap-4">
         <figure className="m-0">
-          <div className="aspect-[4/5] overflow-hidden rounded-xl bg-black">
+          <div className="aspect-[4/5] overflow-hidden rounded-[20px] bg-black">
             {/* eslint-disable-next-line @next/next/no-img-element -- owner-only private route */}
-            <img src={selfie.imageUrl} alt={copy.savedTitle} width={selfie.width} height={selfie.height} className="h-full w-full object-cover" />
+            <img src={selfie.imageUrl} alt={copy.savedTitle} width={selfie.width} height={selfie.height} className="h-full w-full object-cover object-[50%_15%]" />
           </div>
           <figcaption className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="text-sm font-semibold">{copy.savedTitle}</span>
-            {savedOn ? <span data-selfie-saved-on className="text-xs text-[#71717A] tabular-nums">{savedOn}</span> : null}
+            {savedOn ? <span data-selfie-saved-on className="text-xs text-[#63636B] tabular-nums">{savedOn}</span> : null}
           </figcaption>
         </figure>
         <p role="status" aria-live="polite" data-selfie-saved={justSaved ? 'true' : undefined} className={justSaved ? 'flex items-center gap-2 text-sm font-medium text-[#CC1573]' : 'sr-only'}>
@@ -171,10 +171,10 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
         </p>
         <p className="text-sm leading-relaxed opacity-70">{copy.savedNote}</p>
         <div className="flex flex-wrap gap-3">
-          <button ref={changeRef} type="button" data-selfie-change onClick={openEditor} className="inline-flex min-h-11 items-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
+          <button ref={changeRef} type="button" data-selfie-change onClick={openEditor} className="inline-flex min-h-11 items-center rounded-full border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
             {copy.change}
           </button>
-          {continueHref ? <a data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center rounded-full bg-[#FF58AE] px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{continueLabel ?? copy.continue} →</a> : null}
+          {continueHref ? <a data-selfie-continue href={continueHref} className="inline-flex min-h-11 items-center rounded-full bg-[#09090B] px-5 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">{continueLabel ?? copy.continue} →</a> : null}
         </div>
       </div>
     );
@@ -186,7 +186,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true" disabled={busy} onChange={event => choose(event.currentTarget.files?.[0])} />
 
       {file && preview ? (
-        <div className="relative aspect-[4/5] overflow-hidden rounded-xl bg-black">
+        <div className="relative aspect-[4/5] overflow-hidden rounded-[20px] bg-black">
           {/* eslint-disable-next-line @next/next/no-img-element -- a local object URL */}
           <img src={preview} alt={copy.previewAlt} className="h-full w-full object-contain" />
           <button type="button" data-selfie-another disabled={busy} onClick={clearFile} className="absolute right-3 bottom-3 inline-flex min-h-10 items-center gap-2 rounded-full bg-white/90 px-4 text-xs font-semibold text-black shadow-[0_6px_20px_rgba(0,0,0,0.35)] backdrop-blur transition-opacity hover:opacity-85 disabled:opacity-50">
@@ -201,7 +201,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
           onDragOver={event => { event.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={event => { event.preventDefault(); setDragging(false); choose(event.dataTransfer.files?.[0]); }}
-          className={['flex aspect-[4/5] cursor-pointer flex-col items-center justify-center gap-5 rounded-xl border border-dashed px-6 text-center transition-colors', dragging ? 'border-accent bg-accent/5' : 'border-current/40'].join(' ')}
+          className={['flex min-h-[250px] cursor-pointer flex-col items-center justify-center gap-4 rounded-[20px] border border-dashed bg-[#F6F6F7] px-6 py-8 text-center transition-colors sm:aspect-[4/5] sm:py-6', dragging ? 'border-accent bg-accent/5' : 'border-current/30'].join(' ')}
         >
           <FaceIcon />
           <p className="max-w-[26ch] text-sm leading-relaxed opacity-75">{copy.dropHint}</p>
@@ -215,11 +215,11 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
               <ImageIcon />{copy.choosePhoto}
             </button>
           </div>
-          <p className="text-xs text-[#71717A] tabular-nums">{copy.dropZone}</p>
+          <p className="text-xs text-[#63636B] tabular-nums">{copy.dropZone}</p>
         </div>
       )}
 
-      <section data-photo-preflight data-photo-advice={file ? advice : undefined} data-photo-light={file ? light : undefined} className={file ? 'rounded-xl border border-hairline p-4' : 'sr-only'}>
+      <section data-photo-preflight data-photo-advice={file ? advice : undefined} data-photo-light={file ? light : undefined} className={file ? 'rounded-[20px] border border-[#ECECEF] bg-[#F6F6F7] p-4' : 'sr-only'}>
         <p role="status" aria-live="polite" className="text-sm leading-relaxed">{announcement}</p>
         {file ? <p className="mt-2 text-xs leading-relaxed opacity-60">{copy.photoAdvisoryHint}</p> : null}
       </section>
@@ -235,7 +235,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
             data-selfie-cut={kind}
             disabled={busy}
             onClick={() => setCutKind(kind)}
-            className={['inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-medium transition-colors duration-[160ms]', cutKind === kind ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#D4D4D8]'].join(' ')}
+            className={['inline-flex min-h-11 items-center rounded-full border px-3.5 text-xs font-medium transition-colors duration-[160ms]', cutKind === kind ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-[#ECECEF] bg-white text-[#52525B] hover:border-[#D4D4D8]'].join(' ')}
           >
             {kind === 'front' ? copy.cutFrontLabel : copy.cutFullBodyLabel}
           </button>
@@ -251,7 +251,7 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" data-selfie-save disabled={!file || busy} onClick={() => void save()} className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#FF58AE] px-5 text-sm font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A] sm:flex-none">
+        <button type="button" data-selfie-save disabled={!file || busy} onClick={() => void save()} className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#09090B] px-5 text-sm font-bold text-white transition-colors hover:bg-[#27272A] disabled:bg-[#ECECEF] disabled:text-[#63636B] sm:flex-none">
           {busy ? <><Spinner />{copy.saving}</> : copy.save}
         </button>
         {selfie ? (
@@ -262,8 +262,11 @@ export function SelfieUploader({ copy, locale, initial, onSaved, onEditingChange
       </div>
       {error ? <p data-selfie-error role="alert" className="text-sm leading-relaxed text-accent">{errorCopy}</p> : null}
 
-      <details data-selfie-guide className="rounded-[16px] border border-[#09090B]/[0.08] bg-white px-4 py-3.5 sm:px-5">
-        <summary className="cursor-pointer text-sm font-semibold text-[#09090B]">{copy.guideSummary}</summary>
+      <details data-selfie-guide className="group border-t border-[#ECECEF] pt-1">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-[#09090B] [&::-webkit-details-marker]:hidden">
+          <span>{copy.guideSummary}</span>
+          <span aria-hidden="true" className="text-xs text-[#63636B] transition-transform duration-150 group-open:rotate-180">▾</span>
+        </summary>
         <SelfiePhotoGuide copy={copy} variant="full" />
       </details>
     </div>

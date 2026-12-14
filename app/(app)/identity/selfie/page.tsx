@@ -42,18 +42,18 @@ export default async function SelfiePage({ searchParams }: { searchParams: Promi
     <PersonalIdentity>
       <div data-section data-theme="light" className="section min-h-screen">
         <AppHeader locale={locale} dict={dict} rest={IDENTITY_SELFIE_PATH} />
-        <main id="main" data-identity-selfie className="mx-auto w-full max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
+        <main id="main" data-identity-selfie className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-14">
           <h1 className="audience-title max-w-[20ch] text-[#09090B]">{copy.title}</h1>
-          <p className="mt-4 max-w-[52ch] text-base leading-relaxed text-[#52525B]">{copy.intro}</p>
-          <div className="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)] lg:items-start">
-            <div className="rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
+          <p className="mt-4 max-w-[52ch] text-base leading-relaxed text-[#63636B]">{copy.intro}</p>
+          <div className="mt-8 grid gap-8 sm:mt-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)] lg:items-start">
+            <div className="sm:rounded-[20px] sm:border sm:border-[#ECECEF] sm:bg-white sm:p-6">
               {library
                 ? <SelfieLibraryPanel copy={copy} locale={locale} variant="page" initial={library} startEditing={change || add} signinHref={`/auth/signin?next=${encodeURIComponent(herePath)}&locale=${locale}`} continueHref={next ?? templatesHref(locale, 'video')} continueLabel={next ? copy.continue : copy.browse} />
-                : <p role="status" className="text-sm leading-relaxed text-[#52525B]">{copy.unavailable}</p>}
+                : <p role="status" className="text-sm leading-relaxed text-[#63636B]">{copy.unavailable}</p>}
             </div>
-            <aside className="text-sm leading-relaxed text-[#52525B]">
+            <aside className="text-sm leading-relaxed text-[#63636B]">
               <p>{copy.identityNote}</p>
-              <p className="mt-6"><a href="/account" className="font-medium text-[#09090B] underline underline-offset-4 hover:opacity-70">← {copy.back}</a></p>
+              <p className="mt-4"><a href="/account" className="inline-flex min-h-11 items-center font-medium text-[#09090B] underline underline-offset-4 hover:opacity-70">← {copy.back}</a></p>
             </aside>
           </div>
         </main>

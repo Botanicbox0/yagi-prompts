@@ -46,7 +46,7 @@ export function SelfiePhotoGuide({
         </div>
 
         <div className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-3.5 sm:grid-cols-[116px_minmax(0,1fr)]">
-          <div className="aspect-[3/4] overflow-hidden rounded-[12px] bg-[#E4E4E7]" data-studio-photo-example="recommended">
+          <div className="aspect-[3/4] overflow-hidden rounded-[12px] bg-[#ECECEF]" data-studio-photo-example="recommended">
             {/* eslint-disable-next-line @next/next/no-img-element -- static virtual-model selfie guide */}
             <img
               src={SELFIE_GUIDE_RECOMMENDED}
@@ -62,7 +62,7 @@ export function SelfiePhotoGuide({
               {rules.map((rule) => (
                 <li key={rule.id}>
                   <span className="font-semibold text-[#09090B]">{rule.title}</span>
-                  <span className="mx-1.5 text-[#71717A]" aria-hidden="true">·</span>
+                  <span className="mx-1.5 text-[#63636B]" aria-hidden="true">·</span>
                   <span className="text-[#52525B]">{rule.body}</span>
                 </li>
               ))}
@@ -76,7 +76,7 @@ export function SelfiePhotoGuide({
         </div>
 
         <details data-selfie-avoid-details className="group border-t border-[#09090B]/[0.08] pt-3">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-[#09090B] [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-[#09090B] [&::-webkit-details-marker]:hidden">
             <span>{g.avoidToggle}</span>
             <span
               aria-hidden="true"
@@ -91,7 +91,7 @@ export function SelfiePhotoGuide({
               return (
                 <li key={item.id} data-studio-photo-example={item.id}>
                   <figure>
-                    <div className="aspect-square overflow-hidden rounded-[10px] bg-[#E4E4E7]">
+                    <div className="aspect-square overflow-hidden rounded-[10px] bg-[#ECECEF]">
                       {/* eslint-disable-next-line @next/next/no-img-element -- static virtual-model avoid guide */}
                       <img
                         src={`/images/portrait-guide/${item.file}`}
@@ -129,7 +129,7 @@ export function SelfiePhotoGuide({
       </div>
 
       <div className="grid gap-5 border-t border-[#09090B]/[0.08] pt-5 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-start">
-        <div className="aspect-[3/4] overflow-hidden rounded-[14px] bg-[#F4F4F5]">
+        <div className="aspect-[3/4] overflow-hidden rounded-[14px] bg-[#F6F6F7]">
           {/* eslint-disable-next-line @next/next/no-img-element -- static virtual-model selfie guide */}
           <img
             src={SELFIE_GUIDE_RECOMMENDED}
@@ -156,7 +156,7 @@ export function SelfiePhotoGuide({
         </div>
       </div>
 
-      <div className="flex flex-col gap-2 rounded-[14px] bg-[#F4F4F5] p-4 sm:flex-row sm:items-baseline sm:gap-6">
+      <div className="flex flex-col gap-2 rounded-[14px] bg-[#F6F6F7] p-4 sm:flex-row sm:items-baseline sm:gap-6">
         <p className="shrink-0 text-sm font-semibold text-[#09090B]">{g.filterTitle}</p>
         <div className="text-sm leading-relaxed">
           <p className="font-medium text-[#09090B]">{g.filterOk}</p>
@@ -173,7 +173,7 @@ export function SelfiePhotoGuide({
             const label = g.avoid[item.key];
             return (
               <figure key={item.id}>
-                <div className="aspect-square overflow-hidden rounded-[12px] bg-[#F4F4F5]">
+                <div className="aspect-square overflow-hidden rounded-[12px] bg-[#F6F6F7]">
                   {/* eslint-disable-next-line @next/next/no-img-element -- static virtual-model avoid guide */}
                   <img
                     src={`/images/portrait-guide/${item.file}`}

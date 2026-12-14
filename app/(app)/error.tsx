@@ -28,7 +28,7 @@ export default function AppError({ reset }: { error: Error & { digest?: string }
           <button
             type="button"
             data-app-error-retry
-            className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]"
+            className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]"
             onClick={() =>
               // In Next 15 `reset` only re-renders the payload the boundary already has; a failure
               // thrown while rendering on the server needs a fresh server render first.
@@ -41,7 +41,7 @@ export default function AppError({ reset }: { error: Error & { digest?: string }
             {copy.retry}
           </button>
           {copy.home && copy.homeHref && (
-            <a href={copy.homeHref} className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-6 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
+            <a href={copy.homeHref} className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#ECECEF] bg-white px-6 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
               {copy.home} →
             </a>
           )}

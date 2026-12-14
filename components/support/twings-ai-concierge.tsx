@@ -508,7 +508,7 @@ export function TwingsAiConcierge({
           {/* ChannelTalk / Sendbird-style Top Header with Circular TWINGS Mark */}
           <header
             className={`flex items-center justify-between gap-3 px-4 py-3.5 ${
-              isDarkSurface ? 'border-b border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
+              isDarkSurface ? 'border-b border-white/[0.08] bg-[#17171C]' : 'bg-[#F6F6F7]'
             }`}
           >
             <div className="flex items-center gap-3">

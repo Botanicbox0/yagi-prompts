@@ -50,8 +50,8 @@ export const dynamic = 'force-dynamic';
 const STRANDED_AFTER_MS = 45_000;
 
 const ACTION_BASE = 'inline-flex min-h-11 items-center justify-center rounded-full px-5 py-1 text-center text-sm leading-tight font-semibold break-keep transition-colors duration-[160ms]';
-const ACTION_PRIMARY = `${ACTION_BASE} bg-[#FF58AE] text-[#09090B] hover:bg-[#FF389F]`;
-const ACTION_SECONDARY = `${ACTION_BASE} border border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]`;
+const ACTION_PRIMARY = `${ACTION_BASE} bg-[#09090B] text-white hover:bg-[#27272A]`;
+const ACTION_SECONDARY = `${ACTION_BASE} border border-[#ECECEF] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]`;
 
 export default async function RenderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -73,13 +73,16 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
   const feedbackOutcome = typeof query.feedback === 'string' ? query.feedback : null;
   // 0055: when the provider's "done" was seen (the third stage) and whether the film has its frame.
   const extras = pending || job.status === 'succeeded' ? await loadRenderExtras(sql, job.id) : null;
-  const stage = pending || held ? renderStage({ ...job, finishingAt: extras?.finishingAt ?? null }) : null;
+  const stage = pending ? renderStage({ ...job, finishingAt: extras?.finishingAt ?? null }) : null;
   const [eta, catalog] = stage === null
     ? [null, null]
     : await Promise.all([
         estimateRenderMinutes(sql, { engine: job.engine, templateId: job.templateId, medium: job.medium }),
         getPromptCatalog().catch(() => null),
       ]);
+  const waitingPoster = catalog
+    ? [...(catalog.video ?? []), ...(catalog.image ?? [])].find((item) => item.slug === job.templateSlug)?.poster?.src ?? null
+    : null;
 
   if (pending) {
     // The page is the tick when nothing else is: a film waiting on the provider gets polled, and
@@ -123,7 +126,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
       {(pending || held) && <AutoRefresh since={job.createdAt} />}
 
       <main id="main" data-render={job.id} data-status={job.status} className={`band ${ready ? 'pt-2 pb-16 lg:pt-6 lg:pb-20' : 'py-16 lg:py-20'}`}>
-        <a href={RENDERS_PATH} className="inline-flex min-h-11 items-center text-xs font-medium text-[#71717A] hover:text-[#09090B]">
+        <a href={RENDERS_PATH} className="inline-flex min-h-11 items-center text-xs font-medium text-[#63636B] hover:text-[#09090B]">
           ← {r.title}
         </a>
 
@@ -132,28 +135,29 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
             On a desktop the actions sit beside the film, at its foot. */}
         {ready && (
           <div
+            data-render-result-wrap
             className={
               set
-                ? 'mt-1 [--result-chrome:17.5rem] lg:[--result-chrome:18.5rem]'
-                : 'mt-1 [--result-chrome:16.5rem] lg:flex lg:items-end lg:gap-10 lg:[--result-cap:40rem] lg:[--result-chrome:11.5rem]'
+                ? 'mt-1 [--result-chrome:19.5rem] lg:[--result-chrome:18.5rem]'
+                : 'mt-1 [--result-chrome:18.5rem] lg:flex lg:items-end lg:gap-10 lg:[--result-cap:40rem] lg:[--result-chrome:11.5rem]'
             }
           >
             <div className={set ? undefined : 'lg:shrink-0'}>
               {set ? (
                 <ResultFrames frames={frames} aspect={job.aspect} alt={title} labels={r.frames} />
               ) : (
-                <ResultMedia src={mediaSrc} mime={job.resultMime!} aspect={job.aspect} alt={title} />
+                <ResultMedia src={mediaSrc} mime={job.resultMime!} aspect={job.aspect} alt={title} retryLabel={dict.selfie.retry} errorHint={dict.selfie.loadError} />
               )}
               {captureFrame && <PosterCapture renderId={job.id} src={mediaSrc} />}
             </div>
             <section data-render-result className={set ? 'mt-4 max-w-detail' : 'mt-4 max-w-detail lg:mt-0 lg:min-w-0 lg:pb-1'}>
               {/* Three things to do with it, in the order people do them. One row from 360px up:
                   the last action takes what is left and may wrap its words. */}
-              <div data-result-actions className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+              <div data-result-actions className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
                 {set ? (
-                  <SaveFrames frames={frames} label={interpolate(r.frames.saveAll, { n: frames.length })} againLabel={r.frames.saveAgain} className={ACTION_PRIMARY} />
+                  <SaveFrames frames={frames} label={interpolate(r.frames.saveAll, { n: frames.length })} againLabel={r.frames.saveAgain} className={`${ACTION_PRIMARY}${shareUrl ? '' : ' col-span-2'}`} />
                 ) : (
-                  <a href={downloadSrc} data-result-action="download" data-render-download className={ACTION_PRIMARY}>
+                  <a href={downloadSrc} data-result-action="download" data-render-download className={`${ACTION_PRIMARY}${shareUrl ? '' : ' col-span-2'}`}>
                     {r.download} ↓
                   </a>
                 )}
@@ -165,20 +169,20 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                     labels={{ share: r.share, copied: r.shareCopied, failed: r.shareFailed }}
                   />
                 )}
-                <a href={templatesHref(locale, job.medium === 'image' ? 'image' : 'video')} data-result-action="again" className={ACTION_SECONDARY}>
+                <a href={templatesHref(locale, job.medium === 'image' ? 'image' : 'video')} data-result-action="again" className={`${ACTION_SECONDARY} col-span-2`}>
                   {r.oneMore}
                 </a>
-                <a href={`/${locale}/direct`} data-result-action="studio" className={ACTION_SECONDARY}>
+                <a href={`/${locale}/direct`} data-result-action="studio" className={`${ACTION_SECONDARY}${showWritePost ? '' : ' col-span-2'}`}>
                   {dict.nav.direct} →
                 </a>
                 {showWritePost && (
-                  <a href={postEditorHref('new')} data-result-write-post className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#09090B]/20 bg-white px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:border-[#09090B] hover:bg-[#F4F4F5]">
+                  <a href={postEditorHref('new')} data-result-write-post className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#09090B]/20 bg-white px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:border-[#09090B] hover:bg-[#F6F6F7]">
                     {r.writePost} →
                   </a>
                 )}
               </div>
               <h1 className="mt-6 text-[1.35rem] leading-tight font-bold break-keep">{title}</h1>
-              <p className="mt-1 text-xs text-[#71717A] tabular-nums">
+              <p className="mt-1 text-xs text-[#63636B] tabular-nums">
                 {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
               </p>
               {job.shareExpiresAt && shareUrl && (
@@ -196,21 +200,21 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
 
         {!ready && (
           <>
-            <p className="mt-6 text-xs font-medium text-[#71717A]">{r.detailEyebrow}</p>
+            <p className="mt-6 text-xs font-medium text-[#63636B]">{r.detailEyebrow}</p>
             <h1 className="audience-title mt-4 text-[#09090B]">{title}</h1>
-            <p className="mt-4 text-xs text-[#71717A] tabular-nums">
+            <p className="mt-4 text-xs text-[#63636B] tabular-nums">
               {dict.nav[job.medium]} · {job.aspect} · {formatDate(job.createdAt, locale) ?? ''}
             </p>
           </>
         )}
 
-        {stage !== null && eta !== null && <RenderStages stage={stage} minutes={eta.minutes} dict={dict} />}
+        {stage !== null && eta !== null && <RenderStages stage={stage} minutes={eta.minutes} dict={dict} posterSrc={waitingPoster} aspect={job.aspect} />}
 
         {held && (
           <section data-render-held className="mt-10 max-w-detail border-t border-[#09090B]/[0.08] pt-8">
             <p className="audience-heading text-[#09090B]">{r.heldTitle}</p>
             <p className="mt-4 text-[0.9375rem] leading-relaxed text-[#52525B]">{r.heldBody}</p>
-            <a href={identityVerifyHref(renderHref(job.id))} data-identity-door className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
+            <a href={identityVerifyHref(renderHref(job.id))} data-identity-door className="mt-8 inline-flex min-h-12 items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">
               <TextSwap>{dict.identity.start} →</TextSwap>
             </a>
           </section>
@@ -223,14 +227,14 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
             <p className="audience-heading text-[#09090B]">{r.failedTitle}</p>
             <p className="mt-4 text-[0.9375rem] text-[#09090B]">{failureReason(job.errorCode, locale)}</p>
             {/* The refund is the sentence a reader looks for first after a failure: full ink, framed. */}
-            <p data-render-refund className="mt-4 border-l-2 border-[#FF58AE] pl-3 text-[0.9375rem] text-[#09090B]">{r.notCharged}</p>
+            <p data-render-refund className="mt-4 border-l-2 border-[#09090B] pl-3 text-[0.9375rem] text-[#09090B]">{r.notCharged}</p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               {(baseFailureCode(job.errorCode) === 'identity_required' || baseFailureCode(job.errorCode) === 'face_policy') && (
-                <a href={identityVerifyHref(`${templateUrl}#make`)} data-identity-door className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">
+                <a href={identityVerifyHref(`${templateUrl}#make`)} data-identity-door className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">
                   <TextSwap>{dict.identity.start} →</TextSwap>
                 </a>
               )}
-              <a href={`${templateUrl}#make`} className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-6 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
+              <a href={`${templateUrl}#make`} className="inline-flex min-h-12 items-center justify-center rounded-full border border-[#ECECEF] bg-white px-6 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
                 <TextSwap>{r.makeAgain} →</TextSwap>
               </a>
             </div>
@@ -244,7 +248,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
         {/* Founder, 2026-09-11: the complaint has a place to go, on the page it is about. */}
         {finished && (
           <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-6 max-w-detail scroll-mt-24 rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
-            <p className="text-xs leading-relaxed text-[#71717A]">{r.aiNote}</p>
+            <p className="text-xs leading-relaxed text-[#63636B]">{r.aiNote}</p>
             <p className="mt-4 text-lg font-bold tracking-tight text-[#09090B]">{r.feedback.title}</p>
             <p className="mt-2 text-sm leading-relaxed text-[#52525B]">{r.feedback.lede}</p>
 
@@ -262,7 +266,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
               </p>
             )}
             {feedback && feedbackOutcome !== 'sent' && (
-              <p data-feedback-existing className="mt-6 text-xs text-[#71717A] tabular-nums">
+              <p data-feedback-existing className="mt-6 text-xs text-[#63636B] tabular-nums">
                 {interpolate(r.feedback.existing, { date: formatDate(feedback.updatedAt, locale) ?? '', status: r.feedback.statuses[feedback.status] })}
               </p>
             )}
@@ -273,7 +277,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 <legend className="sr-only">{r.feedback.title}</legend>
                 <div className="flex flex-col gap-2">
                   {FEEDBACK_REASONS.map((reason) => (
-                    <label key={reason} className="flex items-center gap-3 text-[0.95rem]">
+                    <label key={reason} className="flex min-h-11 items-center gap-3 text-[0.95rem]">
                       <input type="radio" name="reason" value={reason} required defaultChecked={feedback?.reason === reason} className="h-4 w-4" style={{ accentColor: 'var(--accent)' }} />
                       {r.feedback.reasons[reason]}
                     </label>
@@ -282,18 +286,18 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
               </fieldset>
               <label>
                 <span className="block text-xs font-medium text-[#52525B]">{r.feedback.message}</span>
-                <textarea name="message" rows={3} maxLength={2000} defaultValue={feedback?.message ?? ''} className="mt-2 w-full rounded-xl border border-[#E4E4E7] bg-white px-4 py-3 text-body outline-none transition-colors duration-[160ms] focus:border-[#FF58AE]" />
-                <span className="mt-1 block text-xs text-[#71717A]">{r.feedback.messageHint}</span>
+                <textarea name="message" rows={3} maxLength={2000} defaultValue={feedback?.message ?? ''} className="mt-2 w-full rounded-[20px] border border-[#ECECEF] bg-white px-4 py-3 text-body outline-none transition-colors duration-[160ms] focus:border-[#09090B]" />
+                <span className="mt-1 block text-xs text-[#63636B]">{r.feedback.messageHint}</span>
               </label>
               <div>
-                <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E4E4E7] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F4F4F5]">
+                <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
                   {r.feedback.submit} →
                 </button>
               </div>
             </form>
           </section>
         )}
-        {finished&&process.env.TWINGS_COMMUNITY==='on'?<a href={`/community?render=${job.id}`} className="mt-8 inline-flex min-h-12 items-center rounded-full border border-[#E4E4E7] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F4F4F5]">{dict.community.ratingTitle}</a>:null}
+        {finished&&process.env.TWINGS_COMMUNITY==='on'?<a href={`/community?render=${job.id}`} className="mt-8 inline-flex min-h-12 items-center rounded-full border border-[#ECECEF] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F6F6F7]">{dict.community.ratingTitle}</a>:null}
       </main>
     </div>
     </PersonalIdentity>

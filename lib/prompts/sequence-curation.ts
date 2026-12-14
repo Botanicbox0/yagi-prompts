@@ -28,6 +28,8 @@ export interface EditorialMoodOption {
   labelEn: string;
   descKo: string;
   descEn: string;
+  descVideoOnlyKo?: string;
+  descVideoOnlyEn?: string;
 }
 
 export const EDITORIAL_MOOD_OPTIONS: readonly EditorialMoodOption[] = [
@@ -37,7 +39,9 @@ export const EDITORIAL_MOOD_OPTIONS: readonly EditorialMoodOption[] = [
     labelKo: '전체 에디션',
     labelEn: 'All Editions',
     descKo: '이번 주 추천순 전체 영상 포맷과 5장 화보집을 한눈에 둘러봅니다.',
-    descEn: 'Browse all curated video formats and 5-shot editorial photo series.'
+    descEn: 'Browse all curated video formats and 5-shot editorial photo series.',
+    descVideoOnlyKo: '이번 주 추천순 전체 영상 포맷을 한눈에 둘러봅니다.',
+    descVideoOnlyEn: 'Browse all curated video formats.',
   },
   {
     id: 'runway-editorial',

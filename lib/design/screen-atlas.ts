@@ -247,7 +247,9 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     designDecisions: [
       'Paper White (#FFFFFF / #F6F6F7) 캔버스 고정 — 포맷 미디어가 색을 담당',
       '오리지널·메이커 템플릿 단일 그리드 통합, 출처 섹션 분리·01 HOT FILM 장식 태그 금지',
-      '화면당 #FF58AE Magic CTA 최대 1개(노글로우, #09090B 텍스트), 동시 자동재생 상한 준수',
+      '화면당 #FF58AE Magic CTA 최대 1개(노글로우, #09090B 텍스트), observeCardArming(MAX_PLAYING_CARDS=2) 공용 풀 준수',
+      '390px 주간 디스패치 가로 스냅 레일(w-[152px] snap-x, reduced-motion 정지), 이미지 0개 시 화보 탭·필터·안내 문구 숨김',
+      '모바일 네비 닫기·프리뷰 컨트롤 44px+ 터치 타깃, 50% 15% 얼굴 크롭, PWA 하단 탭 회피 오프셋',
     ],
   },
   {
@@ -383,7 +385,9 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     designDecisions: [
       '결제·만들기 단일 결정 화면: 4:5/9:16 원본 비율 보존 + MakeSheet 바텀시트(28px 상단 반경)',
       '가격·결제 조건은 단건/구독 정본 정책만 표기, AI 생성 표시 배지 금지',
-      '모바일 390px에서 핵심 Magic CTA(#FF58AE) 1개와 44px+ 터치 타깃 보장',
+      '모바일 390px에서 핵심 Magic CTA(#FF58AE) 1개와 44px+ 터치 타깃, 균등 2열 관련 템플릿 보장',
+      'MakeLauncher sticky bar -64px 교차 여백·access 대기 중 연속 탭 로그인 오이동 차단·재시도 UI·MakeSheet 열림 시 sticky 숨김',
+      'MakeSheet + SelfieSheet 단일 다이얼로그 포탈 스택(Escape 단계 복귀) 및 상세 미디어 제어 44px+',
     ],
   },
   {
@@ -778,6 +782,7 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     designDecisions: [
       '얼굴 각도 자동 판정은 권고만 — 경고·미검출 상태에서도 사용자 제출 허용(약관 §5.3 동의·검수 유지)',
       'FaceAnchorSlot은 50% 15% 크롭 기준, 내부 파이프라인 용어({{selfie}} 등) 노출 금지',
+      '모바일 390px 이중 외곽 카드 보더 제거·빈 드롭존 높이 축소(min-h-[250px])·44px+ 컷 필·가이드 쉐브론(▾) 통일',
     ],
   },
   {
@@ -1132,8 +1137,10 @@ export const SCREEN_ATLAS: readonly ScreenAtlasEntry[] = [
     domains: ['renders', 'prompts', 'identity', 'notify'],
     requiredStates: ['loading', 'error', 'sheet', 'auth_gate'],
     designDecisions: [
-      'GenerativeLoader(Latent Blur + 3단계 진행) 적용, 내부 job ID·가짜 퍼센트 금지',
+      'GenerativeLoader(Latent Blur + 3단계 진행, 실제 ETA) 적용, 내부 job ID·가짜 퍼센트 금지',
       '완성 화면 핵심 3동작(다운로드·공유·다시 만들기) 우선 배치, AI 안내 문구 유지',
+      'held 상태를 대기 스텝과 분리(본인 인증 CTA 단독 노출), 결과 미디어 20px 라운드 로딩/재시도 안내 매트 + 모바일 --result-chrome 하단 잘림·탭 겹침 방지',
+      '모바일 액션 2열 그리드(공유 유무 대응)·모노크롬 기본 다운로드 CTA·피드백 라디오 44px+ 터치 타깃',
     ],
   },
   {

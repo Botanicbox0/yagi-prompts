@@ -459,7 +459,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                 )}
               </div>
               <div className="min-w-0 lg:sticky lg:top-24">
-                <p className="text-[13px] font-medium text-[#71717A]">
+                <p className="text-[13px] font-medium text-[#63636B]">
                   <span data-medium-chip>{dict.nav[card.medium]}</span>
                 </p>
                 <h1 className="mt-2 font-display text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.16] font-bold tracking-[-0.028em] text-balance break-keep">{title}</h1>
@@ -469,10 +469,10 @@ export default async function TemplatePage({ params }: RouteParams) {
                   <a data-template-maker={card.authorHandle} data-template-credit href={`/${locale}${makerRest}`} className="group mt-3 flex max-w-md min-h-11 items-center gap-3">
                     <CreativeAvatar handle={card.authorHandle} name={maker?.displayName ?? null} src={maker?.avatar ?? null} size={36} eager />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs text-[#71717A]">{t.makerBlockHeading}</span>
+                      <span className="block truncate text-xs text-[#63636B]">{t.makerBlockHeading}</span>
                       <span className="block truncate text-sm font-semibold group-hover:underline">
                         {maker?.displayName ?? `@${card.authorHandle}`}
-                        {maker?.displayName && <span className="ml-1.5 font-normal text-[#71717A]">@{card.authorHandle}</span>}
+                        {maker?.displayName && <span className="ml-1.5 font-normal text-[#63636B]">@{card.authorHandle}</span>}
                       </span>
                     </span>
                     <span className="shrink-0 text-xs font-medium text-[#52525B] group-hover:text-[#09090B]">{t.makerBlockCta} →</span>
@@ -480,17 +480,17 @@ export default async function TemplatePage({ params }: RouteParams) {
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs">
                   {!makerRest && (
-                    <span data-template-credit className="inline-flex items-center rounded-full bg-[#F4F4F5] px-2.5 py-1 font-medium text-[#09090B]">
+                    <span data-template-credit className="inline-flex items-center rounded-full bg-[#F6F6F7] px-2.5 py-1 font-medium text-[#09090B]">
                       {credit}
                     </span>
                   )}
                   {/* Every public template passed studio review, studio and maker alike (§7.5). */}
-                  <span data-template-verified title={t.verifiedHint} className="inline-flex items-center rounded-full bg-[#F4F4F5] px-2.5 py-1 font-medium text-[#52525B]">
+                  <span data-template-verified title={t.verifiedHint} className="inline-flex items-center rounded-full bg-[#F6F6F7] px-2.5 py-1 font-medium text-[#52525B]">
                     {t.verified}
                   </span>
                   {/* 2026-11-24 (founder): genre words say nothing about a video, so a video template leaves them out. */}
                   {card.medium !== 'video' && card.useCase.filter((v) => v !== 'cinematic').map((value) => (
-                    <span key={value} data-template-use-case={value} className="inline-flex items-center rounded-full bg-[#F4F4F5] px-2.5 py-1 text-[#52525B]">
+                    <span key={value} data-template-use-case={value} className="inline-flex items-center rounded-full bg-[#F6F6F7] px-2.5 py-1 text-[#52525B]">
                       {useCaseLabels[value] ?? value}
                     </span>
                   ))}
@@ -501,7 +501,7 @@ export default async function TemplatePage({ params }: RouteParams) {
 
                 {style === null ? (
                   <>
-                    <section data-template-closed className="mt-6 rounded-[16px] bg-[#F4F4F5] p-5 sm:p-6">
+                    <section data-template-closed className="mt-6 rounded-[20px] bg-[#F6F6F7] p-5 sm:p-6">
                       <p className="font-display text-[1.5rem] leading-none font-bold">{t.notForSale}</p>
                       <dl data-template-facts className="mt-2.5 flex flex-wrap items-center gap-y-1 text-xs text-[#52525B]">
                         {facts.filter(([label]) => label !== t.waitLabel).map(([label, value], idx) => (
@@ -533,8 +533,8 @@ export default async function TemplatePage({ params }: RouteParams) {
                       credits={!shopOpen ? card.subscriptionCredits?.default ?? templateCredits(card) : null}
                       price={shopOpen ? { value: style.price, label: t.priceLabel } : null}
                       signinHref={signInHref(`${templateHref(locale, slug)}#make`, locale)}
-                      labels={{ subscribeCta: subscriptionOpen ? t.subscribeCta : t.makeCta, credits: t.credits, makeCta: t.makeCta, makeCtaClosed: t.makeCtaClosed }}
-                      stickyAfter={true}
+                      labels={{ subscribeCta: subscriptionOpen ? t.subscribeCta : t.makeCta, credits: t.credits, makeCta: t.makeCta, makeCtaClosed: t.makeCtaClosed, retryAccess: dict.selfie.retry }}
+                      stickyAfter={recipeFirst}
                       lead={recipeFirst && !stageFrames && !petOnly ? (
                         <TransformStrip
                           lead={transformLeadVideo}
@@ -566,7 +566,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                           <a
                             href={`/${locale}/direct?recreate=${encodeURIComponent(card.slug)}`}
                             data-template-to-studio
-                            className="inline-flex min-h-9 items-center text-xs font-medium text-black/70 underline underline-offset-4 hover:text-black"
+                            className="inline-flex min-h-11 items-center text-xs font-medium text-black/70 underline underline-offset-4 hover:text-black"
                           >
                             {dict.nav.direct} →
                           </a>
@@ -638,6 +638,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                             pending: dict.studio.pending,
                             makeCta: t.makeCta,
                             makeCtaClosed: t.makeCtaClosed,
+                            accessRetry: dict.selfie.retry,
                             otherAspect: dict.studio.otherAspect,
                             runtimeLabel: dict.studio.runtimeLabel,
                             needPhoto: dict.studio.needPhoto,
@@ -667,7 +668,7 @@ export default async function TemplatePage({ params }: RouteParams) {
                           <TemplateMakeAvailability copy={makeAvailabilityCopy} oneTimeAvailable={shopOpen} subscriptionEligible={subscriptionQuote !== null} field="body" />
                         </p>
                         {/* The face photo guide is for a selfie; a pet-only card has its own tips beside the pet photo. */}
-                        {!petOnly && <section data-template-photo-guide className="mt-5 rounded-[16px] bg-[#F4F4F5] p-4 sm:p-5">
+                        {!petOnly && <section data-template-photo-guide className="mt-5 rounded-[20px] bg-[#F6F6F7] p-4 sm:p-5">
                           <SelfiePhotoGuide copy={dict.selfie} variant="compact" />
                         </section>}
                       </section>
