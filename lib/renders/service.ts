@@ -162,7 +162,7 @@ export function isSunraRoutableVideoEngine(
   engine: string,
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  if (engine === 'seedance-2.0' || engine === 'seedance-2.5') return true;
+  if (engine === 'seedance-2.0' || engine === 'seedance-2.5' || engine === 'happywan') return true;
   return engine === 'magi-2' && personalMagi2Open(env);
 }
 
@@ -1595,7 +1595,11 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
   // The buyer's resolution, not the one the recipe was written at (lib/recipes/resolution.ts): the
   // order was priced for it. A test or review render carries the recipe's own, so nothing moves there.
   const effectiveRecipe = recipeAtExecutionResolution(sliceCarouselRecipe(recipe.recipe!, job.selectedFrames), job.resolution);
-  const hasSunraImageStep = effectiveRecipe.steps.some((step) => step.kind === 'image' && isSunraImageEngine(step.engine));
+  const hasSunraStep = effectiveRecipe.steps.some(
+    (step) =>
+      (step.kind === 'image' && isSunraImageEngine(step.engine)) ||
+      (step.kind === 'video' && isSunraEngine(step.engine)),
+  );
   const userSlots = await loadSlotPhotos(deps.sql, deps.store, job.id);
   let promptSnapshot: CompiledPromptSnapshot | null = job.compiledPrompt ?? null;
   let promptSaveChain = Promise.resolve();
@@ -1605,7 +1609,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
     outputAspect: job.aspect,
     state: recipe.state,
     store: deps.store,
-    engines: engineDepsForJob(deps, job, now, hasSunraImageStep),
+    engines: engineDepsForJob(deps, job, now, hasSunraStep),
     selfie: photo && job.inputKey ? { ...photo, key: job.inputKey } : null,
     // docs/CAST-CATEGORIES.md §3 — the pet or partner photo (a pet-only job's pet is its input photo).
     userSlots,

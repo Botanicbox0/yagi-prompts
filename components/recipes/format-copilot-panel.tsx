@@ -36,6 +36,7 @@ export function FormatCopilotPanel({
   locale,
   disabled,
   currentState,
+  modelPreference = 'auto',
   canUndo,
   onApplyPatch,
   onUndoPatch,
@@ -43,11 +44,13 @@ export function FormatCopilotPanel({
   copy: Copy;
   locale: 'ko' | 'en';
   disabled: boolean;
+  modelPreference?: string;
   currentState: {
     title?: string;
     titleKo?: string;
     medium?: 'video' | 'image' | 'carousel';
     look?: TemplateAudience;
+    modelPreference?: string;
     steps?: Array<{
       kind: 'image' | 'video';
       engine: string;
@@ -132,8 +135,9 @@ export function FormatCopilotPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           locale,
+          modelPreference,
           messages: nextHistory.slice(-12).map((m) => ({ role: m.role, content: m.content })),
-          currentState,
+          currentState: { ...currentState, modelPreference },
           attachedImages: sentImages.map(({ mime, base64 }) => ({ mime, base64 })),
         }),
       });

@@ -34,6 +34,7 @@ import { campaignHubKo } from './campaign-hub';
 import { brandHomeKo } from './brand-home';
 import { supportConciergeKo } from './support-concierge';
 import { makerRecipeStudioKo } from './maker-recipe-studio';
+import { templateChatStudioKo } from './template-chat-studio';
 import { brandBillingKo } from './brand-billing';
 
 /**
@@ -87,6 +88,7 @@ export const ko: Dictionary = {
   roomsShare: roomsShareKo,
   intakeBrief: intakeBriefKo,
   studioShell: studioShellKo,
+  templateChatStudio: templateChatStudioKo,
   studioLibrary: studioLibraryKo,
   studioVideo: studioVideoKo,
   studioVideoModes: studioVideoModesKo,

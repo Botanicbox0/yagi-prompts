@@ -443,7 +443,7 @@ describe('Creator Format Studio (Phase 1 + Phase 2)', () => {
       2,
       [1],
     );
-    expect(sanitized?.steps?.[0]?.engine).toBe('seedance-2.0');
+    expect(sanitized?.steps?.[0]?.engine).toBe('happywan');
     expect(sanitized?.steps?.[0]?.duration).toBe(15);
     expect(sanitized?.steps?.[1]?.engine).toBe('seedance-2.5');
     expect(sanitized?.steps?.[1]?.duration).toBe(30);

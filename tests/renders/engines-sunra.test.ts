@@ -704,4 +704,47 @@ describe('MAGI-2 on the personal Sunra lane', () => {
     expect(res).toMatchObject({ status: 'succeeded', output: { costSource: 'provider_usage' } });
     expect(rec.circuits).toEqual([]);
   });
+
+  it('opens happywan on Sunra without TWINGS_PERSONAL_MAGI2 and sends direct reference images via alibaba/happywan/generate', async () => {
+    const { client, calls } = fakeSunra();
+    const out = await startVideoRender(
+      {
+        engine: 'happywan',
+        aspect: '9:16',
+        seconds: 5,
+        resolution: '720p',
+        prompt: 'Image 1 smiles in soft window daylight, light-adaptive matte skin.',
+        references: [{ type: 'image', url: A }],
+        photo: null,
+        assetId: null,
+      },
+      deps(client),
+      ON,
+    );
+    expect(out).toEqual({ taskId: 'sunra:req-1', model: 'happywan', seconds: 5, provider: 'sunra' });
+    expect(calls.submit[0]).toEqual({
+      endpoint: 'alibaba/happywan/generate',
+      body: {
+        prompt: '@Image1 smiles in soft window daylight, light-adaptive matte skin.',
+        resolution: '720P',
+        ratio: '9:16',
+        duration: 5,
+        audio: true,
+        output_format: 'mp4',
+        return_last_frame: false,
+        reference_image_urls: [A],
+        reference_task_type: 'reference',
+      },
+    });
+
+    const okPoll = fakeSunra({ status: async () => state({ billingUsd: 0.5 }) });
+    const rec = recorder();
+    const polled = await pollSunraRender(
+      'sunra:req-1',
+      { model: 'happywan', seconds: 5, resolution: '720p' },
+      deps(okPoll.client, rec),
+    );
+    expect(polled).toMatchObject({ status: 'succeeded', output: { provider: 'sunra', costUsd: 0.525, costSource: 'provider_usage' } });
+    expect(rec.circuits).toEqual([]);
+  });
 });

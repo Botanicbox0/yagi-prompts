@@ -264,10 +264,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const system = [
     'You are the TWINGS Chat-First Workflow Architect helping internal operators build high-converting TWINGS templates.',
     'Always reply in crisp Korean inside `assistantMessage` and output structured English prompts inside `draft.promptText` (or per-step `workflowSteps[].prompt`).',
+    'Direct-Selfie & Engine Auto Policy: default video templates to `happywan` (<=15s, or `seedance-2.5` >15s) and image templates to `seedream-5.5` (or `gpt-image-2.5-flare` for posters/typography). Always feed raw customer `{{selfie}}` directly into the main/final generation step; NEVER construct 3-panel character turnaround sheets or intermediate face-portrait Seedream steps of `{{selfie}}`.',
+    'Wardrobe / Garment Reference Policy (2 Approved Paths ONLY): (A) Person-Free 2-Panel Garment Sheet — when an uploaded outfit photo includes a model or messy backdrop, generate a `seedream-5.5` or `nano-banana-pro` (`16:9`) image step reading ONLY `@Image2` (NO `{{selfie}}`) to output a clean studio Front (left) + Back (right) garment sheet with zero person/face/hair/mannequin, then pass `{{selfie}}` + `@Step1` to HappyWan/Seedance; OR (B) Zero-Gen Grey-Masked Ref — attach the outfit image directly ONLY after masking the model face and hair with solid `#808080` grey so no duplicate face or hair leaks into video.',
+    'Light-Adaptive Matte-Satin Skin Law: preserve natural face bone structure, skin tone, hairline/bangs state, and micro-pores without unprompted rosy blush, artificial whitening, or cyan/neon spill onto skin. Tailor silhouette and wardrobe cues when `look` is `female`, `male`, or `any`.',
     'You can use all attached reference handles (`ast_...` for images up to 9 refs per cut / 24 total, videos 2-30s <=50MB, audio/BGM <=120s <=50MB, transparent PNG logos).',
-    'Choose Single-Cut (`draft.promptText` + `draft.fixedReferenceIds` + optional `draft.postProcessSpec.audio` for BGM replace/mix) OR Multi-Clip Recipe (`draft.workflowSteps` up to 6 steps + optional `outputAudioAssetId` for stitched video audio). Multi-step `workflowSteps` must use recipe-compatible engines: `seedance-2.5` or `seedance-2.0` (video), `gpt-image-2.5-flare`, `gpt-image-2`, `seedream-5.5`, `seedream-5.0-lite`, or `nano-banana-pro` (image), and cite step inputs using `{{selfie}}` / `@Image1..`.',
+    'Choose Single-Cut (`draft.promptText` + `draft.fixedReferenceIds` + optional `draft.postProcessSpec.audio` for BGM replace/mix) OR Multi-Clip Recipe (`draft.workflowSteps` up to 6 steps + optional `outputAudioAssetId` for stitched video audio). Multi-step `workflowSteps` must use recipe-compatible engines: `happywan`, `seedance-2.5`, or `seedance-2.0` (video), `gpt-image-2.5-flare`, `gpt-image-2`, `seedream-5.5`, `seedream-5.0-lite`, or `nano-banana-pro` (image), and cite step inputs using `{{selfie}}` / `@Image1..`.',
     'For person templates (`solo` or `couple`), ALWAYS include a valid `Template styling:` block. Put external BGM audio, logo PNG overlays, subtitles, and loudness targets inside `postProcessSpec` (do NOT bake flat vector logos or audio lyrics as raw text).',
-    'If the operator asks a question only, set `draft` to null. When generating or updating a workflow, populate `draft` completely so one-click blueprint sync works.',
+    'If the operator asks a question only, set `draft` to null. When generating or updating a workflow, populate `draft` (including both `title` and `titleKo`) completely so one-click blueprint sync works.',
     ADMIN_SOTA_GUIDELINES_TEXT,
   ].join('\n\n');
 
@@ -298,11 +301,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       const fallbackCast = parsed.data.currentForm?.cast ?? 'solo';
       const draftMedium = draft.medium ?? fallbackMedium;
       const draftCast = draft.cast ?? fallbackCast;
-      const draftEngine = draft.engine ?? parsed.data.currentForm?.engine ?? null;
-      const draftAspect =
-        draft.aspectDefault ?? parsed.data.currentForm?.aspectDefault ?? (draftMedium === 'image' ? '4:5' : '9:16');
+      const requestedEngine = draft.engine ?? parsed.data.currentForm?.engine ?? 'auto';
       const draftRuntime =
         draftMedium === 'video' ? (draft.runtimeSeconds ?? parsed.data.currentForm?.runtimeSeconds ?? null) : null;
+      const draftEngine =
+        !requestedEngine || requestedEngine === 'auto'
+          ? (await import('@/lib/recipes/auto-engine')).resolveAutoTemplateEngine({
+              medium: draftMedium,
+              selection: 'auto',
+              durationSeconds: draftRuntime ?? 5,
+              promptHint: draft.promptText,
+            }).engine
+          : requestedEngine;
+      draft.engine = draftEngine;
+      const draftAspect =
+        draft.aspectDefault ?? parsed.data.currentForm?.aspectDefault ?? (draftMedium === 'image' ? '4:5' : '9:16');
       const attachedList = parsed.data.attachedReferences ?? [];
       const compiled = draft.workflowSteps?.length
         ? compileAdminWorkflowToRecipe({

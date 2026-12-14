@@ -46,7 +46,7 @@ const TOKEN = /\{\{\s*([^{}]*?)\s*\}\}/g;
  * this list only once `npm run kling:smoke` / `npm run gemini:smoke` has shown what each does with
  * a real selfie — a founder decision after the smoke, not a code default (PLATFORM-2.0 §7.3).
  */
-export const MAKER_ENGINE_IDS = ['gpt-image-2.5-flare', 'gpt-image-2', 'seedream-5.5', 'seedream-5.0-lite', 'seedance-2.0', 'seedance-2.5'] as const satisfies readonly EngineId[];
+export const MAKER_ENGINE_IDS = ['gpt-image-2.5-flare', 'gpt-image-2', 'seedream-5.5', 'seedream-5.0-lite', 'seedance-2.0', 'seedance-2.5', 'happywan'] as const satisfies readonly EngineId[];
 export type MakerEngineId = (typeof MAKER_ENGINE_IDS)[number];
 export function isMakerEngine(value: unknown): value is MakerEngineId {
   return typeof value === 'string' && (MAKER_ENGINE_IDS as readonly string[]).includes(value);

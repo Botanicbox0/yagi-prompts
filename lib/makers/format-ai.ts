@@ -187,17 +187,24 @@ export async function assistMakerWorkflow(
   const tokenStepFmt = request.locale === 'ko' ? '[N단계 결과]' : '[Step N result]';
   const refs = request.currentState?.references ?? [];
   const audioIndices = refs.filter((r) => r.kind === 'audio').map((r) => r.index);
+  const { SOTA_DIRECT_SELFIE_RULES, hasThreePanelFaceBypass } = await import('@/lib/recipes/sota-compile-guard');
+  const requestedModel = request.modelPreference ?? request.currentState?.modelPreference ?? 'auto';
+  const requestedLook = request.currentState?.look ?? 'any';
 
   const system = [
     'You are the TWINGS Creator Studio Copilot helping creators structure image/video templates.',
     `Reply warmly and concisely in ${request.locale === 'ko' ? 'natural Korean' : 'natural English'} inside \`assistantMessage\`. Never mention internal terms like JSON, Schema, Cloud Run, FFmpeg, R2, or raw handlebars \`{{...}}\`.`,
+    `Target viewer look: ${requestedLook} (${requestedLook === 'female' ? '여성' : requestedLook === 'male' ? '남성' : '둘 다 / 남녀 공용'}). Preferred model setting: ${requestedModel}.`,
+    SOTA_DIRECT_SELFIE_RULES,
     `ALWAYS write human placeholder tokens inside step prompts (\`patch.steps[].text\`):`,
-    `- Customer face/identity token: \`${tokenSelfie}\` (every final result must carry ${tokenSelfie}, directly or via an earlier image step).`,
+    `- Customer face/identity token: \`${tokenSelfie}\` (every final result must carry ${tokenSelfie} directly — NEVER build a 3-panel character turnaround sheet or intermediate face-prep image to pass into HappyWan/Seedance video).`,
     `- Uploaded reference files (in order 1..N): \`${tokenRefFmt}\` (e.g. [참조 1] or [Reference 1]). Only reference indices present in \`currentState.references\` (non-audio for visual steps).`,
+    `- Wardrobe / Fashion References (2 Approved Paths ONLY): (A) Person-Free 2-Panel Garment Sheet — put a \`seedream-5.5\` (\`16:9\`) image step reading ONLY \`${tokenRefFmt.replace('N', '1')}\` (NO ${tokenSelfie}) to remove the model/background and generate a clean studio Front (left) + Back (right) outfit sheet, then pass ${tokenSelfie} + ${tokenStepFmt.replace('N', '1')} into HappyWan/Seedance video; OR (B) Zero-Gen Direct Masked Ref — pass \`${tokenRefFmt.replace('N', '1')}\` directly into video ONLY when the model face and hair are solid #808080 grey masked.`,
     `- Output of an earlier image step (1..M): \`${tokenStepFmt}\`. Never feed a video step into another step.`,
     `Allowed engines (${MAKER_ENGINE_IDS.join(', ')}):`,
-    `- Image: gpt-image-2.5-flare, gpt-image-2, seedream-5.5, seedream-5.0-lite (aspects: ${IMAGE_ASPECTS.join(', ')}; max 8,000 chars).`,
-    `- Video: seedance-2.5 (4–30s, 720p/1080p, max 20,000 chars per clip), seedance-2.0 (4–15s, 720p, max 8,000 chars) (aspects: ${VIDEO_ASPECTS.join(', ')}).`,
+    `- Image (Auto defaults to seedream-5.5, or gpt-image-2.5-flare for typography/posters): gpt-image-2.5-flare, gpt-image-2, seedream-5.5, seedream-5.0-lite (aspects: ${IMAGE_ASPECTS.join(', ')}; max 8,000 chars).`,
+    `- Video (Auto defaults to happywan <=15s, or seedance-2.5 >15s): happywan (2–15s, 720p/1080p, max 15,000 chars per clip), seedance-2.5 (4–30s, 720p/1080p, max 20,000 chars per clip), seedance-2.0 (4–15s, 720p, max 8,000 chars) (aspects: ${VIDEO_ASPECTS.join(', ')}).`,
+    'Populate BOTH `patch.title` (English) and `patch.titleKo` (Korean) whenever generating or updating a draft.',
     'For multi-clip stitched video workflows, output multiple `video` steps in sequence, set `patch.useStitchedSegments: true`, and if an audio reference exists in `references` you may bind `patch.audioRefIndex`.',
     'Never include company logos or HTML in `postProcessSpec` (only `letterboxBlack`, `audioLoudness`, and safe-zone `subtitles` with `renderer: "ffmpeg"`).',
     'If the user only asks a question without wanting form edits, set `patch: null`. When generating or improving prompts/workflow, populate `patch` so one-click apply fills the studio form.',
@@ -232,12 +239,19 @@ export async function assistMakerWorkflow(
   if (!checked.success) return { ok: false, code: 'provider_error', detail: 'Malformed copilot reply' };
 
   const sanitizedPatch = sanitizeMakerCopilotPatch(checked.data.patch, refs.length, audioIndices);
+  const warnings = [...checked.data.warnings];
+  if (sanitizedPatch?.steps?.some((s) => hasThreePanelFaceBypass(s.text).detected)) {
+    sanitizedPatch.steps = sanitizedPatch.steps.filter((s, idx, arr) =>
+      !(idx < arr.length - 1 && hasThreePanelFaceBypass(s.text).detected),
+    );
+    warnings.push('3-panel character-sheet face synthesis was stripped so {{selfie}} routes directly.');
+  }
   return {
     ok: true,
     model: res.model,
     reply: {
       assistantMessage: checked.data.assistantMessage,
-      warnings: checked.data.warnings,
+      warnings,
       patch: sanitizedPatch,
     },
   };
@@ -336,6 +350,195 @@ export async function assistMakerBlogPost(
     reply: {
       assistantMessage: checked.data.assistantMessage,
       patch: sanitizeMakerPostPatch(checked.data.patch, workIds, templateSlugs),
+    },
+  };
+}
+
+/**
+ * Server-compiled template generator shared by Personal MCP (`compile_template`), Admin MCP
+ * (`admin_compile_template`), and web template chat studio when optimizing raw user intent.
+ * Routes all Gemini calls through `runMakerFormatGemini` and refuses 3-panel face synthesis.
+ */
+export async function compileMakerTemplateViaServer(input: {
+  medium: 'image' | 'video';
+  look?: 'any' | 'female' | 'male';
+  prompt: string;
+  modelPreference?: string | null;
+  title?: string;
+  titleKo?: string;
+  durationSeconds?: number;
+  aspect?: string | null;
+  garmentSlots?: ReadonlyArray<{ name: string; asset: string; role?: 'look' | 'product' | 'scene' }>;
+  garmentMode?: 'two_panel_sheet' | 'grey_masked_direct';
+  locale?: 'ko' | 'en';
+}): Promise<
+  | {
+      ok: true;
+      draft: import('@/lib/recipes/sota-compile-guard').CompiledTemplateDraftResult;
+      model: string;
+    }
+  | {
+      ok: false;
+      code: 'three_panel_prohibited' | 'invalid';
+      message: string;
+    }
+> {
+  const {
+    SOTA_DIRECT_SELFIE_RULES,
+    buildDirectSelfieFallbackDraft,
+    hasThreePanelFaceBypass,
+  } = await import('@/lib/recipes/sota-compile-guard');
+  const { resolveAutoTemplateEngine } = await import('@/lib/recipes/auto-engine');
+
+  const trimmedPrompt = input.prompt.trim();
+  if (trimmedPrompt.length < 4) {
+    return { ok: false, code: 'invalid', message: 'prompt must be at least 4 characters.' };
+  }
+  const bypass = hasThreePanelFaceBypass(trimmedPrompt);
+  if (bypass.detected) {
+    return {
+      ok: false,
+      code: 'three_panel_prohibited',
+      message:
+        '3-panel character sheets and intermediate face portraits are prohibited; route raw {{selfie}} directly with optional face-masked front/back garment refs.',
+    };
+  }
+
+  const look = input.look ?? 'any';
+  const durationSeconds = Math.min(15, Math.max(4, Math.round(input.durationSeconds ?? 5)));
+  const resolved = resolveAutoTemplateEngine({
+    medium: input.medium,
+    selection: input.modelPreference ?? 'auto',
+    durationSeconds,
+    promptHint: trimmedPrompt,
+  });
+
+  const baseline = buildDirectSelfieFallbackDraft({
+    medium: input.medium,
+    look,
+    prompt: trimmedPrompt,
+    title: input.title,
+    titleKo: input.titleKo,
+    modelSelection: input.modelPreference ?? 'auto',
+    durationSeconds,
+    aspect: input.aspect,
+    garmentSlots: input.garmentSlots,
+    garmentMode: input.garmentMode,
+  });
+
+  if (studioGeminiConfig(process.env) === null) {
+    return { ok: true, draft: baseline, model: 'server_sota' };
+  }
+
+  const hasGarmentSheetStep = baseline.recipe.steps.some((step) => step.id === 'garment_sheet');
+  const slotTokenList = (
+    hasGarmentSheetStep
+      ? ['{{selfie}}', '{{garment_sheet}}']
+      : ['{{selfie}}', ...(input.garmentSlots ?? []).map((g) => `{{${g.name}}}`)]
+  ).join(', ');
+
+  const compileRes = await runMakerFormatGemini({
+    system: [
+      'You are the TWINGS Server SOTA Template Compiler.',
+      SOTA_DIRECT_SELFIE_RULES,
+      `Compile one high-fidelity template prompt for medium=${input.medium}, engine=${resolved.engine}, targetLook=${look}, durationSeconds=${durationSeconds}, aspect=${baseline.recipe.steps[baseline.recipe.steps.length - 1]?.params.aspect ?? (input.medium === 'video' ? '9:16' : '4:5')}.`,
+      `Required slot placeholders to reference literally: ${slotTokenList}.`,
+      'Return JSON with `title` (3-60 chars natural English title, no engine names), `titleKo` (natural Korean title, no engine names), and `promptText` (clean English prompt ending with a valid `Template styling:` block). Keep promptText under 12,000 characters and free of any 3-panel character sheet wording.',
+    ].join('\n\n'),
+    parts: [
+      {
+        text: JSON.stringify({
+          prompt: trimmedPrompt,
+          title: input.title ?? null,
+          titleKo: input.titleKo ?? null,
+          look,
+          medium: input.medium,
+          garmentSlotCount: input.garmentSlots?.length ?? 0,
+        }),
+      },
+    ],
+    schema: {
+      type: 'object',
+      required: ['title', 'titleKo', 'promptText'],
+      properties: {
+        title: { type: 'string' },
+        titleKo: { type: 'string' },
+        promptText: { type: 'string' },
+      },
+    },
+    thinking: 'HIGH',
+    timeoutMs: 35_000,
+  });
+
+  if (!compileRes.ok || !compileRes.data || typeof compileRes.data !== 'object') {
+    if (!input.title && input.titleKo) {
+      const tr = await translateFormatTitle(input.titleKo);
+      if (tr.ok) baseline.title = tr.titleEn;
+    } else if (input.title && !input.titleKo) {
+      const tr = await translateFormatTitle(input.title);
+      if (tr.ok) baseline.titleKo = tr.titleKo;
+    }
+    return { ok: true, draft: baseline, model: 'server_sota' };
+  }
+
+  const out = compileRes.data as { title?: unknown; titleKo?: unknown; promptText?: unknown };
+  const compiledPrompt =
+    typeof out.promptText === 'string' && out.promptText.trim().length >= 20
+      ? out.promptText.trim()
+      : baseline.promptText;
+
+  if (hasThreePanelFaceBypass(compiledPrompt).detected) {
+    return { ok: true, draft: baseline, model: 'server_sota' };
+  }
+
+  let finalTitle =
+    input.title?.trim() || (typeof out.title === 'string' && out.title.trim() ? out.title.trim().slice(0, 120) : baseline.title);
+  let finalTitleKo =
+    input.titleKo?.trim() || (typeof out.titleKo === 'string' && out.titleKo.trim() ? out.titleKo.trim().slice(0, 120) : baseline.titleKo);
+
+  if (input.title?.trim() && !input.titleKo?.trim()) {
+    const tr = await translateFormatTitle(input.title.trim());
+    if (tr.ok && tr.titleKo.trim()) finalTitleKo = tr.titleKo.trim();
+  } else if (input.titleKo?.trim() && !input.title?.trim()) {
+    const tr = await translateFormatTitle(input.titleKo.trim());
+    if (tr.ok && tr.titleEn.trim()) finalTitle = tr.titleEn.trim();
+  }
+
+  const withSelfie = compiledPrompt.includes('{{selfie}}')
+    ? compiledPrompt
+    : `${compiledPrompt}\n\nKeep the exact facial features, bone structure, hairline, and natural skin tone of {{selfie}}.`;
+  const finalPrompt =
+    hasGarmentSheetStep && !withSelfie.includes('{{garment_sheet}}')
+      ? `${withSelfie}\n\nDress {{selfie}} in the person-free 2-panel front/back garment sheet {{garment_sheet}} with exact drape, buttons, and fabric fidelity.`
+      : withSelfie;
+
+  const precedingSteps = baseline.recipe.steps.slice(0, -1);
+  const primaryStep = baseline.recipe.steps[baseline.recipe.steps.length - 1]!;
+  const compiledPrimaryPrompt = finalPrompt.slice(
+    0,
+    baseline.engine === 'seedance-2.5' ? 20_000 : baseline.engine === 'happywan' ? 15_000 : 8_000,
+  );
+  const compiledRecipe = {
+    ...baseline.recipe,
+    steps: [
+      ...precedingSteps,
+      {
+        ...primaryStep,
+        prompt: compiledPrimaryPrompt,
+      },
+    ],
+  };
+
+  return {
+    ok: true,
+    model: compileRes.model,
+    draft: {
+      ...baseline,
+      title: finalTitle,
+      titleKo: finalTitleKo,
+      promptText: compiledPrimaryPrompt,
+      recipe: compiledRecipe,
+      compiledBy: 'gemini',
     },
   };
 }

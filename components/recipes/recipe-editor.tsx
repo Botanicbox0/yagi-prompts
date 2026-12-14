@@ -35,6 +35,12 @@ import { guideDraftsToGuideInput, guideFromRecipe, type GuideCardDraft } from '.
 import { RecipeStepsWorkbench } from './recipe-steps-workbench';
 import { FormatCopilotPanel } from './format-copilot-panel';
 import { FormatPostProcessCard } from './format-post-process-card';
+import { buildTwoPanelGarmentSheetPrompt } from '@/lib/recipes/sota-compile-guard';
+import { templateChatStudioEn, templateChatStudioKo } from '@/messages/template-chat-studio';
+import { TemplateChatWorkbench, type TemplateChatEngineOption } from './template-chat-workbench';
+import { ImportWorksModal, type ImportedPersonalPayload } from './import-works-modal';
+import { captureVideoFrameDataUrl } from './video-poster-capture';
+import { maskOutfitFaceHairGreyInBrowser } from './outfit-grey-mask';
 
 /**
  * TWINGS Creator Format Studio (`components/recipes/recipe-editor.tsx`):
@@ -141,6 +147,7 @@ export function RecipeEditor({
   casts?: readonly EditorCast[];
 }) {
   const sCopy = copy.studio;
+  const chatCopy = locale === 'en' ? templateChatStudioEn : templateChatStudioKo;
   const imageEngines = engines.filter((e) => e.kind === 'image');
   const videoEngines = engines.filter((e) => e.kind === 'video');
   const label = useMemo(
@@ -154,14 +161,18 @@ export function RecipeEditor({
     [copy],
   );
   const newStep = useCallback(
-    (kind: 'image' | 'video'): StepState => {
-      const engine = (kind === 'image' ? imageEngines : videoEngines)[0]!;
+    (kind: 'image' | 'video', preferredId?: string): StepState => {
+      const pool = kind === 'image' ? imageEngines : videoEngines;
+      const preferred =
+        (preferredId ? pool.find((e) => e.id === preferredId) : undefined) ??
+        pool.find((e) => e.id === (kind === 'video' ? 'happywan' : 'seedream-5.5')) ??
+        pool[0]!;
       return {
         kind,
-        engine: engine.id,
+        engine: preferred.id,
         text: '',
         aspect: kind === 'image' ? aspects.image[0]! : aspects.video[0]!,
-        duration: Math.min(10, engine.maxDuration ?? 10),
+        duration: kind === 'video' ? Math.min(5, preferred.maxDuration ?? 5) : 5,
         resolution: '720p',
       };
     },
@@ -219,7 +230,17 @@ export function RecipeEditor({
   );
   const [ready, setReady] = useState(false);
   const [activeStep, setActiveStep] = useState<1 | 2 | 3>(1);
-  const [sidebarTab, setSidebarTab] = useState<'copilot' | 'preview'>('copilot');
+  const [sidebarTab, setSidebarTab] = useState<'deliverable' | 'preview'>('deliverable');
+  const [engineMode, setEngineMode] = useState<'auto' | 'manual'>(() => {
+    const first = initial?.steps[initial.steps.length - 1];
+    if (!first) return 'auto';
+    if (first.kind === 'video' && (first.engine === 'happywan' || first.engine === 'seedance-2.5')) return 'auto';
+    if (first.kind === 'image' && (first.engine === 'seedream-5.5' || first.engine === 'gpt-image-2.5-flare')) return 'auto';
+    return 'manual';
+  });
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [greyMaskOutfitOnUpload, setGreyMaskOutfitOnUpload] = useState(false);
+  const [capturedPoster, setCapturedPoster] = useState<{ dataUrl: string; auto: boolean } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<StudioSnapshot | null>(null);
   const textareas = useRef<Array<HTMLTextAreaElement | null>>([]);
   useEffect(() => setReady(true), []);
@@ -455,7 +476,11 @@ export function RecipeEditor({
     }
   }
 
-  async function uploadSingleFile(role: 'reference' | 'example', file: File) {
+  async function uploadSingleFile(role: 'reference' | 'example', rawFile: File) {
+    const file =
+      role === 'reference' && greyMaskOutfitOnUpload && rawFile.type.startsWith('image/')
+        ? await maskOutfitFaceHairGreyInBrowser(rawFile, 32)
+        : rawFile;
     const mime = inferUploadMime(file);
     const refPerson = role === 'reference' && containsPerson;
     setUploadStage(sCopy.uploadPreparing);
@@ -526,6 +551,11 @@ export function RecipeEditor({
         ),
       );
       if (status === null) setStatus('draft');
+      if (role === 'example' && file.type.startsWith('video/')) {
+        void captureVideoFrameDataUrl(file, 0.15).then((shot) => {
+          if (shot) setCapturedPoster({ dataUrl: shot.dataUrl, auto: true });
+        });
+      }
     }
   }
 
@@ -748,6 +778,143 @@ export function RecipeEditor({
     setUndoSnapshot(null);
   }
 
+  const workbenchEngines = useMemo<TemplateChatEngineOption[]>(
+    () => engines.map((e) => ({ id: e.id, label: e.label, kind: e.kind })),
+    [engines],
+  );
+  const manualEngineId =
+    steps[steps.length - 1]?.engine ?? (medium === 'video' ? 'happywan' : 'seedream-5.5');
+  const firstImageRefIndex = references.findIndex((f) => f.kind === 'image');
+
+  function handleSelectStarter(choice: 'video' | 'image' | 'import') {
+    if (choice === 'import') {
+      setImportModalOpen(true);
+      return;
+    }
+    if (choice === 'video') {
+      changeMedium('video');
+      if (engineMode === 'auto') {
+        setSteps((current) =>
+          current.map((s) => (s.kind === 'video' ? { ...s, engine: 'happywan' } : s)),
+        );
+      }
+      return;
+    }
+    changeMedium('image');
+    if (engineMode === 'auto') {
+      setSteps((current) =>
+        current.map((s) => (s.kind === 'image' ? { ...s, engine: 'seedream-5.5' } : s)),
+      );
+    }
+  }
+
+  function handleChangeEngineMode(mode: 'auto' | 'manual') {
+    setEngineMode(mode);
+    if (mode === 'auto') {
+      const targetEngine =
+        medium === 'video' ? (totalVideoDuration > 15 ? 'seedance-2.5' : 'happywan') : 'seedream-5.5';
+      if (engines.some((e) => e.id === targetEngine)) {
+        setSteps((current) =>
+          current.map((s, idx) =>
+            idx === current.length - 1 ? { ...s, engine: targetEngine } : s,
+          ),
+        );
+      }
+    }
+  }
+
+  function handleChangeManualEngine(engineId: string) {
+    setEngineMode('manual');
+    const selectedKind = engines.find((e) => e.id === engineId)?.kind;
+    setSteps((current) =>
+      current.map((s, idx) =>
+        idx === current.length - 1 && (!selectedKind || s.kind === selectedKind)
+          ? { ...s, engine: engineId }
+          : s,
+      ),
+    );
+  }
+
+  function addTwoPanelGarmentSheetStep() {
+    if (firstImageRefIndex < 0) return;
+    const refToken = label.reference(firstImageRefIndex + 1);
+    const stepResultToken = label.step(1);
+    const tailText = steps[steps.length - 1]?.text ?? '';
+    const sheetPrompt = buildTwoPanelGarmentSheetPrompt(refToken, tailText);
+    const sheetStep: StepState = {
+      kind: 'image',
+      engine: imageEngines.find((e) => e.id === 'seedream-5.5')?.id ?? 'seedream-5.5',
+      text: sheetPrompt,
+      aspect: '16:9',
+      duration: 5,
+      resolution: '720p',
+    };
+    setSteps((current) => {
+      const withoutLeadingSheet = current[0]?.kind === 'image' ? current.slice(1) : current;
+      const updatedVideos = withoutLeadingSheet.map((s, idx) => {
+        if (idx !== 0 && s.kind !== 'video') return s;
+        let nextText = s.text.includes(refToken) ? s.text.split(refToken).join(stepResultToken) : s.text;
+        if (!nextText.includes(label.selfie)) {
+          nextText = `${label.selfie} ${nextText}`.trim();
+        }
+        if (!nextText.includes(stepResultToken)) {
+          nextText = `${nextText}\n\nWear the person-free front/back outfit shown in ${stepResultToken}.`.trim();
+        }
+        return { ...s, text: nextText };
+      });
+      return [sheetStep, ...(updatedVideos.length ? updatedVideos : [newStep('video')])];
+    });
+    setActiveStep(2);
+  }
+
+  function handleImportedPersonal(payload: ImportedPersonalPayload) {
+    setFiles(payload.files);
+    if (payload.title) setTitle(payload.title);
+    if (payload.titleKo) setTitleKo(payload.titleKo);
+    const primary = locale === 'ko' ? payload.titleKo || payload.title : payload.title || payload.titleKo || '';
+    setPrimaryTitle(primary);
+    setShowCounterpart(Boolean(payload.title && payload.titleKo));
+    counterpartEditedRef.current = Boolean(payload.title && payload.titleKo);
+    setMedium(payload.medium);
+    const loaded = fromRecipe(payload.recipe, payload.files, label);
+    if (loaded) {
+      setSteps(loaded.steps);
+      setNotes(loaded.notes);
+      setCast(loaded.cast);
+      setUseStitchedSegments(loaded.useStitchedSegments);
+      setAudioRefIndex(loaded.audioRefIndex);
+      setAudioStartSeconds(loaded.audioStartSeconds);
+    }
+    setCapturedPoster(null);
+    const importedVideo = payload.files.find((f) => f.role === 'example' && f.kind === 'video');
+    if (importedVideo) {
+      void captureVideoFrameDataUrl(`/api/makers/files/${importedVideo.id}`, 0.15).then((shot) => {
+        if (shot) setCapturedPoster({ dataUrl: shot.dataUrl, auto: true });
+      });
+    }
+    if (status === null) setStatus('draft');
+  }
+
+  function handleCaptureExamplePoster() {
+    if (!exampleFile || exampleFile.kind !== 'video') return;
+    void captureVideoFrameDataUrl(`/api/makers/files/${exampleFile.id}`, 0.15).then((shot) => {
+      if (shot) setCapturedPoster({ dataUrl: shot.dataUrl, auto: true });
+    });
+  }
+
+  function handlePosterFilePick(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCapturedPoster({ dataUrl: reader.result, auto: false });
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   const issueText = (issue: RecipeIssue) => {
     const at = issue.step ? steps.findIndex((_, i) => `step${i + 1}` === issue.step) : -1;
     const where = at >= 0 ? `${interpolate(copy.stepLabel, { n: String(at + 1) })} · ` : '';
@@ -834,7 +1001,7 @@ export function RecipeEditor({
     <div
       data-recipe-editor
       data-recipe-status={status ?? 'new'}
-      className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_24rem]"
+      className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.25fr)_22rem] xl:grid-cols-[minmax(0,1.3fr)_25rem]"
     >
       <noscript>
         <p className="rounded-xl border border-hairline p-4 text-sm">{copy.needsScript}</p>
@@ -940,135 +1107,110 @@ export function RecipeEditor({
         </div>
 
         {/* =================================================================
-            STEP 1: Medium + Target Look + Primary Title (auto-translate) + Example Upload
+            STEP 1: Chat-First SOTA Starter + Natural-Language AI Studio + MCP Drawer
            ================================================================= */}
-        <section data-studio-step="1" className={activeStep === 1 ? 'space-y-6' : 'hidden'}>
-          <div className="space-y-1">
-            <h2 className="text-xl font-semibold text-[#09090B]">{sCopy.step1Title}</h2>
-            <p className="text-xs leading-relaxed text-[#71717A]">{sCopy.step1Body}</p>
-          </div>
+        <section data-studio-step="1" className={activeStep === 1 ? 'space-y-5' : 'hidden'}>
+          <fieldset disabled={disabled} className="space-y-5">
+            <TemplateChatWorkbench
+              variant="personal"
+              copy={chatCopy}
+              medium={medium === 'video' ? 'video' : 'image'}
+              look={look}
+              engineMode={engineMode}
+              manualEngine={manualEngineId}
+              engines={workbenchEngines}
+              disabled={disabled}
+              onSelectStarter={handleSelectStarter}
+              onChangeLook={setLook}
+              onChangeEngineMode={handleChangeEngineMode}
+              onChangeManualEngine={handleChangeManualEngine}
+            />
 
-          <fieldset disabled={disabled} className="space-y-6">
-            <section className={PANEL}>
-              {/* 1. Medium selector cards */}
-              <div role="radiogroup" aria-label={copy.medium} className="space-y-3">
-                <p className="text-sm font-semibold text-[#09090B]">{sCopy.mediumHeading}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label
-                    data-recipe-medium="video"
-                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border p-4 transition-colors ${
-                      medium === 'video'
-                        ? 'border-[#09090B] bg-[#09090B] text-white'
-                        : 'border-[#09090B]/[0.12] bg-white text-[#09090B] hover:bg-[#FAFAFA]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="medium"
-                      value="video"
-                      checked={medium === 'video'}
-                      onChange={() => changeMedium('video')}
-                      className="sr-only"
-                    />
-                    <span className="text-sm font-semibold">{sCopy.mediumVideoTitle}</span>
-                    <span className={`text-xs leading-relaxed ${medium === 'video' ? 'text-white/75' : 'text-[#71717A]'}`}>
-                      {sCopy.mediumVideoBody}
-                    </span>
-                  </label>
+            <FormatCopilotPanel
+              copy={sCopy.copilot}
+              locale={locale === 'en' ? 'en' : 'ko'}
+              disabled={disabled}
+              canUndo={undoSnapshot !== null}
+              modelPreference={engineMode === 'auto' ? 'auto' : manualEngineId}
+              onApplyPatch={applyCopilotPatch}
+              onUndoPatch={undoCopilotPatch}
+              currentState={{
+                title: title || primaryTitle,
+                titleKo: titleKo || undefined,
+                medium,
+                look,
+                steps: steps.map((s) => ({
+                  kind: s.kind,
+                  engine: s.engine,
+                  text: s.text,
+                  aspect: s.aspect,
+                  duration: s.duration,
+                  resolution: s.resolution,
+                })),
+                references: references.map((file, i) => ({
+                  index: i + 1,
+                  kind: file.kind,
+                  containsPerson: Boolean(file.containsPerson),
+                })),
+              }}
+            />
 
-                  <label
-                    data-recipe-medium="image"
-                    className={`flex cursor-pointer flex-col justify-between gap-2 rounded-2xl border p-4 transition-colors ${
-                      medium !== 'video'
-                        ? 'border-[#09090B] bg-[#09090B] text-white'
-                        : 'border-[#09090B]/[0.12] bg-white text-[#09090B] hover:bg-[#FAFAFA]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="medium"
-                      value="image"
-                      checked={medium === 'image'}
-                      onChange={() => changeMedium('image')}
-                      className="sr-only"
-                    />
-                    <span className="text-sm font-semibold">{sCopy.mediumImageTitle}</span>
-                    <span className={`text-xs leading-relaxed ${medium !== 'video' ? 'text-white/75' : 'text-[#71717A]'}`}>
-                      {sCopy.mediumImageBody}
-                    </span>
-                  </label>
-                </div>
-
-                <div className={medium !== 'video' ? 'flex flex-wrap items-center gap-2 pt-1' : 'hidden'}>
-                  <span className="text-xs text-[#71717A]">{sCopy.imageFormatLabel}:</span>
-                  <button
-                    type="button"
-                    onClick={() => changeMedium('image')}
-                    className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
-                      medium === 'image' ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
-                    }`}
-                  >
-                    {sCopy.imageSingle}
-                  </button>
-                  <label
-                    data-recipe-medium="carousel"
-                    className={`inline-flex min-h-8 cursor-pointer items-center rounded-full border px-3 text-xs font-medium ${
-                      medium === 'carousel' ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="medium"
-                      value="carousel"
-                      checked={medium === 'carousel'}
-                      onChange={() => changeMedium('carousel')}
-                      className="sr-only"
-                    />
-                    {sCopy.imageCarousel}
-                  </label>
-                </div>
-              </div>
-
-              {medium === 'video' ? (
-                <p
-                  data-video-maker-desktop-only
-                  className="rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3 text-xs leading-relaxed text-[#52525B] lg:hidden"
+            <details className="rounded-2xl border border-[#ECECEF] bg-white px-4 py-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-[#09090B]">
+                {chatCopy.mcpTogglePersonal}
+              </summary>
+              <div className="mt-2.5 space-y-2 border-t border-[#ECECEF] pt-2.5 text-[#52525B]">
+                <p className="leading-relaxed">{chatCopy.mcpIntroPersonal}</p>
+                <a
+                  href={workspaceHref}
+                  className="inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-[#F6F6F7] px-3 text-[11px] font-semibold text-[#09090B] hover:border-[#09090B]"
                 >
-                  {locale === 'en'
-                    ? 'Video template authoring (reference video/audio & multi-cut timelines) is optimized for desktop web; image templates can be authored anywhere.'
-                    : '레퍼런스 영상·오디오와 멀티 클립을 다루는 영상 템플릿 제작은 데스크톱 웹에 최적화되어 있어요. 이미지 템플릿은 모바일에서도 바로 만들 수 있습니다.'}
-                </p>
-              ) : null}
-
-              {/* 2. Target Audience Look 3-way selector (female | male | any) */}
-              <div role="radiogroup" aria-label={sCopy.lookHeading} className="space-y-2 border-t border-hairline pt-4">
-                <p className="text-sm font-semibold text-[#09090B]">{sCopy.lookHeading}</p>
-                <div className="flex flex-wrap gap-2">
-                  {(['female', 'male', 'any'] as const satisfies readonly TemplateAudience[]).map((value) => (
-                    <label
-                      key={value}
-                      data-recipe-look={value}
-                      className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-5 text-sm font-medium transition-colors ${
-                        look === value
-                          ? 'border-[#09090B] bg-[#09090B] text-white'
-                          : 'border-[#09090B]/[0.14] bg-white text-[#52525B] hover:text-[#09090B]'
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="look"
-                        value={value}
-                        checked={look === value}
-                        onChange={() => setLook(value)}
-                        className="sr-only"
-                      />
-                      {lookLabel(value)}
-                    </label>
-                  ))}
-                </div>
-                <span className={HINT}>{sCopy.lookHint}</span>
+                  {chatCopy.mcpWorkspaceLink} ↗
+                </a>
               </div>
+            </details>
 
+            {medium === 'video' ? (
+              <p
+                data-video-maker-desktop-only
+                className="rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3 text-xs leading-relaxed text-[#52525B] lg:hidden"
+              >
+                {locale === 'en'
+                  ? 'Video template authoring (reference video/audio & multi-cut timelines) is optimized for desktop web; image templates can be authored anywhere.'
+                  : '레퍼런스 영상·오디오와 멀티 클립을 다루는 영상 템플릿 제작은 데스크톱 웹에 최적화되어 있어요. 이미지 템플릿은 모바일에서도 바로 만들 수 있습니다.'}
+              </p>
+            ) : null}
+
+            <section className={PANEL}>
+              <div className={medium !== 'video' ? 'flex flex-wrap items-center gap-2' : 'hidden'}>
+                <span className="text-xs text-[#71717A]">{sCopy.imageFormatLabel}:</span>
+                <button
+                  type="button"
+                  data-recipe-medium="image"
+                  onClick={() => changeMedium('image')}
+                  className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                    medium === 'image' ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
+                  }`}
+                >
+                  {sCopy.imageSingle}
+                </button>
+                <label
+                  data-recipe-medium="carousel"
+                  className={`inline-flex min-h-8 cursor-pointer items-center rounded-full border px-3 text-xs font-medium ${
+                    medium === 'carousel' ? 'border-[#09090B] bg-[#09090B] text-white' : 'border-hairline text-[#52525B]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="medium"
+                    value="carousel"
+                    checked={medium === 'carousel'}
+                    onChange={() => changeMedium('carousel')}
+                    className="sr-only"
+                  />
+                  {sCopy.imageCarousel}
+                </label>
+              </div>
               {offered.length > 1 ? (
                 <div role="radiogroup" aria-label={copy.cast} data-recipe-cast-picker className="space-y-2 border-t border-hairline pt-4">
                   <p className="text-sm font-semibold text-[#09090B]">{copy.cast}</p>
@@ -1102,151 +1244,6 @@ export function RecipeEditor({
                   <span className={HINT}>{copy.castHint}</span>
                 </div>
               ) : null}
-
-              {/* 3. Single primary title + bilingual auto-translation */}
-              <div className="space-y-3 border-t border-hairline pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label htmlFor="studio-primary-title" className="text-sm font-semibold text-[#09090B]">
-                    {sCopy.primaryTitleLabel}
-                  </label>
-                  <button
-                    type="button"
-                    data-recipe-translate-title
-                    disabled={disabled || translating || primaryTitle.trim().length < 2}
-                    onClick={() => void translateTitleNow(primaryTitle, true)}
-                    className="inline-flex min-h-8 items-center rounded-full border border-[#09090B]/[0.14] px-3 text-xs font-medium text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40"
-                  >
-                    {translating ? sCopy.translating : sCopy.translateCta}
-                  </button>
-                </div>
-                <input
-                  id="studio-primary-title"
-                  data-recipe-primary-title
-                  value={primaryTitle}
-                  onChange={(e) => handlePrimaryTitleChange(e.target.value)}
-                  onBlur={() => {
-                    if (primaryTitle.trim().length >= 2 && !counterpartEditedRef.current) {
-                      void translateTitleNow(primaryTitle, false);
-                    }
-                  }}
-                  minLength={2}
-                  maxLength={120}
-                  placeholder={sCopy.primaryTitlePlaceholder}
-                  className={FIELD}
-                />
-                {translateHint ? <p className="text-xs text-[#52525B]">{translateHint}</p> : null}
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCounterpart((v) => !v)}
-                    className="text-xs text-[#71717A] underline underline-offset-4 hover:text-[#09090B]"
-                  >
-                    {showCounterpart ? sCopy.hideCounterpart : sCopy.showCounterpart}
-                  </button>
-                  {!showCounterpart && (primaryIsKorean ? title : titleKo) ? (
-                    <span className="text-xs text-[#52525B]">
-                      {primaryIsKorean ? title : titleKo}
-                    </span>
-                  ) : null}
-                </div>
-
-                {showCounterpart ? (
-                  <label className="block text-xs text-[#52525B]">
-                    {primaryIsKorean ? sCopy.counterpartTitleLabelEn : sCopy.counterpartTitleLabelKo}
-                    <input
-                      data-recipe-counterpart-title
-                      value={primaryIsKorean ? title : titleKo}
-                      onChange={(e) => {
-                        counterpartEditedRef.current = true;
-                        if (primaryIsKorean) setTitle(e.target.value);
-                        else setTitleKo(e.target.value);
-                      }}
-                      maxLength={120}
-                      className={FIELD}
-                    />
-                  </label>
-                ) : null}
-              </div>
-            </section>
-
-            {/* 4. Drag-and-drop Example result upload (works even before typing title) */}
-            <section className={PANEL}>
-              <div className="space-y-1">
-                <h3 className="text-lg font-semibold text-[#09090B]">{sCopy.exampleCardTitle}</h3>
-                <p className="text-xs leading-relaxed text-[#71717A]">{sCopy.exampleCardBody}</p>
-              </div>
-
-              <div
-                data-example-dropzone
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragTarget('example');
-                }}
-                onDragLeave={() => setDragTarget(null)}
-                onDrop={(e) => handleDrop('example', e)}
-                className={`rounded-2xl border-2 border-dashed p-5 text-center transition-colors ${
-                  dragTarget === 'example'
-                    ? 'border-[#09090B] bg-[#F4F4F5]'
-                    : 'border-[#09090B]/[0.16] bg-[#FAFAFA]'
-                }`}
-              >
-                {exampleFile ? (
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="w-full max-w-xs">
-                      <FileThumb file={exampleFile} alt={copy.exampleUploaded} large />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
-                      <label className={`${BUTTON_OUTLINE} min-h-9 cursor-pointer px-4 text-xs`}>
-                        {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.exampleReplace}
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
-                          className="sr-only"
-                          onChange={(e) => handleFileInput('example', e)}
-                        />
-                      </label>
-                      {!isPublished ? (
-                        <button
-                          type="button"
-                          onClick={() => void removeFile(exampleFile.id)}
-                          className="underline underline-offset-4 text-[#52525B]"
-                        >
-                          {copy.removeFile}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : (
-                  <label className="flex cursor-pointer flex-col items-center gap-2 py-4">
-                    <span className="text-sm font-semibold text-[#09090B]">
-                      {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.exampleDropTitle}
-                    </span>
-                    <span className="text-xs text-[#71717A]">{sCopy.exampleDropHint}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
-                      className="sr-only"
-                      onChange={(e) => handleFileInput('example', e)}
-                    />
-                  </label>
-                )}
-              </div>
-
-              <details className="text-xs text-[#52525B]">
-                <summary className="cursor-pointer py-1 underline underline-offset-4">{sCopy.exampleUrlToggle}</summary>
-                <label className="mt-2 block text-sm">
-                  {copy.exampleUrl}
-                  <input
-                    type="url"
-                    inputMode="url"
-                    value={example}
-                    onChange={(e) => setExample(e.target.value)}
-                    maxLength={2048}
-                    className={FIELD}
-                  />
-                </label>
-              </details>
             </section>
           </fieldset>
 
@@ -1256,7 +1253,7 @@ export function RecipeEditor({
               onClick={() => setActiveStep(2)}
               className="audience-button px-6 text-sm"
             >
-              {sCopy.nextStep}: {sCopy.step2} →
+              {chatCopy.advancedToggle} →
             </button>
           </div>
         </section>
@@ -1297,20 +1294,44 @@ export function RecipeEditor({
                 </ul>
               ) : null}
 
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-[#52525B]">
-                <input
-                  type="checkbox"
-                  data-ref-contains-person
-                  checked={containsPerson}
-                  onChange={(e) => setContainsPerson(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-[#09090B]"
-                />
-                <span>
-                  {locale === 'en'
-                    ? 'Contains person face (view-only, original download disabled)'
-                    : '인물 얼굴 포함 (화면 보기만 허용·원본 다운로드 제외)'}
-                </span>
-              </label>
+              <div className="space-y-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[#52525B]">
+                  <input
+                    type="checkbox"
+                    data-ref-contains-person
+                    checked={containsPerson}
+                    onChange={(e) => setContainsPerson(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#09090B]"
+                  />
+                  <span>
+                    {locale === 'en'
+                      ? 'Contains person face (view-only, original download disabled)'
+                      : '인물 얼굴 포함 (화면 보기만 허용·원본 다운로드 제외)'}
+                  </span>
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#09090B]">
+                  <input
+                    type="checkbox"
+                    data-outfit-grey-mask-toggle
+                    checked={greyMaskOutfitOnUpload}
+                    onChange={(e) => setGreyMaskOutfitOnUpload(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#09090B]"
+                  />
+                  <span>{chatCopy.garmentGreyMaskToggle}</span>
+                </label>
+
+                {medium === 'video' && firstImageRefIndex >= 0 ? (
+                  <button
+                    type="button"
+                    data-add-two-panel-garment-step
+                    onClick={addTwoPanelGarmentSheetStep}
+                    className="inline-flex min-h-8 items-center rounded-full border border-[#09090B] bg-white px-3.5 text-xs font-semibold text-[#09090B] hover:bg-[#F4F4F5]"
+                  >
+                    + {chatCopy.garmentSheetAction}
+                  </button>
+                ) : null}
+              </div>
 
               <div
                 onDragOver={(e) => {
@@ -1744,8 +1765,8 @@ export function RecipeEditor({
         </section>
       </div>
 
-      {/* Right Sticky Sidebar: AI Copilot | Live Preview */}
-      <aside className="space-y-4 lg:sticky lg:top-24">
+      {/* Right Sticky Deliverable Side Panel: Result Media + Poster + Bilingual Titles + Preview */}
+      <aside data-template-deliverable-panel className="space-y-4 lg:sticky lg:top-24">
         <div
           role="tablist"
           className="grid grid-cols-2 rounded-full border border-[#09090B]/[0.08] bg-[#F4F4F5] p-1 text-xs font-semibold"
@@ -1753,14 +1774,14 @@ export function RecipeEditor({
           <button
             type="button"
             role="tab"
-            aria-selected={sidebarTab === 'copilot'}
-            data-studio-sidebar-tab="copilot"
-            onClick={() => setSidebarTab('copilot')}
+            aria-selected={sidebarTab === 'deliverable'}
+            data-studio-sidebar-tab="deliverable"
+            onClick={() => setSidebarTab('deliverable')}
             className={`min-h-9 rounded-full transition-colors ${
-              sidebarTab === 'copilot' ? 'bg-[#09090B] text-white' : 'text-[#52525B] hover:text-[#09090B]'
+              sidebarTab === 'deliverable' ? 'bg-[#09090B] text-white' : 'text-[#52525B] hover:text-[#09090B]'
             }`}
           >
-            {sCopy.tabCopilot}
+            {chatCopy.deliverableHeading}
           </button>
           <button
             type="button"
@@ -1776,35 +1797,235 @@ export function RecipeEditor({
           </button>
         </div>
 
-        <div className={sidebarTab === 'copilot' ? '' : 'hidden'}>
-          <FormatCopilotPanel
-            copy={sCopy.copilot}
-            locale={locale === 'en' ? 'en' : 'ko'}
-            disabled={disabled}
-            canUndo={undoSnapshot !== null}
-            onApplyPatch={applyCopilotPatch}
-            onUndoPatch={undoCopilotPatch}
-            currentState={{
-              title: title || primaryTitle,
-              titleKo: titleKo || undefined,
-              medium,
-              look,
-              steps: steps.map((s) => ({
-                kind: s.kind,
-                engine: s.engine,
-                text: s.text,
-                aspect: s.aspect,
-                duration: s.duration,
-                resolution: s.resolution,
-              })),
-              references: references.map((file, i) => ({
-                index: i + 1,
-                kind: file.kind,
-                containsPerson: Boolean(file.containsPerson),
-              })),
-            }}
-          />
-        </div>
+        <section className={sidebarTab === 'deliverable' ? `${PANEL} space-y-5` : 'hidden'}>
+          <fieldset disabled={disabled} className="space-y-5">
+            {/* 1. Completed Video / Image Dropzone + Import shortcut */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#09090B]">{chatCopy.deliverableExampleLabel}</p>
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(true)}
+                  className="text-[11px] font-semibold text-[#09090B] underline underline-offset-4"
+                >
+                  {chatCopy.deliverableImportBtn}
+                </button>
+              </div>
+
+              <div
+                data-example-dropzone
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragTarget('example');
+                }}
+                onDragLeave={() => setDragTarget(null)}
+                onDrop={(e) => handleDrop('example', e)}
+                className={`rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
+                  dragTarget === 'example'
+                    ? 'border-[#09090B] bg-[#F4F4F5]'
+                    : 'border-[#09090B]/[0.16] bg-[#FAFAFA]'
+                }`}
+              >
+                {exampleFile ? (
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="w-full">
+                      <FileThumb file={exampleFile} alt={copy.exampleUploaded} large />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
+                      <label className={`${BUTTON_OUTLINE} min-h-8 cursor-pointer px-3 text-xs`}>
+                        {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.exampleReplace}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                          className="sr-only"
+                          onChange={(e) => handleFileInput('example', e)}
+                        />
+                      </label>
+                      {!isPublished ? (
+                        <button
+                          type="button"
+                          onClick={() => void removeFile(exampleFile.id)}
+                          className="text-[#52525B] underline underline-offset-4"
+                        >
+                          {copy.removeFile}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer flex-col items-center gap-1.5 py-3">
+                    <span className="text-xs font-semibold text-[#09090B]">
+                      {busy === 'upload' ? (uploadStage ?? copy.uploading) : sCopy.exampleDropTitle}
+                    </span>
+                    <span className="text-[11px] text-[#71717A]">{sCopy.exampleDropHint}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+                      className="sr-only"
+                      onChange={(e) => handleFileInput('example', e)}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <details className="text-xs text-[#52525B]">
+                <summary className="cursor-pointer py-1 underline underline-offset-4">{sCopy.exampleUrlToggle}</summary>
+                <label className="mt-2 block text-xs">
+                  {copy.exampleUrl}
+                  <input
+                    type="url"
+                    inputMode="url"
+                    value={example}
+                    onChange={(e) => setExample(e.target.value)}
+                    maxLength={2048}
+                    className={FIELD}
+                  />
+                </label>
+              </details>
+            </div>
+
+            {/* 2. Main Poster (auto-captured from uploaded video or manual override) */}
+            <div data-deliverable-poster className="space-y-2 border-t border-hairline pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#09090B]">{chatCopy.deliverablePosterLabel}</p>
+                {capturedPoster?.auto ? (
+                  <span className="rounded-full bg-[#F4F4F5] px-2.5 py-0.5 text-[10px] font-medium text-[#52525B]">
+                    {chatCopy.deliverablePosterAutoBadge}
+                  </span>
+                ) : null}
+              </div>
+              {capturedPoster ? (
+                <img
+                  src={capturedPoster.dataUrl}
+                  alt={chatCopy.deliverablePosterLabel}
+                  className="aspect-[4/5] w-28 rounded-xl border border-hairline object-cover"
+                />
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {exampleFile?.kind === 'video' ? (
+                  <button
+                    type="button"
+                    onClick={handleCaptureExamplePoster}
+                    className="inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-[11px] font-medium text-[#09090B] hover:border-[#09090B]"
+                  >
+                    {chatCopy.deliverablePosterCaptureBtn}
+                  </button>
+                ) : null}
+                <label className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-[11px] font-medium text-[#09090B] hover:border-[#09090B]">
+                  {chatCopy.deliverablePosterReplaceBtn}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="sr-only"
+                    onChange={handlePosterFilePick}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 3. Bilingual Auto-Translated Title (KO + EN editable both ways) */}
+            <div className="space-y-3 border-t border-hairline pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#09090B]">{sCopy.primaryTitleLabel}</span>
+                <button
+                  type="button"
+                  data-recipe-translate-title
+                  disabled={disabled || translating || (primaryTitle.trim().length < 2 && title.trim().length < 2 && titleKo.trim().length < 2)}
+                  onClick={() => void translateTitleNow(titleKo.trim() || title.trim() || primaryTitle.trim(), true)}
+                  className="inline-flex min-h-7 items-center rounded-full border border-[#09090B]/[0.14] px-2.5 text-[11px] font-medium text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40"
+                >
+                  {translating ? sCopy.translating : chatCopy.deliverableTranslateBtn}
+                </button>
+              </div>
+
+              <label className="block space-y-1 text-xs text-[#52525B]">
+                <span>{chatCopy.deliverableTitleKoLabel}</span>
+                <input
+                  data-deliverable-title-ko
+                  {...(locale === 'ko'
+                    ? { 'data-recipe-primary-title': true }
+                    : { 'data-recipe-counterpart-title': true })}
+                  value={titleKo}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setTitleKo(next);
+                    if (locale === 'ko' || !title.trim()) {
+                      handlePrimaryTitleChange(next);
+                    } else {
+                      counterpartEditedRef.current = true;
+                    }
+                  }}
+                  onBlur={(e) => {
+                    const next = e.target.value.trim();
+                    if (next.length >= 2 && !title.trim()) {
+                      void translateTitleNow(next, false);
+                    }
+                  }}
+                  minLength={2}
+                  maxLength={120}
+                  placeholder={chatCopy.deliverableTitleKoPlaceholder}
+                  className={FIELD}
+                />
+              </label>
+
+              <label className="block space-y-1 text-xs text-[#52525B]">
+                <span>{chatCopy.deliverableTitleEnLabel}</span>
+                <input
+                  data-deliverable-title-en
+                  {...(locale === 'en'
+                    ? { 'data-recipe-primary-title': true }
+                    : { 'data-recipe-counterpart-title': true })}
+                  value={title}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setTitle(next);
+                    if (locale === 'en' || !titleKo.trim()) {
+                      setPrimaryTitle(next);
+                    } else {
+                      counterpartEditedRef.current = true;
+                    }
+                  }}
+                  onBlur={(e) => {
+                    const next = e.target.value.trim();
+                    if (next.length >= 2 && !titleKo.trim()) {
+                      void translateTitleNow(next, false);
+                    }
+                  }}
+                  minLength={2}
+                  maxLength={120}
+                  placeholder={chatCopy.deliverableTitleEnPlaceholder}
+                  className={FIELD}
+                />
+              </label>
+
+              <p className="text-[11px] leading-snug text-[#71717A]">
+                {translateHint ?? chatCopy.deliverableTitleHint}
+              </p>
+            </div>
+          </fieldset>
+
+          {editable ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-4">
+              {!isPublished ? (
+                <button
+                  type="button"
+                  disabled={!ready || !!busy}
+                  onClick={() => void run('save', () => save())}
+                  className={`${BUTTON_OUTLINE} flex-1 text-xs`}
+                >
+                  {busy === 'save' ? copy.saving : copy.save}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setActiveStep(3)}
+                className="audience-button flex-1 px-4 text-xs"
+              >
+                {sCopy.step3} →
+              </button>
+            </div>
+          ) : null}
+        </section>
 
         <section
           data-recipe-preview
@@ -1836,6 +2057,15 @@ export function RecipeEditor({
           )}
         </section>
       </aside>
+
+      <ImportWorksModal
+        open={importModalOpen}
+        mode="personal"
+        formatId={formatId}
+        copy={chatCopy}
+        onClose={() => setImportModalOpen(false)}
+        onImportedPersonal={handleImportedPersonal}
+      />
     </div>
   );
 }

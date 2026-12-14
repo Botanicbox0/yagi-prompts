@@ -70,6 +70,10 @@ import {
   TemplateCopilotDraftSchema,
   validateCopilotDraft,
 } from '@/lib/admin/template-copilot-contract';
+import { resolveAutoTemplateEngine } from '@/lib/recipes/auto-engine';
+import { hasThreePanelFaceBypass } from '@/lib/recipes/sota-compile-guard';
+import { compileMakerTemplateViaServer, translateFormatTitle } from '@/lib/makers/format-ai';
+import { studioGeminiConfig } from '@/lib/brand-studio/enhancer/gemini';
 import { revalidateMakerProfile } from '@/lib/cache';
 import { hasLinkedPlatformFormat, listCompanyMakers, resolveCompanyMaker } from '@/lib/makers/company';
 import { createCompanyMaker, updateCompanyMaker } from '@/lib/makers/company-admin';
@@ -124,6 +128,11 @@ ${TEMPLATE_STYLING_DEFAULT_BLOCK}
 
 5. **Draft Safety Rail**:
    - MCP tools create or edit \`pending\` drafts only. Final publishing & pricing confirmation happens on https://admin.twings.app/admin/prompts.
+
+6. **Direct-Selfie & Engine Auto Policy**:
+   - Use \`admin_compile_template\` (or \`engine: "auto"\`): Video Auto defaults to \`happywan\` (<= 15 s, \`seedance-2.5\` > 15 s); Image Auto defaults to \`seedream-5.5\` (\`gpt-image-2.5-flare\` for posters/typography).
+   - Real-person templates feed raw buyer \`{{selfie}}\` (\`@Image1\`) directly. NEVER generate 3-panel character turnaround sheets of \`{{selfie}}\`.
+   - For fashion/wardrobe templates, use ONLY: (A) \`garmentMode: "two_panel_sheet"\` (image step on \`seedream-5.5\` or \`nano-banana-pro\` stripping the model/background into a person-free 16:9 front/back 2-panel garment sheet -> final video reads \`["selfie", "garment_sheet"]\`), OR (B) \`garmentMode: "grey_masked_direct"\` passing the outfit photo directly only when its model face+hair are solid \`#808080\` grey masked.
 `;
 
 export const ADMIN_MCP_TOOL_DEFINITIONS = [
@@ -219,6 +228,32 @@ export const ADMIN_MCP_TOOL_DEFINITIONS = [
         assetId: { type: 'string', description: 'Required for mode="complete".' },
         storageKey: { type: 'string', description: 'Required for mode="complete".' },
         durationSeconds: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'admin_compile_template',
+    description:
+      'Compile a natural-language creative brief or prompt into a SOTA direct-selfie template draft (Video Auto -> HappyWan <=15s, Image Auto -> Seedream 5.5) with bilingual EN/KO titles and zero 3-panel bypasses.',
+    inputSchema: {
+      type: 'object',
+      required: ['prompt'],
+      properties: {
+        medium: { type: 'string', enum: ['video', 'image'], default: 'video' },
+        look: { type: 'string', enum: ['any', 'female', 'male'], default: 'any' },
+        model: { type: 'string', default: 'auto', description: '"auto" or an explicit engine id.' },
+        prompt: { type: 'string' },
+        title: { type: 'string' },
+        titleKo: { type: 'string' },
+        durationSeconds: { type: 'integer', minimum: 4, maximum: 30, default: 5 },
+        aspect: { type: 'string' },
+        fixedReferenceIds: { type: 'array', items: { type: 'string' }, maxItems: 8 },
+        garmentMode: {
+          type: 'string',
+          enum: ['two_panel_sheet', 'grey_masked_direct'],
+          description:
+            'Wardrobe strategy when fixedReferenceIds contain worn garments: "two_panel_sheet" (default for video) creates a person-free front/back 2-panel garment sheet via seedream-5.5/nano-banana-pro before HappyWan/Seedance; "grey_masked_direct" attaches #808080 face+hair masked garment photos directly.',
+        },
       },
     },
   },
@@ -436,6 +471,10 @@ function validatePromptCore(args: {
   if (stylingCheck.state === 'none' && args.cast !== 'pet') {
     return 'promptText: person templates require a valid "Template styling:" block (see twings://admin/guidelines/sota).';
   }
+  const bypass = args.cast !== 'pet' ? hasThreePanelFaceBypass(args.promptText) : { detected: false, reason: null };
+  if (bypass.detected) {
+    return 'promptText: direct buyer selfie templates cannot use 3-panel character sheets or turnaround portrait sheets; feed {{selfie}} directly.';
+  }
   const lenRefusal = promptLengthRefusal('promptText', {
     promptText: args.promptText,
     medium: args.medium,
@@ -643,12 +682,73 @@ async function callAdminMcpTool(
       return toolSuccess({ ok: true, asset: stored.asset, deduplicated: stored.deduplicated });
     }
 
+    case 'admin_compile_template': {
+      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+      if (!prompt) return toolFailure('invalid', 'prompt is required.');
+      const medium: TemplateMedium = args.medium === 'image' ? 'image' : 'video';
+      const look = args.look === 'female' || args.look === 'male' ? args.look : 'any';
+      const fixedIds = Array.isArray(args.fixedReferenceIds)
+        ? args.fixedReferenceIds.filter((x): x is string => typeof x === 'string')
+        : [];
+      const assetsLoaded = await loadValidatedAssetsForIds(ctx.sql, fixedIds);
+      if (!assetsLoaded.ok) return toolFailure('invalid', assetsLoaded.message);
+
+      const garmentSlots = assetsLoaded.items.map((item, idx) => ({
+        name: `ref_${idx + 1}`,
+        asset: item.assetId,
+        role: (item.role === 'product' || item.role === 'scene' ? item.role : 'look') as 'look' | 'product',
+      }));
+      const garmentMode =
+        args.garmentMode === 'grey_masked_direct' || args.garmentMode === 'two_panel_sheet'
+          ? args.garmentMode
+          : undefined;
+      const compiled = await compileMakerTemplateViaServer({
+        medium,
+        look,
+        prompt,
+        modelPreference: typeof args.model === 'string' ? args.model : 'auto',
+        ...(typeof args.title === 'string' ? { title: args.title } : {}),
+        ...(typeof args.titleKo === 'string' ? { titleKo: args.titleKo } : {}),
+        ...(typeof args.durationSeconds === 'number' ? { durationSeconds: args.durationSeconds } : {}),
+        ...(typeof args.aspect === 'string' ? { aspect: args.aspect } : {}),
+        garmentSlots,
+        ...(garmentMode ? { garmentMode } : {}),
+      });
+      if (!compiled.ok) {
+        return toolFailure(compiled.code, compiled.message);
+      }
+      return toolSuccess({
+        ok: true,
+        model: compiled.model,
+        draft: {
+          title: compiled.draft.title,
+          titleKo: compiled.draft.titleKo,
+          medium: compiled.draft.medium,
+          look: compiled.draft.look,
+          engine: compiled.draft.engine,
+          engineMode: compiled.draft.engineMode,
+          promptText: compiled.draft.promptText,
+          recipe: compiled.draft.recipe,
+          fixedReferenceIds: fixedIds,
+        },
+      });
+    }
+
     case 'admin_validate_template_draft': {
       const parsedDraft = TemplateCopilotDraftSchema.safeParse(args);
       if (!parsedDraft.success) {
         return toolFailure('invalid', parsedDraft.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
       }
       const draft = parsedDraft.data;
+      if (draft.engine === 'auto') {
+        const draftMedium = draft.medium ?? 'video';
+        draft.engine = resolveAutoTemplateEngine({
+          medium: draftMedium,
+          selection: 'auto',
+          durationSeconds: draft.runtimeSeconds ?? undefined,
+          promptHint: draft.promptText,
+        }).engine;
+      }
       const assetsLoaded = await loadValidatedAssetsForIds(ctx.sql, draft.fixedReferenceIds ?? []);
       if (!assetsLoaded.ok) return toolFailure('invalid', assetsLoaded.message);
 
@@ -672,18 +772,34 @@ async function callAdminMcpTool(
         return toolFailure('invalid', parsedDraft.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
       }
       const draft = parsedDraft.data;
-      const title = draft.title?.trim() ?? '';
-      const titleKo = draft.titleKo?.trim() ?? '';
+      let title = draft.title?.trim() ?? '';
+      let titleKo = draft.titleKo?.trim() ?? '';
       const promptText = draft.promptText?.trim() ?? '';
+      if ((title.length >= 3 || titleKo.length >= 1) && (!title || !titleKo) && studioGeminiConfig(process.env)) {
+        const tr = await translateFormatTitle(title || titleKo).catch(() => null);
+        if (tr?.ok) {
+          if (!title && tr.titleEn.trim()) title = tr.titleEn.trim();
+          if (!titleKo && tr.titleKo.trim()) titleKo = tr.titleKo.trim();
+        }
+      }
       if (title.length < 3 || !titleKo || promptText.length < 10) {
         return toolFailure('invalid', 'title (>= 3 chars), titleKo, and promptText (>= 10 chars) are required.');
       }
 
       const medium: TemplateMedium = draft.medium ?? 'video';
       const cast: TemplateCast = draft.cast ?? 'solo';
-      const engine = draft.engine ?? (medium === 'video' ? DEFAULT_PROMPT_MODEL : 'nano-banana-2.1');
+      const rawEngine = draft.engine ?? 'auto';
       const aspectDefault = draft.aspectDefault ?? (medium === 'video' ? '9:16' : '3:4');
       const runtimeSeconds = medium === 'video' ? (draft.runtimeSeconds ?? 5) : null;
+      const engine =
+        rawEngine === 'auto'
+          ? resolveAutoTemplateEngine({
+              medium,
+              selection: 'auto',
+              durationSeconds: runtimeSeconds ?? undefined,
+              promptHint: promptText,
+            }).engine
+          : rawEngine;
 
       const coreErr = validatePromptCore({
         promptText,
@@ -850,10 +966,18 @@ async function callAdminMcpTool(
 
       const medium = patch.medium ?? existing.medium;
       const cast = patch.cast ?? existing.cast;
-      const engine = patch.engine ?? existing.engine;
       const aspectDefault = patch.aspectDefault ?? existing.aspectDefault;
       const runtimeSeconds = medium === 'video' ? (patch.runtimeSeconds ?? existing.runtimeSeconds) : null;
       const promptText = patch.promptText ?? existing.promptText;
+      const engine =
+        patch.engine === 'auto'
+          ? resolveAutoTemplateEngine({
+              medium,
+              selection: 'auto',
+              durationSeconds: runtimeSeconds ?? undefined,
+              promptHint: promptText,
+            }).engine
+          : (patch.engine ?? existing.engine);
 
       const coreErr = validatePromptCore({
         promptText,

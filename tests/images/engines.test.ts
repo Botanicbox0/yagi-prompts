@@ -43,9 +43,9 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(IMAGE_ENGINE_IDS).toEqual(['gpt-image-2.5-flare', 'gpt-image-2', 'gpt-image-2.5-sunburst', 'seedream-5.5', 'seedream-5.0-lite', 'nano-banana-2.1', 'nano-banana-pro']);
     expect(defaultEngine('image')).toBe('gpt-image-2.5-flare');
     expect(defaultEngine('video')).toBe('seedance-2.0');
-    expect(enginesForMedium('video')).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni']);
-    expect(enginesForMedium('video', { includeMagi2: false })).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni']);
-    expect(enginesForMedium('video', { includeMagi2: true })).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'magi-2']);
+    expect(enginesForMedium('video')).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'happywan']);
+    expect(enginesForMedium('video', { includeMagi2: false })).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'happywan']);
+    expect(enginesForMedium('video', { includeMagi2: true })).toEqual(['seedance-2.0', 'seedance-2.5', 'kling-omni', 'magi-2', 'happywan']);
     expect(isEngineId('kling-3.0')).toBe(false);
     expect(isEngineId('kling-omni')).toBe(true);
     expect(isVideoEngine('magi-2')).toBe(true);

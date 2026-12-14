@@ -1,6 +1,6 @@
 import type { PromptCard } from '@/lib/prompts/catalog';
 import { personalMagi2OrdersOpen } from '@/lib/flags';
-import { isSunraEngine, isVideoEngine } from '@/lib/images/engines';
+import { isVideoEngine } from '@/lib/images/engines';
 import { arkModelForVideo, videoModelForEngine, videoResolutions } from '@/lib/video/models';
 import { formatKrw, formatPrice, krwPrice } from './products';
 
@@ -74,7 +74,7 @@ type ResolutionPriced = Pick<PromptCard, 'medium' | 'engine' | 'runtimeSeconds' 
  * switch was on is covered too. Every other engine, and every image: always true, and the environment is not read.
  */
 export function engineOrdersOpen(template: Pick<PromptCard, 'medium' | 'engine'>, env: Env = process.env): boolean {
-  if (template.medium !== 'video' || !isSunraEngine(template.engine)) return true;
+  if (template.medium !== 'video' || template.engine !== 'magi-2') return true;
   return personalMagi2OrdersOpen(env);
 }
 
