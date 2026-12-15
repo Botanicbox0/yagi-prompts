@@ -36,3 +36,9 @@ coverage/
 /docs/design/atlas-shots/manifest.json
 /docs/design/atlas-shots/last-synced-main.txt
 /docs/design/atlas-share/
+
+# Generated TWINGS LOOM captures, standalone HTML & local desktop daemon state
+/docs/design/loom-shots/*.webp
+/docs/design/loom-shots/manifest.json
+/docs/design/loom-share/
+/.loom-desktop/

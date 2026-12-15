@@ -99,7 +99,7 @@ export default function VariantD({ state }: { state: string }) {
                       alt={card.title}
                       className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
-                    <span className="absolute right-2.5 bottom-2.5 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md tabular-nums">
+                    <span className="absolute right-2.5 bottom-2.5 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white tabular-nums">
                       {card.duration}
                     </span>
                   </div>
