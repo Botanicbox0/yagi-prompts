@@ -38,7 +38,7 @@ export default async function SocialPage() {
   return (
     <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
-      <AppHeader locale={locale} dict={dict} rest={SOCIAL_PATH} />
+      <AppHeader locale={locale} dict={dict} rest={SOCIAL_PATH} signedIn />
       <main id="main" data-identity-social data-social-open={open ? 'true' : 'false'} className="mx-auto w-full max-w-xl px-4 py-10 sm:px-8 sm:py-14">
         <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
         <h1 className="audience-title mt-3 text-[#09090B]">{open ? copy.title : copy.closedTitle}</h1>

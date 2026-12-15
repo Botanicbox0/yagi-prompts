@@ -211,7 +211,7 @@ export function SiteNav({
             >
               <TwingsLogo size={16} className="[&_[data-twings-mark]]:hidden min-[440px]:[&_[data-twings-mark]]:inline-block" />
             </a>
-            {modeLinks}
+            {(!isCreator || !creatorSession.signedIn) && modeLinks}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:gap-4">
@@ -273,12 +273,12 @@ export function SiteNav({
                   </span>
                 )}
               </a>
-              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} theme={navTheme} />
+              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} theme={navTheme} locale={locale === 'en' ? 'en' : 'ko'} />
             </div>
           )}
           {audience === 'creator' && !creatorSession.signedIn && accountLabels && (
             <div className="hidden lg:block">
-              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} theme={navTheme} />
+              <CreatorAccountView session={creatorSession} labels={accountLabels} signInHref={signInHref} theme={navTheme} locale={locale === 'en' ? 'en' : 'ko'} />
             </div>
           )}
 
@@ -369,7 +369,7 @@ export function SiteNav({
           </div>
 
           <div className="flex flex-1 flex-col justify-between px-gutter pt-10 pb-12">
-            <div className="mb-8 self-start" onClick={() => setOpen(false)}>{modeLinks}</div>
+            {(!isCreator || !creatorSession.signedIn) && <div className="mb-8 self-start" onClick={() => setOpen(false)}>{modeLinks}</div>}
             {audience === 'creator' && creatorSession.signedIn && accountLabels && (
               <p className={`mb-6 break-words text-sm font-semibold ${isObsidian ? 'text-[#EFEFF1]/65' : 'text-[#52525B]'}`}>
                 {creatorSession.displayName ?? accountLabels.fallbackName}
@@ -396,21 +396,31 @@ export function SiteNav({
                   </a>
                 </li>
               ))}
+              {audience === 'creator' && creatorSession.signedIn && accountLabels && creatorSession.maker?.active && creatorSession.maker.handle ? (
+                <li>
+                  <a
+                    href={`/${locale === 'en' ? 'en' : 'ko'}/makers/${creatorSession.maker.handle}`}
+                    onClick={() => setOpen(false)}
+                    className="inline-block pt-5 text-lg font-medium underline underline-offset-4"
+                  >
+                    <TextSwap>{accountLabels.profile}</TextSwap>
+                  </a>
+                </li>
+              ) : null}
               <li>
                 <a
                   href={audience === 'creator' && creatorSession.signedIn ? '/account' : signInHref}
                   onClick={() => setOpen(false)}
                   className="inline-block pt-5 text-lg font-medium underline underline-offset-4"
                 >
-                  <TextSwap>{audience === 'creator' && creatorSession.signedIn && accountLabels ? accountLabels.profile : labels.signIn}</TextSwap>
+                  <TextSwap>{audience === 'creator' && creatorSession.signedIn && accountLabels ? (accountLabels.accountSettings ?? accountLabels.profile) : labels.signIn}</TextSwap>
                 </a>
               </li>
               {audience === 'creator' && creatorSession.signedIn && accountLabels && <>
                 <li><a href={IDENTITY_SELFIE_PATH} data-creator-selfie onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-lg font-medium">{accountLabels.selfie}</a></li>
-                <li><a href="/renders" onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-lg font-medium">{accountLabels.renders}</a></li>
-                <li><a href="/campaigns/mine" onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-lg font-medium">{accountLabels.campaigns}</a></li>
                 {accountLabels.makerStudio && <li><a href={CREATOR_WORKSPACE_PATH} data-creator-studio onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-lg font-medium">{accountLabels.makerStudio}</a></li>}
                 {accountLabels.writePost && creatorSession.maker?.active && <li><a href={postEditorHref('new')} data-creator-write-post onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-lg font-medium">{accountLabels.writePost}</a></li>}
+                <li><a href="/campaigns/mine" onClick={() => setOpen(false)} className="inline-flex min-h-11 items-center text-lg font-medium">{accountLabels.campaigns}</a></li>
                 <li><form method="post" action="/auth/signout"><button type="submit" className="min-h-11 text-sm opacity-60">{accountLabels.signOut}</button></form></li>
               </>}
               {audience === 'brand' && primary && <li><a onClick={() => setOpen(false)} href={primary.href} className="inline-flex min-h-12 items-center rounded-full bg-black px-6 text-sm font-medium text-white">{primary.label} ↗</a></li>}

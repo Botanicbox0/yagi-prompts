@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptCard } from '@/lib/prompts/catalog';
-import { cardFacets, facetsFromDataset, lengthBand, listFacets, matchesFilter } from '@/lib/prompts/facets';
+import { cardFacets, facetsFromDataset, lengthBand, listFacets, matchesFilter, VIDEO_CATEGORIES, videoCategories } from '@/lib/prompts/facets';
 
 /**
- * 2026-11-24 (founder, second time): the video list is grouped by what a buyer knows about the film
- * — its length, whether it is new — not by the genre chips the image side uses. The image list keeps
- * its use-case chips exactly as they were.
+ * 2026-12-15 (founder OpenPencil review): the video list drops duration chips (`length`) and offers
+ * `new` (when partial) alongside the 6 editorial categories (`cinema`, `couple`, `editorial-beauty`,
+ * `pet`, `humor`, `trend`). The image list keeps its use-case chips.
  */
 
 const NOW = new Date('2026-11-24T00:00:00.000Z');
@@ -83,45 +83,55 @@ describe('card facets', () => {
 
   it('round-trips through the DOM attributes the rail writes', () => {
     const facets = cardFacets(card({ runtimeSeconds: 8, publishedAt: FRESH, useCase: ['mv', 'vlog'] }), NOW);
-    expect(facetsFromDataset({ length: 'short', new: 'true', useCase: 'mv vlog', cast: 'solo' })).toEqual(facets);
-    expect(facetsFromDataset({ length: '', new: 'false', useCase: '' })).toMatchObject({ length: null, new: false, useCase: [], cast: 'solo' });
-    expect(facetsFromDataset({ length: 'forever' }).length).toBeNull();
+    expect(facetsFromDataset({ category: 'cinema trend', length: 'short', new: 'true', useCase: 'mv vlog', cast: 'solo' })).toEqual(facets);
+    expect(facetsFromDataset({ category: '', length: '', new: 'false', useCase: '' })).toMatchObject({ categories: [], length: null, new: false, useCase: [], cast: 'solo' });
+    expect(facetsFromDataset({ length: 'forever', category: 'unknown cinema' })).toMatchObject({ length: null, categories: ['cinema'] });
+  });
+});
+
+describe('video categories', () => {
+  it('classifies video cards into the 6 founder categories', () => {
+    expect(videoCategories(card({ slug: 'aquarium-goldfish', useCase: ['cinematic'] }))).toEqual(['cinema']);
+    expect(videoCategories(card({ slug: 'fashion-show-arrival', useCase: ['brand-ad'] }))).toEqual(['editorial-beauty']);
+    expect(videoCategories(card({ slug: 'dobby-is-free', useCase: [] }))).toEqual(['humor']);
+    expect(videoCategories(card({ slug: 'handheld-market-run', useCase: ['vlog', 'ugc'] }))).toEqual(['trend']);
+    expect(videoCategories(card({ slug: 'couple-walk', cast: 'couple' }))).toEqual(['couple']);
+    expect(videoCategories(card({ slug: 'pet-studio', cast: 'pet' }))).toEqual(['pet']);
+    expect(videoCategories(card({ medium: 'image', slug: 'aquarium-goldfish' }))).toEqual([]);
   });
 });
 
 describe('list facets', () => {
   const groups = (cards: PromptCard[], medium: 'video' | 'image' = 'video') => listFacets(cards, medium, NOW).map((facet) => facet.group);
 
-  it('never offers genre chips on the video list', () => {
+  it('offers the 6 founder categories on the video list and never length or genre chips', () => {
     const mixed = [
-      card({ slug: 'a', useCase: ['cinematic'], runtimeSeconds: 8 }),
-      card({ slug: 'b', useCase: ['mv'], runtimeSeconds: 15 }),
-      card({ slug: 'c', useCase: ['brand-ad', 'ugc'], runtimeSeconds: 30 }),
+      card({ slug: 'neon-alley-dolly', useCase: ['cinematic'], runtimeSeconds: 8 }),
+      card({ slug: 'fashion-show-arrival', useCase: ['brand-ad'], runtimeSeconds: 15 }),
+      card({ slug: 'handheld-market-run', useCase: ['vlog', 'ugc'], runtimeSeconds: 30 }),
     ];
+    expect(groups(mixed)).toEqual(['category']);
+    expect(groups(mixed)).not.toContain('length');
     expect(groups(mixed)).not.toContain('useCase');
-    expect(groups(mixed)).toEqual(['length']);
+    const category = listFacets(mixed, 'video', NOW).find((facet) => facet.group === 'category');
+    expect(category?.options.map((o) => o.value)).toEqual([...VIDEO_CATEGORIES]);
+    expect(category?.options).toEqual([
+      { value: 'cinema', count: 1 },
+      { value: 'couple', count: 0 },
+      { value: 'editorial-beauty', count: 1 },
+      { value: 'pet', count: 0 },
+      { value: 'humor', count: 0 },
+      { value: 'trend', count: 1 },
+    ]);
   });
 
-  it('offers only the length bands that have cards, in band order, with their counts', () => {
-    const length = listFacets([card({ slug: 'a', runtimeSeconds: 30 }), card({ slug: 'b', runtimeSeconds: 8 }), card({ slug: 'c', runtimeSeconds: 10 })], 'video', NOW)
-      .find((facet) => facet.group === 'length');
-    expect(length?.options).toEqual([{ value: 'short', count: 2 }, { value: 'long', count: 1 }]);
-  });
-
-  it('drops the length group when fewer than two bands are populated', () => {
-    expect(groups([card({ slug: 'a', runtimeSeconds: 10 }), card({ slug: 'b', runtimeSeconds: 8 })])).toEqual([]);
-    // Unknown lengths do not make a band of their own.
-    expect(groups([card({ slug: 'a', runtimeSeconds: 10 }), card({ slug: 'b', runtimeSeconds: null })])).toEqual([]);
-  });
-
-  it('offers NEW only when some, but not all, cards are new', () => {
-    const lengths = { a: 8, b: 15 } as const;
-    const none = [card({ slug: 'a', runtimeSeconds: lengths.a }), card({ slug: 'b', runtimeSeconds: lengths.b })];
+  it('offers NEW only when some, but not all, video cards are new, ahead of categories', () => {
+    const none = [card({ slug: 'neon-alley-dolly', runtimeSeconds: 8 }), card({ slug: 'handheld-market-run', useCase: ['vlog'], runtimeSeconds: 15 })];
     const all = none.map((item) => ({ ...item, publishedAt: FRESH }));
     const some = [all[0]!, none[1]!];
-    expect(groups(none)).toEqual(['length']);
-    expect(groups(all)).toEqual(['length']);
-    expect(groups(some)).toEqual(['new', 'length']);
+    expect(groups(none)).toEqual(['category']);
+    expect(groups(all)).toEqual(['category']);
+    expect(groups(some)).toEqual(['new', 'category']);
     expect(listFacets(some, 'video', NOW)[0]).toEqual({ group: 'new', options: [{ value: '1', count: 1 }] });
   });
 
@@ -156,6 +166,8 @@ describe('matching', () => {
   });
 
   it('matches one choice per group', () => {
+    expect(matchesFilter(short, { category: 'cinema' })).toBe(true);
+    expect(matchesFilter(short, { category: 'humor' })).toBe(false);
     expect(matchesFilter(short, { length: 'short' })).toBe(true);
     expect(matchesFilter(mid, { length: 'short' })).toBe(false);
     expect(matchesFilter(short, { new: '1' })).toBe(true);

@@ -95,10 +95,12 @@ export function FeaturedFeedCard({
   post,
   locale,
   readTimeTemplate,
+  readLabel,
 }: {
   post: PublicFeedPost;
   locale: Locale;
   readTimeTemplate: string;
+  readLabel?: string;
 }) {
   const href = makerBlogPostHref(locale, post.author.handle, post.slug);
   const authorHandle = `@${post.author.handle}`;
@@ -112,46 +114,52 @@ export function FeaturedFeedCard({
   return (
     <article
       data-blog-feed-featured={post.slug}
-      className="group relative overflow-hidden rounded-[16px] border border-[#09090B]/[0.08] bg-[#FFFFFF] transition-[border-color] duration-200 hover:border-[#09090B]/20"
+      className="group relative border-b border-[#09090B]/[0.08] pb-8"
     >
-      <div className="grid gap-5 p-4 sm:gap-7 sm:p-6 md:grid-cols-12 md:items-center">
-        <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[#F4F4F5] md:col-span-7">
+      <div className="flex items-center gap-2.5 text-xs text-[#63636B]">
+        <a
+          href={makerHref(locale, post.author.handle)}
+          className="relative z-10 inline-flex items-center gap-2 font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
+        >
+          <CreativeAvatar
+            handle={post.author.handle}
+            name={post.author.displayName}
+            src={post.author.avatar}
+            size={24}
+            eager
+          />
+          <span className="truncate">{authorHandle}</span>
+        </a>
+        <span aria-hidden="true">·</span>
+        <span className="shrink-0 tabular-nums text-[#71717A]">{metaLine}</span>
+      </div>
+
+      <h2 className="font-display mt-3 line-clamp-2 text-[1.45rem] font-bold leading-[1.22] tracking-[-0.025em] break-keep text-[#09090B] transition-colors group-hover:text-[#09090B]/80 sm:text-[1.75rem]">
+        <a
+          href={href}
+          className="after:absolute after:inset-0 focus-visible:outline-none"
+        >
+          {post.title}
+        </a>
+      </h2>
+
+      {post.summary ? (
+        <p className="mt-2.5 line-clamp-2 text-[15px] leading-relaxed break-keep text-[#52525B]">
+          {post.summary}
+        </p>
+      ) : null}
+
+      {post.cover ? (
+        <div className="mt-5 aspect-[16/10] w-full overflow-hidden rounded-[14px] border border-[#09090B]/[0.06] bg-[#F4F4F5]">
           <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} eager />
         </div>
-        <div className="flex flex-col justify-between md:col-span-5">
-          <div>
-            <h2 className="font-display line-clamp-2 text-2xl font-semibold leading-[1.2] tracking-[-0.02em] break-keep text-[#09090B] sm:text-[28px]">
-              <a
-                href={href}
-                className="after:absolute after:inset-0 focus-visible:outline-none"
-              >
-                {post.title}
-              </a>
-            </h2>
-            {post.summary ? (
-              <p className="mt-3 line-clamp-3 text-sm leading-relaxed break-keep text-[#52525B]">
-                {post.summary}
-              </p>
-            ) : null}
-          </div>
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <a
-              href={makerHref(locale, post.author.handle)}
-              className="relative z-10 inline-flex items-center gap-2.5 text-sm font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
-            >
-              <CreativeAvatar
-                handle={post.author.handle}
-                name={post.author.displayName}
-                src={post.author.avatar}
-                size={28}
-                eager
-              />
-              <span className="truncate">{authorHandle}</span>
-            </a>
-            <span className="shrink-0 tabular-nums text-xs text-[#71717A]">{metaLine}</span>
-          </div>
+      ) : null}
+
+      {readLabel ? (
+        <div className="mt-4">
+          <span className="text-[13px] font-medium text-[#CC1573]">{readLabel} →</span>
         </div>
-      </div>
+      ) : null}
     </article>
   );
 }
@@ -177,40 +185,52 @@ export function FeedPostCard({
   return (
     <article
       data-blog-feed-card={post.slug}
-      className="group relative flex flex-col overflow-hidden rounded-[16px] border border-[#09090B]/[0.08] bg-[#FFFFFF] p-4 transition-[border-color] duration-200 hover:border-[#09090B]/20"
+      className="group relative py-7 first:pt-6"
     >
-      <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[#F4F4F5]">
-        <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
+      <div className="flex items-center gap-2 text-xs text-[#63636B]">
+        <a
+          href={makerHref(locale, post.author.handle)}
+          className="relative z-10 inline-flex min-w-0 items-center gap-2 font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
+        >
+          <CreativeAvatar
+            handle={post.author.handle}
+            name={post.author.displayName}
+            src={post.author.avatar}
+            size={22}
+          />
+          <span className="truncate">{authorHandle}</span>
+        </a>
+        <span aria-hidden="true">·</span>
+        <span className="shrink-0 tabular-nums text-[#71717A]">{metaLine}</span>
       </div>
-      <div className="mt-4 flex flex-1 flex-col">
-        <h2 className="font-display line-clamp-2 text-lg font-semibold leading-snug tracking-[-0.015em] break-keep text-[#09090B]">
-          <a
-            href={href}
-            className="after:absolute after:inset-0 focus-visible:outline-none"
-          >
-            {post.title}
-          </a>
-        </h2>
-        {post.summary ? (
-          <p className="mt-2 line-clamp-2 text-sm leading-relaxed break-keep text-[#52525B]">
-            {post.summary}
-          </p>
-        ) : null}
-        <div className="mt-auto flex items-center justify-between gap-2 pt-4">
-          <a
-            href={makerHref(locale, post.author.handle)}
-            className="relative z-10 inline-flex min-w-0 items-center gap-2 text-xs font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
-          >
-            <CreativeAvatar
-              handle={post.author.handle}
-              name={post.author.displayName}
-              src={post.author.avatar}
-              size={24}
-            />
-            <span className="truncate">{authorHandle}</span>
-          </a>
-          <span className="shrink-0 tabular-nums text-xs text-[#71717A]">{metaLine}</span>
+
+      <div
+        className={
+          post.cover
+            ? 'mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_11.5rem] sm:items-start sm:gap-6'
+            : 'mt-3'
+        }
+      >
+        <div className="min-w-0">
+          <h2 className="font-display line-clamp-2 text-[1.15rem] font-bold leading-snug tracking-[-0.02em] break-keep text-[#09090B] transition-colors group-hover:text-[#09090B]/80 sm:text-[1.25rem]">
+            <a
+              href={href}
+              className="after:absolute after:inset-0 focus-visible:outline-none"
+            >
+              {post.title}
+            </a>
+          </h2>
+          {post.summary ? (
+            <p className="mt-2 line-clamp-2 text-sm leading-relaxed break-keep text-[#52525B]">
+              {post.summary}
+            </p>
+          ) : null}
         </div>
+        {post.cover ? (
+          <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-[#09090B]/[0.06] bg-[#F4F4F5]">
+            <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
+          </div>
+        ) : null}
       </div>
     </article>
   );
@@ -240,10 +260,12 @@ export function ProfilePostCard({
       data-maker-blog-card={post.slug}
       className="group relative flex flex-col overflow-hidden rounded-[16px] border border-[#09090B]/[0.08] bg-[#FFFFFF] p-4 transition-[border-color] duration-200 hover:border-[#09090B]/20"
     >
-      <div className="aspect-video w-full overflow-hidden rounded-[12px] bg-[#F4F4F5]">
-        <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
-      </div>
-      <div className="mt-4 flex flex-1 flex-col">
+      {post.cover ? (
+        <div className="mb-4 aspect-[16/10] w-full overflow-hidden rounded-[12px] bg-[#F4F4F5]">
+          <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
+        </div>
+      ) : null}
+      <div className="flex flex-1 flex-col">
         <h3 className="font-display line-clamp-2 text-lg font-semibold leading-snug tracking-[-0.015em] break-keep text-[#09090B]">
           <a
             href={href}

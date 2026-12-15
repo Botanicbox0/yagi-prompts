@@ -65,7 +65,7 @@ export default async function MyRendersPage() {
   return (
     <PersonalIdentity>
       <div data-section data-theme="light" className="section min-h-screen">
-        <AppHeader locale={locale} dict={dict} rest={RENDERS_PATH} />
+        <AppHeader locale={locale} dict={dict} rest={RENDERS_PATH} signedIn />
         {refreshSince ? <AutoRefresh since={refreshSince} /> : null}
 
         <main id="main" className="audience-shell py-12 lg:py-16">

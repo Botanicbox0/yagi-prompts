@@ -1,7 +1,67 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import type { Locale } from '@/lib/i18n/config';
 import { CreatorAccountView, useCreatorSession, type CreatorAccountLabels } from '@/components/nav/creator-account';
+
+/**
+ * Hides the personal | brand toggle on authenticated personal screens once signed in.
+ * Passing `signedIn={true}` from a server page suppresses it immediately on SSR with zero flash.
+ */
+export function AppAudienceSwitch({
+  ariaLabel,
+  personalHref,
+  brandHref,
+  personalLabel,
+  brandLabel,
+  theme = 'light',
+  signedIn,
+}: {
+  ariaLabel: string;
+  personalHref: string;
+  brandHref: string;
+  personalLabel: string;
+  brandLabel: string;
+  theme?: 'light' | 'dark';
+  signedIn?: boolean;
+}) {
+  const dark = theme === 'dark';
+  const session = useCreatorSession(!signedIn);
+  if (signedIn || session.signedIn) return null;
+
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      data-audience-switch
+      className={`flex shrink-0 items-center gap-0.5 rounded-full p-1 text-[0.6875rem] font-semibold sm:text-xs ${
+        dark ? 'border border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
+      }`}
+    >
+      <a
+        href={personalHref}
+        aria-current="page"
+        data-audience="creator"
+        className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
+          dark ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
+        }`}
+      >
+        {personalLabel}
+      </a>
+      <a
+        href={brandHref}
+        data-audience="brand"
+        className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
+          dark
+            ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
+            : 'text-[#52525B] hover:text-[#09090B]'
+        }`}
+      >
+        {brandLabel}
+      </a>
+    </div>
+  );
+}
 
 /**
  * Client island inside the server-rendered AppHeader so authenticated app pages share the same
@@ -13,12 +73,14 @@ export function AppAccountMenu({
   rendersCurrent = false,
   mobileLocaleToggle,
   theme = 'light',
+  locale = 'ko',
 }: {
   labels: CreatorAccountLabels;
   signInHref: string;
   rendersCurrent?: boolean;
   mobileLocaleToggle?: ReactNode;
   theme?: 'light' | 'dark';
+  locale?: Locale;
 }) {
   const dark = theme === 'dark';
   const session = useCreatorSession(true);
@@ -58,6 +120,7 @@ export function AppAccountMenu({
         signInHref={signInHref}
         mobileLocaleToggle={mobileLocaleToggle}
         theme={theme}
+        locale={locale}
       />
     </div>
   );

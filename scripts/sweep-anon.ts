@@ -1073,14 +1073,15 @@ async function sweepTemplates(): Promise<void> {
     expectPresent('…and a ratio chip', page.body, 'data-card-aspect');
     expectAbsent('…and no engine chip', page.body, 'data-model-chip');
     expectAbsent('…and no "view template" button', page.body, 'data-card-detail');
-    // 2026-11-24 (founder, second time): the video list filters by length, never by genre chips.
+    // 2026-12-15 (founder OpenPencil review): video list filters by the 6 curated categories, never length or raw genre chips.
     expectPresent('the list filter', page.body, 'data-list-filter');
-    expectPresent('…grouped by length', page.body, 'data-filter-facet="length"');
-    expectPresent('…with the short band', page.body, 'data-filter-option="length:short"');
-    if (/data-filter-option="length:(mid|long)"/.test(page.body)) ok('…and another band', 'mid or long');
-    else fail('…and another band', 'neither data-filter-option="length:mid" nor "length:long"');
-    expectPresent('cards carry their length band', page.body, 'data-length=');
-    expectAbsent('…and no genre chips', page.body, 'data-filter-option="useCase:');
+    expectPresent('…grouped by category', page.body, 'data-filter-facet="category"');
+    for (const cat of ['cinema', 'couple', 'editorial-beauty', 'pet', 'humor', 'trend']) {
+      expectPresent(`…with category:${cat}`, page.body, `data-filter-option="category:${cat}"`);
+    }
+    expectPresent('cards carry their categories', page.body, 'data-category=');
+    expectAbsent('…and no duration length group', page.body, 'data-filter-facet="length"');
+    expectAbsent('…and no raw genre chips', page.body, 'data-filter-option="useCase:');
     // docs/PERSONAL-STUDIO.md §3.4.9 (S2): catalog listing drops the `style` filter group (founder 2026-12-13),
     // while declared cards still keep `data-style="styled"` for metadata/parity.
     expectAbsent('…and no style filter group (removed 2026-12-13)', page.body, 'data-filter-facet="style"');

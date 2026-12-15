@@ -26,7 +26,7 @@ import { parseCreatorSession } from '@/lib/auth/observe-creator-session';
  * 보기" brings the other style back for that page view; counts and the empty line follow what is on screen.
  */
 
-const facets = (overrides: Partial<CardFacets> = {}): CardFacets => ({ new: false, length: 'mid', style: null, useCase: [], cast: 'solo', ...overrides });
+const facets = (overrides: Partial<CardFacets> = {}): CardFacets => ({ new: false, categories: ['cinema'], length: 'mid', style: null, useCase: [], cast: 'solo', ...overrides });
 const viewer = (look: ViewerLook['look'], showAll = false): ViewerLook => ({ look, showAll });
 
 describe('the vocabulary', () => {

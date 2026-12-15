@@ -84,7 +84,7 @@ export default async function MyCampaignsPage({ searchParams }: { searchParams?:
   return (
     <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
-      <AppHeader locale={locale} dict={dict} rest={MY_CAMPAIGNS_PATH} />
+      <AppHeader locale={locale} dict={dict} rest={MY_CAMPAIGNS_PATH} signedIn />
 
       <main id="main" className="band py-16 lg:py-20">
         <p className="text-xs font-medium text-[#71717A]">{c.eyebrow}</p>

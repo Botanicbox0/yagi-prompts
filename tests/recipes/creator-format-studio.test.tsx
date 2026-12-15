@@ -456,7 +456,7 @@ describe('Creator Format Studio (Phase 1 + Phase 2)', () => {
     });
   });
 
-  it('renders unified AppHeader, accepted edit CTA in FormatList, and 3-step studio RecipeEditor', () => {
+  it('renders unified AppHeader, hides audience switch when signedIn, keeps Twing Studio inactive on /creators/*, and renders 3-step studio RecipeEditor', () => {
     const headerHtml = renderToString(<AppHeader locale="ko" dict={ko} rest="/creators/workspace/formats/new" />);
     expect(headerHtml).toContain('data-app-header');
     expect(headerHtml).toContain('data-audience-switch');
@@ -467,7 +467,12 @@ describe('Creator Format Studio (Phase 1 + Phase 2)', () => {
     expect(headerHtml).toContain('href="/ko/pricing"');
     expect(headerHtml).toContain('href="/renders"');
     expect(headerHtml).toContain('data-nav-results');
+    expect(headerHtml).not.toMatch(/href="\/ko\/direct"[^>]*aria-current="page"/);
     expect(headerHtml).not.toMatch(/#3875c5|#3063a7|#0033ff|#ed1e1e/i);
+
+    const signedInHeaderHtml = renderToString(<AppHeader locale="ko" dict={ko} rest="/creators/workspace" signedIn />);
+    expect(signedInHeaderHtml).not.toContain('data-audience-switch');
+    expect(signedInHeaderHtml).not.toMatch(/href="\/ko\/direct"[^>]*aria-current="page"/);
 
     const workspaceHtml = renderToString(
       <FormatList

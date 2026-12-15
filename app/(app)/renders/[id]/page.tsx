@@ -122,7 +122,7 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
   return (
     <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
-      <AppHeader locale={locale} dict={dict} rest={`${RENDERS_PATH}/${job.id}`} />
+      <AppHeader locale={locale} dict={dict} rest={`${RENDERS_PATH}/${job.id}`} signedIn />
       {(pending || held) && <AutoRefresh since={job.createdAt} />}
 
       <main id="main" data-render={job.id} data-status={job.status} className={`band ${ready ? 'pt-2 pb-16 lg:pt-6 lg:pb-20' : 'py-16 lg:py-20'}`}>
