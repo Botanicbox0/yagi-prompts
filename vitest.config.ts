@@ -1,8 +1,10 @@
 import { defineConfig } from 'vitest/config';
+import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
+const localMaxWorkers = Math.min(14, Math.max(4, Math.floor(cpus().length / 2)));
 
 export default defineConfig({
   resolve: {
@@ -22,10 +24,21 @@ export default defineConfig({
   oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
+    globalSetup: ['tests/helpers/global-setup.ts'],
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
-    // PGlite boots a WASM Postgres per suite; give migrations room on cold CI runners.
+    exclude: [
+      '**/node_modules/**',
+      '**/.next/**',
+      ...(process.env.CAPTURE_FULL_STYLING_GOLDENS === '1' ||
+      process.env.CAPTURE_NO_LOCKS_GOLDENS === '1'
+        ? []
+        : ['tests/**/*.capture.test.ts']),
+      ...(process.env.PROMPT_GUARD_MEASURE_IN ? [] : ['tests/ai-guard/measure/**']),
+    ],
+    // PGlite boots a WASM Postgres per worker; give migrations/resets room on cold CI runners.
     testTimeout: 60_000,
     hookTimeout: 60_000,
     pool: 'forks',
+    maxWorkers: process.env.CI ? undefined : localMaxWorkers,
   },
 });
