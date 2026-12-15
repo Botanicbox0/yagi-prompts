@@ -17,7 +17,12 @@ import type { SlotPhoto } from './cast-inputs';
  *    30% center head band with `#808080` → `mode: 'band_grey_mask'` (fail-safe: never leaks faces).
  */
 
-export type OutfitMaskMode = 'bbox_grey_mask' | 'band_grey_mask' | 'clean_garment';
+export type OutfitMaskMode =
+  | 'bbox_grey_mask'
+  | 'band_grey_mask'
+  | 'neck_down_crop'
+  | 'band_neck_down_crop'
+  | 'clean_garment';
 
 export interface OutfitMaskResult extends SlotPhoto {
   width: number;
@@ -248,6 +253,85 @@ export async function autoMaskOutfitReference(
     height,
     masked: true,
     mode: 'band_grey_mask',
+    boxCount: 1,
+  };
+}
+
+const NECK_DOWN_CHIN_PADDING_RATIO = 0.03;
+const NECK_DOWN_FALLBACK_TOP_PERCENT = 24;
+
+/**
+ * Mode B (`neck_down_crop` guard): removes any human head/face completely by cropping below the
+ * lowest detected chin line (`yMax + 3%`), preserving the full garment torso/skirt/shorts below.
+ * Fail-safe: when Gemini is unavailable or times out, crops the upper 24% head band so zero
+ * third-party model face pixels can contaminate `@image1` identity.
+ */
+export async function cropNeckDownOutfitReference(
+  photo: SlotPhoto,
+  deps: AutoMaskOutfitDeps = {},
+): Promise<OutfitMaskResult> {
+  const meta = await sharp(photo.bytes).rotate().metadata();
+  const width = meta.width ?? 0;
+  const height = meta.height ?? 0;
+  if (width < 32 || height < 32) {
+    throw new Error('image_too_small_for_mask');
+  }
+
+  const detected = await detectOutfitFaces(photo, deps);
+
+  if (detected && !detected.hasFace) {
+    return {
+      bytes: photo.bytes,
+      mime: photo.mime,
+      width,
+      height,
+      masked: false,
+      mode: 'clean_garment',
+      boxCount: 0,
+    };
+  }
+
+  const minRemainingHeight = Math.min(height - 1, Math.max(24, Math.floor(height * 0.5)));
+  const maxCropTop = Math.max(1, height - minRemainingHeight);
+
+  if (detected && detected.hasFace && detected.boxes.length > 0) {
+    const maxY = Math.max(...detected.boxes.map((b) => b.yMax));
+    const cropTop = Math.min(
+      maxCropTop,
+      Math.max(1, Math.ceil((maxY / 1000 + NECK_DOWN_CHIN_PADDING_RATIO) * height)),
+    );
+    const cropHeight = Math.max(1, height - cropTop);
+    const encoded = await encodeImage(
+      sharp(photo.bytes).rotate().extract({ left: 0, top: cropTop, width, height: cropHeight }),
+      photo.mime,
+    );
+    return {
+      bytes: encoded.bytes,
+      mime: encoded.mime,
+      width,
+      height: cropHeight,
+      masked: true,
+      mode: 'neck_down_crop',
+      boxCount: detected.boxes.length,
+    };
+  }
+
+  const fallbackTop = Math.min(
+    maxCropTop,
+    Math.max(1, Math.round((height * NECK_DOWN_FALLBACK_TOP_PERCENT) / 100)),
+  );
+  const cropHeight = Math.max(1, height - fallbackTop);
+  const encoded = await encodeImage(
+    sharp(photo.bytes).rotate().extract({ left: 0, top: fallbackTop, width, height: cropHeight }),
+    photo.mime,
+  );
+  return {
+    bytes: encoded.bytes,
+    mime: encoded.mime,
+    width,
+    height: cropHeight,
+    masked: true,
+    mode: 'band_neck_down_crop',
     boxCount: 1,
   };
 }

@@ -10,6 +10,7 @@ import { singlePurchaseOpen } from '@/lib/flags';
 import { canStartRender } from '@/lib/renders/service';
 import { bindOrderPhotos, orderPhotos, type OrderPhotosFailure } from '@/lib/renders/cast-form';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
+import { isDialogueLanguage } from '@/lib/recipes/dialogue-compiler';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
 import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
@@ -27,6 +28,7 @@ export const dynamic = 'force-dynamic';
 const ORDER_PHOTO_STATUS: Partial<Record<OrderPhotosFailure, number>> = {
   // The saved photo's row is live but its file is gone: the studio asks for a photo again (no order exists).
   selfie_file_missing: 409,
+  pet_file_missing: 409,
   not_found: 404,
   pet_check_unavailable: 503,
   adult_only: 403,
@@ -51,7 +53,22 @@ export async function POST(request: Request) {
     if (!deps) return json({ ok: false, code: 'unavailable' }, 503);
     const form = await request.formData();
     // Founder 2026-11-25 — an edit the template cannot take (no room at all, or this one too long): no order, nothing charged.
-    const directorSpec = parseDirectorSpecInput(form.get('directorSpec'));
+    const rawDirectorSpec = parseDirectorSpecInput(form.get('directorSpec'));
+    const rawRecipeLang = form.get('recipeLanguage');
+    const rawRecipeWardrobe = form.get('recipeWardrobe');
+    const recipeLanguage = isDialogueLanguage(rawRecipeLang) ? rawRecipeLang : undefined;
+    const recipeWardrobeId =
+      typeof rawRecipeWardrobe === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(rawRecipeWardrobe.trim())
+        ? rawRecipeWardrobe.trim()
+        : undefined;
+    const directorSpec =
+      rawDirectorSpec || recipeLanguage || recipeWardrobeId
+        ? {
+            ...(rawDirectorSpec ?? { audioMode: 'ambient' as const }),
+            ...(recipeLanguage ? { recipeLanguage } : {}),
+            ...(recipeWardrobeId ? { recipeWardrobeId } : {}),
+          }
+        : null;
     const editRefusal = await orderEditRefusal(deps.sql, form, directorSpec);
     if (editRefusal) return json({ ok: false, code: editRefusal }, ORDER_EDIT_REFUSAL_STATUS[editRefusal]);
     // docs/CAST-CATEGORIES.md §3: which photo the order carries — the saved selfie (solo, couple,
@@ -68,6 +85,9 @@ export async function POST(request: Request) {
       resolution: String(form.get('resolution') ?? ''),
       locale: String(form.get('locale') ?? ''),
       ...(photos.selfieId ? { selfieId: photos.selfieId } : {}),
+      ...(photos.petSnapshot?.petId ? { petId: photos.petSnapshot.petId } : {}),
+      ...(photos.petSnapshot?.petName ? { petName: photos.petSnapshot.petName } : {}),
+      ...(photos.petSnapshot?.petGender ? { petGender: photos.petSnapshot.petGender } : {}),
       photo: photos.photo,
       selectedFrames: parseSelectedFrames(form.get('selectedFrames')),
       directorSpec,

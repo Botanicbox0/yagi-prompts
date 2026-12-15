@@ -9,8 +9,10 @@ import { LookSetting } from '@/components/template-look/look-setting';
 import { AppHeader } from '@/components/app/app-header';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { selfieLibrary, selfieLimit, type SelfieLibrary } from '@/lib/identity/selfie-service';
+import { petLibrary, petLimit, petSchemaReady, type PetLibrary } from '@/lib/identity/pet-service';
 import { IDENTITY_SELFIE_PATH } from '@/lib/identity/links';
 import { SelfieLibraryPanel } from '@/components/identity/selfie-grid';
+import { PetLibraryPanel } from '@/components/identity/pet-library-panel';
 import { TextSwap } from '@/components/ui/text-swap';
 import { DeletionRequestStatus } from '@/components/account/deletion';
 import {
@@ -141,6 +143,7 @@ export default async function AccountPage({
   let subscription: SubscriptionSummary | null = null;
   let subscriptionLoaded = false;
   let selfies: SelfieLibrary | null = null;
+  let pets: PetLibrary | null = null;
   let deletionRequest: DeletionRequest | null = null;
   const socialOpen = influencersOpen();
   let social: { influencer: boolean; items: SocialAccountView[] } | null = null;
@@ -165,12 +168,13 @@ export default async function AccountPage({
           sql,
           billingConfigFromEnv()?.kind === 'test' && subscriptionQaAllowed(viewer) ? 'test' : 'live',
         );
-        const [prefs, works, creator, monthly, face, deletion, maker] = await Promise.allSettled([
+        const [prefs, works, creator, monthly, face, petVault, deletion, maker] = await Promise.allSettled([
           loadPreferences(sql, userId),
           listMyRenders(sql, userId, 3),
           loadCreatorProfile(sql, userId),
           getSubscriptionSummary(sql, userId, { environment: subEnv }),
           selfieLibrary(sql, userId, selfieLimit()),
+          petSchemaReady(sql).then((ready) => (ready ? petLibrary(sql, userId, petLimit()) : null)),
           deletionReady(sql).then((ready) => (ready ? openDeletionRequest(sql, userId) : null)),
           loadMakerSettings(sql, userId),
         ]);
@@ -182,6 +186,7 @@ export default async function AccountPage({
           subscriptionLoaded = true;
         }
         if (face.status === 'fulfilled') selfies = face.value;
+        if (petVault.status === 'fulfilled') pets = petVault.value;
         if (deletion.status === 'fulfilled') deletionRequest = deletion.value;
         if (maker.status === 'fulfilled') makerSettings = maker.value;
         if (lookOpen && (await templateLookSchemaReady(sql))) {
@@ -352,27 +357,46 @@ export default async function AccountPage({
     : null;
 
   const selfieSection = viewer?.userId ? (
-    <section
-      data-selfie-account
-      data-selfie-present={selfies?.items.length ? 'true' : 'false'}
-      aria-labelledby="account-selfie-title"
-      className="rounded-[20px] border border-[#27272A] bg-[#101013] p-5 sm:p-6"
-    >
-      <h2 id="account-selfie-title" className="text-base font-semibold text-[#EFEFF1]">
-        {dict.selfie.panelTitle}
-      </h2>
-      <div className="mt-4">
-        <SelfieLibraryPanel
-          copy={dict.selfie}
-          locale={locale}
-          variant="account"
-          initial={selfies ?? { limit: selfieLimit(), defaultId: null, items: [] }}
-          manageHref={IDENTITY_SELFIE_PATH}
-          signinHref={`/auth/signin?next=${encodeURIComponent('/account')}&locale=${locale}`}
-          theme="dark"
-        />
-      </div>
-    </section>
+    <div className="space-y-4">
+      <section
+        data-selfie-account
+        data-selfie-present={selfies?.items.length ? 'true' : 'false'}
+        aria-labelledby="account-selfie-title"
+        className="rounded-[20px] border border-[#27272A] bg-[#101013] p-5 sm:p-6"
+      >
+        <h2 id="account-selfie-title" className="text-base font-semibold text-[#EFEFF1]">
+          {dict.selfie.panelTitle}
+        </h2>
+        <div className="mt-4">
+          <SelfieLibraryPanel
+            copy={dict.selfie}
+            locale={locale}
+            variant="account"
+            initial={selfies ?? { limit: selfieLimit(), defaultId: null, items: [] }}
+            manageHref={IDENTITY_SELFIE_PATH}
+            signinHref={`/auth/signin?next=${encodeURIComponent('/account')}&locale=${locale}`}
+            theme="dark"
+          />
+        </div>
+      </section>
+      <section
+        data-pet-account
+        data-pet-present={pets?.items.length ? 'true' : 'false'}
+        aria-labelledby="account-pet-title"
+        className="rounded-[20px] border border-[#27272A] bg-[#101013] p-5 sm:p-6"
+      >
+        <h2 id="account-pet-title" className="text-base font-semibold text-[#EFEFF1]">
+          {dict.cast.photo.petVaultTitle}
+        </h2>
+        <div className="mt-4">
+          <PetLibraryPanel
+            locale={locale}
+            initial={pets ?? { limit: petLimit(), defaultId: null, items: [] }}
+            theme="dark"
+          />
+        </div>
+      </section>
+    </div>
   ) : null;
 
   const campaignHub = viewer?.userId ? (

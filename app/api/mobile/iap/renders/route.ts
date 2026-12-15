@@ -45,6 +45,7 @@ const STATUS: Record<CreateStoreIapRenderFailure, number> = {
   partner_consent_required: 400,
   not_a_pet: 400,
   pet_check_unavailable: 503,
+  pet_file_missing: 400,
   text_input_required: 400,
   text_input_invalid: 400,
   // docs/PERSONAL-STUDIO.md §6.1–6.2 — only while the Sunra face switch is on; refused before any credit is spent.

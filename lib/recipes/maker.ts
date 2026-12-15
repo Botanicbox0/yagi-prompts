@@ -9,6 +9,8 @@ import { FORMAT_REVISION_SETTING, canonicalJson, recipeSha256 } from '@/lib/crea
 import { approvedCreator, lockUser } from '@/lib/creator-platform/service';
 import { canonicalPost } from '@/lib/creator-platform/social';
 import { currentSelfie, savedSelfiePhoto } from '@/lib/identity/selfie-service';
+import { currentPet, petSchemaReady, readSavedPet, type PetGender } from '@/lib/identity/pet-service';
+import { SAMPLE_TEST_PET, sampleTestPetPngBytes } from './sample-pet';
 import {
   PRESIGN_HOURLY_LIMIT,
   PRESIGN_PENDING_MAX,
@@ -139,7 +141,7 @@ export const MakerActionInput = z.discriminatedUnion('action', [
     catalogListed: z.boolean().optional(),
     posterDataUrl: z.string().max(3_200_000).optional(),
   }).strict(),
-  z.object({ action: z.literal('test'), id: z.uuid(), selfieId: z.uuid().optional() }).strict(),
+  z.object({ action: z.literal('test'), id: z.uuid(), selfieId: z.uuid().optional(), petId: z.uuid().optional() }).strict(),
   z.object({ action: z.literal('deleteFile'), id: z.uuid(), file: z.string().regex(/^ast_[0-9a-f]{32}$/) }).strict(),
 ]);
 export type MakerActionInput = z.infer<typeof MakerActionInput>;
@@ -803,12 +805,15 @@ export async function makerAction(
   }
 
   // test: the maker's own saved photo through the real pipeline, at most three times a format.
+  // Pet templates use the maker's saved pet (`petId` or default `identity_pets`) or the built-in
+  // `SAMPLE_TEST_PET` profile so makers can test pet recipes without hitting `cast_test_unavailable`.
   return deps.sql.transaction(async (tx) => {
     await lockUser(tx, userId);
     const row = await ownFormat(tx, userId, input.id, true);
     demand(row.status === 'draft' || row.status === 'submitted', 'conflict');
     const { recipe } = await checkedRecipe(tx, row.id, row.recipe_v2);
-    demand(recipeCast(recipe) === 'solo', 'cast_test_unavailable');
+    const cast = recipeCast(recipe);
+    demand(cast === 'solo' || cast === 'pet', 'cast_test_unavailable');
     const test = imageTestRecipe(recipe);
     demand(test.ok, 'video_test_unavailable');
     const used = await tx.query<{ n: number }>(
@@ -816,13 +821,56 @@ export async function makerAction(
       [row.id, MAKER_TEST_RENDERS],
     );
     demand(used.rows.length, 'test_limit');
-    const selfieId = input.selfieId ?? (await currentSelfie(tx, userId))?.id;
-    demand(selfieId, 'selfie_required');
-    const photo = await savedSelfiePhoto(tx, deps.store, userId, selfieId);
-    demand(photo, 'selfie_required');
+
+    let petPhoto: { bytes: Uint8Array; mime: string } | null = null;
+    let petProfile: { id?: string | null; name: string; gender: PetGender } | null = null;
+    if (cast === 'pet') {
+      const requestedPetId = input.petId ?? ((await petSchemaReady(tx)) ? (await currentPet(tx, userId))?.id : undefined);
+      if (requestedPetId) {
+        const savedPet = await readSavedPet(tx, deps.store, userId, requestedPetId);
+        if (savedPet.ok) {
+          petPhoto = savedPet.photo;
+          petProfile = savedPet.pet;
+        }
+      }
+      if (!petPhoto) {
+        petPhoto = { bytes: await sampleTestPetPngBytes(), mime: SAMPLE_TEST_PET.mime };
+        petProfile = {
+          id: null,
+          name: viewer.locale === 'en' ? SAMPLE_TEST_PET.nameEn : SAMPLE_TEST_PET.name,
+          gender: SAMPLE_TEST_PET.gender,
+        };
+      }
+    }
+
+    const needsSelfie = Boolean(test.recipe.slots.selfie);
+    let primaryPhoto: { bytes: Uint8Array; mime: string };
+    let usedSelfieId: string | undefined;
+    if (needsSelfie) {
+      const selfieId = input.selfieId ?? (await currentSelfie(tx, userId))?.id;
+      demand(selfieId, 'selfie_required');
+      const photo = await savedSelfiePhoto(tx, deps.store, userId, selfieId);
+      demand(photo, 'selfie_required');
+      primaryPhoto = photo;
+      usedSelfieId = selfieId;
+    } else {
+      demand(petPhoto, 'selfie_required');
+      primaryPhoto = petPhoto;
+    }
+
     const created = await createRecipeSandboxRender(
       { sql: tx, store: deps.store },
-      { userId, locale: viewer.locale ?? null, formatId: row.id, purpose: 'maker_test', recipe: test.recipe, photo, selfieId },
+      {
+        userId,
+        locale: viewer.locale ?? null,
+        formatId: row.id,
+        purpose: 'maker_test',
+        recipe: test.recipe,
+        photo: primaryPhoto,
+        ...(usedSelfieId ? { selfieId: usedSelfieId } : {}),
+        ...(needsSelfie && petPhoto ? { extraSlots: { pet: petPhoto } } : {}),
+        ...(petProfile ? { petProfile } : {}),
+      },
     );
     demand(created.ok, 'selfie_required');
     return { id: row.id, renderId: created.id, skipped: test.skipped };

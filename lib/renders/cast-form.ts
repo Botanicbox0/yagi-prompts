@@ -1,6 +1,8 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { readSavedSelfie, type SavedSelfieRead } from '@/lib/identity/selfie-service';
+import { isPetGender, normalizePetName, readSavedPet, type PetGender } from '@/lib/identity/pet-service';
 import { loadPromptBySlug } from '@/lib/prompts/repo';
+import { loadTemplateRecipe } from '@/lib/recipes/repo';
 import {
   ALL_RENDER_SLOTS, CAST_SLOTS, CUSTOM_REF_SLOTS, castOpen, cleanSlotPhoto, extraSlots, liveSlotRows, petIsPrimary,
   slotSchemaReady, storeSlotPhotos, templateMakeInputs,
@@ -13,7 +15,7 @@ import { personalSunraFacesOpen } from '@/lib/flags';
 import { PARTNER_SLOT } from '@/lib/recipes/schema';
 import { partnerCheckStamp, type PartnerCheckStamp } from './cast-inputs';
 import { partnerAtFulfilment, partnerIntake, type PartnerPhotoCheck, type PartnerRuleRefusal } from './partner-rules';
-import { autoMaskOutfitReference, type OutfitMaskFn } from './outfit-mask';
+import { autoMaskOutfitReference, cropNeckDownOutfitReference, type OutfitMaskFn } from './outfit-mask';
 
 /**
  * docs/CAST-CATEGORIES.md §3 — the make request's photos, read the same way by the paid order route
@@ -28,6 +30,9 @@ import { autoMaskOutfitReference, type OutfitMaskFn } from './outfit-mask';
 export interface CastFormPhotos {
   slots: Partial<Record<RenderSlot, SlotPhoto>>;
   partnerConsent: boolean;
+  petId: string | null;
+  petName: string | null;
+  petGender: PetGender | null;
 }
 
 export async function castFormPhotos(form: FormData): Promise<CastFormPhotos> {
@@ -36,12 +41,28 @@ export async function castFormPhotos(form: FormData): Promise<CastFormPhotos> {
     const file = form.get(`slot_${slot}`);
     if (file instanceof File && file.size > 0) slots[slot] = { bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type };
   }
-  return { slots, partnerConsent: form.get('partnerConsent') === 'yes' };
+  const rawPetId = form.get('petId');
+  const petId = typeof rawPetId === 'string' && rawPetId.trim() ? rawPetId.trim() : null;
+  const parsedName = normalizePetName(form.get('petName'));
+  const rawGender = form.get('petGender');
+  return {
+    slots,
+    partnerConsent: form.get('partnerConsent') === 'yes',
+    petId,
+    petName: parsedName.ok ? parsedName.name : null,
+    petGender: isPetGender(rawGender) ? rawGender : null,
+  };
 }
 
-export type OrderPhotosFailure = 'selfie_required' | 'selfie_file_missing' | 'not_found' | 'not_for_sale' | 'slot_missing' | 'bad_slot_photo' | 'partner_consent_required' | 'not_a_pet' | 'pet_check_unavailable' | PartnerRuleRefusal;
+export interface OrderPetSnapshot {
+  petId: string | null;
+  petName: string | null;
+  petGender: PetGender | null;
+}
+
+export type OrderPhotosFailure = 'selfie_required' | 'selfie_file_missing' | 'pet_file_missing' | 'not_found' | 'not_for_sale' | 'slot_missing' | 'bad_slot_photo' | 'partner_consent_required' | 'not_a_pet' | 'pet_check_unavailable' | PartnerRuleRefusal;
 export type OrderPhotos =
-  | { ok: true; photo: SlotPhoto; selfieId: string | null; extras: Partial<Record<RenderSlot, SlotPhoto>>; partnerConsent: boolean; templateId: string | null; partnerCheck?: PartnerCheckStamp }
+  | { ok: true; photo: SlotPhoto; selfieId: string | null; extras: Partial<Record<RenderSlot, SlotPhoto>>; partnerConsent: boolean; templateId: string | null; partnerCheck?: PartnerCheckStamp; petSnapshot?: OrderPetSnapshot }
   | { ok: false; code: OrderPhotosFailure };
 
 /**
@@ -58,7 +79,10 @@ export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: st
   // A saved photo whose file is gone answers `selfie_file_missing` here, before the order exists.
   const selfie = async (): Promise<SavedSelfieRead> => (selfieId ? await readSavedSelfie(sql, store, userId, selfieId) : { ok: false, code: 'selfie_required' });
   const template = await loadPromptBySlug(sql, String(form.get('template') ?? ''));
-  const { slots, partnerConsent } = await castFormPhotos(form);
+  const templateRecipe = template ? await loadTemplateRecipe(sql, template.id).catch(() => null) : null;
+  const useNeckDownGuard = templateRecipe?.options?.wardrobe?.neckDownGuard === true;
+  const effectiveOutfitMask = deps.outfitMask ?? (useNeckDownGuard ? cropNeckDownOutfitReference : autoMaskOutfitReference);
+  const { slots, partnerConsent, petId, petName, petGender } = await castFormPhotos(form);
   const customExtras: Partial<Record<RenderSlot, SlotPhoto>> = {};
   for (const customSlot of CUSTOM_REF_SLOTS) {
     const given = slots[customSlot];
@@ -66,7 +90,7 @@ export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: st
       try {
         const cleaned = await cleanSlotPhoto(given);
         if (customSlot === 'look_ref') {
-          const masked = await outfitMask(cleaned);
+          const masked = await effectiveOutfitMask(cleaned);
           customExtras[customSlot] = { bytes: masked.bytes, mime: masked.mime };
         } else {
           customExtras[customSlot] = cleaned;
@@ -83,12 +107,21 @@ export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: st
   if (inputs === null) return { ok: false, code: 'not_for_sale' };
   let photo: SlotPhoto;
   let usedSelfie: string | null = null;
+  let petSnapshot: OrderPetSnapshot | undefined;
   if (petIsPrimary(inputs)) {
-    if (!slots.pet) return { ok: false, code: 'slot_missing' };
-    try { photo = await cleanSlotPhoto(slots.pet); } catch { return { ok: false, code: 'bad_slot_photo' }; }
-    // Before anything is stored or charged: a person in the pet slot would skip every face rule.
-    const refused = petRefusal(await petCheck(photo));
-    if (refused) return { ok: false, code: refused };
+    if (petId && !slots.pet) {
+      const savedPet = await readSavedPet(sql, store, userId, petId, deps.now);
+      if (!savedPet.ok) return { ok: false, code: savedPet.code };
+      photo = savedPet.photo;
+      petSnapshot = { petId: savedPet.pet.id, petName: savedPet.pet.name, petGender: savedPet.pet.gender };
+    } else {
+      if (!slots.pet) return { ok: false, code: 'slot_missing' };
+      try { photo = await cleanSlotPhoto(slots.pet); } catch { return { ok: false, code: 'bad_slot_photo' }; }
+      // Before anything is stored or charged: a person in the pet slot would skip every face rule.
+      const refused = petRefusal(await petCheck(photo));
+      if (refused) return { ok: false, code: refused };
+      if (petName || petGender) petSnapshot = { petId: null, petName, petGender };
+    }
   } else {
     const saved = await selfie();
     if (!saved.ok) return { ok: false, code: saved.code };
@@ -97,12 +130,20 @@ export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: st
   }
   const extras: Partial<Record<RenderSlot, SlotPhoto>> = { ...customExtras };
   for (const slot of extraSlots(inputs)) {
+    if (slot === 'pet' && petId && !slots.pet) {
+      const savedPet = await readSavedPet(sql, store, userId, petId, deps.now);
+      if (!savedPet.ok) return { ok: false, code: savedPet.code };
+      extras[slot] = savedPet.photo;
+      petSnapshot = { petId: savedPet.pet.id, petName: savedPet.pet.name, petGender: savedPet.pet.gender };
+      continue;
+    }
     const given = slots[slot];
     if (!given) return { ok: false, code: 'slot_missing' };
     try { extras[slot] = await cleanSlotPhoto(given); } catch { return { ok: false, code: 'bad_slot_photo' }; }
     if (slot === 'pet') {
       const refused = petRefusal(await petCheck(extras[slot]!));
       if (refused) return { ok: false, code: refused };
+      if (petName || petGender) petSnapshot = { petId: null, petName, petGender };
     }
   }
   if (extras.partner && !partnerConsent) return { ok: false, code: 'partner_consent_required' };
@@ -112,9 +153,9 @@ export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: st
     const now = deps.now ?? new Date();
     const gate = await partnerIntake(sql, { userId, photo: extras.partner, answer: parseAdultAnswer(form, now), now }, deps.partnerCheck);
     if (!gate.ok) return { ok: false, code: gate.code };
-    return { ok: true, photo, selfieId: usedSelfie, extras, partnerConsent, templateId: template.id, partnerCheck: gate.stamp };
+    return { ok: true, photo, selfieId: usedSelfie, extras, partnerConsent, templateId: template.id, partnerCheck: gate.stamp, ...(petSnapshot ? { petSnapshot } : {}) };
   }
-  return { ok: true, photo, selfieId: usedSelfie, extras, partnerConsent, templateId: template.id };
+  return { ok: true, photo, selfieId: usedSelfie, extras, partnerConsent, templateId: template.id, ...(petSnapshot ? { petSnapshot } : {}) };
 }
 
 /**

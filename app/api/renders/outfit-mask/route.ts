@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/auth/viewer';
 import { isSameOrigin } from '@/lib/billing/toss-runtime';
 import { cleanSlotPhoto, SLOT_PHOTO_MAX_BYTES } from '@/lib/renders/cast-inputs';
-import { autoMaskOutfitReference } from '@/lib/renders/outfit-mask';
+import { autoMaskOutfitReference, cropNeckDownOutfitReference } from '@/lib/renders/outfit-mask';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -52,8 +52,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     return json({ ok: false, code: 'bad_slot_photo' }, 400);
   }
 
+  const urlMode = new URL(request.url).searchParams.get('mode');
+  const formMode = form.get('mode');
+  const guardMode = (typeof formMode === 'string' ? formMode : urlMode) === 'neck_down_crop' ? 'neck_down_crop' : 'grey_mask';
+
   try {
-    const result = await autoMaskOutfitReference(cleaned);
+    const result =
+      guardMode === 'neck_down_crop'
+        ? await cropNeckDownOutfitReference(cleaned)
+        : await autoMaskOutfitReference(cleaned);
     const previewDataUrl = `data:${result.mime};base64,${Buffer.from(result.bytes).toString('base64')}`;
     return json(
       {

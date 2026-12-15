@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { interpolate } from '@/lib/i18n/format';
 import type { Dictionary } from '@/lib/i18n/dictionaries';
 import {
+  AMBIENT_LANGUAGE_TEXT_INPUT_PRESET,
   TEMPLATE_TEXT_INPUT_LATIN_NAME_MAX_LENGTH,
   TEMPLATE_TEXT_INPUT_MAX_LENGTH_CAP,
   TEMPLATE_TEXT_INPUT_MAX_SLOTS,
@@ -51,6 +52,14 @@ function cleanItemsForSave(items: readonly TemplateTextInputSpec[]): TemplateTex
     const placeholderKo = item.placeholderKo?.trim();
     const placeholderEn = item.placeholderEn?.trim();
     const defaultValue = item.defaultValue?.trim();
+    const options = item.options?.length
+      ? item.options.map((opt) => ({
+          value: opt.value.trim(),
+          labelKo: opt.labelKo.trim(),
+          labelEn: opt.labelEn.trim(),
+          promptText: opt.promptText.trim(),
+        }))
+      : undefined;
     return {
       key: item.key.trim(),
       token: item.token.trim(),
@@ -62,6 +71,7 @@ function cleanItemsForSave(items: readonly TemplateTextInputSpec[]): TemplateTex
       pattern: item.pattern,
       required: item.required,
       ...(defaultValue ? { defaultValue } : {}),
+      ...(options ? { options } : {}),
     };
   });
 }
@@ -107,6 +117,23 @@ export function TemplateTextInputs({
           maxLength: TEMPLATE_TEXT_INPUT_LATIN_NAME_MAX_LENGTH,
           pattern: 'latin_name',
           required: true,
+        },
+      ];
+    });
+  };
+
+  const addAmbientLanguagePreset = () => {
+    if (!schemaReady || atCap) return;
+    setItems((prev) => {
+      if (prev.length >= TEMPLATE_TEXT_INPUT_MAX_SLOTS) return prev;
+      const { key, token } = uniqueSlotIdentity(prev, 'ambient_language', 'AMBIENT_SPEECH_DIRECTIVE');
+      return [
+        ...prev,
+        {
+          ...AMBIENT_LANGUAGE_TEXT_INPUT_PRESET,
+          key,
+          token,
+          options: AMBIENT_LANGUAGE_TEXT_INPUT_PRESET.options?.map((opt) => ({ ...opt })),
         },
       ];
     });
@@ -191,6 +218,16 @@ export function TemplateTextInputs({
               </button>
               <button
                 type="button"
+                data-add-text-input-preset="ambient_language"
+                disabled={atCap}
+                onClick={addAmbientLanguagePreset}
+                className="admin-btn"
+                data-size="sm"
+              >
+                {labels.addAmbientLanguagePreset}
+              </button>
+              <button
+                type="button"
                 data-add-text-input-slot
                 disabled={atCap}
                 onClick={addBlankSlot}
@@ -228,7 +265,7 @@ export function TemplateTextInputs({
 
                   return (
                     <div
-                      key={`${index}-${item.key}`}
+                      key={index}
                       data-text-input-slot={index}
                       className="rounded-[10px] border border-[var(--admin-line)] bg-[var(--admin-canvas)] p-3"
                     >
@@ -263,6 +300,7 @@ export function TemplateTextInputs({
                           <input
                             type="text"
                             value={item.key}
+                            maxLength={32}
                             onChange={(ev) => updateItem(index, { key: ev.target.value })}
                             placeholder={labels.keyHint}
                             className="admin-input px-2.5 py-1.5 font-mono text-[12px]"
@@ -380,6 +418,22 @@ export function TemplateTextInputs({
                         <p className="admin-text-danger mt-2 text-[11.5px]">
                           {labels.defaultValueInvalid}
                         </p>
+                      ) : null}
+
+                      {item.options && item.options.length > 0 ? (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--admin-muted)]">
+                          <span className="font-medium text-[var(--admin-body)]">
+                            {interpolate(labels.optionsSummaryLabel, { count: item.options.length })}:
+                          </span>
+                          {item.options.map((opt) => (
+                            <span
+                              key={opt.value}
+                              className="rounded-full border border-hairline bg-white px-2 py-0.5 text-[11px] text-[var(--admin-ink)]"
+                            >
+                              {opt.labelKo} ({opt.value})
+                            </span>
+                          ))}
+                        </div>
                       ) : null}
 
                       <label className="mt-2.5 inline-flex items-center gap-2 text-[12px] font-medium text-[var(--admin-ink)]">

@@ -9,6 +9,7 @@ import { loadPreferences } from '@/lib/notify/preferences';
 import { loadPromptBySlug } from '@/lib/prompts/repo';
 import { canStartRender, shouldUseStaffSunraLane } from '@/lib/renders/service';
 import { currentSelfie, selfieView, type SelfieView } from '@/lib/identity/selfie-service';
+import { petLibrary, petLimit, petSchemaReady, type PetView } from '@/lib/identity/pet-service';
 import { getSubscriptionSummary, getSubscriptionUsePercent } from '@/lib/creator-subscriptions/repo';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
@@ -50,6 +51,8 @@ export async function GET(request: Request): Promise<NextResponse> {
   let identity: string = 'not_needed';
   let interest = false;
   let selfie: SelfieView | null = null;
+  let pet: PetView | null = null;
+  let pets: PetView[] = [];
   let subscription: SubscriptionSummary | null = null;
   let subscriptionEligible = false;
   let subscriptionVideoBlocked = false;
@@ -79,12 +82,17 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (viewer.userId !== null) {
     const sql = await getSqlRunner();
     if (sql !== null) {
-      const [selfieRow, prefs, candidate] = await Promise.all([
+      const [selfieRow, prefs, candidate, petVault] = await Promise.all([
         currentSelfie(sql, viewer.userId).catch(() => null),
         loadPreferences(sql, viewer.userId),
         slug ? loadPromptBySlug(sql, slug) : Promise.resolve(null),
+        petSchemaReady(sql)
+          .then((ready) => (ready ? petLibrary(sql, viewer.userId!, petLimit()) : null))
+          .catch(() => null),
       ]);
       selfie = selfieRow ? selfieView(selfieRow) : null;
+      pets = petVault?.items ?? [];
+      pet = pets[0] ?? null;
       interest = prefs?.newPlaybook === true;
       if (askAdult) adultConfirmed = await isAdultConfirmed(sql, viewer.userId);
       const statusAllowed =
@@ -185,6 +193,8 @@ export async function GET(request: Request): Promise<NextResponse> {
       signedIn,
       interest,
       selfie,
+      pet,
+      pets,
       subscription,
       subscriptionEligible,
       subscriptionVideoBlocked,

@@ -53,6 +53,7 @@ const STATUS: Record<CreateRenderFailure, number> = {
   partner_consent_required: 400,
   not_a_pet: 400,
   pet_check_unavailable: 503,
+  pet_file_missing: 400,
   adult_confirmation_required: 400,
   adult_only: 403,
   adult_check_unavailable: 503,

@@ -36,6 +36,7 @@ import { RecipeStepsWorkbench } from './recipe-steps-workbench';
 import { FormatCopilotPanel } from './format-copilot-panel';
 import { FormatPostProcessCard } from './format-post-process-card';
 import { buildTwoPanelGarmentSheetPrompt } from '@/lib/recipes/sota-compile-guard';
+import { importVideoCreatorManifest } from '@/lib/recipes/manifest-import';
 import { templateChatStudioEn, templateChatStudioKo } from '@/messages/template-chat-studio';
 import { TemplateChatWorkbench, type TemplateChatEngineOption } from './template-chat-workbench';
 import { ImportWorksModal, type ImportedPersonalPayload } from './import-works-modal';
@@ -77,6 +78,11 @@ export interface VideoOutputOptions {
   useStitchedSegments?: boolean;
   audioRefIndex?: number | null;
   audioStartSeconds?: number;
+  extras?: {
+    hasDialogue?: boolean;
+    options?: Recipe['options'];
+    dialogue?: Recipe['dialogue'];
+  };
 }
 
 interface StudioSnapshot {
@@ -240,6 +246,21 @@ export function RecipeEditor({
     return 'manual';
   });
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [manifestExtras, setManifestExtras] = useState<{
+    hasDialogue?: boolean;
+    options?: Recipe['options'];
+    dialogue?: Recipe['dialogue'];
+  } | null>(() => {
+    const raw = draft?.recipe as Partial<Recipe> | null | undefined;
+    if (!raw || typeof raw !== 'object') return null;
+    if (!raw.hasDialogue && !raw.options && !raw.dialogue) return null;
+    return {
+      ...(raw.hasDialogue ? { hasDialogue: raw.hasDialogue } : {}),
+      ...(raw.options ? { options: raw.options } : {}),
+      ...(raw.dialogue ? { dialogue: raw.dialogue } : {}),
+    };
+  });
+  const manifestInputRef = useRef<HTMLInputElement | null>(null);
   const [greyMaskOutfitOnUpload, setGreyMaskOutfitOnUpload] = useState(false);
   const [capturedPoster, setCapturedPoster] = useState<{ dataUrl: string; auto: boolean } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<StudioSnapshot | null>(null);
@@ -263,8 +284,9 @@ export function RecipeEditor({
         useStitchedSegments: useStitchedSegments || videoStepCount > 1,
         audioRefIndex: effectiveAudioRefIndex,
         audioStartSeconds,
+        ...(manifestExtras ? { extras: manifestExtras } : {}),
       }),
-    [steps, medium, references, label, notes, cast, guideCards, useStitchedSegments, videoStepCount, effectiveAudioRefIndex, audioStartSeconds],
+    [steps, medium, references, label, notes, cast, guideCards, useStitchedSegments, videoStepCount, effectiveAudioRefIndex, audioStartSeconds, manifestExtras],
   );
 
   const checked = useMemo(() => parseRecipe(recipe), [recipe]);
@@ -335,6 +357,76 @@ export function RecipeEditor({
     },
     [sCopy.translateFallbackHint, sCopy.translatedNote],
   );
+
+  async function handleManifestFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const rawText = await file.text();
+      const assetHandlesByKey: Record<string, string> = {};
+      references.forEach((ref, idx) => {
+        if (ref.kind === 'image') assetHandlesByKey[`ref${idx + 1}`] = ref.id;
+      });
+      const imported = importVideoCreatorManifest(rawText, { assetHandlesByKey });
+      if (!imported.ok) {
+        setNotice({ tone: 'error', text: imported.error });
+        return;
+      }
+      setTitle(imported.title);
+      setTitleKo(imported.titleKo);
+      setPrimaryTitle(locale === 'ko' ? imported.titleKo : imported.title);
+      setMedium(recipeMedium(imported.recipe));
+      setCast(
+        imported.castKind === 'pet'
+          ? imported.recipe.slots.selfie
+            ? 'pet_with_me'
+            : 'pet'
+          : imported.castKind === 'couple'
+            ? 'couple'
+            : 'solo',
+      );
+      setUseStitchedSegments('segments' in imported.recipe.output);
+      setSteps(
+        imported.recipe.steps.map((step) => ({
+          kind: step.kind,
+          engine: step.engine,
+          text: step.prompt
+            .replace(/\{\{\s*selfie\s*\}\}/g, label.selfie)
+            .replace(/\{\{\s*pet\s*\}\}/g, label.pet ?? label.selfie)
+            .replace(/\{\{\s*partner\s*\}\}/g, label.partner ?? label.selfie),
+          aspect: step.params.aspect,
+          duration: step.kind === 'video' ? step.params.duration : 10,
+          resolution: step.kind === 'video' ? step.params.resolution : '720p',
+          note: step.note ?? '',
+        })),
+      );
+      setManifestExtras(
+        imported.recipe.hasDialogue || imported.recipe.options || imported.recipe.dialogue
+          ? {
+              ...(imported.recipe.hasDialogue ? { hasDialogue: imported.recipe.hasDialogue } : {}),
+              ...(imported.recipe.options ? { options: imported.recipe.options } : {}),
+              ...(imported.recipe.dialogue ? { dialogue: imported.recipe.dialogue } : {}),
+            }
+          : null,
+      );
+      const missingSummary =
+        imported.missingAssets.length > 0
+          ? locale === 'ko'
+            ? ` · 참조 에셋 ${imported.missingAssets.length}개를 업로드해 연결해 주세요.`
+            : ` · Upload ${imported.missingAssets.length} reference asset(s) to bind.`
+          : '';
+      setNotice({
+        tone: 'ok',
+        text:
+          (locale === 'ko'
+            ? `매니페스트(${imported.recipe.steps.length}개 스텝)를 불러왔습니다`
+            : `Imported manifest (${imported.recipe.steps.length} step(s))`) + missingSummary,
+      });
+    } catch {
+      setNotice({ tone: 'error', text: locale === 'ko' ? '매니페스트 파일을 읽지 못했습니다.' : 'Could not read manifest file.' });
+    }
+  }
 
   function handlePrimaryTitleChange(val: string) {
     setPrimaryTitle(val);
@@ -1967,13 +2059,30 @@ export function RecipeEditor({
           <section className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white p-4">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[#09090B]">{chatCopy.deliverableExampleLabel}</p>
-              <button
-                type="button"
-                onClick={() => setImportModalOpen(true)}
-                className="text-[11px] font-medium text-[#63636B] underline underline-offset-4 hover:text-[#09090B]"
-              >
-                {chatCopy.deliverableImportBtn}
-              </button>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={manifestInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="sr-only"
+                  onChange={(e) => void handleManifestFileChange(e)}
+                />
+                <button
+                  type="button"
+                  data-import-manifest-button
+                  onClick={() => manifestInputRef.current?.click()}
+                  className="text-[11px] font-medium text-[#63636B] underline underline-offset-4 hover:text-[#09090B]"
+                >
+                  {locale === 'ko' ? '매니페스트 JSON' : 'Import JSON'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportModalOpen(true)}
+                  className="text-[11px] font-medium text-[#63636B] underline underline-offset-4 hover:text-[#09090B]"
+                >
+                  {chatCopy.deliverableImportBtn}
+                </button>
+              </div>
             </div>
 
             <div
@@ -2491,7 +2600,19 @@ export function toRecipe(
         }),
       }
     : {};
-  return { version: 2, slots, steps: built, output, ...written, ...preservedGuide } as unknown as Recipe;
+  const extras = videoOutput?.extras;
+  const hasV3Extras = Boolean(extras?.hasDialogue || extras?.options || extras?.dialogue);
+  return {
+    version: hasV3Extras ? 3 : 2,
+    slots,
+    steps: built,
+    output,
+    ...written,
+    ...preservedGuide,
+    ...(extras?.hasDialogue ? { hasDialogue: extras.hasDialogue } : {}),
+    ...(extras?.options ? { options: extras.options } : {}),
+    ...(extras?.dialogue ? { dialogue: extras.dialogue } : {}),
+  } as unknown as Recipe;
 }
 
 function sentLength(recipe: Recipe, index: number): number {
@@ -2553,7 +2674,7 @@ export function fromRecipe(
         return label.reference(at + 1);
       }
       const n = imageIndex.get(name);
-      return n ? label.step(n) : `[?]`;
+      return n ? label.step(n) : recipe.hasDialogue || recipe.dialogue || recipe.options ? `{{${name}}}` : `[?]`;
     }),
   }));
 
@@ -2613,7 +2734,7 @@ export function fromRecipe(
 function lenient(raw: unknown): Recipe | null {
   try {
     const value = (typeof raw === 'string' ? JSON.parse(raw) : raw) as Recipe;
-    if (value?.version !== 2 || !Array.isArray(value.steps) || !value.steps.length || typeof value.slots !== 'object' || !value.output) {
+    if ((value?.version !== 2 && value?.version !== 3) || !Array.isArray(value.steps) || !value.steps.length || typeof value.slots !== 'object' || !value.output) {
       return null;
     }
     if (value.steps.some((s) => (s.kind !== 'image' && s.kind !== 'video') || typeof s.prompt !== 'string' || !s.params || typeof s.engine !== 'string')) {

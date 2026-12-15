@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { needsIdentity } from '@/lib/identity/service';
 import {
-  MAKER_ENGINE_IDS, MAX_RECIPE_BYTES, MAX_STUDIO_RECIPE_BYTES, displayStepPrompt, engineStepPrompt, exportRecipe, identityPath, legacyPromptText, parseRecipe,
-  personInputs, primaryStep, promptTokens, recipeAssets, recipeMedium, recipeNeedsIdentity, type Recipe, type RecipeIssueCode,
+  MAKER_ENGINE_IDS, MAX_RECIPE_BYTES, MAX_STUDIO_RECIPE_BYTES, MAX_STEP_PROMPT_CHARS, displayStepPrompt, engineStepPrompt, exportRecipe, identityPath, legacyPromptText, parseRecipe,
+  personInputs, primaryStep, promptTokens, recipeAssets, recipeCast, recipeMakeInputs, recipeMedium, recipeNeedsIdentity, type Recipe, type RecipeIssueCode,
 } from '@/lib/recipes/schema';
+import { applyCustomTextInputs } from '@/lib/prompts/text-inputs';
+import { NYC_GIANT_PET_DAYDREAM_TEMPLATE } from '@/lib/prompts/presets/nyc-giant-pet-daydream';
 import { isRoyalty, quoteRecipe, ROYALTY_DEFAULT_KRW } from '@/lib/recipes/pricing';
 import { IMAGE_MARGIN } from '@/lib/twings/template-price';
 import { DEFAULT_PROMPT_CHARS } from '@/lib/engines/prompt-limits';
@@ -186,5 +188,62 @@ describe('maker price (§19.2, founder 2026-11-02)', () => {
     expect(three.floorKrw).toBe(three.proposedKrw);
     expect(three.baseCredits * 10).toBeGreaterThanOrEqual(three.providerKrw / (1 - IMAGE_MARGIN.target));
     expect(three.proposedCents).toBe(Math.ceil(three.proposedKrw / 1400 * 100));
+  });
+});
+
+describe('multi-act stitched pet_with_me & NYC Giant Pet Daydream preset', () => {
+  const petSlot = { kind: 'image', source: 'user', required: true, role: 'pet' } as const;
+
+  it('accepts a 2-act stitched pet_with_me video where Act 1 isolates pet and Act 2 features pet + owner', () => {
+    const checked = parseRecipe(NYC_GIANT_PET_DAYDREAM_TEMPLATE.recipe);
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    expect(checked.medium).toBe('video');
+    expect(recipeCast(checked.recipe)).toBe('pet');
+    expect(recipeMakeInputs(checked.recipe)).toEqual({ selfie: true, pet: true, partner: false });
+
+    // Every step stays under MAX_STEP_PROMPT_CHARS and every ambient_language substitution resolves cleanly.
+    const options = NYC_GIANT_PET_DAYDREAM_TEMPLATE.textInputs[0]!.options ?? [];
+    expect(options.map((o) => o.value)).toEqual(['ko', 'en', 'ja', 'nonverbal']);
+    for (const step of checked.recipe.steps) {
+      expect(step.prompt.length).toBeLessThanOrEqual(MAX_STEP_PROMPT_CHARS);
+      for (const opt of options) {
+        const compiled = applyCustomTextInputs(
+          engineStepPrompt(checked.recipe, step),
+          NYC_GIANT_PET_DAYDREAM_TEMPLATE.textInputs,
+          { ambient_language: opt.value },
+        );
+        expect(compiled).not.toContain('[AMBIENT_SPEECH_DIRECTIVE]');
+        expect(compiled.length).toBeLessThanOrEqual(15_000);
+      }
+    }
+
+    // Strict gender-neutral owner direction: no gendered pronouns or gendered owner nouns in Act 2.
+    const act2 = checked.recipe.steps[1]!.prompt;
+    expect(act2).not.toMatch(/\b(he|him|his|she|her|hers|woman|women|man|men|boy|girl|boyfriend|girlfriend)\b/i);
+  });
+
+  it('rejects a stitched video recipe if no output segment carries selfie or pet, while keeping carousels strict per frame', () => {
+    const noOwnerInOutput = {
+      version: 2,
+      slots: { selfie, pet: petSlot },
+      steps: [
+        { id: 'img_ref', kind: 'image', engine: 'gpt-image-2', inputs: ['selfie'], prompt: 'Unused portrait of {{selfie}}.', params: { aspect: '4:5' } },
+        { id: 'act1', kind: 'video', engine: 'happywan', inputs: ['pet'], prompt: 'Giant {{pet}} walks down a snowy avenue.', params: { aspect: '9:16', duration: 10, resolution: '720p' } },
+      ],
+      output: { segments: [{ from: 'act1' }] },
+    };
+    expect(codes(noOwnerInOutput)).toContain('no_identity');
+
+    const carouselMissingSelfieOnOneFrame = {
+      version: 2,
+      slots: { selfie, pet: petSlot },
+      steps: [
+        { id: 'f1', kind: 'image', engine: 'gpt-image-2', inputs: ['pet'], prompt: 'Solo {{pet}} in snow.', params: { aspect: '4:5' } },
+        { id: 'f2', kind: 'image', engine: 'gpt-image-2', inputs: ['selfie', 'pet'], prompt: '{{selfie}} holding {{pet}} on a sofa.', params: { aspect: '4:5' } },
+      ],
+      output: { frames: ['f1', 'f2'] },
+    };
+    expect(codes(carouselMissingSelfieOnOneFrame)).toContain('no_identity');
   });
 });

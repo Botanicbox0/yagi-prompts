@@ -9,6 +9,7 @@ import { cleanSelfie } from '@/lib/identity/selfie-images';
 import type { StorageDriver } from '@/lib/storage';
 import { reserveProduction } from '@/lib/brands/production/service';
 import { savedSelfiePhoto } from '@/lib/identity/selfie-service';
+import { readSavedPet, type PetGender } from '@/lib/identity/pet-service';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { isStaffViewer, type Viewer } from '@/lib/auth/identity';
 import type { ArkAssetsClient } from '@/lib/ark/assets';
@@ -54,7 +55,7 @@ import { compileDirectorPrompt } from '@/lib/template-director/flash-director';
 import { parseDirectorSpecInput, type PersonalDirectorSpec } from '@/lib/template-director/schema';
 import { guardSheetText } from '@/lib/template-director/sheet';
 import { specEditRefusal } from '@/lib/prompts/edits-closed';
-import { autoMaskOutfitReference, type OutfitMaskFn } from './outfit-mask';
+import { autoMaskOutfitReference, cropNeckDownOutfitReference, type OutfitMaskFn } from './outfit-mask';
 import { cleanCustomAudio, customAudioKey, type CustomAudioInput } from './custom-audio';
 import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/lib/twings/selective-frames';
 import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
@@ -276,6 +277,8 @@ export type CreateRenderFailure =
   | 'not_a_pet'
   /** The pet check could not run; fail-closed, so the photo is refused. */
   | 'pet_check_unavailable'
+  /** A saved pet row exists but its private image file is gone. */
+  | 'pet_file_missing'
   /** Template requires a custom text input (e.g. custom English name) that was left blank. */
   | 'text_input_required'
   /** Customer text input failed length, allowed-character, or prompt-safety validation. */
@@ -297,6 +300,12 @@ export interface CreateRenderInput {
   paymentOrderId?: string;
   /** Server-resolved lineage (the saved selfie this job copied), never a caller-supplied storage key. */
   selfieId?: string;
+  /** Server-resolved lineage & snapshot from `identity_pets` (0249). */
+  petId?: string;
+  petName?: string | null;
+  petGender?: PetGender | null;
+  /** True when the pet photo bytes came from a saved `identity_pets` row that already passed `checkPetPhoto`. */
+  petVerified?: boolean;
   /**
    * '720p' | '1080p'; empty = 720p. Only an operator's free render reads this from a request. A paid
    * render takes it from the ORDER row (below) — whatever the caller passed is overwritten.
@@ -327,8 +336,8 @@ export async function createRenderJob(deps: RenderServiceDeps, viewer: Viewer, i
   if (!input.paymentOrderId) return { ok: false, code: 'not_open' };
   return deps.sql.transaction(async (sql) => {
     const { rows } = await sql.query<{
-      status: string; template_slug: string; aspect: string; render_ref: string; render_id: string | null; identity_selfie_id: string | null; resolution: string | null; selected_frames: number[] | null; director_spec: unknown; custom_text_inputs: unknown;
-    }>("select status,template_slug,aspect,render_ref,render_id,identity_selfie_id,resolution,selected_frames,director_spec,to_jsonb(billing_payments.*)->'custom_text_inputs' as custom_text_inputs from billing_payments where id=$1 and user_id=$2 and payment_type='NORMAL' for update", [input.paymentOrderId, viewer.userId]);
+      status: string; template_slug: string; aspect: string; render_ref: string; render_id: string | null; identity_selfie_id: string | null; resolution: string | null; selected_frames: number[] | null; director_spec: unknown; custom_text_inputs: unknown; identity_pet_id: string | null; pet_name: string | null; pet_gender: string | null;
+    }>("select status,template_slug,aspect,render_ref,render_id,identity_selfie_id,resolution,selected_frames,director_spec,to_jsonb(billing_payments.*)->'custom_text_inputs' as custom_text_inputs,nullif(to_jsonb(billing_payments.*)->>'identity_pet_id','')::uuid as identity_pet_id,nullif(to_jsonb(billing_payments.*)->>'pet_name','') as pet_name,nullif(to_jsonb(billing_payments.*)->>'pet_gender','') as pet_gender from billing_payments where id=$1 and user_id=$2 and payment_type='NORMAL' for update", [input.paymentOrderId, viewer.userId]);
     const payment = rows[0];
     if (!payment || payment.status !== 'paid' || payment.template_slug !== input.templateSlug || payment.aspect !== input.aspect) return { ok: false, code: 'not_open' };
     if (payment.render_id) {
@@ -338,6 +347,9 @@ export async function createRenderJob(deps: RenderServiceDeps, viewer: Viewer, i
     const result = await createAuthorizedRender({ ...deps, sql }, viewer, {
       ...input,
       selfieId: payment.identity_selfie_id ?? undefined,
+      ...(payment.identity_pet_id ? { petId: payment.identity_pet_id, petVerified: true } : {}),
+      ...(payment.pet_name ? { petName: payment.pet_name } : {}),
+      ...(payment.pet_gender === 'male' || payment.pet_gender === 'female' ? { petGender: payment.pet_gender } : {}),
       resolution: payment.resolution,
       selectedFrames: parseSelectedFrames(payment.selected_frames),
       directorSpec: parseDirectorSpecInput(payment.director_spec),
@@ -365,6 +377,10 @@ export interface CreateSubscriptionRenderInput {
   templateSlug: string;
   ownFaceConsent: boolean;
   selfieId?: string;
+  petId?: string;
+  petName?: string | null;
+  petGender?: PetGender | null;
+  partnerConsent?: boolean;
   photo?: { bytes: Uint8Array; mime: string } | null;
   locale: string | null;
   editText?: string;
@@ -407,7 +423,7 @@ const SUBSCRIPTION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a
 export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { environment: BillingEnvironment }, viewer: Viewer, input: CreateSubscriptionRenderInput): Promise<CreateSubscriptionRenderOutcome> {
   if (!viewer.userId) return { ok: false, code: 'sign_in_required' };
   if (input.ownFaceConsent !== true) return { ok: false, code: 'consent_required' };
-  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits', 'customTextInputs', 'directorSpec', 'slots', 'customAudio'];
+  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'petId', 'petName', 'petGender', 'partnerConsent', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits', 'customTextInputs', 'directorSpec', 'slots', 'customAudio'];
   if (input.expectedCredits !== undefined && (!Number.isSafeInteger(input.expectedCredits) || input.expectedCredits <= 0)) return { ok: false, code: 'bad_request' };
   if (input.resolution !== undefined && input.resolution !== '' && !isSubscriptionVideoResolution(input.resolution)) return { ok: false, code: 'bad_request' };
   const requestedResolution: string | undefined = isSubscriptionVideoResolution(input.resolution) ? input.resolution : undefined;
@@ -423,17 +439,17 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
   if (parsedDirectorSpec?.userMessage && guardSheetText(parsedDirectorSpec.userMessage) !== 'ok') {
     return { ok: false, code: 'edit_refused' };
   }
-  const customSlotsOnly: Partial<Record<RenderSlot, SlotPhoto>> = {};
-  for (const slot of CUSTOM_REF_SLOTS) {
+  const forwardedSlots: Partial<Record<RenderSlot, SlotPhoto>> = {};
+  for (const slot of ['pet', 'partner', ...CUSTOM_REF_SLOTS] as const) {
     const file = input.slots?.[slot];
-    if (file) customSlotsOnly[slot] = file;
+    if (file) forwardedSlots[slot] = file;
   }
-  const hasCustomSlots = Object.keys(customSlotsOnly).length > 0;
+  const hasCustomSlots = CUSTOM_REF_SLOTS.some((slot) => Boolean(forwardedSlots[slot]));
   let validatedCustomAudio: ReturnType<typeof cleanCustomAudio> | null = null;
   if (input.customAudio) {
     try { validatedCustomAudio = cleanCustomAudio(input.customAudio); } catch { return { ok: false, code: 'bad_custom_audio' }; }
   }
-  const customSlotsBytes = Object.values(customSlotsOnly).reduce((sum, f) => sum + (f?.bytes.length ?? 0), 0);
+  const customSlotsBytes = Object.values(forwardedSlots).reduce((sum, f) => sum + (f?.bytes.length ?? 0), 0);
   const totalBytes = (input.photo?.bytes.length ?? 0) + references.reduce((sum, reference) => sum + reference.bytes.length, 0) + customSlotsBytes + (validatedCustomAudio?.bytes.length ?? 0) + Buffer.byteLength(input.editText ?? '', 'utf8');
   if (totalBytes >= MAX_SUBSCRIPTION_BODY_BYTES) return { ok: false, code: 'references_too_large' };
   const cleaned = await cleanEditReferences(references);
@@ -449,7 +465,8 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
     ...(selectedFrames ? [selectedFrames] : []),
     ...(cleanedCustomTextInputs ? [Object.entries(cleanedCustomTextInputs).sort(([a], [b]) => a.localeCompare(b))] : []),
     ...(parsedDirectorSpec ? [parsedDirectorSpec] : []),
-    ...(hasCustomSlots ? [Object.entries(customSlotsOnly).sort(([a], [b]) => a.localeCompare(b)).map(([k, f]) => [k, createHash('sha256').update(f!.bytes).digest('hex')])] : []),
+    ...(input.petId ? [input.petId] : []),
+    ...(Object.keys(forwardedSlots).length > 0 ? [Object.entries(forwardedSlots).sort(([a], [b]) => a.localeCompare(b)).map(([k, f]) => [k, createHash('sha256').update(f!.bytes).digest('hex')])] : []),
     ...(validatedCustomAudio ? [createHash('sha256').update(validatedCustomAudio.bytes).digest('hex')] : []),
   ])).digest('hex');
   const now = deps.now ?? new Date();
@@ -489,14 +506,30 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
       }
       if (parsedDirectorSpec || hasCustomSlots) {
         const directorRefusal = await specEditRefusal(sql, template.slug, parsedDirectorSpec, {
-          hasOutfitRef: Boolean(customSlotsOnly.look_ref),
-          hasPropRef: Boolean(customSlotsOnly.prop_ref),
-          hasSceneRef: Boolean(customSlotsOnly.scene_ref),
+          hasOutfitRef: Boolean(forwardedSlots.look_ref),
+          hasPropRef: Boolean(forwardedSlots.prop_ref),
+          hasSceneRef: Boolean(forwardedSlots.scene_ref),
         });
         if (directorRefusal) return { ok: false, code: directorRefusal };
       }
       const { quote, scopes, resolution: resolvedResolution } = eligibility;
-      const photo = input.selfieId ? await savedSelfiePhoto(sql, deps.store, viewer.userId!, input.selfieId) : input.photo ?? null;
+      let resolvedPetId = input.petId;
+      let resolvedPetName = input.petName ?? null;
+      let resolvedPetGender = input.petGender ?? null;
+      let petVerified = false;
+      const effectiveSlots: Partial<Record<RenderSlot, SlotPhoto>> = { ...forwardedSlots };
+      if (input.petId && !effectiveSlots.pet) {
+        const savedPet = await readSavedPet(sql, deps.store, viewer.userId!, input.petId, now);
+        if (!savedPet.ok) return { ok: false, code: savedPet.code };
+        effectiveSlots.pet = savedPet.photo;
+        resolvedPetId = savedPet.pet.id;
+        resolvedPetName = savedPet.pet.name;
+        resolvedPetGender = savedPet.pet.gender;
+        petVerified = true;
+      }
+      const photo = input.selfieId
+        ? await savedSelfiePhoto(sql, deps.store, viewer.userId!, input.selfieId)
+        : (input.photo ?? (template.cast === 'pet' ? effectiveSlots.pet ?? null : null));
       if (input.selfieId && !photo) return { ok: false, code: 'identity_required' };
       const id = randomUUID();
       const reservation = await reserveSubscriptionUsage(sql, {
@@ -533,12 +566,17 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         aspect: resolvedAspect,
         photo,
         selfieId: input.selfieId,
+        ...(resolvedPetId ? { petId: resolvedPetId } : {}),
+        ...(resolvedPetName ? { petName: resolvedPetName } : {}),
+        ...(resolvedPetGender ? { petGender: resolvedPetGender } : {}),
+        ...(petVerified ? { petVerified: true } : {}),
+        ...(input.partnerConsent ? { partnerConsent: true } : {}),
         locale: input.locale,
         resolution: resolvedResolution,
         selectedFrames: template.medium === 'image' ? eligibility.selectedFrames : null,
         customTextInputs: textChecked.values,
         ...(parsedDirectorSpec ? { directorSpec: parsedDirectorSpec } : {}),
-        ...(hasCustomSlots ? { slots: customSlotsOnly } : {}),
+        ...(Object.keys(effectiveSlots).length > 0 ? { slots: effectiveSlots } : {}),
         ...(validatedCustomAudio ? { customAudio: { bytes: validatedCustomAudio.bytes, mime: validatedCustomAudio.mime } } : {}),
         holdForIdentity: true,
       }, id);
@@ -629,14 +667,15 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     // A pet-only job never carries the buyer's face: a saved selfie posted here is the wrong photo.
     if (input.selfieId) return { ok: false, code: 'bad_photo' };
     try { primary = await cleanSlotPhoto(input.photo); } catch { return { ok: false, code: 'bad_photo' }; }
-    // A paid render's pet was checked when its order was made (lib/renders/cast-form.ts); a photo posted
-    // straight here is checked now. A person in the pet slot would skip every face rule.
-    if (!input.paymentOrderId) {
+    // A paid render's pet was checked when its order was made (lib/renders/cast-form.ts); a saved pet
+    // in `identity_pets` already passed `checkPetPhoto` at registration. Any unverified upload is checked now.
+    if (!input.paymentOrderId && !input.petVerified) {
       const refused = petRefusal(await (deps.petCheck ?? checkPetPhoto)(primary));
       if (refused) return { ok: false, code: refused };
     }
   }
-  const outfitMask = deps.outfitMask ?? autoMaskOutfitReference;
+  const useNeckDownGuard = recipe?.options?.wardrobe?.neckDownGuard === true;
+  const outfitMask = deps.outfitMask ?? (useNeckDownGuard ? cropNeckDownOutfitReference : autoMaskOutfitReference);
   const slotPhotos: Partial<Record<RenderSlot, SlotPhoto>> = {};
   for (const customSlot of CUSTOM_REF_SLOTS) {
     const given = input.slots?.[customSlot];
@@ -665,7 +704,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
       const given = input.slots?.[slot];
       if (given) {
         try { slotPhotos[slot] = await cleanSlotPhoto(given); } catch { return { ok: false, code: 'bad_slot_photo' }; }
-        if (slot === PET_SLOT) {
+        if (slot === PET_SLOT && !input.petVerified) {
           const refused = petRefusal(await (deps.petCheck ?? checkPetPhoto)(slotPhotos[slot]!));
           if (refused) return { ok: false, code: refused };
         }
@@ -757,6 +796,9 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     provider: useSunraStaff ? 'sunra' : null,
     isInternalTest,
     templateVersion: template.versionNumber ?? 1,
+    petId: input.petId ?? null,
+    petName: input.petName ?? null,
+    petGender: input.petGender ?? null,
   });
   if (input.selfieId) await deps.sql.query('update render_jobs set identity_selfie_id=$2 where id=$1',[id,input.selfieId]);
   return { ok: true, id, held };
@@ -771,6 +813,8 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
 export async function createRecipeSandboxRender(deps: RenderServiceDeps, input: {
   userId: string; locale: string | null; formatId: string; purpose: 'maker_test' | 'studio_review';
   recipe: Recipe; photo: { bytes: Uint8Array; mime: string }; selfieId?: string;
+  extraSlots?: Partial<Record<RenderSlot, SlotPhoto>>;
+  petProfile?: { id?: string | null; name: string; gender: PetGender } | null;
 }): Promise<{ ok: true; id: string; held: boolean } | { ok: false; code: 'bad_photo' | 'photo_too_large' }> {
   if (!input.photo.bytes.byteLength || !isPhotoMime(input.photo.mime)) return { ok: false, code: 'bad_photo' };
   if (input.photo.bytes.byteLength > MAX_PHOTO_BYTES) return { ok: false, code: 'photo_too_large' };
@@ -780,14 +824,28 @@ export async function createRecipeSandboxRender(deps: RenderServiceDeps, input: 
   const primary = primaryStep(input.recipe);
   const film = input.recipe.steps.find((step) => step.kind === 'video');
   const id = randomUUID();
+  const now = deps.now ?? new Date();
   const inputKey = `${id}/input.${extensionFor(input.photo.mime)}`;
   await deps.store.put(inputKey, input.photo.bytes, input.photo.mime);
+  if (input.extraSlots && Object.keys(input.extraSlots).length > 0) {
+    await storeSlotPhotos(deps.sql, deps.store, {
+      renderId: id,
+      userId: input.userId,
+      templateId,
+      photos: input.extraSlots,
+      partnerConsentAt: null,
+      now,
+    });
+  }
   await insertRenderJob(deps.sql, {
     id, userId: input.userId, templateId, templateSlug: MAKER_SANDBOX_SLUG,
     medium: primary.kind, engine: primary.engine, aspect: primary.params.aspect,
     resolution: film?.kind === 'video' ? film.params.resolution : null,
     locale: isLocale(input.locale) ? input.locale : DEFAULT_LOCALE,
     inputKey, inputMime: input.photo.mime, status: held ? 'held' : 'queued',
+    petId: input.petProfile?.id ?? null,
+    petName: input.petProfile?.name ?? null,
+    petGender: input.petProfile?.gender ?? null,
   });
   await insertJobRecipe(deps.sql, { renderId: id, purpose: input.purpose, formatId: input.formatId, recipe: input.recipe });
   if (input.selfieId) await deps.sql.query('update render_jobs set identity_selfie_id=$2 where id=$1', [id, input.selfieId]);
@@ -1696,6 +1754,15 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
     audioMode: job.directorSpec?.audioMode,
     textInputs: template.textInputs,
     customTextInputs: job.customTextInputs,
+    petProfile:
+      job.petName && job.petGender
+        ? { id: job.petId ?? null, name: job.petName, gender: job.petGender }
+        : null,
+    recipeOptions: {
+      language: job.directorSpec?.recipeLanguage ?? null,
+      wardrobeId: job.directorSpec?.recipeWardrobeId ?? null,
+      locale: job.locale,
+    },
     onStepPrompt: (stepSnap: CompiledPromptStepSnapshot) => {
       promptSaveChain = promptSaveChain
         .then(async () => {
@@ -1851,6 +1918,14 @@ async function assembleStitchedRecipeVideo(
       ? rawAspect
       : '16:9';
 
+  let lutUrl: string | null = null;
+  if (recipe.output.lutAsset) {
+    const lutMeta = await resolveMakerFileMeta(deps.sql, recipe.output.lutAsset);
+    if (lutMeta) {
+      lutUrl = await deps.store.url(lutMeta.key, 30 * 60);
+    }
+  }
+
   let stitched;
   try {
     stitched = await renderer.renderMotion({
@@ -1872,6 +1947,8 @@ async function assembleStitchedRecipeVideo(
           ? 'dialogue_14lufs'
           : 'keep',
       outputResolution: renderResolution(job.resolution) === '1080p' ? '1080p' : '720p',
+      ...(lutUrl ? { lutUrl } : {}),
+      ...(recipe.output.lutPreset ? { lutPreset: recipe.output.lutPreset } : {}),
     });
   } catch (error) {
     const retryable = error instanceof MediaRendererError ? error.retryable : true;

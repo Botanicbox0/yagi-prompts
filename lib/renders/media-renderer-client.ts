@@ -15,6 +15,7 @@ export interface PostProcessRenderRequest {
   sourceUrl: string;
   logoUrl?: string | null;
   audioUrl?: string | null;
+  lutUrl?: string | null;
   spec: PostProcessSpec;
   aspect?: string;
 }
@@ -107,6 +108,8 @@ export interface MotionRenderRequest {
   htmlComposition?: string | null;
   animated?: boolean;
   motionPreset?: MotionPresetSpec | null;
+  lutUrl?: string | null;
+  lutPreset?: 'vintage_35mm_warm' | 'kodak_2383_soft' | 'neutral_film' | null;
 }
 
 export interface RemixMasterRequest {

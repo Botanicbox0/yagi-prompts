@@ -201,6 +201,8 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       // docs/TEMPLATES-IA.md §8.2 (2026-09-10) — the real-person identity: one group per person, one asset per photo.
       'identity_assets',
       'identity_groups',
+      // 2026-12-16 (0249) — permanent owner-bound pet profile vault (`name` + `gender` + one-time pet check).
+      'identity_pets',
       // docs/IDENTITY-SELFIE.md (2026-10-22) — the generated-portrait tables stay for paid lineage; `identity_selfies` is the one photo.
       'identity_portrait_attempts',
       'identity_portrait_selections',
@@ -984,6 +986,82 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('grant execute on function prepare_publish(uuid)              to service_role');
     expect(glue).toContain('grant execute on function publish_revision(uuid, uuid, text) to service_role');
     expect(glue).toContain('alter role publisher with bypassrls');
+  });
+
+  it('0249/0250 — identity_pets permanent pet vault & snapshot columns: constraints, idempotency, deny-all glue', async () => {
+    const db = await freshDb();
+    const user = '00000000-0000-4000-8000-000000000249';
+    const pet1 = '10000000-0000-4000-8000-000000000249';
+    const pet2 = '20000000-0000-4000-8000-000000000249';
+    await db.query('insert into auth.users (id) values ($1)', [user]);
+    await db.query(`insert into profiles (id, email, locale) values ($1, 'pet@twings.test', 'ko')`, [user]);
+
+    await db.query(
+      `insert into identity_pets (id, user_id, input_key, sha256, width, height, name, gender, photo_check, photo_checked_at, is_default)
+       values ($1, $2, $3, $4, 512, 512, '보리', 'female', '{"ok":true}'::jsonb, now(), true)`,
+      [pet1, user, `${pet1}/pet.png`, 'a'.repeat(64)],
+    );
+    // Reject invalid gender, blank name, second active default, and mismatched photo_check pair.
+    await expect(
+      db.query(
+        `insert into identity_pets (id, user_id, input_key, sha256, width, height, name, gender)
+         values ($1, $2, $3, $4, 512, 512, '보리', 'other')`,
+        [pet2, user, `${pet2}/pet.png`, 'b'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into identity_pets (id, user_id, input_key, sha256, width, height, name, gender)
+         values ($1, $2, $3, $4, 512, 512, '   ', 'male')`,
+        [pet2, user, `${pet2}/pet.png`, 'b'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into identity_pets (id, user_id, input_key, sha256, width, height, name, gender, is_default)
+         values ($1, $2, $3, $4, 512, 512, '몽실', 'male', true)`,
+        [pet2, user, `${pet2}/pet.png`, 'b'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      db.query(
+        `insert into identity_pets (id, user_id, input_key, sha256, width, height, name, gender, photo_check)
+         values ($1, $2, $3, $4, 512, 512, '몽실', 'male', '{"ok":true}'::jsonb)`,
+        [pet2, user, `${pet2}/pet.png`, 'b'.repeat(64)],
+      ),
+    ).rejects.toThrow();
+
+    // Snapshot columns exist on both billing_payments and render_jobs.
+    const { rows: snapCols } = await db.query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name from information_schema.columns
+        where table_schema = 'public'
+          and table_name in ('billing_payments', 'render_jobs')
+          and column_name in ('identity_pet_id', 'pet_name', 'pet_gender')
+        order by table_name, column_name`,
+    );
+    expect(snapCols).toEqual([
+      { table_name: 'billing_payments', column_name: 'identity_pet_id' },
+      { table_name: 'billing_payments', column_name: 'pet_gender' },
+      { table_name: 'billing_payments', column_name: 'pet_name' },
+      { table_name: 'render_jobs', column_name: 'identity_pet_id' },
+      { table_name: 'render_jobs', column_name: 'pet_gender' },
+      { table_name: 'render_jobs', column_name: 'pet_name' },
+    ]);
+
+    // Safe to apply twice.
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0249_core_identity_pets.sql'), 'utf8'));
+    expect((await db.query<{ n: number }>('select count(*)::int as n from identity_pets')).rows[0]!.n).toBe(1);
+    await db.close();
+
+    const glue = readFileSync(join(MIGRATIONS_DIR, '0250_glue_identity_pets.sql'), 'utf8');
+    expect(glue).toContain("'identity_pets'");
+    expect(glue).toContain('enable row level security');
+    expect(glue).toContain('force row level security');
+    expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
+    expect(glue).not.toMatch(/create\s+policy/i);
+    for (const file of ['0249_core_identity_pets.sql', '0250_glue_identity_pets.sql']) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
+    }
   });
 
   it('registers the immutability constraint triggers', async () => {

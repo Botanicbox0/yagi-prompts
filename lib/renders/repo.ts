@@ -68,6 +68,9 @@ export interface RenderJob {
   compiledPrompt?: CompiledPromptSnapshot | null;
   isInternalTest: boolean;
   templateVersion?: number | null;
+  petId?: string | null;
+  petName?: string | null;
+  petGender?: 'male' | 'female' | null;
 }
 
 interface RawRow {
@@ -109,6 +112,9 @@ interface RawRow {
   compiled_prompt?: unknown;
   is_internal_test?: boolean | null;
   template_version?: number | null;
+  identity_pet_id?: string | null;
+  pet_name?: string | null;
+  pet_gender?: 'male' | 'female' | null;
 }
 
 const COLUMN_NAMES = [
@@ -119,9 +125,9 @@ const COLUMN_NAMES = [
   'claimed_at', 'started_at', 'finished_at', 'created_at', 'updated_at',
   'selected_frames', 'director_spec',
 ] as const;
-const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version, to_jsonb(render_jobs.*)->'custom_text_inputs' as custom_text_inputs, to_jsonb(render_jobs.*)->'compiled_prompt' as compiled_prompt`;
+const COLUMNS = `${COLUMN_NAMES.join(', ')}, coalesce((to_jsonb(render_jobs.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(render_jobs.*)->>'template_version')::int, 0) as template_version, to_jsonb(render_jobs.*)->'custom_text_inputs' as custom_text_inputs, to_jsonb(render_jobs.*)->'compiled_prompt' as compiled_prompt, nullif(to_jsonb(render_jobs.*)->>'identity_pet_id', '')::uuid as identity_pet_id, nullif(to_jsonb(render_jobs.*)->>'pet_name', '') as pet_name, nullif(to_jsonb(render_jobs.*)->>'pet_gender', '') as pet_gender`;
 /** The same list qualified for the claim's UPDATE … FROM, where the CTE also carries an `id`. */
-const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version, to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs, to_jsonb(j.*)->'compiled_prompt' as compiled_prompt`;
+const J_COLUMNS = `${COLUMN_NAMES.map((name) => `j.${name}`).join(', ')}, coalesce((to_jsonb(j.*)->>'is_internal_test')::boolean, false) as is_internal_test, nullif((to_jsonb(j.*)->>'template_version')::int, 0) as template_version, to_jsonb(j.*)->'custom_text_inputs' as custom_text_inputs, to_jsonb(j.*)->'compiled_prompt' as compiled_prompt, nullif(to_jsonb(j.*)->>'identity_pet_id', '')::uuid as identity_pet_id, nullif(to_jsonb(j.*)->>'pet_name', '') as pet_name, nullif(to_jsonb(j.*)->>'pet_gender', '') as pet_gender`;
 
 function iso(value: Date | string | null): string | null {
   if (value === null) return null;
@@ -194,6 +200,9 @@ function toJob(raw: RawRow): RenderJob {
     compiledPrompt: parseCompiledPrompt(raw.compiled_prompt),
     isInternalTest: raw.is_internal_test === true,
     templateVersion: typeof raw.template_version === 'number' && Number.isInteger(raw.template_version) && raw.template_version >= 1 ? raw.template_version : null,
+    petId: raw.identity_pet_id ?? null,
+    petName: raw.pet_name ?? null,
+    petGender: raw.pet_gender === 'male' || raw.pet_gender === 'female' ? raw.pet_gender : null,
   };
 }
 
@@ -205,6 +214,24 @@ const internalTestColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 const templateVersionColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 const customTextInputsColCache = new WeakMap<SqlRunner, Promise<boolean>>();
 const compiledPromptColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+const petSnapshotColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+
+export function hasPetSnapshotColumns(sql: SqlRunner): Promise<boolean> {
+  let cached = petSnapshotColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'render_jobs' and column_name = 'pet_gender'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    petSnapshotColCache.set(sql, cached);
+  }
+  return cached;
+}
 
 /** True once migration 0218 (`render_jobs.is_internal_test`) is present. Fail-safe false for minimal test DBs. */
 export function hasInternalTestColumn(sql: SqlRunner): Promise<boolean> {
@@ -331,13 +358,17 @@ export interface InsertRenderJobArgs {
   provider?: RenderProvider | null;
   isInternalTest?: boolean;
   templateVersion?: number | null;
+  petId?: string | null;
+  petName?: string | null;
+  petGender?: 'male' | 'female' | null;
 }
 
 export async function insertRenderJob(sql: SqlRunner, args: InsertRenderJobArgs): Promise<void> {
-  const [withInternalTest, withTemplateVersion, withCustomTextInputs] = await Promise.all([
+  const [withInternalTest, withTemplateVersion, withCustomTextInputs, withPetSnapshot] = await Promise.all([
     hasInternalTestColumn(sql),
     hasTemplateVersionColumn(sql),
     hasCustomTextInputsColumn(sql),
+    hasPetSnapshotColumns(sql),
   ]);
   const directorJson = args.directorSpec ? JSON.stringify(args.directorSpec) : null;
   const customTextJson =
@@ -395,6 +426,10 @@ export async function insertRenderJob(sql: SqlRunner, args: InsertRenderJobArgs)
   if (withCustomTextInputs) {
     cols.push('custom_text_inputs');
     params.push(customTextJson);
+  }
+  if (withPetSnapshot && (args.petId || args.petName || args.petGender)) {
+    cols.push('identity_pet_id', 'pet_name', 'pet_gender');
+    params.push(args.petId ?? null, args.petName ?? null, args.petGender ?? null);
   }
   const placeholders = cols.map((col, idx) => `$${idx + 1}${casts[col] ?? ''}`).join(', ');
   await sql.query(

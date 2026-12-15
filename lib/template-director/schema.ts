@@ -591,6 +591,10 @@ export const personalDirectorSpecSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  /** Optional buyer-chosen dialogue language on multilingual Recipe v3 templates (`ko | en | ja | fr`). */
+  recipeLanguage: z.enum(['ko', 'en', 'ja', 'fr']).optional().catch(undefined),
+  /** Optional buyer-chosen wardrobe preset id on Recipe v3 templates (`options.wardrobe.choices[].id`). */
+  recipeWardrobeId: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional().catch(undefined),
 });
 
 export type PersonalDirectorSpec = z.infer<typeof personalDirectorSpecSchema>;

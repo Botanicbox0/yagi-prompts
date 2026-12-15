@@ -1,5 +1,7 @@
 import type { PromptFixture } from './prompt-fixtures';
 import type { AssetSpec } from './fixtures';
+import type { TemplateTextInputSpec } from '@/lib/prompts/text-inputs';
+import { NYC_GIANT_PET_DAYDREAM_TEMPLATE } from '@/lib/prompts/presets/nyc-giant-pet-daydream';
 
 /**
  * docs/CAST-CATEGORIES.md §5 — LOCAL-ONLY sample templates for the pet and couple sections, so the
@@ -23,6 +25,8 @@ const still = (inputs: string[], prompt: string) => ({ version: 2, slots: {} as 
 export interface CastFixture extends PromptFixture {
   /** A recipe v2 written to `prompt_items.recipe` after the seed. */
   recipe?: Record<string, unknown>;
+  /** Custom text/choice input slots written to `prompt_items.text_inputs` after the seed. */
+  textInputs?: readonly TemplateTextInputSpec[];
 }
 
 const base = (n: number) => `9c000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
@@ -94,3 +98,32 @@ export const CAST_PROMPT_FIXTURES: CastFixture[] = [
 ];
 
 export const CAST_SENTINELS = CAST_PROMPT_FIXTURES.map((fixture) => ({ slug: fixture.slug, token: fixture.sentinel, cast: fixture.cast! }));
+
+/**
+ * Local-preview fixture for the canonical 2-Act NYC Giant Pet Daydream (`pet_with_me`) template
+ * with 4-option ambient bystander language selection. Kept outside `CAST_PROMPT_FIXTURES` so
+ * existing 8-item cast-catalog / sweep assertions stay untouched until founder launch approval.
+ */
+export const NYC_GIANT_PET_DAYDREAM_CAST_FIXTURE: CastFixture = {
+  id: base(9),
+  slug: NYC_GIANT_PET_DAYDREAM_TEMPLATE.slug,
+  cast: NYC_GIANT_PET_DAYDREAM_TEMPLATE.cast,
+  medium: NYC_GIANT_PET_DAYDREAM_TEMPLATE.medium,
+  runtimeSeconds: NYC_GIANT_PET_DAYDREAM_TEMPLATE.runtimeSeconds,
+  aspectDefault: NYC_GIANT_PET_DAYDREAM_TEMPLATE.aspectDefault,
+  engine: NYC_GIANT_PET_DAYDREAM_TEMPLATE.engine,
+  source: 'yagi',
+  status: 'published',
+  title: NYC_GIANT_PET_DAYDREAM_TEMPLATE.title,
+  titleKo: NYC_GIANT_PET_DAYDREAM_TEMPLATE.titleKo,
+  text: NYC_GIANT_PET_DAYDREAM_TEMPLATE.description,
+  sentinel: 'SENTINEL_NYC_GIANT_PET_DAYDREAM',
+  textVisibility: 'pro',
+  useCase: ['cinematic'],
+  featured: false,
+  poster: png('nyc-giant-pet-daydream', 1080, 1920),
+  video: mp4('nyc-giant-pet-daydream-clip', 27),
+  publishedDaysAgo: 0,
+  recipe: NYC_GIANT_PET_DAYDREAM_TEMPLATE.recipe as unknown as Record<string, unknown>,
+  textInputs: NYC_GIANT_PET_DAYDREAM_TEMPLATE.textInputs,
+};

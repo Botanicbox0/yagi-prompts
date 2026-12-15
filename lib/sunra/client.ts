@@ -19,7 +19,9 @@ export { SUNRA_TOPUP_FEE_MULTIPLIER };
 export const SUNRA_CREDIT_HOLD_USD: Readonly<Record<string, number>> = {
   'seedance-2.0': 8,
   'seedance-2.5': 18,
-  'seedance-mini': 2
+  'seedance-mini': 2,
+  happywan: 6,
+  'happywan-prime': 8,
 };
 
 export interface SunraConfig {
@@ -51,6 +53,8 @@ export function fromSunraTaskId(taskId: string): string | null {
 const VIDEO_ENDPOINTS: Readonly<Record<string, string>> = {
   'seedance-2.0': 'bytedance/seedance-2.0/text-to-video',
   'seedance-2.5': 'bytedance/seedance-2.5/text-to-video',
+  happywan: 'alibaba/happywan/generate',
+  'happywan-prime': 'alibaba/happywan-prime/generate',
 };
 
 export function sunraVideoEndpoint(model: string): string | null {

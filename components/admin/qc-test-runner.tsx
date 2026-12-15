@@ -58,6 +58,8 @@ function initialTextValuesFor(template: QcTestableTemplate | null): Record<strin
   for (const spec of template?.textInputs ?? []) {
     if (spec.defaultValue !== undefined) {
       values[spec.key] = spec.defaultValue;
+    } else if (spec.options?.length && spec.required) {
+      values[spec.key] = spec.options[0]!.value;
     }
   }
   return values;
@@ -744,6 +746,49 @@ export function QcTestRunner({
                         : textInputsCopy?.shortHint
                           ? interpolate(textInputsCopy.shortHint, { max: String(maxLen) })
                           : undefined;
+                    if (spec.options && spec.options.length > 0) {
+                      const activeVal = value || spec.defaultValue || spec.options[0]!.value;
+                      return (
+                        <div key={spec.key} className="block">
+                          <span className="block text-[11.5px] font-medium text-[var(--admin-body)]">
+                            {locale === 'en' ? spec.labelEn : spec.labelKo}
+                            {spec.required ? ' *' : ''}
+                          </span>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup">
+                            {spec.options.map((opt) => {
+                              const active = activeVal === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  disabled={submitting}
+                                  data-qc-runner-text-choice={`${spec.key}:${opt.value}`}
+                                  onClick={() => {
+                                    setError(null);
+                                    setTouchedTextKeys((prev) => ({ ...prev, [spec.key]: true }));
+                                    setCustomTextValues((prev) => ({ ...prev, [spec.key]: opt.value }));
+                                  }}
+                                  className={
+                                    active
+                                      ? 'admin-btn admin-btn-primary text-[12px]'
+                                      : 'admin-btn text-[12px]'
+                                  }
+                                >
+                                  {locale === 'en' ? opt.labelEn : opt.labelKo}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {errText ? (
+                            <span className="admin-text-danger mt-1 block text-[11px]">
+                              {errText}
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    }
                     return (
                       <label key={spec.key} className="block">
                         <span className="block text-[11.5px] font-medium text-[var(--admin-body)]">

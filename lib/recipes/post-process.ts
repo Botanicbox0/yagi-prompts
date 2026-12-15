@@ -28,6 +28,7 @@ export function sanitizeMakerPostProcessSpec(raw: unknown): PostProcessSpec | nu
       text: sub.text.trim(),
     })),
     motionTemplateHtml: null,
+    lutPreset: spec.lutPreset ?? null,
   };
   if (!hasActivePostProcess(clamped)) return null;
   return clamped;

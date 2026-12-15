@@ -9,6 +9,7 @@ import { toSunraReferenceSyntax } from '@/lib/sunra/seedance';
 import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import { assetReference } from '@/lib/identity/service';
 import { engineStepPrompt, identityPath, isMakerEngine, isStudioRecipeEngine, outputSteps, partnerInputs, personInputs, recipeOutputAudioSlot, SELFIE_SLOT, type Recipe, type RecipeStep, type VideoRecipeStep } from './schema';
+import { compileRecipeStepDialogue, type DialogueLanguage, type DialoguePetGender } from './dialogue-compiler';
 import type { PendingVideoTask, RecipeState, StepRecord } from './repo';
 
 /**
@@ -64,6 +65,10 @@ export interface RecipeRunContext {
   /** Per-template custom text input specs & sanitized customer values (0236). */
   textInputs?: readonly TemplateTextInputSpec[];
   customTextInputs?: CustomTextInputValues | null;
+  /** Snapshotted pet profile (`name`, `gender`) bound from `identity_pets` (0249) for dialogue compilation. */
+  petProfile?: { id?: string | null; name: string; gender: DialoguePetGender } | null;
+  /** Buyer-selected Recipe v3 options (`language`, `wardrobeId`) + viewer locale/region for default resolution. */
+  recipeOptions?: { language?: DialogueLanguage | null; wardrobeId?: string | null; locale?: string | null; region?: string | null } | null;
   /** A maker file by its `ast_…` handle (private bucket), or null when it is gone. */
   makerFile(handle: string): Promise<MakerFile | null>;
   /** Lightweight maker asset metadata without downloading bytes (used for video/audio URLs). */
@@ -212,15 +217,31 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
       throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);
     }
     const rawPrompt = engineStepPrompt(recipe, step);
+    const dialogueCompiled =
+      recipe.hasDialogue || recipe.dialogue || recipe.options || ctx.petProfile
+        ? compileRecipeStepDialogue({
+            prompt: rawPrompt,
+            hasDialogue: recipe.hasDialogue,
+            isVideoStep: step.kind === 'video',
+            language: ctx.recipeOptions?.language ?? null,
+            locale: ctx.recipeOptions?.locale ?? null,
+            region: ctx.recipeOptions?.region ?? null,
+            petName: ctx.petProfile?.name ?? null,
+            petGender: ctx.petProfile?.gender ?? null,
+            wardrobeId: ctx.recipeOptions?.wardrobeId ?? null,
+            options: recipe.options,
+            dialogue: recipe.dialogue,
+          })
+        : rawPrompt;
     const overriddenPrompt = ctx.stepPromptOverride
       ? await ctx.stepPromptOverride({
           step,
-          prompt: rawPrompt,
+          prompt: dialogueCompiled,
           isOutput: shown.has(step.id),
           customSlots,
           audioMode: ctx.audioMode,
         })
-      : rawPrompt;
+      : dialogueCompiled;
     const prompt = applyCustomTextInputs(overriddenPrompt, ctx.textInputs ?? [], ctx.customTextInputs);
     return { inputs, useSunraVideoStep, viaAsset, prompt };
   };
@@ -545,8 +566,19 @@ async function gather(
         inputs.push({ name, key: meta.key, mime: meta.mime, kind: meta.kind, bytes: new Uint8Array(0) });
         continue;
       }
-      const file = await ctx.makerFile(slot.asset);
-      if (!file || file.kind !== slot.kind) throw new RenderFailure('engine_error', `maker file ${slot.asset} is missing`, false);
+      let effectiveAssetHandle = slot.asset;
+      const wardrobeCfg = ctx.recipe.options?.wardrobe;
+      if (
+        slot.kind === 'image' &&
+        wardrobeCfg &&
+        ctx.recipeOptions?.wardrobeId &&
+        (wardrobeCfg.slot === name || (!wardrobeCfg.slot && imageOverride === 'look_ref'))
+      ) {
+        const chosen = wardrobeCfg.choices.find((c) => c.id === ctx.recipeOptions?.wardrobeId);
+        if (chosen?.asset) effectiveAssetHandle = chosen.asset;
+      }
+      const file = await ctx.makerFile(effectiveAssetHandle);
+      if (!file || file.kind !== slot.kind) throw new RenderFailure('engine_error', `maker file ${effectiveAssetHandle} is missing`, false);
       inputs.push({ name, key: file.key, mime: file.mime, kind: file.kind, bytes: file.bytes });
       continue;
     }
