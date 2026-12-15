@@ -40,7 +40,7 @@ export function LoomStudioLauncher({
   const [query, setQuery] = useState('');
   const [selectedScreenId, setSelectedScreenId] = useState<string>(screens[0]?.id ?? 'consumer-video-catalog');
   const [brief, setBrief] = useState('');
-  const [runAstra, setRunAstra] = useState(true);
+  const [runAstra, setRunAstra] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [comments, setComments] = useState<FounderCommentItem[] | null>(null);

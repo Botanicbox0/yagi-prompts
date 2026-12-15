@@ -215,7 +215,7 @@ export async function createUnlistedMakeCard(
               set title = $2,
                   title_ko = $3,
                   disclosure = $4::jsonb,
-                  presentation = 'story-first',
+                  presentation = 'make-first',
                   royalty_krw = $5,
                   rights_at = now(),
                   catalog_listed = false,
@@ -243,7 +243,7 @@ export async function createUnlistedMakeCard(
              id, user_id, title, title_ko, recipe, recipe_v2, example_url,
              medium, status, disclosure, presentation, royalty_krw, rights_at, catalog_listed
            )
-           values ($1, $2, $3, $4, $5, $6::jsonb, null, $7, 'draft', $8::jsonb, 'story-first', $9, now(), false)`,
+           values ($1, $2, $3, $4, $5, $6::jsonb, null, $7, 'draft', $8::jsonb, 'make-first', $9, now(), false)`,
           [
             formatId,
             userId,
@@ -266,7 +266,7 @@ export async function createUnlistedMakeCard(
         title_ko: titleKo,
         recipe_v2: recipe,
         disclosure,
-        presentation: 'story-first',
+        presentation: 'make-first',
         royalty_krw: input.royaltyKrw,
       };
 

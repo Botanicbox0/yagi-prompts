@@ -4,6 +4,14 @@ import { resolve } from 'node:path';
 import { NextResponse, type NextRequest } from 'next/server';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import { isLoomLocalStudioAllowed } from '@/lib/loom/access';
+import { sanitizeVerdict } from '@/lib/loom/reviews';
+import {
+  addLoomPinComment,
+  deleteLoomPinComment,
+  readLoomReviewsStore,
+  toggleLoomPinResolved,
+  upsertLoomScreenReview,
+} from '@/lib/loom/reviews-store';
 import { LOOM_VARIANT_IDS, type LoomVariantId } from '@/lib/loom/types';
 
 export const dynamic = 'force-dynamic';
@@ -123,20 +131,28 @@ export async function GET(request: NextRequest) {
   }
 
   const includeComments = request.nextUrl.searchParams.get('comments') === '1';
+  const includeReviews = request.nextUrl.searchParams.get('reviews') === '1';
   const founderComments = includeComments ? await readFounderOpenPencilComments() : [];
+  const reviewsStore = includeReviews ? readLoomReviewsStore() : undefined;
 
   return NextResponse.json(
     {
       ok: true,
       localStudio: true,
-      screens: SCREEN_ATLAS.filter((s) => s.status !== 'legacy' && !s.id.startsWith('admin-loom-')).map((s) => ({
+      screens: SCREEN_ATLAS.filter((s) => !s.id.startsWith('admin-loom-')).map((s) => ({
         id: s.id,
         titleKo: s.title.ko,
         routePattern: s.routePattern,
         samplePath: s.samplePath,
         surface: s.surface,
+        status: s.status,
+        file: s.file,
+        intentKo: s.intent.ko,
+        primaryActionKo: s.primaryAction.ko,
+        domains: s.domains,
       })),
       founderComments,
+      ...(reviewsStore ? { reviewsStore } : {}),
     },
     { headers: PRIVATE_HEADERS },
   );
@@ -284,6 +300,58 @@ export async function POST(request: NextRequest) {
       { ok: true, figPath: 'docs/design/atlas-share/twings-atlas.fig' },
       { headers: PRIVATE_HEADERS },
     );
+  }
+
+  if (action === 'save-review') {
+    const screenId = typeof body.screenId === 'string' ? body.screenId.trim() : '';
+    if (!screenId) {
+      return NextResponse.json({ ok: false, error: 'screenId is required.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    const verdict = body.verdict !== undefined ? sanitizeVerdict(body.verdict) : undefined;
+    const note = typeof body.note === 'string' ? body.note : undefined;
+    const reviewsStore = upsertLoomScreenReview({ screenId, verdict, note });
+    return NextResponse.json({ ok: true, reviewsStore }, { headers: PRIVATE_HEADERS });
+  }
+
+  if (action === 'add-pin') {
+    const screenId = typeof body.screenId === 'string' ? body.screenId.trim() : '';
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!screenId || !text) {
+      return NextResponse.json({ ok: false, error: '화면과 코멘트 내용을 입력해 주세요.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    const { store: reviewsStore, pin } = addLoomPinComment({
+      screenId,
+      author: typeof body.author === 'string' ? body.author : '대표',
+      text,
+      selector: typeof body.selector === 'string' ? body.selector : '',
+      elementText: typeof body.elementText === 'string' ? body.elementText : '',
+      tagName: typeof body.tagName === 'string' ? body.tagName : 'div',
+      styleSummary: typeof body.styleSummary === 'string' ? body.styleSummary : undefined,
+      xPercent: typeof body.xPercent === 'number' ? body.xPercent : 50,
+      yPercent: typeof body.yPercent === 'number' ? body.yPercent : 50,
+      viewport: body.viewport === 'mobile' ? 'mobile' : 'desktop',
+    });
+    return NextResponse.json({ ok: true, pin, reviewsStore }, { headers: PRIVATE_HEADERS });
+  }
+
+  if (action === 'toggle-pin') {
+    const screenId = typeof body.screenId === 'string' ? body.screenId.trim() : '';
+    const pinId = typeof body.pinId === 'string' ? body.pinId.trim() : '';
+    if (!screenId || !pinId) {
+      return NextResponse.json({ ok: false, error: 'screenId and pinId are required.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    const reviewsStore = toggleLoomPinResolved({ screenId, pinId });
+    return NextResponse.json({ ok: true, reviewsStore }, { headers: PRIVATE_HEADERS });
+  }
+
+  if (action === 'delete-pin') {
+    const screenId = typeof body.screenId === 'string' ? body.screenId.trim() : '';
+    const pinId = typeof body.pinId === 'string' ? body.pinId.trim() : '';
+    if (!screenId || !pinId) {
+      return NextResponse.json({ ok: false, error: 'screenId and pinId are required.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    const reviewsStore = deleteLoomPinComment({ screenId, pinId });
+    return NextResponse.json({ ok: true, reviewsStore }, { headers: PRIVATE_HEADERS });
   }
 
   return NextResponse.json({ ok: false, error: `Unknown action "${action}".` }, { status: 400, headers: PRIVATE_HEADERS });
