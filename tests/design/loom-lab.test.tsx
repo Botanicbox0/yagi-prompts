@@ -6,6 +6,7 @@ import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import { ATLAS_FIG_LOOM_PAGE, getAtlasFigPages } from '@/lib/design/screen-atlas-fig-layout';
 import { isLoomApiPath, isLoomLabOpen, isLoomLocalStudioAllowed, isLoomPath } from '@/lib/loom/access';
 import { buildLoomAstraPrompt, buildLoomSsotPacket, extractRecentTasteRulings, LOOM_BANNED_CUSTOMER_TERMS } from '@/lib/loom/ssot';
+import { formatLoomDecisionBrief, formatLoomSelectionSummary, resolveLoomPicks } from '@/lib/loom/types';
 import { bypassConsumerLocale } from '@/lib/routing/surfaces';
 import { getLoomStudy, listLoomStudies } from '@/components/loom/registry';
 import { LoomWorkbench } from '@/components/loom/workbench';
@@ -128,6 +129,8 @@ describe('TWINGS LOOM workbench & starter study', () => {
     expect(html).toContain('data-loom-variant-card="D"');
     expect(html).toContain('GPT Astra 6.3');
     expect(html).toContain('data-loom-copy-decision');
+    expect(html).toContain('data-loom-pick-desktop');
+    expect(html).toContain('data-loom-pick-mobile');
     expect(html).toContain('data-loom-workbench-fig');
     expect(html).toContain('data-loom-workbench-html');
     expect(html).toContain('data-loom-reroll-astra');
@@ -136,6 +139,32 @@ describe('TWINGS LOOM workbench & starter study', () => {
     expect(ATLAS_FIG_LOOM_PAGE.pageKey).toBe('loom-lab');
     expect(ATLAS_FIG_LOOM_PAGE.prefix).toBe('🧪 07 ·');
     expect(getAtlasFigPages(SCREEN_ATLAS)).toHaveLength(5);
+
+    // Dual Desktop / Mobile pick resolution & brief formatting
+    expect(resolveLoomPicks({ selectedVariant: 'A' })).toEqual({ desktop: 'A', mobile: 'A' });
+    expect(resolveLoomPicks({ selectedVariant: 'C', selectedDesktopVariant: 'C', selectedMobileVariant: 'D' })).toEqual({
+      desktop: 'C',
+      mobile: 'D',
+    });
+    expect(formatLoomSelectionSummary('C', 'C')).toBe('C안 확정');
+    expect(formatLoomSelectionSummary('C', 'D')).toBe('Desktop C · Mobile D 확정');
+    expect(
+      formatLoomDecisionBrief({
+        slug: 'video-discovery-bar',
+        targetFile: 'app/(marketing)/[locale]/video/page.tsx',
+        desktop: 'C',
+        mobile: 'D',
+        note: '데스크탑 레일 + 모바일 스트립',
+      }),
+    ).toBe('[LOOM 확정] study=video-discovery-bar desktop=C mobile=D target=app/(marketing)/[locale]/video/page.tsx note="데스크탑 레일 + 모바일 스트립"');
+    expect(
+      formatLoomDecisionBrief({
+        slug: 'video-discovery-bar',
+        targetFile: 'app/(marketing)/[locale]/video/page.tsx',
+        desktop: 'A',
+        mobile: 'A',
+      }),
+    ).toBe('[LOOM 확정] study=video-discovery-bar pick=A target=app/(marketing)/[locale]/video/page.tsx');
 
     // Every starter variant renders cleanly in SSR with default and empty states
     for (const id of ['A', 'B', 'C', 'D'] as const) {

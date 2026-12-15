@@ -219,12 +219,21 @@ export async function POST(request: NextRequest) {
 
   if (action === 'pick') {
     const slug = sanitizeSlug(typeof body.slug === 'string' ? body.slug : '');
-    const variant = typeof body.variant === 'string' ? (body.variant.toUpperCase() as LoomVariantId) : null;
+    const parseVariant = (val: unknown): LoomVariantId | null => {
+      if (typeof val !== 'string') return null;
+      const up = val.trim().toUpperCase() as LoomVariantId;
+      return LOOM_VARIANT_IDS.includes(up) ? up : null;
+    };
+    const fallback = parseVariant(body.variant);
+    const desktopVariant = parseVariant(body.desktopVariant) ?? fallback;
+    const mobileVariant = parseVariant(body.mobileVariant) ?? fallback ?? desktopVariant;
+    const finalDesktop = desktopVariant ?? mobileVariant;
+    const finalMobile = mobileVariant ?? desktopVariant;
     const why = typeof body.why === 'string' ? body.why.trim() : '';
-    if (!slug || !variant || !LOOM_VARIANT_IDS.includes(variant)) {
+    if (!slug || !finalDesktop || !finalMobile) {
       return NextResponse.json({ ok: false, error: '확정할 시안(A~D)을 선택해 주세요.' }, { status: 400, headers: PRIVATE_HEADERS });
     }
-    const args = ['scripts/loom.ts', 'pick', slug, variant];
+    const args = ['scripts/loom.ts', 'pick', slug, '--desktop', finalDesktop, '--mobile', finalMobile];
     if (why) args.push('--why', why);
     const res = await runScript(args, 30_000);
     if (res.status !== 0) {
@@ -233,7 +242,10 @@ export async function POST(request: NextRequest) {
         { status: 500, headers: PRIVATE_HEADERS },
       );
     }
-    return NextResponse.json({ ok: true, slug, variant }, { headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { ok: true, slug, variant: finalDesktop, desktopVariant: finalDesktop, mobileVariant: finalMobile },
+      { headers: PRIVATE_HEADERS },
+    );
   }
 
   if (action === 'export-html') {
