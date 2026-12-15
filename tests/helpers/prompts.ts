@@ -1,21 +1,21 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PGlite } from '@electric-sql/pglite';
+import { PGlite } from '@electric-sql/pglite';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { StorageDriver } from '@/lib/storage';
 import { createLocalStorageDriver } from '@/lib/storage/local-driver';
 import { FIXTURE_USERS } from '../../scripts/fixtures';
-import { seedPrompts } from '../../scripts/seed';
+import { ensurePromptsSnapshot } from './pglite-snapshot';
 import { freshDb, runner } from './pglite';
 
 /**
  * A real Postgres with the §13 prompt fixtures in it, and nothing else.
  *
- * Deliberately NOT the full `seed()`: the playbook fixtures publish through three RPCs and a
- * storage copier, which is a couple of seconds per suite for data none of these tests read. What is
- * shared with the real thing is everything that matters — the real migrations, the real
- * `seedPrompts`, the real staging → public copy, and the real local storage driver.
+ * Boots from the pre-seeded snapshot built once per migration/seed hash (`ensurePromptsSnapshot`),
+ * keeping the real migrations, the real `seedPrompts`, the real staging → public copy, and an
+ * isolated local storage directory per test without re-running migrations or hashing fixture media
+ * on every `beforeEach`.
  */
 
 export interface PromptHarness {
@@ -27,22 +27,16 @@ export interface PromptHarness {
 }
 
 export async function promptHarness(): Promise<PromptHarness> {
-  const db = await freshDb();
+  const { dbTar, storageDir } = await ensurePromptsSnapshot();
+  const db = new PGlite({ loadDataDir: new Blob([dbTar]) });
+  await db.waitReady;
   const sql = runner(db);
   const root = await mkdtemp(join(tmpdir(), 'playbook-prompts-'));
+  await cp(storageDir, root, {
+    recursive: true,
+    filter: (src) => !src.endsWith('.ready'),
+  });
   const storage = createLocalStorageDriver(root);
-
-  // Community submissions carry an `author_id` FK; the entitlement fixtures are the submitters.
-  for (const user of Object.values(FIXTURE_USERS)) {
-    await sql.query('insert into auth.users (id) values ($1) on conflict (id) do nothing', [user.id]);
-    await sql.query(
-      `insert into profiles (id, email, display_name, locale, plan, is_admin)
-       values ($1, $2, $3, $4, $5, $6) on conflict (id) do nothing`,
-      [user.id, user.email, user.displayName, user.locale, user.plan, user.isAdmin],
-    );
-  }
-
-  await seedPrompts({ sql, storage });
 
   return {
     db,

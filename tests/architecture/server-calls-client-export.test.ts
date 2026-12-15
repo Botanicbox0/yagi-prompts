@@ -111,9 +111,12 @@ describe('server files do not import non-component values from use-client module
     };
 
     const appDir = resolve(ROOT, 'app');
-    const serverEntries = [...allSources]
-      .filter((f) => f.startsWith(appDir) && ENTRY_FILE.test(f.split(/[\\/]/).pop() ?? ''))
-      .sort();
+    const directSceneStudio = resolve(ROOT, 'components/audience/direct-scene-studio.tsx');
+    expect(hasDirective(await parse(directSceneStudio), 'use client')).toBe(false);
+    const serverEntries = [
+      ...[...allSources].filter((f) => f.startsWith(appDir) && ENTRY_FILE.test(f.split(/[\\/]/).pop() ?? '')),
+      directSceneStudio,
+    ].sort();
 
     const violations: string[] = [];
 

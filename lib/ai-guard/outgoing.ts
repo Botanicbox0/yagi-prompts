@@ -702,7 +702,26 @@ export interface PreparedCheck {
   exemptFolded: string;
 }
 
+const PLAIN_PREPARED_CACHE = new Map<string, PreparedCheck>();
+const PLAIN_PREPARED_CACHE_MAX = 16;
+
 export function prepareCheck(internal: string | readonly string[], exempt: readonly string[] = [], allow: readonly string[] = []): PreparedCheck {
+  if (typeof internal === 'string' && exempt.length === 0 && allow.length === 0) {
+    const hit = PLAIN_PREPARED_CACHE.get(internal);
+    if (hit) return hit;
+    const built: PreparedCheck = {
+      internal: new Corpus([internal]),
+      permitted: new Corpus([]),
+      exemptText: '',
+      exemptFolded: '',
+    };
+    if (PLAIN_PREPARED_CACHE.size >= PLAIN_PREPARED_CACHE_MAX) {
+      const oldest = PLAIN_PREPARED_CACHE.keys().next().value;
+      if (oldest !== undefined) PLAIN_PREPARED_CACHE.delete(oldest);
+    }
+    PLAIN_PREPARED_CACHE.set(internal, built);
+    return built;
+  }
   const exemptText = exempt.join('\n');
   return {
     internal: new Corpus(typeof internal === 'string' ? [internal] : internal),
