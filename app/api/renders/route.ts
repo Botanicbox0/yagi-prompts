@@ -9,6 +9,7 @@ import { identityVerifyHref } from '@/lib/identity/links';
 import { getRenderStore } from '@/lib/renders/store';
 import { readSavedSelfie } from '@/lib/identity/selfie-service';
 import { castFormPhotos } from '@/lib/renders/cast-form';
+import { extractFormCustomAudio } from '@/lib/renders/custom-audio';
 import { recordAdultAnswerFromForm } from '@/lib/account/adult-confirmation';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
@@ -49,6 +50,7 @@ const STATUS: Record<CreateRenderFailure, number> = {
   identity_required: 403,
   slot_missing: 400,
   bad_slot_photo: 400,
+  bad_custom_audio: 400,
   partner_consent_required: 400,
   not_a_pet: 400,
   pet_check_unavailable: 503,
@@ -97,6 +99,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   // docs/CAST-CATEGORIES.md §3: the pet or partner photo. A pet-only template has no selfie: its pet
   // is the one photo. The service checks the template's cast (couples 404 while their flag is off).
   const cast = await castFormPhotos(form);
+  const customAudio = await extractFormCustomAudio(form);
   const primary = saved ?? (photo instanceof File ? { bytes: new Uint8Array(await photo.arrayBuffer()), mime: photo.type } : null) ?? (selfieId ? null : cast.slots.pet ?? null);
   // docs/PERSONAL-STUDIO.md §6.1 — switch on only: the 19+ answer is stored once, here; the service reads it.
   await recordAdultAnswerFromForm(sql, viewer.userId, form);
@@ -114,6 +117,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     resolution: typeof form.get('resolution') === 'string' ? String(form.get('resolution')) : null,
     selectedFrames: parseSelectedFrames(form.get('selectedFrames')),
     directorSpec,
+    customAudio,
     customTextInputs: parseCustomTextInputsPayload(form.get('customTextInputs')),
   });
   if (!outcome.ok) return json(outcome, STATUS[outcome.code]);

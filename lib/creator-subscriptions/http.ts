@@ -10,7 +10,8 @@ export function subscriptionFailure(code: string) {
   const status = code === 'sign_in_required' ? 401 : code === 'not_found' ? 404 :
     ['not_open','forbidden','subscription_required','premium_required','store_checkout_unavailable','native_store_only','account_mismatch'].includes(code) ? 403 :
     ['unavailable'].includes(code) ? 503 : code === 'rate_limited' ? 429 :
-    code.endsWith('_pending') ? 202 : ['usage_exhausted','subscription_exists','conflict','already_processed','price_changed',
+    code === 'edit_too_long' ? 422 :
+    code.endsWith('_pending') ? 202 : ['usage_exhausted','subscription_exists','conflict','already_processed','price_changed','edits_closed',
       'not_upgradable','not_downgradable','cancel_scheduled','renewal_imminent','store_managed','upgrade_refunded'].includes(code) ? 409 : 400;
   return subscriptionJson({ok:false,code},status);
 }

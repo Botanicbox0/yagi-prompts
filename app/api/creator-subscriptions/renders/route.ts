@@ -12,6 +12,10 @@ import { identityVerifyHref } from '@/lib/identity/links';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
 import { isSubscriptionVideoResolution } from '@/lib/twings/resolution';
 import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
+import { parseDirectorSpecInput } from '@/lib/template-director/schema';
+import { castFormPhotos } from '@/lib/renders/cast-form';
+import { CUSTOM_REF_SLOTS, type RenderSlot, type SlotPhoto } from '@/lib/renders/cast-inputs';
+import { extractFormCustomAudio } from '@/lib/renders/custom-audio';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -30,6 +34,11 @@ const FIELDS = new Set([
   'selectedFrames',
   'expectedCredits',
   'customTextInputs',
+  'directorSpec',
+  'slot_look_ref',
+  'slot_prop_ref',
+  'slot_scene_ref',
+  'slot_audio_ref',
 ]);
 /** The credits the member was shown: a plain positive integer, or the request is malformed. */
 const CREDITS = /^[1-9]\d{0,8}$/;
@@ -79,6 +88,13 @@ export async function POST(request: Request) {
     const selfie = form.get('selfieId');
     const selectedFrames = parseSelectedFrames(form.get('selectedFrames'));
     const customTextInputs = parseCustomTextInputsPayload(form.get('customTextInputs'));
+    const directorSpec = parseDirectorSpecInput(form.get('directorSpec'));
+    const cast = await castFormPhotos(form);
+    const customSlots: Partial<Record<RenderSlot, SlotPhoto>> = {};
+    for (const slot of CUSTOM_REF_SLOTS) {
+      if (cast.slots[slot]) customSlots[slot] = cast.slots[slot];
+    }
+    const customAudio = await extractFormCustomAudio(form);
     const outcome = await createSubscriptionRenderJob({ sql: deps.sql, environment: deps.environment, store: await getRenderStore() }, viewer, {
       requestId: String(form.get('requestId') ?? ''), templateSlug: String(form.get('template') ?? ''),
       ownFaceConsent: true, locale: String(form.get('locale') ?? ''),
@@ -91,6 +107,9 @@ export async function POST(request: Request) {
       ...(selectedFrames && selectedFrames.length > 0 ? { selectedFrames } : {}),
       ...(typeof rawExpected === 'string' ? { expectedCredits: Number(rawExpected) } : {}),
       ...(customTextInputs ? { customTextInputs } : {}),
+      ...(directorSpec ? { directorSpec } : {}),
+      ...(Object.keys(customSlots).length > 0 ? { slots: customSlots } : {}),
+      ...(customAudio ? { customAudio } : {}),
     });
     if (!outcome.ok) return subscriptionFailure(outcome.code);
     if (outcome.held) return subscriptionJson({ ok: true, id: outcome.id, href: renderHref(outcome.id), held: true, verifyHref: identityVerifyHref(renderHref(outcome.id)) }, 201);

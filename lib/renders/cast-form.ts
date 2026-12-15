@@ -13,6 +13,7 @@ import { personalSunraFacesOpen } from '@/lib/flags';
 import { PARTNER_SLOT } from '@/lib/recipes/schema';
 import { partnerCheckStamp, type PartnerCheckStamp } from './cast-inputs';
 import { partnerAtFulfilment, partnerIntake, type PartnerPhotoCheck, type PartnerRuleRefusal } from './partner-rules';
+import { autoMaskOutfitReference, type OutfitMaskFn } from './outfit-mask';
 
 /**
  * docs/CAST-CATEGORIES.md §3 — the make request's photos, read the same way by the paid order route
@@ -50,8 +51,9 @@ export type OrderPhotos =
  * by `bindOrderPhotos` once the order exists. Optional custom reference slots (`look_ref`, `prop_ref`,
  * `scene_ref`) ride along when provided without altering face consent rules.
  */
-export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: string, form: FormData, deps: { petCheck?: (photo: SlotPhoto) => Promise<PetPhotoVerdict>; partnerCheck?: PartnerPhotoCheck; now?: Date } = {}): Promise<OrderPhotos> {
+export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: string, form: FormData, deps: { petCheck?: (photo: SlotPhoto) => Promise<PetPhotoVerdict>; partnerCheck?: PartnerPhotoCheck; outfitMask?: OutfitMaskFn; now?: Date } = {}): Promise<OrderPhotos> {
   const petCheck = deps.petCheck ?? checkPetPhoto;
+  const outfitMask = deps.outfitMask ?? autoMaskOutfitReference;
   const selfieId = String(form.get('selfieId') ?? '');
   // A saved photo whose file is gone answers `selfie_file_missing` here, before the order exists.
   const selfie = async (): Promise<SavedSelfieRead> => (selfieId ? await readSavedSelfie(sql, store, userId, selfieId) : { ok: false, code: 'selfie_required' });
@@ -61,7 +63,15 @@ export async function orderPhotos(sql: SqlRunner, store: RenderStore, userId: st
   for (const customSlot of CUSTOM_REF_SLOTS) {
     const given = slots[customSlot];
     if (given) {
-      try { customExtras[customSlot] = await cleanSlotPhoto(given); } catch { return { ok: false, code: 'bad_slot_photo' }; }
+      try {
+        const cleaned = await cleanSlotPhoto(given);
+        if (customSlot === 'look_ref') {
+          const masked = await outfitMask(cleaned);
+          customExtras[customSlot] = { bytes: masked.bytes, mime: masked.mime };
+        } else {
+          customExtras[customSlot] = cleaned;
+        }
+      } catch { return { ok: false, code: 'bad_slot_photo' }; }
     }
   }
   if (template === null || template.cast === 'solo') {

@@ -53,6 +53,8 @@ export interface RecipeRunContext {
   selfie: (RenderPhoto & { key: string }) | null;
   /** Optional non-person user slot files (`product | scene | look | mask` or customer `look_ref | prop_ref | scene_ref`). */
   userSlots?: Record<string, RenderPhoto & { key: string }>;
+  /** Optional server-validated customer audio override (`slot_audio_ref`) stored in private `renders` storage. */
+  customAudio?: { key: string; mime: 'audio/mpeg' | 'audio/wav' | 'audio/mp4' } | null;
   /** Seedance native audio mode chosen by the user (`ambient` = no BGM, `bgm` = scene-matched BGM). */
   audioMode?: PersonalAudioMode;
   /** Optional director hook to compile per-step prompts from `director_spec` + customization refs. */
@@ -169,11 +171,12 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
     if (!isMakerEngine(step.engine) && !isStudioRecipeEngine(step.engine)) {
       throw new RenderFailure('engine_error', `engine ${step.engine} is not a recipe engine`, false);
     }
-    const inputs = await gather(ctx, step, records);
-    const customSlots: CustomRefSlot[] = [];
+    const gathered = await gather(ctx, step, records);
+    const inputs = gathered.inputs;
+    const customSlots: CustomRefSlot[] = [...gathered.replacedCustomSlots];
     if (ctx.userSlots && (shown.has(step.id) || (step.kind === 'image' && recipe.steps.length === 1))) {
       for (const slotName of CUSTOM_REF_SLOTS) {
-        if (step.inputs.includes(slotName)) continue;
+        if (step.inputs.includes(slotName) || customSlots.includes(slotName)) continue;
         const customFile = ctx.userSlots[slotName];
         if (!customFile) continue;
         customSlots.push(slotName);
@@ -187,6 +190,23 @@ export async function runRecipe(ctx: RecipeRunContext): Promise<RecipeRun> {
       }
     }
     const useSunraVideoStep = (ctx.videoLane === 'sunra' || step.engine === 'happywan') && isSunraRecipeVideoStep(step);
+    if (
+      ctx.customAudio &&
+      !gathered.replacedAudio &&
+      step.kind === 'video' &&
+      shown.has(step.id) &&
+      recipeOutputAudioSlot(recipe) === null &&
+      useSunraVideoStep &&
+      (step.engine as string) !== 'magi-2'
+    ) {
+      inputs.push({
+        name: 'audio_ref',
+        key: ctx.customAudio.key,
+        mime: ctx.customAudio.mime,
+        kind: 'audio',
+        bytes: new Uint8Array(0),
+      });
+    }
     const viaAsset = !useSunraVideoStep && identityPath(step.engine) === 'asset';
     if (viaAsset && step.inputs.some((input) => partners.has(input))) {
       throw new RenderFailure('engine_error', 'a partner photo never goes to the verified library', false);
@@ -475,8 +495,24 @@ function dispatchedVideoStepPrompt(
   return toSunraReferenceSyntax(prompt, { images, videos, audios });
 }
 
-async function gather(ctx: RecipeRunContext, step: RecipeStep, records: Record<string, StepRecord>): Promise<GatheredInput[]> {
+function creatorImageOverrideSlot(name: string, slot: Recipe['slots'][string] | undefined): CustomRefSlot | null {
+  if (!slot || slot.source !== 'creator' || slot.kind !== 'image') return null;
+  const role = 'role' in slot ? slot.role : undefined;
+  const lower = name.toLowerCase();
+  if (role === 'look' || lower === 'outfit' || lower === 'look' || lower === 'wardrobe') return 'look_ref';
+  if (role === 'product' || lower === 'prop' || lower === 'product') return 'prop_ref';
+  if (role === 'scene' || lower === 'scene' || lower === 'room' || lower === 'background') return 'scene_ref';
+  return null;
+}
+
+async function gather(
+  ctx: RecipeRunContext,
+  step: RecipeStep,
+  records: Record<string, StepRecord>,
+): Promise<{ inputs: GatheredInput[]; replacedCustomSlots: CustomRefSlot[]; replacedAudio: boolean }> {
   const inputs: GatheredInput[] = [];
+  const replacedCustomSlots: CustomRefSlot[] = [];
+  let replacedAudio = false;
   for (const name of step.inputs) {
     if (name === SELFIE_SLOT) {
       if (!ctx.selfie) throw new RenderFailure('identity_required', 'the job has no photo', false);
@@ -491,6 +527,18 @@ async function gather(ctx: RecipeRunContext, step: RecipeStep, records: Record<s
       continue;
     }
     if (slot?.source === 'creator') {
+      const imageOverride = creatorImageOverrideSlot(name, slot);
+      if (imageOverride && ctx.userSlots?.[imageOverride]) {
+        const overrideFile = ctx.userSlots[imageOverride]!;
+        inputs.push({ name, key: overrideFile.key, mime: overrideFile.mime, kind: 'image', bytes: overrideFile.bytes });
+        if (!replacedCustomSlots.includes(imageOverride)) replacedCustomSlots.push(imageOverride);
+        continue;
+      }
+      if (slot.kind === 'audio' && ctx.customAudio) {
+        inputs.push({ name, key: ctx.customAudio.key, mime: ctx.customAudio.mime, kind: 'audio', bytes: new Uint8Array(0) });
+        replacedAudio = true;
+        continue;
+      }
       if ((slot.kind === 'video' || slot.kind === 'audio') && ctx.makerFileMeta) {
         const meta = await ctx.makerFileMeta(slot.asset);
         if (!meta || meta.kind !== slot.kind) throw new RenderFailure('engine_error', `maker file ${slot.asset} is missing`, false);
@@ -506,5 +554,5 @@ async function gather(ctx: RecipeRunContext, step: RecipeStep, records: Record<s
     if (!record) throw new RenderFailure('engine_error', `step ${name} has not run`, false);
     inputs.push({ name, key: record.key, mime: record.mime, kind: 'image', bytes: await ctx.store.read(record.key) });
   }
-  return inputs;
+  return { inputs, replacedCustomSlots, replacedAudio };
 }
