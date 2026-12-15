@@ -209,13 +209,20 @@ function resolveProvider(deps: FreestyleDeps): StudioProvider | null {
 
 function resolveAppOrigin(env: Record<string, string | undefined>): string | null {
   const raw = env.NEXT_PUBLIC_APP_URL?.trim();
-  if (!raw) return null;
-  try {
-    const u = new URL(raw);
-    return u.protocol === 'https:' ? u.origin : null;
-  } catch {
-    return null;
+  if (raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:') return u.origin;
+    } catch {
+      /* fall through to local-only preview origin check */
+    }
   }
+  // Local fake-provider mode (`PLAYBOOK_MODE=local`) never calls real Sunra APIs,
+  // but HappyWan's strict schema requires a public-looking https URL for references.
+  if (env.PLAYBOOK_MODE?.trim().toLowerCase() === 'local') {
+    return 'https://local-preview.twings.app';
+  }
+  return null;
 }
 
 function summarizeAnalysis(analysis: unknown): string | null {
@@ -1568,7 +1575,7 @@ export async function startFreestyleGeneration(
 
     const req = buildStudioRequest({
       kind: 'video_final',
-      model: FREESTYLE_VIDEO_MODEL_ID,
+      model: 'seedance-2.5',
       prompt: sourceRun.compiled_prompt,
       params: {
         aspect: sourceRun.aspect,
@@ -1618,7 +1625,7 @@ export async function startFreestyleGeneration(
         sessionId,
         input.messageId ?? null,
         userId,
-        FREESTYLE_VIDEO_MODEL_ID,
+        'seedance-2.5',
         sourceRun.aspect,
         sourceRun.duration_seconds ?? 5,
         sourceRun.user_prompt,
@@ -2145,7 +2152,7 @@ export async function startFreestyleGeneration(
         effectiveMode === 'direct_reference' || effectiveMode === 'blueprint'
           ? buildStudioRequest({
               kind: 'video_remix',
-              model: FREESTYLE_VIDEO_MODEL_ID,
+              model: 'seedance-2.5',
               prompt: compiledPrompt,
               params: {
                 aspect,
@@ -2162,7 +2169,7 @@ export async function startFreestyleGeneration(
             })
           : buildStudioRequest({
               kind: 'video',
-              model: FREESTYLE_VIDEO_MODEL_ID,
+              model: 'seedance-2.5',
               prompt: compiledPrompt,
               params: {
                 aspect,

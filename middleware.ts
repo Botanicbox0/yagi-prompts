@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { updateSession, withCookies } from '@/lib/supabase/middleware';
 import { devIdentityUserId } from '@/lib/auth/dev-identity';
+import { LOOM_PERSONA_COOKIE, loomPersonaUserId } from '@/lib/auth/loom-persona';
 import { chooseProviderHref } from '@/lib/auth/providers';
 import {
   adminRouteAllowed,
@@ -165,7 +166,9 @@ export async function middleware(request: NextRequest) {
     // clients must capture the fragment before OAuth; acceptance still requires an authenticated API.
     const invitationLanding = (pathname === '/brand/invite' || /^\/campaigns\/[^/]+\/join\/?$/.test(pathname))
       && ['GET', 'HEAD'].includes(request.method);
-    if (!invitationLanding && !user && devIdentityUserId() === null) {
+    const localDevUid =
+      devIdentityUserId() ?? loomPersonaUserId(request.cookies.get(LOOM_PERSONA_COOKIE)?.value);
+    if (!invitationLanding && !user && localDevUid === null) {
       const target = new URL(requestUrl);
       if (surface === 'admin' || surface === 'brand' || isBrandPath(pathname)) {
         if (!['GET', 'HEAD'].includes(request.method)) return withCookies(new NextResponse(null, { status: 404, headers: privateHeaders }), response);

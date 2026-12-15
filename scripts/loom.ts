@@ -4,6 +4,7 @@ import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { ALL_ATLAS_CAPTURE_SCREENS } from '@/lib/design/screen-atlas';
 import { buildLoomAstraPrompt, buildLoomSsotPacket } from '@/lib/loom/ssot';
+import { recordLoomStudyPick } from '@/lib/loom/pick-store';
 import { LOOM_VARIANT_IDS, type LoomVariantId } from '@/lib/loom/types';
 
 const ROOT = process.cwd();
@@ -363,55 +364,21 @@ function pickStudyVariant(argv: string[]) {
     );
   }
 
-  const metaPath = join(STUDIES_DIR, slug, 'meta.ts');
-  if (!existsSync(metaPath)) throw new Error(`Study "${slug}" not found.`);
-  let raw = readFileSync(metaPath, 'utf8');
-  const title = /title:\s*'([^']+)'/.exec(raw)?.[1] ?? slug;
-  const samplePath = /samplePath:\s*'([^']+)'/.exec(raw)?.[1] ?? '/';
-  const targetFile = /targetFile:\s*'([^']+)'/.exec(raw)?.[1] ?? '';
-
-  const upsertField = (src: string, key: string, valueLiteral: string, afterLine: string) => {
-    const re = new RegExp(`^\\s*${key}:\\s*[^\\n]+$`, 'm');
-    if (re.test(src)) {
-      return src.replace(re, `  ${key}: ${valueLiteral},`);
-    }
-    return src.replace(afterLine, `${afterLine}\n  ${key}: ${valueLiteral},`);
-  };
-
-  raw = raw.replace(/status:\s*'[^']+'/, "status: 'selected'");
-  raw = upsertField(raw, 'selectedVariant', `'${desktop}'`, "  status: 'selected',");
-  raw = upsertField(raw, 'selectedDesktopVariant', `'${desktop}'`, `  selectedVariant: '${desktop}',`);
-  raw = upsertField(raw, 'selectedMobileVariant', `'${mobile}'`, `  selectedDesktopVariant: '${desktop}',`);
-  if (why) {
-    raw = upsertField(raw, 'selectionNote', JSON.stringify(why), `  selectedMobileVariant: '${mobile}',`);
-  }
-  writeFileSync(metaPath, raw, 'utf8');
+  const saved = recordLoomStudyPick({
+    rootDir: ROOT,
+    slug,
+    desktop,
+    mobile,
+    why,
+  });
 
   const isSplit = desktop !== mobile;
-  if (existsSync(TASTE_PATH) && why) {
-    const taste = readFileSync(TASTE_PATH, 'utf8');
-    const today = new Date().toISOString().slice(0, 10);
-    const safeWhy = why.replace(/\|/g, '/');
-    const label = isSplit ? `LOOM 확정(Desktop ${desktop}안 · Mobile ${mobile}안)` : `LOOM 확정(${desktop}안)`;
-    const rule = isSplit
-      ? `TWINGS LOOM 4시안 비교(\`/loom/${slug}\`)에서 **Desktop ${desktop}안 · Mobile ${mobile}안** 반응형 분리 확정 및 나머지 안 기각 사유 기록`
-      : `TWINGS LOOM 4시안 비교(\`/loom/${slug}\`)에서 **${desktop}안** 확정 및 나머지 3안 기각 사유 기록`;
-    const evidence = isSplit
-      ? `\`${targetFile}\`, \`components/loom/studies/${slug}/variant-${desktop.toLowerCase()}.tsx\`, \`components/loom/studies/${slug}/variant-${mobile.toLowerCase()}.tsx\``
-      : `\`${targetFile}\`, \`components/loom/studies/${slug}/variant-${desktop.toLowerCase()}.tsx\``;
-    const row = `| ${today} | ${title} (\`${samplePath}\`) | ${label} | "${safeWhy}" | ${rule} | ${evidence} |`;
-    const anchor = '\n\n## 승인된 우리 화면 캡처';
-    const nextTaste = taste.includes(anchor)
-      ? taste.replace(anchor, `\n${row}${anchor}`)
-      : taste.includes('\n## 승인된 우리 화면 캡처')
-        ? taste.replace('\n## 승인된 우리 화면 캡처', `\n${row}\n\n## 승인된 우리 화면 캡처`)
-        : `${taste.trimEnd()}\n${row}\n`;
-    writeFileSync(TASTE_PATH, nextTaste, 'utf8');
+  if (saved.tasteUpdated) {
     console.log(`[loom:pick] Recorded decision (${isSplit ? `Desktop ${desktop} / Mobile ${mobile}` : desktop}) into docs/design/TASTE.md`);
   }
 
   console.log(
-    `[loom:pick] Marked "${slug}" -> ${isSplit ? `Desktop ${desktop} / Mobile ${mobile}` : `Variant ${desktop}`} selected. Ready to promote to ${targetFile}`,
+    `[loom:pick] Marked "${slug}" -> ${isSplit ? `Desktop ${desktop} / Mobile ${mobile}` : `Variant ${desktop}`} selected. Ready to promote to ${saved.targetFile}`,
   );
 }
 

@@ -11,7 +11,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     'Substack·네이버 블로그 감도의 쾌적한 글쓰기 캔버스 + 큼직한 Add cover 드래그 업로드 + 기본 열림·숨김 가능한 하단 AI/MCP 공저 챗 + 독자가 글 하단에서 바로 만들어보는 템플릿 연결 카드 4시안.',
   createdAt: '2026-12-15T12:03:00Z',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'B',
+  selectedDesktopVariant: 'B',
+  selectedMobileVariant: 'B',
+  selectionNote: "B안 확정 (상단 직관 미디어·블록 삽입 바 + Add cover + 하단 고정·접기 가능 AI/MCP 공저 도킹 챗 + 연결 템플릿 카드).",
   states: [
     { id: 'draft', label: '새 글 쓰기 (Add cover)' },
     { id: 'writing', label: '작성 중 + 템플릿 연결' },

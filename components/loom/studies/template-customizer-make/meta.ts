@@ -12,10 +12,10 @@ export const STUDY_META: LoomStudyMeta = {
     '템플릿을 원클릭 그대로 만들거나, 의상 사진 교체(타인 얼굴 자동 회색 마스킹)·오디오 첨부·자연어 체형 요청("키 170cm 글래머러스하게")·기자 호명 이름 입력을 자연스럽게 얹는 4가지 만들기 UI 비교.',
   createdAt: '2026-12-15T12:04:00Z',
   status: 'selected',
-  selectedVariant: 'B',
-  selectedDesktopVariant: 'B',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
   selectedMobileVariant: 'A',
-  selectionNote: "체형",
+  selectionNote: "Desktop·Mobile 모두 A안(좌측/상단 자동재생 영상+초 단위 자유 구간 이동 시크바, 우측/하단 인라인 커스텀 카드). 체형·분위기 간단 요청을 추가 수정 요청 (선택)으로 변경, 우측 ! 호버 툴팁(과도한 수정 경고·AI 길이 조정 안내), 챗형 레퍼런스 파일/이미지/영상 첨부, AI 예상 길이·최종 크레딧 안내(모바일 확인 알림 포함).",
   states: [
     { id: 'as-is', label: '기본 원클릭' },
     { id: 'custom-outfit', label: '의상 교체(회색 마스킹)' },

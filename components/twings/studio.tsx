@@ -236,6 +236,12 @@ export function buildSubscriptionRenderForm(input: {
   expectedCredits?: number | null;
   /** Optional sanitized per-template custom text input values (0236). */
   customTextInputs?: CustomTextInputValues | null;
+  /** Optional serialized PersonalDirectorSpec for Recipe v2 subscriber customization. */
+  directorSpec?: string | null;
+  /** Optional Recipe v2 slot file overrides (outfit, prop, scene). */
+  slotFiles?: Partial<Record<CustomDirectorRefSlot, Blob>>;
+  /** Optional custom audio reference file (`slot_audio_ref`). */
+  customAudioFile?: Blob | null;
 }) {
   const form = new FormData();
   form.set('requestId', input.requestId);
@@ -250,6 +256,21 @@ export function buildSubscriptionRenderForm(input: {
   }
   if (input.customTextInputs && Object.keys(input.customTextInputs).length > 0) {
     form.set('customTextInputs', JSON.stringify(input.customTextInputs));
+  }
+  if (input.directorSpec) {
+    form.set('directorSpec', input.directorSpec);
+  }
+  if (input.slotFiles) {
+    for (const slot of ['look_ref', 'prop_ref', 'scene_ref'] as const) {
+      const file = input.slotFiles[slot];
+      if (file) {
+        form.set(`slot_${slot}`, file, `${slot}.${file.type === 'image/png' ? 'png' : 'jpg'}`);
+      }
+    }
+  }
+  if (input.customAudioFile) {
+    const audioName = input.customAudioFile instanceof File ? input.customAudioFile.name : 'custom-audio.mp3';
+    form.set('slot_audio_ref', input.customAudioFile, audioName);
   }
   form.set('locale', input.locale);
   form.set('ownFaceConsent', '1');
@@ -410,7 +431,11 @@ export function TwingsStudio({
   const [directorDraft, setDirectorDraft] = useState<{
     directorSpec: PersonalDirectorSpec | null;
     slotFiles: Partial<Record<CustomDirectorRefSlot, File>>;
-  }>({ directorSpec: null, slotFiles: {} });
+    customAudioFile?: File | null;
+    estimatedSeconds?: number | null;
+    estimatedCredits?: number | null;
+  }>({ directorSpec: null, slotFiles: {}, customAudioFile: null, estimatedSeconds: null, estimatedCredits: null });
+  const [mobileCreditAlertOpen, setMobileCreditAlertOpen] = useState(false);
   const [selfieJustSaved, setSelfieJustSaved] = useState(false);
   const [selfieEditing, setSelfieEditing] = useState(false);
   // A saved photo whose file could not be opened: never ordered with; a new photo replaces it.
@@ -783,6 +808,14 @@ export function TwingsStudio({
           setLiveError(subscriptionCopy?.studioReferenceLarge ?? live.labels.errors.generic ?? null);
           return;
         }
+        const orderSpec = orderSpecField(directorDraft.directorSpec, partRowsLive, styleChoices, overriddenParts);
+        const shrunkSlotFiles: Partial<Record<CustomDirectorRefSlot, Blob>> = {};
+        for (const slot of ['look_ref', 'prop_ref', 'scene_ref'] as const) {
+          const customFile = directorDraft.slotFiles[slot];
+          if (customFile) {
+            shrunkSlotFiles[slot] = await shrinkPhoto(customFile, 1_400_000);
+          }
+        }
         form = buildSubscriptionRenderForm({
           requestId,
           template: live.template,
@@ -796,6 +829,9 @@ export function TwingsStudio({
           selectedFrames,
           expectedCredits: activeCredits,
           ...(textInputCheck.ok && textInputCheck.values ? { customTextInputs: textInputCheck.values } : {}),
+          ...(orderSpec !== null ? { directorSpec: orderSpec } : {}),
+          ...(Object.keys(shrunkSlotFiles).length > 0 ? { slotFiles: shrunkSlotFiles } : {}),
+          ...(directorDraft.customAudioFile ? { customAudioFile: directorDraft.customAudioFile } : {}),
         });
       } else {
         form = new FormData();
@@ -819,6 +855,9 @@ export function TwingsStudio({
           if (customFile) {
             form.set(`slot_${slot}`, await shrinkPhoto(customFile, 1_400_000));
           }
+        }
+        if (directorDraft.customAudioFile) {
+          form.set('slot_audio_ref', directorDraft.customAudioFile, directorDraft.customAudioFile.name);
         }
         form.set('locale', live.locale);
         if (needs.selfie && chosenSelfie) form.set('selfieId', chosenSelfie.id);
@@ -1438,6 +1477,8 @@ export function TwingsStudio({
                   templateId={chosen?.id ?? live.template}
                   imageSetSpec={chosen?.imageSetSpec ?? null}
                   medium={chosen?.videoSrc ? 'video' : 'image'}
+                  baseRuntimeSeconds={chosen && Number(chosen.runtime) > 0 ? Number(chosen.runtime) : null}
+                  baseCredits={typeof activeCredits === 'number' ? activeCredits : null}
                   disclosedRecipe={disclosedRecipe}
                   onDraftChange={setDirectorDraft}
                   editSheet={live.editSheet}
@@ -1535,13 +1576,64 @@ export function TwingsStudio({
                   </p>
                 )}
                 {live.templateLook && <LookMismatch template={live.templateLook.look} note={live.templateLook.note} className="mb-3" />}
+                {mobileCreditAlertOpen && (
+                  <div
+                    role="alertdialog"
+                    aria-modal="false"
+                    data-mobile-credit-alert
+                    className="mb-3 rounded-[18px] border border-[#09090B] bg-[#09090B] p-4 text-white"
+                  >
+                    <p className="text-xs font-bold">
+                      {live.locale === 'en' ? 'Confirm final credit usage' : '최종 크레딧 소모 안내'}
+                    </p>
+                    <p className="mt-1.5 text-xs leading-relaxed text-white/80">
+                      {live.locale === 'en'
+                        ? `Your custom edits may adjust the video to ${directorDraft.estimatedSeconds ?? chosen?.runtime ?? '10'}s. Estimated final usage: ${directorDraft.estimatedCredits ?? activeCredits ?? '-'} cr.`
+                        : `추가 수정 요청과 첨부 레퍼런스에 따라 영상 길이가 약 ${directorDraft.estimatedSeconds ?? (Number(chosen?.runtime) > 0 ? chosen?.runtime : '10')}초로 조정될 수 있습니다. 최종 예상 소모량은 ${typeof (directorDraft.estimatedCredits ?? activeCredits) === 'number' ? `${(directorDraft.estimatedCredits ?? activeCredits)!.toLocaleString('ko-KR')}크레딧` : chosenPrice}입니다.`}
+                    </p>
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-mobile-credit-confirm
+                        disabled={submitting}
+                        onClick={() => {
+                          setMobileCreditAlertOpen(false);
+                          void submitLive();
+                        }}
+                        className="inline-flex min-h-10 flex-1 items-center justify-center rounded-full bg-[#FF58AE] px-4 text-xs font-bold text-[#09090B]"
+                      >
+                        {live.locale === 'en' ? 'Confirm & make' : '확인 후 만들기'}
+                      </button>
+                      <button
+                        type="button"
+                        data-mobile-credit-cancel
+                        disabled={submitting}
+                        onClick={() => setMobileCreditAlertOpen(false)}
+                        className="inline-flex min-h-10 items-center justify-center rounded-full border border-white/25 px-3.5 text-xs font-medium text-white/85"
+                      >
+                        {live.locale === 'en' ? 'Cancel' : '취소'}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <button
                   ref={payRef}
                   type="button"
                   data-pay-cta
                   disabled={!selfieReady || !castReady || !textInputsReady || selfieEditing || !chosen || submitting || (subscriptionAvailable && !ownFaceConsent) || (monthly && (edit.references.length > 0 && (!edit.referencesConsent || !edit.editText.trim())))}
                   aria-describedby={selfieReady && castReady && textInputsReady ? undefined : 'studio-cta-hint'}
-                  onClick={() => void submitLive()}
+                  onClick={() => {
+                    const hasCustomEdits =
+                      Boolean(directorDraft.directorSpec) ||
+                      Object.keys(directorDraft.slotFiles).length > 0 ||
+                      Boolean(directorDraft.customAudioFile);
+                    const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+                    if (isMobileViewport && hasCustomEdits && !mobileCreditAlertOpen) {
+                      setMobileCreditAlertOpen(true);
+                      return;
+                    }
+                    void submitLive();
+                  }}
                   data-make-cta="card"
                   className="flex min-h-12 w-full items-center justify-center rounded-full bg-[#FF58AE] px-5 py-3 font-label text-[0.9rem] font-bold tracking-[0.06em] text-[#09090B] uppercase transition-colors hover:bg-[#FF389F] disabled:bg-[#ECECEF] disabled:text-[#63636B]"
                 >

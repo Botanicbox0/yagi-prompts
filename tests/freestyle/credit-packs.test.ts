@@ -134,7 +134,7 @@ describe('Freestyle Studio credit packs & model pricing', () => {
       expect(secondaryImageModelFor(id)).not.toBe(id);
       expect(freestyleModelLabel(id).length).toBeGreaterThan(0);
     }
-    expect(FREESTYLE_VIDEO_MODEL_ID).toBe('seedance-2.5');
-    expect(freestyleModelLabel(FREESTYLE_VIDEO_MODEL_ID)).toBe('Seedance 2.5');
+    expect(FREESTYLE_VIDEO_MODEL_ID).toBe('happywan');
+    expect(freestyleModelLabel(FREESTYLE_VIDEO_MODEL_ID)).toBe('HappyWan');
   });
 });

@@ -2,9 +2,26 @@
 
 import { useState } from 'react';
 
+const VIDEO_MODELS = [
+  { id: 'auto', label: 'AUTO · HappyWan', desc: '기본 HappyWan으로 자연스러운 인물 표정·몸짓을 생성하고, 정밀 멀티컷 시 Seedance 2.5로 자동 전환' },
+  { id: 'happywan', label: 'HappyWan', desc: '자연스러운 인물 표정·몸짓과 매끄러운 실사 움직임 기본 엔진' },
+  { id: 'seedance-2.5', label: 'Seedance 2.5', desc: '인물·의상·카메라 무빙 정밀 제어 및 480p→1080p 승격 특화' },
+] as const;
+
+const IMAGE_MODELS = [
+  { id: 'auto', label: 'AUTO · Seedream 5.5', desc: '인물 사진·참조 수·구도를 분석해 피부결과 닮음새가 가장 좋은 모델을 자동 선택' },
+  { id: 'seedream-5.5', label: 'Seedream 5.5', desc: '인물 피부결과 자연광·실사 화보 표현력이 가장 뛰어남' },
+  { id: 'nano-banana-pro', label: 'Nano Banana 3', desc: '인물 얼굴 보존과 전신·의상 앞뒤 일관성 추론에 강점' },
+  { id: 'gpt-image-2.6-sunburst', label: 'GPT Image 2.6 Sunburst', desc: '인물과 매거진 타이포·포스터 구도를 정밀하게 조합' },
+] as const;
+
 export default function TwingStudioComposerA({ state }: { state: string }) {
   const [medium, setMedium] = useState<'video' | 'image'>('video');
-  const [videoModel, setVideoModel] = useState<'happywan' | 'seedance-2.5'>('happywan');
+  const [videoModel, setVideoModel] = useState<string>('auto');
+  const [imageModel, setImageModel] = useState<string>('auto');
+  const [aspect, setAspect] = useState('9:16');
+  const [resolution, setResolution] = useState('720p');
+  const [openMenu, setOpenMenu] = useState<'model' | 'settings' | null>(null);
   const [bottomTab, setBottomTab] = useState<'recreate' | 'projects'>(
     state === 'v1-revise' ? 'projects' : 'recreate',
   );
@@ -13,6 +30,11 @@ export default function TwingStudioComposerA({ state }: { state: string }) {
       ? '첨부한 패션쇼 영상의 구도와 조명은 유지하고, 주인공만 내 얼굴로 바꿔줘'
       : '',
   );
+
+  const activeModelLabel =
+    medium === 'video'
+      ? (VIDEO_MODELS.find((m) => m.id === videoModel)?.label ?? 'AUTO · HappyWan')
+      : (IMAGE_MODELS.find((m) => m.id === imageModel)?.label ?? 'AUTO · Seedream 5.5');
 
   return (
     <div className="min-h-screen bg-[#08080A] px-4 py-8 text-[#EFEFF1] sm:px-8">
@@ -37,65 +59,31 @@ export default function TwingStudioComposerA({ state }: { state: string }) {
               TWINGS AI MEDIA ENGINE
             </p>
             <h1 className="text-3xl font-bold tracking-[-0.03em] text-white sm:text-4xl">
-              Create Exceptional Quality, with Minimum Effort
+              <span>Create Exceptional Quality,</span>
+              <span className="block">with Minimum Effort</span>
             </h1>
             <p className="text-xs text-[#A1A1AA] sm:text-sm">
-              원하는 레퍼런스 영상·사진·오디오를 넣고 대화하듯 AI 이미지와 영상을 만들어 보세요.
+              원하는 레퍼런스 영상·사진·오디오를 넣고 인물 표현에 특화된 AI 이미지와 영상을 바로 만들어 보세요.
             </p>
           </div>
 
-          <div className="rounded-3xl border border-white/[0.1] bg-[#101013] p-4 text-left shadow-2xl">
-            {/* Medium & Model Switcher */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-              <div className="inline-flex rounded-full bg-[#17171C] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setMedium('video')}
-                  className={`rounded-full px-3.5 py-1.5 font-bold ${
-                    medium === 'video' ? 'bg-white text-[#09090B]' : 'text-[#A1A1AA]'
-                  }`}
-                >
-                  영상
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMedium('image')}
-                  className={`rounded-full px-3.5 py-1.5 font-bold ${
-                    medium === 'image' ? 'bg-white text-[#09090B]' : 'text-[#A1A1AA]'
-                  }`}
-                >
-                  이미지
-                </button>
-              </div>
-
-              {medium === 'video' ? (
-                <div className="inline-flex items-center gap-1.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setVideoModel('happywan')}
-                    className={`rounded-full border px-3 py-1 font-semibold ${
-                      videoModel === 'happywan'
-                        ? 'border-[#FF58AE] bg-[#FF58AE]/15 text-[#FFD4EB]'
-                        : 'border-white/[0.1] text-[#A1A1AA]'
-                    }`}
-                  >
-                    HappyWan (기본 · 720p)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVideoModel('seedance-2.5')}
-                    className={`rounded-full border px-3 py-1 font-semibold ${
-                      videoModel === 'seedance-2.5'
-                        ? 'border-white bg-white text-[#09090B]'
-                        : 'border-white/[0.1] text-[#A1A1AA]'
-                    }`}
-                  >
-                    Seedance 2.5
-                  </button>
-                </div>
-              ) : (
-                <span className="text-[11px] text-[#A1A1AA]">GPT Image 2.6 · Nano Banana 3 · Seedream 5.5</span>
-              )}
+          <div className="rounded-[26px] border border-white/[0.1] bg-[#101013] p-4 text-left shadow-2xl">
+            {/* Top-left + Ref square tile */}
+            <div className="mb-3 flex items-center gap-2.5">
+              <button
+                type="button"
+                className="flex h-16 w-16 flex-col items-center justify-center gap-0.5 rounded-2xl border border-dashed border-white/[0.2] bg-[#17171C] text-[#A1A1AA] hover:border-white/40 hover:text-white"
+              >
+                <span className="text-base leading-none">+</span>
+                <span className="text-[10px] font-medium">Ref</span>
+              </button>
+              <button
+                type="button"
+                className="flex h-16 flex-col items-center justify-center rounded-2xl border border-white/[0.1] bg-[#17171C] px-3 text-[11px] font-semibold text-white"
+              >
+                <span>내 얼굴</span>
+                <span className="text-[10px] font-normal text-[#A1A1AA]">저장됨</span>
+              </button>
             </div>
 
             <textarea
@@ -124,17 +112,121 @@ export default function TwingStudioComposerA({ state }: { state: string }) {
               </div>
             ) : null}
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#A1A1AA]">
-                <button type="button" className="rounded-full bg-[#17171C] px-3 py-1.5 font-medium text-white hover:bg-white/15">
-                  + 파일 첨부 (영상 200MB · 사진 · 오디오 · 문서)
-                </button>
+            {/* Bottom Control Row */}
+            <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex rounded-full bg-[#17171C] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMedium('video');
+                      setResolution('720p');
+                      setOpenMenu(null);
+                    }}
+                    className={`rounded-full px-3 py-1 font-bold ${
+                      medium === 'video' ? 'bg-white text-[#09090B]' : 'text-[#A1A1AA]'
+                    }`}
+                  >
+                    영상
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMedium('image');
+                      setResolution('2K');
+                      setOpenMenu(null);
+                    }}
+                    className={`rounded-full px-3 py-1 font-bold ${
+                      medium === 'image' ? 'bg-white text-[#09090B]' : 'text-[#A1A1AA]'
+                    }`}
+                  >
+                    이미지
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === 'model' ? null : 'model'))}
+                    className="rounded-full border border-white/[0.12] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-white"
+                  >
+                    {activeModelLabel} ⌄
+                  </button>
+                  {openMenu === 'model' ? (
+                    <div className="absolute left-0 top-full z-20 mt-2 w-72 space-y-1.5 rounded-2xl border border-white/[0.12] bg-[#17171C] p-2.5 shadow-2xl">
+                      {(medium === 'video' ? VIDEO_MODELS : IMAGE_MODELS).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (medium === 'video') setVideoModel(item.id);
+                            else setImageModel(item.id);
+                            setOpenMenu(null);
+                          }}
+                          className="block w-full rounded-xl border border-white/[0.08] bg-[#101013] p-2.5 text-left hover:border-white/30"
+                        >
+                          <span className="block text-xs font-semibold text-white">{item.label}</span>
+                          <span className="mt-0.5 block text-[11px] text-[#A1A1AA]">{item.desc}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpenMenu((m) => (m === 'settings' ? null : 'settings'))}
+                    className="rounded-full border border-white/[0.12] bg-[#17171C] px-3 py-1.5 font-mono text-xs text-white/90"
+                  >
+                    {aspect} · {resolution}
+                  </button>
+                  {openMenu === 'settings' ? (
+                    <div className="absolute left-0 top-full z-20 mt-2 w-72 space-y-3 rounded-2xl border border-white/[0.12] bg-[#17171C] p-3 shadow-2xl">
+                      <div>
+                        <p className="mb-1.5 text-[11px] font-semibold text-[#A1A1AA]">Resolution</p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(medium === 'video' ? ['480p', '720p', '1080p'] : ['1K', '2K']).map((res) => (
+                            <button
+                              key={res}
+                              type="button"
+                              onClick={() => setResolution(res)}
+                              className={`rounded-lg py-1.5 text-xs font-semibold ${
+                                resolution === res ? 'bg-white text-[#09090B]' : 'bg-[#101013] text-[#A1A1AA]'
+                              }`}
+                            >
+                              {res}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="mb-1.5 text-[11px] font-semibold text-[#A1A1AA]">Aspect ratio</p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {['9:16', '3:4', '1:1', '4:3', '16:9'].map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setAspect(r)}
+                              className={`rounded-lg py-1.5 font-mono text-[11px] font-semibold ${
+                                aspect === r ? 'bg-white text-[#09090B]' : 'bg-[#101013] text-[#A1A1AA]'
+                              }`}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               </div>
+
               <button
                 type="button"
                 className="rounded-full bg-[#FF58AE] px-5 py-2 text-xs font-bold text-[#09090B] hover:bg-[#FF389F]"
               >
-                만들기
+                만들기 · 173 cr
               </button>
             </div>
           </div>

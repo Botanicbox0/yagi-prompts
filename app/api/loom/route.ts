@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NextResponse, type NextRequest } from 'next/server';
+import { LOOM_PERSONA_COOKIE, type LoomPersonaRole } from '@/lib/auth/loom-persona';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import { isLoomLocalStudioAllowed } from '@/lib/loom/access';
+import { recordLoomStudyPick, resolveLoomRefFile, saveLoomReferenceImage } from '@/lib/loom/pick-store';
 import { sanitizeVerdict } from '@/lib/loom/reviews';
 import {
   addLoomPinComment,
@@ -42,6 +44,10 @@ function isSameLoopbackOrigin(request: NextRequest): boolean {
 }
 
 function resolveTsxCommand(scriptArgs: string[]): { bin: string; args: string[]; shell: boolean } {
+  const tsxCli = resolve(process.cwd(), 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  if (existsSync(tsxCli)) {
+    return { bin: process.execPath, args: [tsxCli, ...scriptArgs], shell: false };
+  }
   const localTsx = resolve(process.cwd(), 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
   if (existsSync(localTsx)) {
     return { bin: localTsx, args: scriptArgs, shell: process.platform === 'win32' };
@@ -128,6 +134,17 @@ async function readFounderOpenPencilComments(): Promise<FounderCommentSuggestion
 export async function GET(request: NextRequest) {
   if (!isLoomLocalStudioAllowed(process.env, request.headers.get('host'))) {
     return forbidden404();
+  }
+
+  const refName = request.nextUrl.searchParams.get('ref');
+  if (refName) {
+    const resolvedRef = resolveLoomRefFile(refName);
+    if (!resolvedRef) return forbidden404();
+    const bytes = readFileSync(resolvedRef.fullPath);
+    return new NextResponse(bytes, {
+      status: 200,
+      headers: { ...PRIVATE_HEADERS, 'Content-Type': resolvedRef.mime },
+    });
   }
 
   const includeComments = request.nextUrl.searchParams.get('comments') === '1';
@@ -246,22 +263,74 @@ export async function POST(request: NextRequest) {
     const finalDesktop = desktopVariant ?? mobileVariant;
     const finalMobile = mobileVariant ?? desktopVariant;
     const why = typeof body.why === 'string' ? body.why.trim() : '';
+    const referenceImages = Array.isArray(body.referenceImages)
+      ? body.referenceImages.filter((item): item is string => typeof item === 'string')
+      : undefined;
     if (!slug || !finalDesktop || !finalMobile) {
       return NextResponse.json({ ok: false, error: '확정할 시안(A~D)을 선택해 주세요.' }, { status: 400, headers: PRIVATE_HEADERS });
     }
-    const args = ['scripts/loom.ts', 'pick', slug, '--desktop', finalDesktop, '--mobile', finalMobile];
-    if (why) args.push('--why', why);
-    const res = await runScript(args, 30_000);
-    if (res.status !== 0) {
+    try {
+      const saved = recordLoomStudyPick({
+        slug,
+        desktop: finalDesktop,
+        mobile: finalMobile,
+        why,
+        referenceImages,
+      });
       return NextResponse.json(
-        { ok: false, error: (res.stderr || res.stdout || 'Pick failed').trim().slice(-600) },
+        {
+          ok: true,
+          slug: saved.slug,
+          variant: saved.desktop,
+          desktopVariant: saved.desktop,
+          mobileVariant: saved.mobile,
+          referenceImages: saved.referenceImages,
+        },
+        { headers: PRIVATE_HEADERS },
+      );
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Pick failed' },
         { status: 500, headers: PRIVATE_HEADERS },
       );
     }
-    return NextResponse.json(
-      { ok: true, slug, variant: finalDesktop, desktopVariant: finalDesktop, mobileVariant: finalMobile },
-      { headers: PRIVATE_HEADERS },
-    );
+  }
+
+  if (action === 'upload-ref') {
+    const slugOrId = typeof body.slugOrId === 'string' ? body.slugOrId : 'loom-ref';
+    const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
+    if (!dataUrl) {
+      return NextResponse.json({ ok: false, error: '이미지 데이터가 비어 있습니다.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    try {
+      const saved = saveLoomReferenceImage({ slugOrId, dataUrl });
+      return NextResponse.json({ ok: true, ...saved }, { headers: PRIVATE_HEADERS });
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : '이미지 저장 실패' },
+        { status: 400, headers: PRIVATE_HEADERS },
+      );
+    }
+  }
+
+  if (action === 'set-persona') {
+    const rawPersona = typeof body.persona === 'string' ? body.persona.trim().toLowerCase() : 'anon';
+    const persona: LoomPersonaRole =
+      rawPersona === 'member' || rawPersona === 'brand' || rawPersona === 'admin'
+        ? rawPersona
+        : 'anon';
+    const res = NextResponse.json({ ok: true, persona }, { headers: PRIVATE_HEADERS });
+    if (persona === 'anon') {
+      res.cookies.delete(LOOM_PERSONA_COOKIE);
+    } else {
+      res.cookies.set(LOOM_PERSONA_COOKIE, persona, {
+        path: '/',
+        sameSite: 'lax',
+        httpOnly: false,
+        maxAge: 60 * 60 * 12,
+      });
+    }
+    return res;
   }
 
   if (action === 'export-html') {

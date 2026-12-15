@@ -12,7 +12,9 @@ import { legalHref } from '@/lib/legal/links';
 import { authReturnPath, isAdminPath, isBrandPath } from '@/lib/routing/surfaces';
 import { publicHref, requestSurface } from '@/lib/routing/request-surface';
 import { BrandEntryStage } from '@/components/auth/brand-entry-stage';
-import { PersonalEntryStage } from '@/components/auth/personal-entry-stage';
+import { PersonalEntryStage, type PersonalEntryShowcaseItem } from '@/components/auth/personal-entry-stage';
+import { getSqlRunner } from '@/lib/db/connect';
+import { loadPromptCatalog } from '@/lib/prompts/catalog';
 import styles from '@/components/auth/brand-entry.module.css';
 
 /**
@@ -199,10 +201,35 @@ export default async function ChooseProviderPage(props: RouteProps) {
 
   if (!admin) {
     const hero = dict.creatorJourney;
+    const personal = dict.auth.personalEntry;
+    const sql = await getSqlRunner().catch(() => null);
+    const catalog = sql ? await loadPromptCatalog(sql).catch(() => null) : null;
+    const showcaseItems: PersonalEntryShowcaseItem[] = [];
+    const combinedCatalog = catalog ? [...catalog.video, ...catalog.image] : [];
+    if (combinedCatalog.length > 0) {
+      const sorted = combinedCatalog
+        .filter((item) => Boolean(item.poster?.src))
+        .sort((a, b) => Number(Boolean(b.video?.src)) - Number(Boolean(a.video?.src)));
+      for (const item of sorted.slice(0, 6)) {
+        showcaseItems.push({
+          id: item.slug,
+          title: locale === 'ko' ? (item.titleKo ?? item.title) : item.title,
+          posterSrc: item.poster!.src,
+          videoSrc: item.video?.src ?? null,
+          badge: item.medium === 'video' ? (locale === 'ko' ? '영상' : 'Video') : (locale === 'ko' ? '이미지' : 'Image'),
+        });
+      }
+    }
     return (
       <main data-auth-choose data-personal-auth className={styles.page}>
         <div className={styles.layout}>
-          <PersonalEntryStage title={hero.title} playLabel={hero.playPreview} pauseLabel={hero.pausePreview} />
+          <PersonalEntryStage
+            title={personal.title}
+            subtitle={personal.subtitle}
+            playLabel={hero.playPreview}
+            pauseLabel={hero.pausePreview}
+            items={showcaseItems}
+          />
           <div className={styles.card}>
             <header className={styles.header}>
               <a href={`/${locale}`} className={`${styles.logo} ${styles.logoBlue}`}>

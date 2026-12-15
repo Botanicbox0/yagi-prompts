@@ -32,6 +32,7 @@ export interface LoomStudyMeta {
   selectedDesktopVariant?: LoomVariantId;
   selectedMobileVariant?: LoomVariantId;
   selectionNote?: string;
+  referenceImages?: readonly string[];
   states: readonly LoomStateOption[];
   variants: readonly LoomVariantSpec[];
 }
@@ -61,11 +62,14 @@ export function formatLoomDecisionBrief(args: {
   desktop: LoomVariantId | null;
   mobile: LoomVariantId | null;
   note?: string;
+  referenceImages?: readonly string[];
 }): string {
   if (!args.desktop && !args.mobile) return '';
   const d = args.desktop ?? args.mobile!;
   const m = args.mobile ?? args.desktop!;
   const cleanNote = args.note?.trim() ?? '';
+  const refs = (args.referenceImages ?? []).map((r) => r.trim()).filter(Boolean);
   const pickSegment = d === m ? `pick=${d}` : `desktop=${d} mobile=${m}`;
-  return `[LOOM 확정] study=${args.slug} ${pickSegment} target=${args.targetFile}${cleanNote ? ` note="${cleanNote}"` : ''}`;
+  const refSegment = refs.length > 0 ? ` refs=${JSON.stringify(refs)}` : '';
+  return `[LOOM 확정] study=${args.slug} ${pickSegment} target=${args.targetFile}${cleanNote ? ` note="${cleanNote}"` : ''}${refSegment}`;
 }

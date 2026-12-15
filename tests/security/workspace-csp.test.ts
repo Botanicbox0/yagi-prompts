@@ -68,4 +68,24 @@ describe('workspace CSP', () => {
     expect(workspaceCsp('n', false)).toContain("'unsafe-eval'");
     expect(createNonce()).toMatch(/^[A-Za-z0-9+/]{22}==$/);
   });
+
+  it('allows same-origin framing only in local LOOM dev mode and never in production', () => {
+    const prevLoom = process.env.TWINGS_LOOM;
+    const prevMode = process.env.PLAYBOOK_MODE;
+    try {
+      process.env.TWINGS_LOOM = 'on';
+      process.env.PLAYBOOK_MODE = 'local';
+      expect(workspaceCsp('n', false)).toContain("frame-ancestors 'self'");
+      expect(workspaceCsp('n', true)).toContain("frame-ancestors 'none'");
+      expect(workspaceCsp('n', true)).not.toContain("frame-ancestors 'self'");
+
+      process.env.PLAYBOOK_MODE = 'cloud';
+      expect(workspaceCsp('n', false)).toContain("frame-ancestors 'none'");
+    } finally {
+      if (prevLoom === undefined) delete process.env.TWINGS_LOOM;
+      else process.env.TWINGS_LOOM = prevLoom;
+      if (prevMode === undefined) delete process.env.PLAYBOOK_MODE;
+      else process.env.PLAYBOOK_MODE = prevMode;
+    }
+  });
 });

@@ -4243,6 +4243,11 @@ export const en = {
       play: 'Play film',
       pause: 'Pause film',
     },
+    personalEntry: {
+      title: 'Star in the next scene.',
+      subtitle:
+        'High-craft AI content creation made effortless. Create with Twings and collaborate with brands through AI media.',
+    },
     // F1 — the open-in-browser interstitial: Google refuses OAuth inside in-app WebViews
     // (Instagram, KakaoTalk, …), which is exactly where a bio-link visit starts.
     webviewEyebrow: 'Google sign-in',

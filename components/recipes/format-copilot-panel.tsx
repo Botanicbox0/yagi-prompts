@@ -96,6 +96,9 @@ export function FormatCopilotPanel({
   hasGarmentSheetStep = false,
   exampleFileId = null,
   succeededTestId = null,
+  canRunCloudTest = false,
+  testingCloud = false,
+  testsLeft = 0,
   currentState,
   modelPreference = 'auto',
   canUndo,
@@ -104,6 +107,7 @@ export function FormatCopilotPanel({
   onChangeEngineMode,
   onChangeManualEngine,
   onAddGarmentSheet,
+  onRunCloudTest,
   onAttachMediaToFormat,
   onPromoteAssetToExample,
   onPromoteTestResultToExample,
@@ -123,6 +127,9 @@ export function FormatCopilotPanel({
   hasGarmentSheetStep?: boolean;
   exampleFileId?: string | null;
   succeededTestId?: string | null;
+  canRunCloudTest?: boolean;
+  testingCloud?: boolean;
+  testsLeft?: number;
   modelPreference?: string;
   currentState: {
     title?: string;
@@ -150,6 +157,7 @@ export function FormatCopilotPanel({
   onChangeEngineMode: (mode: 'auto' | 'manual') => void;
   onChangeManualEngine: (engineId: string) => void;
   onAddGarmentSheet: () => void;
+  onRunCloudTest?: () => void;
   onAttachMediaToFormat?: (
     file: File,
     role: 'reference' | 'example',
@@ -591,6 +599,59 @@ export function FormatCopilotPanel({
             </button>
           </div>
 
+          <div data-copilot-quick-prompts className="mt-5 flex w-full max-w-lg flex-wrap justify-center gap-1.5">
+            {(locale === 'ko'
+              ? [
+                  {
+                    label: 'HappyWan 10초 720p 영상 템플릿 설계',
+                    prompt: 'HappyWan 720p 10초 세로 9:16 기준으로 자연스러운 인물 움직임과 현장음 중심 템플릿을 구성해 줘.',
+                  },
+                  {
+                    label: '의상 앞·뒤 레퍼런스 (Nano Banana 3)',
+                    prompt: '첨부한 의상 사진의 타인 얼굴을 제거하고 Nano Banana 3로 앞·뒤 의상 시트 1단계 + 영상 2단계로 구성해 줘.',
+                  },
+                  {
+                    label: '기자 영문 호명 등 커스텀 입력 추가',
+                    prompt: '배경음악 없이 현장음만 넣고, 구매자가 영상에서 불릴 영문 이름을 입력할 수 있게 설계해 줘.',
+                  },
+                ]
+              : [
+                  {
+                    label: 'Design HappyWan 10s 720p template',
+                    prompt: 'Build a 10-second 9:16 720p HappyWan video template with natural portrait motion and ambient sound.',
+                  },
+                  {
+                    label: 'Nano Banana 3 front/back outfit sheet',
+                    prompt: 'Mask any other face from the outfit reference and add a Nano Banana 3 front/back garment sheet before the video step.',
+                  },
+                  {
+                    label: 'Add custom buyer text slot',
+                    prompt: 'Use ambient audio with no BGM and let buyers enter a custom English name for the scene.',
+                  },
+                ]
+            ).map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                disabled={disabled || sending}
+                onClick={() => void sendMessage(chip.prompt)}
+                className="rounded-full border border-[#E4E4E7] bg-[#F6F6F7] px-3 py-1.5 text-[11px] font-medium text-[#3F3F46] transition-colors hover:border-[#09090B] hover:bg-white hover:text-[#09090B] disabled:opacity-40"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+
+          {sending ? (
+            <div
+              data-copilot-thinking
+              className="mr-4 inline-flex items-center gap-2 rounded-2xl border border-[#E4E4E7] bg-[#F6F6F7] px-4 py-2.5 text-xs text-[#52525B]"
+            >
+              <span className="size-2 animate-pulse rounded-full bg-[#FF58AE]" />
+              <span>{locale === 'ko' ? '의도를 반영해 템플릿 구성을 정리하고 있어요…' : 'Structuring your template workflow…'}</span>
+            </div>
+          ) : null}
+
           {garmentCard && !garmentCard.applied ? (
             <div
               data-garment-strategy-card
@@ -656,6 +717,20 @@ export function FormatCopilotPanel({
                   </div>
                 ) : null}
 
+                <p
+                  className={`text-[10px] font-semibold uppercase tracking-wide ${
+                    msg.role === 'user' ? 'text-white/60' : 'text-[#71717A]'
+                  }`}
+                >
+                  {msg.role === 'user'
+                    ? locale === 'ko'
+                      ? '나'
+                      : 'You'
+                    : locale === 'ko'
+                      ? 'TWINGS 템플릿 디렉터'
+                      : 'TWINGS Template Director'}
+                </p>
+
                 <p className="whitespace-pre-wrap break-words">{msg.content}</p>
 
                 {msg.warnings && msg.warnings.length > 0 ? (
@@ -696,6 +771,23 @@ export function FormatCopilotPanel({
                         >
                           {msg.applied ? copy.applied : copy.applyPatch}
                         </button>
+                        {onRunCloudTest && msg.applied ? (
+                          <button
+                            type="button"
+                            data-copilot-cloud-test
+                            disabled={!canRunCloudTest || testingCloud}
+                            onClick={onRunCloudTest}
+                            className="rounded-full border border-[#09090B] bg-white px-3 py-1 text-[11px] font-semibold text-[#09090B] transition-colors hover:bg-[#F6F6F7] disabled:opacity-40"
+                          >
+                            {testingCloud
+                              ? locale === 'ko'
+                                ? '클라우드 샘플 생성 중…'
+                                : 'Rendering sample…'
+                              : locale === 'ko'
+                                ? `클라우드 샘플 생성 (${testsLeft})`
+                                : `Render cloud sample (${testsLeft})`}
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                     {msg.stepsExpanded && msg.patch.steps?.length ? (
@@ -715,6 +807,16 @@ export function FormatCopilotPanel({
               </div>
             );
           })}
+
+          {sending ? (
+            <div
+              data-copilot-thinking
+              className="mr-4 inline-flex items-center gap-2 rounded-2xl border border-[#E4E4E7] bg-[#F6F6F7] px-4 py-2.5 text-xs text-[#52525B]"
+            >
+              <span className="size-2 animate-pulse rounded-full bg-[#FF58AE]" />
+              <span>{locale === 'ko' ? '의도를 반영해 템플릿 구성을 정리하고 있어요…' : 'Structuring your template workflow…'}</span>
+            </div>
+          ) : null}
 
           {garmentCard && !garmentCard.applied ? (
             <div

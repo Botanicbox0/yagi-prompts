@@ -94,7 +94,7 @@ describe('Twing Studio /{locale}/direct Obsidian v2.4 SSR UI & design guards', (
       for (const modelLabel of [
         'Seedream 5.5',
         'Nano Banana 2.1',
-        'Nano Banana Pro',
+        'Nano Banana 3',
         'GPT Image 2.6 Flare',
         'GPT Image 2.6 Sunburst',
       ]) {

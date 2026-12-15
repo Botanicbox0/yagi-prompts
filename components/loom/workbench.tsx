@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import {
   formatLoomDecisionBrief,
   LOOM_VARIANT_IDS,
@@ -106,6 +106,10 @@ export function LoomWorkbench({
   const [pickedDesktop, setPickedDesktop] = useState<LoomVariantId | null>(initialPicks.desktop);
   const [pickedMobile, setPickedMobile] = useState<LoomVariantId | null>(initialPicks.mobile);
   const [note, setNote] = useState<string>(meta.selectionNote ?? '');
+  const [referenceImages, setReferenceImages] = useState<string[]>(() => [...(meta.referenceImages ?? [])]);
+  const [uploadingRef, setUploadingRef] = useState(false);
+  const [refDragOver, setRefDragOver] = useState(false);
+  const refFileInputRef = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -165,7 +169,69 @@ export function LoomWorkbench({
     desktop: pickedDesktop,
     mobile: pickedMobile,
     note,
+    referenceImages,
   });
+
+  const uploadReferenceFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) =>
+      ['image/png', 'image/jpeg', 'image/webp'].includes(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name),
+    );
+    if (list.length === 0) return;
+    if (!localStudio) {
+      setStatusToast('레퍼런스 이미지 업로드는 로컬 LOOM 스튜디오에서 지원됩니다.');
+      return;
+    }
+    setUploadingRef(true);
+    try {
+      const added: string[] = [];
+      for (const file of list.slice(0, Math.max(0, 8 - referenceImages.length))) {
+        const dataUrl = await new Promise<string>((resolveUrl, rejectUrl) => {
+          const reader = new FileReader();
+          reader.onload = () => resolveUrl(String(reader.result ?? ''));
+          reader.onerror = () => rejectUrl(new Error('read_failed'));
+          reader.readAsDataURL(file);
+        });
+        const res = await fetch('/api/loom', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'upload-ref',
+            slugOrId: meta.slug,
+            dataUrl,
+          }),
+        });
+        const data = (await res.json()) as { ok?: boolean; relPath?: string; error?: string };
+        if (res.ok && data.ok && data.relPath) {
+          added.push(data.relPath);
+        } else if (data.error) {
+          setStatusToast(`이미지 첨부 오류: ${data.error}`);
+        }
+      }
+      if (added.length > 0) {
+        setReferenceImages((prev) => [...new Set([...prev, ...added])].slice(0, 8));
+        setStatusToast(`레퍼런스 이미지 ${added.length}장 첨부 완료 ✓`);
+        setTimeout(() => setStatusToast(null), 3200);
+      }
+    } finally {
+      setUploadingRef(false);
+    }
+  };
+
+  const handleNotePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const imageFiles = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      void uploadReferenceFiles(imageFiles);
+    }
+  };
+
+  const handleBarDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setRefDragOver(false);
+    if (event.dataTransfer.files?.length) {
+      void uploadReferenceFiles(event.dataTransfer.files);
+    }
+  };
 
   const copyDecision = async () => {
     if (!decisionText) return;
@@ -222,6 +288,7 @@ export function LoomWorkbench({
           desktopVariant: d,
           mobileVariant: m,
           why: note.trim() || `${summary} 확정`,
+          referenceImages,
         },
         'TASTE.md 기록 중...',
         `${summary} 확정 · TASTE.md 기록 & 복사 완료 ✓`,
@@ -646,78 +713,145 @@ export function LoomWorkbench({
         ) : null}
       </main>
 
-      {/* Bottom Sticky Decision Bar — Independent Desktop & Mobile Slots */}
+      {/* Bottom Sticky Decision Bar — Independent Desktop & Mobile Slots + Reference Image Attachments */}
       <footer
         data-loom-decision-bar
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.1] bg-[#08080A]/95 backdrop-blur-md"
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (localStudio) setRefDragOver(true);
+        }}
+        onDragLeave={() => setRefDragOver(false)}
+        onDrop={handleBarDrop}
+        className={`fixed inset-x-0 bottom-0 z-40 border-t bg-[#08080A]/95 backdrop-blur-md transition-colors ${
+          refDragOver ? 'border-[#FF58AE] bg-[#161018]/95' : 'border-white/[0.1]'
+        }`}
       >
-        <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-            <div data-loom-pick-desktop className="inline-flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[#A1A1AA]">Desktop</span>
-              <div className="inline-flex items-center gap-0.5 rounded-full bg-[#17171C] p-1">
-                {LOOM_VARIANT_IDS.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => pickForViewport(id, 'desktop')}
-                    className={`min-h-7 rounded-full px-2.5 text-xs font-semibold transition-colors ${
-                      pickedDesktop === id
-                        ? 'bg-white text-[#09090B]'
-                        : 'text-[#A1A1AA] hover:text-white'
-                    }`}
+        <div className="mx-auto max-w-[1680px] space-y-2 px-4 py-3 sm:px-6">
+          {referenceImages.length > 0 ? (
+            <div data-loom-ref-list className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-[#A1A1AA]">첨부 레퍼런스 ({referenceImages.length})</span>
+              {referenceImages.map((relPath) => {
+                const fileName = relPath.split('/').pop() ?? relPath;
+                return (
+                  <div
+                    key={relPath}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#17171C] p-1 pr-2 text-[11px] text-[#E4E4E7]"
                   >
-                    {id === 'D' ? 'D·Astra' : id}
-                  </button>
-                ))}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local LOOM ref preview */}
+                    <img
+                      src={`/api/loom?ref=${encodeURIComponent(fileName)}`}
+                      alt={fileName}
+                      className="h-7 w-7 rounded-lg object-cover"
+                    />
+                    <span className="max-w-[140px] truncate font-mono text-[10px]">{fileName}</span>
+                    <button
+                      type="button"
+                      aria-label={`${fileName} 제거`}
+                      onClick={() => setReferenceImages((prev) => prev.filter((item) => item !== relPath))}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-[#A1A1AA] hover:bg-white/10 hover:text-white"
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+              <div data-loom-pick-desktop className="inline-flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#A1A1AA]">Desktop</span>
+                <div className="inline-flex items-center gap-0.5 rounded-full bg-[#17171C] p-1">
+                  {LOOM_VARIANT_IDS.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => pickForViewport(id, 'desktop')}
+                      className={`min-h-7 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+                        pickedDesktop === id
+                          ? 'bg-white text-[#09090B]'
+                          : 'text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      {id === 'D' ? 'D·Astra' : id}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <div data-loom-pick-mobile className="inline-flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#A1A1AA]">Mobile</span>
+                <div className="inline-flex items-center gap-0.5 rounded-full bg-[#17171C] p-1">
+                  {LOOM_VARIANT_IDS.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => pickForViewport(id, 'mobile')}
+                      className={`min-h-7 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+                        pickedMobile === id
+                          ? 'bg-[#FF58AE] text-[#09090B]'
+                          : 'text-[#A1A1AA] hover:text-white'
+                      }`}
+                    >
+                      {id === 'D' ? 'D·Astra' : id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                onPaste={handleNotePaste}
+                placeholder="믹스/수정 메모 (선택 · 스크린샷 Ctrl+V 붙여넣기·드래그 첨부 가능)"
+                className="min-h-9 min-w-[14rem] flex-1 rounded-full border border-white/[0.12] bg-[#17171C] px-4 text-xs text-white placeholder:text-[#71717A] focus:border-[#FF58AE] focus:outline-none"
+              />
+
+              {localStudio ? (
+                <>
+                  <input
+                    ref={refFileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files?.length) void uploadReferenceFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-loom-attach-ref
+                    disabled={uploadingRef || referenceImages.length >= 8}
+                    onClick={() => refFileInputRef.current?.click()}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#E4E4E7] transition-colors hover:border-[#FF58AE]/60 hover:text-white disabled:opacity-40"
+                  >
+                    {uploadingRef ? '첨부 중...' : '+ 레퍼런스 이미지'}
+                  </button>
+                </>
+              ) : null}
             </div>
 
-            <div data-loom-pick-mobile className="inline-flex items-center gap-1.5">
-              <span className="text-[11px] font-semibold text-[#A1A1AA]">Mobile</span>
-              <div className="inline-flex items-center gap-0.5 rounded-full bg-[#17171C] p-1">
-                {LOOM_VARIANT_IDS.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => pickForViewport(id, 'mobile')}
-                    className={`min-h-7 rounded-full px-2.5 text-xs font-semibold transition-colors ${
-                      pickedMobile === id
-                        ? 'bg-[#FF58AE] text-[#09090B]'
-                        : 'text-[#A1A1AA] hover:text-white'
-                    }`}
-                  >
-                    {id === 'D' ? 'D·Astra' : id}
-                  </button>
-                ))}
-              </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                data-loom-copy-decision
+                disabled={!hasAnyPick || Boolean(busyAction)}
+                onClick={() => void confirmAndCopy()}
+                className="inline-flex min-h-9 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {copied
+                  ? localStudio
+                    ? 'TASTE 기록 & 복사됨 ✓'
+                    : '확정 지시 복사됨 ✓ (채팅에 붙여넣기)'
+                  : localStudio
+                    ? '확정 (TASTE 기록 + 복사)'
+                    : '확정 지시 복사'}
+              </button>
             </div>
-
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="믹스/수정 메모 (선택): 예) 헤더 간격만 살짝 좁히기"
-              className="min-h-9 min-w-[14rem] flex-1 rounded-full border border-white/[0.12] bg-[#17171C] px-4 text-xs text-white placeholder:text-[#71717A] focus:border-[#FF58AE] focus:outline-none"
-            />
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              data-loom-copy-decision
-              disabled={!hasAnyPick || Boolean(busyAction)}
-              onClick={() => void confirmAndCopy()}
-              className="inline-flex min-h-9 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {copied
-                ? localStudio
-                  ? 'TASTE 기록 & 복사됨 ✓'
-                  : '확정 지시 복사됨 ✓ (채팅에 붙여넣기)'
-                : localStudio
-                  ? '확정 (TASTE 기록 + 복사)'
-                  : '확정 지시 복사'}
-            </button>
           </div>
         </div>
       </footer>

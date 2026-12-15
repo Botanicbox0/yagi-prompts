@@ -4255,6 +4255,11 @@ export const ko: Dictionary = {
       play: '영상 재생',
       pause: '영상 멈추기',
     },
+    personalEntry: {
+      title: '다음 장면의 주인공은 나.',
+      subtitle:
+        '고품질 AI 콘텐츠 제작이 쉬워집니다. Twings와 함께 만들고, 다양한 브랜드와 AI 콘텐츠 기반으로 협업하세요.',
+    },
     webviewEyebrow: 'Google 로그인',
     webviewTitle: '기본 브라우저에서 열어 주세요.',
     webviewBody:

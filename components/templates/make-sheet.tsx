@@ -57,7 +57,7 @@ export function MakeSheet({ title, closeLabel, children }: { title: string; clos
       onClose={onClose}
       onCancel={(event) => { if (ref.current?.querySelector('[data-selfie-chooser]')) event.preventDefault(); }}
       onClick={(event) => { if (event.target === event.currentTarget) ref.current?.close(); }}
-      className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-[28px] bg-white p-0 text-black shadow-[0_24px_60px_-24px_rgba(12,15,20,0.22),0_0_0_1px_rgba(12,15,20,0.08)] backdrop:bg-black/55 md:inset-0 md:m-auto md:max-h-[88vh] md:max-w-lg md:rounded-[28px]"
+      className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-[28px] bg-white p-0 text-black shadow-[0_24px_60px_-24px_rgba(12,15,20,0.22),0_0_0_1px_rgba(12,15,20,0.08)] backdrop:bg-black/45 md:inset-y-4 md:right-4 md:left-auto md:m-0 md:max-h-[calc(100dvh-2rem)] md:w-[460px] md:max-w-[92vw] md:rounded-[28px] md:backdrop:bg-black/15"
     >
       <div className="sticky top-0 z-10 border-b border-hairline bg-white/95 px-5 pt-2.5 pb-3 backdrop-blur">
         <div data-make-sheet-handle aria-hidden="true" className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-black/15 md:hidden" />

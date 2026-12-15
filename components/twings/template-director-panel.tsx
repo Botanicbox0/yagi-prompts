@@ -141,19 +141,19 @@ export interface TemplateDirectorCopy {
 }
 
 export const DEFAULT_TEMPLATE_DIRECTOR_COPY_KO: TemplateDirectorCopy = {
-  toggleOpen: '+ 의상 · 메이크업 · 장면 조금 바꾸기',
-  toggleClose: '장면 바꾸기 접기',
+  toggleOpen: '내 스타일로 변형하기 (의상 · 오디오 · 추가 수정)',
+  toggleClose: '스타일 변형 접기',
   subtitle:
-    '템플릿에 고정된 기본 스타일을 확인하고, 내 취향에 맞지 않는 의상·메이크업·헤어·표정을 사진이나 한 줄 요청으로 자연스럽게 바꿔보세요.',
+    '템플릿에 고정된 기본 스타일을 확인하고, 의상 사진(타인 얼굴 자동 회색 마스킹)·오디오·추가 수정 요청으로 내 스타일에 맞게 변형해 보세요.',
   outfitSlotLabel: '입힐 의상 사진',
-  outfitSlotHint: '의상 · 스타일 레퍼런스',
+  outfitSlotHint: '의상 · 스타일 레퍼런스 (얼굴 자동 마스킹)',
   propSlotLabel: '들려줄 소품 · 제품',
   propSlotHint: '소품 · 제품 레퍼런스',
   sceneSlotLabel: '배경 · 무드 사진',
   sceneSlotHint: '배경 · 공간 레퍼런스',
   removeSlotLabel: '참조 사진 빼기',
-  inputLabel: '장면 디렉팅 요청',
-  inputPlaceholder: '예: 2번째 컷에서 컵 대신 내 향수를 들고 정면을 보며 살짝 웃게 해줘',
+  inputLabel: '추가 수정 요청 (선택)',
+  inputPlaceholder: '예: 영상에서 키가 170cm 정도로 크고 비율이 글래머러스하게 나오게 해줘',
   defaultReferencePrompt: '첨부한 레퍼런스 사진을 장면에 자연스럽게 반영해 줘',
   applyButton: '장면에 반영',
   applyingButton: '반영 중…',
@@ -215,19 +215,19 @@ export const DEFAULT_TEMPLATE_DIRECTOR_COPY_KO: TemplateDirectorCopy = {
 };
 
 export const DEFAULT_TEMPLATE_DIRECTOR_COPY_EN: TemplateDirectorCopy = {
-  toggleOpen: '+ Customize outfit, makeup, or scene',
+  toggleOpen: 'Customize your style (outfit · audio · edits)',
   toggleClose: 'Hide customization',
   subtitle:
-    'Review the template defaults below and override any outfit, makeup, hair, or expression via reference photo or text.',
+    'Review the template defaults below and customize outfit (auto gray face masking), audio, or extra requests naturally.',
   outfitSlotLabel: 'Outfit reference',
-  outfitSlotHint: 'Outfit & styling reference',
+  outfitSlotHint: 'Outfit reference (auto face mask)',
   propSlotLabel: 'Prop or product',
   propSlotHint: 'Prop & product reference',
   sceneSlotLabel: 'Scene & backdrop photo',
   sceneSlotHint: 'Backdrop & mood reference',
   removeSlotLabel: 'Remove reference',
-  inputLabel: 'One-line scene direction',
-  inputPlaceholder: 'e.g. In shot 2, hold my perfume bottle instead of the cup and smile softly at the lens',
+  inputLabel: 'Additional modification request (optional)',
+  inputPlaceholder: 'e.g. Make me look around 170cm tall with glamorous proportions in the video',
   defaultReferencePrompt: 'Apply the attached reference image naturally to the scene',
   applyButton: 'Apply to scene',
   applyingButton: 'Applying…',
@@ -289,8 +289,136 @@ export const DEFAULT_TEMPLATE_DIRECTOR_COPY_EN: TemplateDirectorCopy = {
 };
 
 const MAX_REFERENCE_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_AUDIO_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_VIDEO_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_DIRECTOR_INPUT_CHARS = 320;
 const ALLOWED_REFERENCE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/ogg',
+  'audio/webm'
+]);
+const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
+
+const CUSTOM_REQUEST_WARNING_KO =
+  '너무 많은 추가 수정 요청은 의도하지 않은 결과물을 만들 수 있습니다. AI가 요청 사항에 따라 영상의 길이를 일부 조정할 수 있습니다.';
+const CUSTOM_REQUEST_WARNING_EN =
+  'Too many additional modification requests may produce unintended results. AI may adjust the video length slightly based on your request.';
+
+function isAllowedAudioFile(file: File): boolean {
+  if (file.size > MAX_AUDIO_FILE_BYTES) return false;
+  if (ALLOWED_AUDIO_MIMES.has(file.type)) return true;
+  return /\.(mp3|wav|m4a|aac|ogg|webm)$/i.test(file.name);
+}
+
+function isAllowedVideoFile(file: File): boolean {
+  if (file.size > MAX_VIDEO_FILE_BYTES) return false;
+  if (ALLOWED_VIDEO_MIMES.has(file.type)) return true;
+  return /\.(mp4|mov|webm)$/i.test(file.name);
+}
+
+async function extractVideoKeyframe(file: File): Promise<File | null> {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return null;
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = objectUrl;
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error('timeout')), 6000);
+      video.onloadeddata = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      video.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('video_error'));
+      };
+    });
+    const targetTime = Number.isFinite(video.duration) && video.duration > 0.6 ? Math.min(1, video.duration / 3) : 0;
+    if (targetTime > 0) {
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 1500);
+        video.onseeked = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+        try {
+          video.currentTime = targetTime;
+        } catch {
+          window.clearTimeout(timer);
+          resolve();
+        }
+      });
+    }
+    const vw = video.videoWidth || 720;
+    const vh = video.videoHeight || 1280;
+    const scale = Math.min(1, 1280 / Math.max(vw, vh));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(vw * scale));
+    canvas.height = Math.max(1, Math.round(vh * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob) return null;
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}-frame.jpg`, { type: 'image/jpeg' });
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export function estimateDirectorDurationAndCredits(input: {
+  baseSeconds: number | null;
+  baseCredits: number | null;
+  userMessage: string;
+  chipCount: number;
+  hasCustomAudio: boolean;
+}): {
+  estimatedSeconds: number | null;
+  estimatedCredits: number | null;
+  durationChanged: boolean;
+} {
+  const { baseSeconds, baseCredits, userMessage, chipCount } = input;
+  if (baseSeconds === null || !Number.isFinite(baseSeconds) || baseSeconds <= 0) {
+    return {
+      estimatedSeconds: null,
+      estimatedCredits: baseCredits,
+      durationChanged: false
+    };
+  }
+  const trimmed = userMessage.trim();
+  const explicitMatch = /(?:^|[\s,])(\d{1,2})\s*(?:초|sec(?:ond)?s?|s\b)/i.exec(trimmed);
+  let targetSeconds = baseSeconds;
+  if (explicitMatch?.[1]) {
+    const parsed = Number.parseInt(explicitMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed >= 4 && parsed <= 15) {
+      targetSeconds = parsed;
+    }
+  } else if (trimmed.length >= 60 || chipCount >= 2) {
+    targetSeconds = Math.min(15, baseSeconds + 1);
+  }
+  const durationChanged = targetSeconds !== baseSeconds;
+  const estimatedCredits =
+    baseCredits !== null && Number.isFinite(baseCredits) && baseCredits > 0
+      ? Math.max(1, Math.round(baseCredits * (targetSeconds / baseSeconds)))
+      : null;
+  return {
+    estimatedSeconds: targetSeconds,
+    estimatedCredits,
+    durationChanged
+  };
+}
 
 /**
  * Formats an attached reference image's byte size and MIME subtype as a crisp mono spec string
@@ -356,11 +484,18 @@ export interface TemplateDirectorPanelProps {
     quote: VideoResolutionTierQuote
   ) => void;
   medium?: 'image' | 'video';
+  /** Base template duration in seconds (for live AI duration & credit impact estimate). */
+  baseRuntimeSeconds?: number | null;
+  /** Base template credits for the active resolution (for live AI duration & credit impact estimate). */
+  baseCredits?: number | null;
   pricingDisplayMode?: 'krw' | 'store_credits';
   disclosedRecipe?: PublicRecipe | null;
   onDraftChange?: (draft: {
     directorSpec: PersonalDirectorSpec | null;
     slotFiles: Partial<Record<'look_ref' | 'prop_ref' | 'scene_ref', File>>;
+    customAudioFile?: File | null;
+    estimatedSeconds?: number | null;
+    estimatedCredits?: number | null;
   }) => void;
   disabled?: boolean;
   onCleanupChoice?: (choice: 'accept' | 'skip' | 'pending') => void;
@@ -445,6 +580,8 @@ export function TemplateDirectorPanel({
   initialResolution = '720p',
   onResolutionChange,
   medium,
+  baseRuntimeSeconds = null,
+  baseCredits = null,
   pricingDisplayMode = 'krw',
   disclosedRecipe = null,
   onDraftChange,
@@ -599,14 +736,24 @@ export function TemplateDirectorPanel({
   const [audioMode, setAudioMode] = useState<PersonalAudioMode>('ambient');
   const [bgmMood, setBgmMood] = useState<PersonalBgmMood>('cinematic');
   const [outfitSlot, setOutfitSlot] = useState<DirectorReferenceSlotValue | null>(null);
+  const [outfitMaskState, setOutfitMaskState] = useState<{
+    status: 'idle' | 'checking' | 'masked' | 'clean' | 'error';
+    previewDataUrl: string | null;
+    boxCount: number;
+  }>({ status: 'idle', previewDataUrl: null, boxCount: 0 });
   const [propSlot, setPropSlot] = useState<DirectorReferenceSlotValue | null>(null);
   const [sceneSlot, setSceneSlot] = useState<DirectorReferenceSlotValue | null>(null);
+  const [customAudioFile, setCustomAudioFile] = useState<File | null>(null);
+  const [warningTooltipOpen, setWarningTooltipOpen] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
   const outfitInputRef = useRef<HTMLInputElement>(null);
   const propInputRef = useRef<HTMLInputElement>(null);
   const sceneInputRef = useRef<HTMLInputElement>(null);
+  const chatAttachInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLTextAreaElement>(null);
+  const outfitMaskEpochRef = useRef(0);
+  const warningTooltipId = `${baseId}-custom-warning`;
   // The make card's "add an outfit photo" (§3.4.9): open the panel and the outfit picker. The first value is no request.
   const lastOutfitRequestRef = useRef(outfitPhotoRequest);
   useEffect(() => {
@@ -651,6 +798,39 @@ export function TemplateDirectorPanel({
     onChipsChangeRef.current?.(sheetChips);
   }, [editSheet, sheetChips]);
 
+  const effectiveBaseSeconds = useMemo(() => {
+    if (!isVideoContext) return null;
+    if (typeof baseRuntimeSeconds === 'number' && Number.isFinite(baseRuntimeSeconds) && baseRuntimeSeconds > 0) {
+      return baseRuntimeSeconds;
+    }
+    if (typeof videoResolutionSpec?.runtimeSeconds === 'number' && videoResolutionSpec.runtimeSeconds > 0) {
+      return videoResolutionSpec.runtimeSeconds;
+    }
+    return null;
+  }, [baseRuntimeSeconds, isVideoContext, videoResolutionSpec?.runtimeSeconds]);
+
+  const effectiveBaseCredits = useMemo(() => {
+    if (typeof baseCredits === 'number' && Number.isFinite(baseCredits) && baseCredits > 0) {
+      return baseCredits;
+    }
+    if (activeResolutionQuote?.totalCredits) {
+      return activeResolutionQuote.totalCredits;
+    }
+    return null;
+  }, [activeResolutionQuote?.totalCredits, baseCredits]);
+
+  const durationEstimate = useMemo(
+    () =>
+      estimateDirectorDurationAndCredits({
+        baseSeconds: effectiveBaseSeconds,
+        baseCredits: effectiveBaseCredits,
+        userMessage,
+        chipCount: chips.length,
+        hasCustomAudio: customAudioFile !== null
+      }),
+    [chips.length, customAudioFile, effectiveBaseCredits, effectiveBaseSeconds, userMessage]
+  );
+
   // Sync draft spec and attached slot files to the parent studio form without re-trigger loops.
   useEffect(() => {
     const notify = onDraftChangeRef.current;
@@ -661,7 +841,13 @@ export function TemplateDirectorPanel({
       ...(sceneSlot ? { scene_ref: sceneSlot.file } : {})
     };
     if (sheetDraft) {
-      notify({ slotFiles, directorSpec: sheetDraft.spec });
+      notify({
+        slotFiles,
+        directorSpec: sheetDraft.spec,
+        customAudioFile,
+        estimatedSeconds: durationEstimate.estimatedSeconds,
+        estimatedCredits: durationEstimate.estimatedCredits
+      });
       return;
     }
     const slotOverrides: Array<'look_ref' | 'prop_ref' | 'scene_ref'> = [];
@@ -671,9 +857,16 @@ export function TemplateDirectorPanel({
     const trimmedMessage = userMessage.trim();
     const hasBgm = isVideoContext && audioMode === 'bgm';
     const hasAny =
-      chips.length > 0 || trimmedMessage.length > 0 || hasBgm || slotOverrides.length > 0;
+      chips.length > 0 ||
+      trimmedMessage.length > 0 ||
+      hasBgm ||
+      slotOverrides.length > 0 ||
+      customAudioFile !== null;
     notify({
       slotFiles,
+      customAudioFile,
+      estimatedSeconds: durationEstimate.estimatedSeconds,
+      estimatedCredits: durationEstimate.estimatedCredits,
       directorSpec: hasAny
         ? {
             userMessage: trimmedMessage || null,
@@ -685,7 +878,20 @@ export function TemplateDirectorPanel({
           }
         : null
     });
-  }, [audioMode, bgmMood, chips, isVideoContext, outfitSlot, propSlot, sceneSlot, sheetDraft, userMessage]);
+  }, [
+    audioMode,
+    bgmMood,
+    chips,
+    customAudioFile,
+    durationEstimate.estimatedCredits,
+    durationEstimate.estimatedSeconds,
+    isVideoContext,
+    outfitSlot,
+    propSlot,
+    sceneSlot,
+    sheetDraft,
+    userMessage
+  ]);
 
   // Clean up all created object URLs on unmount so mobile Safari never leaks blob memory.
   useEffect(() => {
@@ -725,6 +931,44 @@ export function TemplateDirectorPanel({
         activeUrlsRef.current.delete(outfitSlot.previewUrl);
       }
       setOutfitSlot({ slotName, role, file, previewUrl });
+      const maskEpoch = ++outfitMaskEpochRef.current;
+      if (typeof fetch === 'function') {
+        setOutfitMaskState({ status: 'checking', previewDataUrl: null, boxCount: 0 });
+        const form = new FormData();
+        form.set('file', file);
+        void fetch('/api/renders/outfit-mask', {
+          method: 'POST',
+          body: form,
+          credentials: 'same-origin'
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then(
+            (
+              data: {
+                ok?: boolean;
+                masked?: boolean;
+                boxCount?: number;
+                previewDataUrl?: string | null;
+              } | null
+            ) => {
+              if (outfitMaskEpochRef.current !== maskEpoch) return;
+              if (data?.ok) {
+                setOutfitMaskState({
+                  status: data.masked ? 'masked' : 'clean',
+                  previewDataUrl: typeof data.previewDataUrl === 'string' ? data.previewDataUrl : null,
+                  boxCount: typeof data.boxCount === 'number' ? data.boxCount : 0
+                });
+              } else {
+                setOutfitMaskState({ status: 'idle', previewDataUrl: null, boxCount: 0 });
+              }
+            }
+          )
+          .catch(() => {
+            if (outfitMaskEpochRef.current === maskEpoch) {
+              setOutfitMaskState({ status: 'idle', previewDataUrl: null, boxCount: 0 });
+            }
+          });
+      }
     } else if (slotName === 'prop') {
       if (propSlot?.previewUrl) {
         URL.revokeObjectURL(propSlot.previewUrl);
@@ -742,6 +986,8 @@ export function TemplateDirectorPanel({
 
   const clearReferenceSlot = (slotName: 'outfit' | 'prop' | 'scene') => {
     if (slotName === 'outfit' && outfitSlot) {
+      outfitMaskEpochRef.current += 1;
+      setOutfitMaskState({ status: 'idle', previewDataUrl: null, boxCount: 0 });
       URL.revokeObjectURL(outfitSlot.previewUrl);
       activeUrlsRef.current.delete(outfitSlot.previewUrl);
       setOutfitSlot(null);
@@ -832,12 +1078,80 @@ export function TemplateDirectorPanel({
     }
   };
 
+  const handleChatAttachmentFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0 || disabled || submitting) return;
+    setFileError(null);
+    for (const file of Array.from(files)) {
+      if (ALLOWED_REFERENCE_MIMES.has(file.type) && file.size <= MAX_REFERENCE_FILE_BYTES) {
+        if (openPickers.length === 0) continue;
+        const filled: Record<ReferencePicker, boolean> = {
+          outfit: outfitSlot !== null,
+          prop: propSlot !== null,
+          scene: sceneSlot !== null
+        };
+        const targetSlot: ReferencePicker =
+          openPickers.find((picker) => !filled[picker]) ?? openPickers[0]!;
+        const targetRole: 'look' | 'product' | 'scene' =
+          targetSlot === 'outfit' ? 'look' : targetSlot === 'prop' ? 'product' : 'scene';
+        assignReferenceSlot(targetSlot, targetRole, file);
+        setPasteNotice(
+          locale === 'en'
+            ? `Attached image to ${targetSlot === 'outfit' ? 'Outfit' : targetSlot === 'prop' ? 'Prop' : 'Backdrop'} reference.`
+            : `이미지를 ${targetSlot === 'outfit' ? '의상' : targetSlot === 'prop' ? '소품' : '배경'} 레퍼런스에 첨부했어요.`
+        );
+        continue;
+      }
+      if (isVideoContext && !soundLocked && isAllowedAudioFile(file)) {
+        setCustomAudioFile(file);
+        setPasteNotice(
+          locale === 'en'
+            ? `Custom audio attached (${file.name}).`
+            : `커스텀 오디오를 첨부했어요 (${file.name}).`
+        );
+        continue;
+      }
+      if (isAllowedVideoFile(file)) {
+        if (!pickerOpen('scene')) {
+          setFileError(
+            locale === 'en'
+              ? 'This template locks the scene slot, so video references are unavailable.'
+              : '이 템플릿은 배경 슬롯이 고정되어 있어 영상 레퍼런스를 첨부할 수 없어요.'
+          );
+          continue;
+        }
+        const keyframe = await extractVideoKeyframe(file);
+        if (keyframe) {
+          assignReferenceSlot('scene', 'scene', keyframe);
+          setPasteNotice(
+            locale === 'en'
+              ? 'Captured keyframe from video and attached it to the backdrop reference.'
+              : '영상 레퍼런스의 대표 장면을 추출해 배경·무드 슬롯에 첨부했어요.'
+          );
+        } else {
+          setFileError(
+            locale === 'en'
+              ? 'Could not read a frame from that video. Please attach a JPG, PNG, or WEBP still instead.'
+              : '영상에서 대표 장면을 읽지 못했어요. JPG·PNG·WEBP 이미지로 첨부해 주세요.'
+          );
+        }
+        continue;
+      }
+      setFileError(
+        locale === 'en'
+          ? 'Attach an image (JPG/PNG/WEBP ≤ 5MB), audio (MP3/WAV/M4A ≤ 15MB), or short video (MP4/MOV/WEBM ≤ 25MB).'
+          : '이미지(JPG·PNG·WEBP 5MB 이하), 오디오(MP3·WAV·M4A 15MB 이하), 짧은 영상(MP4·MOV·WEBM 25MB 이하)만 첨부할 수 있어요.'
+      );
+    }
+    if (chatAttachInputRef.current) chatAttachInputRef.current.value = '';
+  };
+
   const resetAll = () => {
     requestEpochRef.current += 1;
     setSubmitting(false);
     clearReferenceSlot('outfit');
     clearReferenceSlot('prop');
     clearReferenceSlot('scene');
+    setCustomAudioFile(null);
     setAudioMode('ambient');
     setBgmMood('cinematic');
     setUserMessage('');
@@ -2309,9 +2623,9 @@ export function TemplateDirectorPanel({
               <>
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="size-11 shrink-0 overflow-hidden rounded-xl border border-[#E4E4E7] bg-white">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local blob or auto-masked outfit preview */}
                     <img
-                      src={outfitSlot.previewUrl}
+                      src={outfitMaskState.previewDataUrl ?? outfitSlot.previewUrl}
                       alt={copy.outfitSlotLabel}
                       className="h-full w-full object-cover"
                     />
@@ -2326,6 +2640,24 @@ export function TemplateDirectorPanel({
                         {formatReferenceFileSpec(outfitSlot.file)}
                       </span>
                     </p>
+                    {outfitMaskState.status !== 'idle' && (
+                      <p
+                        data-outfit-mask-badge={outfitMaskState.status}
+                        className="mt-0.5 text-[0.66rem] font-semibold text-[#09090B]"
+                      >
+                        {outfitMaskState.status === 'checking'
+                          ? locale === 'en'
+                            ? 'Checking faces in outfit photo…'
+                            : '의상 사진 속 인물 얼굴 확인 중…'
+                          : outfitMaskState.status === 'masked'
+                            ? locale === 'en'
+                              ? '✓ Other face detected · Gray mask applied automatically'
+                              : '✓ 타인 얼굴 감지 · 회색 마스킹 자동 적용'
+                            : locale === 'en'
+                              ? '✓ Outfit-only photo verified'
+                              : '✓ 의상 단독 이미지 확인'}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <button
@@ -2608,12 +2940,41 @@ export function TemplateDirectorPanel({
           </section>
         )}
 
-        {/* Recessed Tactile Text Input + Apply Pill CTA */}
+        {/* Recessed Tactile Chat-Style Request Box + `!` Warning Tooltip + Multi-File Attachment + Live Credit Estimate */}
         <div className="mt-3.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor={inputId} className="block text-xs font-semibold text-[#09090B]">
-              {copy.inputLabel}
-            </label>
+          <div className="flex items-center justify-between gap-2">
+            <div className="relative flex items-center gap-1.5">
+              <label htmlFor={inputId} className="block text-xs font-semibold text-[#09090B]">
+                {copy.inputLabel}
+              </label>
+              <button
+                type="button"
+                data-custom-request-tooltip-trigger
+                aria-label={locale === 'en' ? 'Notice about additional requests' : '추가 수정 요청 주의사항'}
+                aria-expanded={warningTooltipOpen}
+                aria-describedby={warningTooltipId}
+                onMouseEnter={() => setWarningTooltipOpen(true)}
+                onMouseLeave={() => setWarningTooltipOpen(false)}
+                onFocus={() => setWarningTooltipOpen(true)}
+                onBlur={() => setWarningTooltipOpen(false)}
+                onClick={() => setWarningTooltipOpen((prev) => !prev)}
+                className={`inline-flex size-5 items-center justify-center rounded-full border border-[#D4D4D8] bg-[#F4F4F5] font-mono text-[0.68rem] font-bold text-[#52525B] transition-colors hover:border-[#09090B] hover:text-[#09090B] ${FOCUS_RING}`}
+              >
+                !
+              </button>
+              <div
+                id={warningTooltipId}
+                role="tooltip"
+                data-custom-request-tooltip
+                data-tooltip-open={warningTooltipOpen ? 'true' : 'false'}
+                className={[
+                  'absolute bottom-full left-0 z-30 mb-2 w-72 rounded-xl border border-[#27272A] bg-[#09090B] px-3 py-2 text-[0.72rem] leading-[1.5] text-white shadow-lg transition-opacity',
+                  warningTooltipOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
+                ].join(' ')}
+              >
+                {locale === 'en' ? CUSTOM_REQUEST_WARNING_EN : CUSTOM_REQUEST_WARNING_KO}
+              </div>
+            </div>
             <span
               data-director-char-count
               className="font-mono text-[0.68rem] text-[#71717A] tabular-nums"
@@ -2621,38 +2982,151 @@ export function TemplateDirectorPanel({
               {userMessage.length}/{MAX_DIRECTOR_INPUT_CHARS}
             </span>
           </div>
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-end">
-            <textarea
-              ref={textInputRef}
-              id={inputId}
-              data-director-input
-              rows={2}
-              maxLength={MAX_DIRECTOR_INPUT_CHARS}
-              disabled={disabled || submitting}
-              value={userMessage}
-              placeholder={requestPlaceholder}
-              onChange={(e) => setUserMessage(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleApplyTurn();
-                }
-              }}
-              className="w-full flex-1 resize-none rounded-[16px] border border-[#E4E4E7] bg-[#F4F4F5] px-3.5 py-2.5 text-sm leading-relaxed text-[#09090B] placeholder:text-[#71717A] focus:border-[#09090B] focus:bg-white focus:outline-none"
-            />
-            <button
-              type="button"
-              data-director-apply
-              disabled={
-                disabled ||
-                submitting ||
-                (!userMessage.trim() && outfitSlot === null && propSlot === null && sceneSlot === null)
+
+          {!activeLocks && (
+            <input
+              ref={chatAttachInputRef}
+              type="file"
+              multiple
+              accept={
+                isVideoContext && !soundLocked
+                  ? 'image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,video/mp4,video/quicktime,video/webm'
+                  : 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm'
               }
-              onClick={() => void handleApplyTurn()}
-              className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#FF58AE] px-5 py-2.5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A] ${FOCUS_RING}`}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              disabled={disabled || submitting}
+              onChange={(e) => void handleChatAttachmentFiles(e.currentTarget.files)}
+            />
+          )}
+
+          {customAudioFile && (
+            <div
+              data-director-custom-audio
+              className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-[#09090B] bg-[#F4F4F5] px-3 py-2 text-xs"
             >
-              {submitting ? copy.applyingButton : copy.applyButton}
-            </button>
+              <div className="min-w-0">
+                <span className="font-semibold text-[#09090B]">
+                  {locale === 'en' ? 'Custom audio' : '커스텀 오디오'}
+                </span>
+                <span className="ml-2 truncate font-mono text-[0.7rem] text-[#52525B]">
+                  {customAudioFile.name} ({Math.max(1, Math.round(customAudioFile.size / 1024))} KB)
+                </span>
+              </div>
+              <button
+                type="button"
+                data-director-custom-audio-clear
+                onClick={() => setCustomAudioFile(null)}
+                aria-label={locale === 'en' ? 'Remove custom audio' : '커스텀 오디오 제거'}
+                className={`inline-flex size-7 items-center justify-center rounded-full text-sm text-[#52525B] hover:bg-black/5 hover:text-[#09090B] ${FOCUS_RING}`}
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <div className="mt-1.5 flex flex-col gap-2">
+            <div className="rounded-[16px] border border-[#E4E4E7] bg-[#F4F4F5] p-2.5 focus-within:border-[#09090B] focus-within:bg-white">
+              <textarea
+                ref={textInputRef}
+                id={inputId}
+                data-director-input
+                rows={2}
+                maxLength={MAX_DIRECTOR_INPUT_CHARS}
+                disabled={disabled || submitting}
+                value={userMessage}
+                placeholder={requestPlaceholder}
+                onChange={(e) => setUserMessage(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleApplyTurn();
+                  }
+                }}
+                className="w-full resize-none bg-transparent px-1 py-0.5 text-sm leading-relaxed text-[#09090B] placeholder:text-[#71717A] focus:outline-none"
+              />
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E4E7]/80 pt-2">
+                {!activeLocks || openPickers.length > 0 ? (
+                  <button
+                    type="button"
+                    data-director-chat-attach
+                    disabled={disabled || submitting}
+                    onClick={() => {
+                      if (!activeLocks) {
+                        chatAttachInputRef.current?.click();
+                        return;
+                      }
+                      const firstOpen = openPickers[0];
+                      if (firstOpen === 'outfit') outfitInputRef.current?.click();
+                      else if (firstOpen === 'prop') propInputRef.current?.click();
+                      else if (firstOpen === 'scene') sceneInputRef.current?.click();
+                    }}
+                    className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-white px-3 py-1 text-[0.72rem] font-medium text-[#09090B] transition-colors hover:border-[#09090B] disabled:opacity-40 ${FOCUS_RING}`}
+                  >
+                    <span aria-hidden="true">+</span>
+                    <span>
+                      {!activeLocks && isVideoContext && !soundLocked
+                        ? locale === 'en'
+                          ? 'Attach image · audio · video ref'
+                          : '이미지 · 오디오 · 영상 레퍼런스 첨부'
+                        : locale === 'en'
+                          ? 'Attach reference file'
+                          : '레퍼런스 사진 첨부'}
+                    </span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  data-director-apply
+                  disabled={
+                    disabled ||
+                    submitting ||
+                    (!userMessage.trim() && outfitSlot === null && propSlot === null && sceneSlot === null)
+                  }
+                  onClick={() => void handleApplyTurn()}
+                  className={`inline-flex min-h-9 shrink-0 items-center justify-center rounded-full bg-[#FF58AE] px-4 py-1.5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:bg-[#E4E4E7] disabled:text-[#71717A] ${FOCUS_RING}`}
+                >
+                  {submitting ? copy.applyingButton : copy.applyButton}
+                </button>
+              </div>
+            </div>
+
+            {isVideoContext &&
+              durationEstimate.estimatedSeconds !== null &&
+              (userMessage.trim().length > 0 ||
+                chips.length > 0 ||
+                outfitSlot !== null ||
+                propSlot !== null ||
+                sceneSlot !== null ||
+                customAudioFile !== null) && (
+                <div
+                  data-custom-credit-estimate
+                  data-duration-changed={durationEstimate.durationChanged ? 'true' : 'false'}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] px-3 py-2 text-[0.74rem]"
+                >
+                  <span className="font-medium text-[#52525B]">
+                    {durationEstimate.durationChanged
+                      ? locale === 'en'
+                        ? `AI adjusted duration (${effectiveBaseSeconds}s → ${durationEstimate.estimatedSeconds}s)`
+                        : `AI 길이 자동 조정 반영 (${effectiveBaseSeconds}초 → ${durationEstimate.estimatedSeconds}초)`
+                      : locale === 'en'
+                        ? `Estimated duration ${durationEstimate.estimatedSeconds}s`
+                        : `AI 예상 영상 길이 ${durationEstimate.estimatedSeconds}초`}
+                  </span>
+                  <span className="font-mono font-bold text-[#09090B] tabular-nums">
+                    {durationEstimate.estimatedCredits !== null
+                      ? locale === 'en'
+                        ? `Final ${durationEstimate.estimatedCredits.toLocaleString('en-US')} cr`
+                        : `최종 예상 ${durationEstimate.estimatedCredits.toLocaleString('ko-KR')}크레딧`
+                      : locale === 'en'
+                        ? `${durationEstimate.estimatedSeconds}s`
+                        : `${durationEstimate.estimatedSeconds}초`}
+                  </span>
+                </div>
+              )}
           </div>
         </div>
 

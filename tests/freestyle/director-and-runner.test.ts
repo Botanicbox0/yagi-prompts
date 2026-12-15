@@ -276,6 +276,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
     const bp = await startFreestyleGeneration(deps, USER.userId!, sessionId, {
       medium: 'video',
       mode: 'video',
+      videoModelId: 'seedance-2.5',
       videoMode: 'blueprint',
       videoResolution: '480p',
       durationSeconds: 5,
@@ -298,6 +299,7 @@ describe('Freestyle Studio director, multimodal upload, generation & draft final
     const direct = await startFreestyleGeneration(deps, USER.userId!, sessionId, {
       medium: 'video',
       mode: 'video',
+      videoModelId: 'seedance-2.5',
       videoMode: 'direct_reference',
       videoResolution: '480p',
       durationSeconds: 5,

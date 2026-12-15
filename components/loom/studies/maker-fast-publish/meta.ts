@@ -11,7 +11,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '복잡한 텍스트와 폼을 걷어낸 화이트 UI 메이커 등록 경험. 좌측은 "어떤 템플릿을 만들고 싶으신가요? [이미지] [영상]"으로 시작하는 만능 파일 첨부 AI 챗(영상 200MB·오디오·PDF·DOCX, GPT Image 2.6 & Nano Banana 3 의상 기본), 우측은 동일 규격 3카드(완성본 영상 · 메인 포스터 · 제목)와 즉시 공개(사후 자동 QC) 4시안.',
   createdAt: '2026-12-15T12:01:00Z',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'A',
+  selectionNote: "하단을 AI와 대화하며 템플릿을 정밀하게 구성하는 챗 경험으로 강화. 우측 제목 상단에 타겟 성별(여성/남성/둘 다) 3택 배치. 클라우드 엔진 샘플 생성→완성본 등록 및 Twing Studio 불러오기 연결.",
   states: [
     { id: 'start', label: '첫 진입 (이미지/영상 질문)' },
     { id: 'ready', label: '챗 구성 완료 + 즉시 공개 준비' },
