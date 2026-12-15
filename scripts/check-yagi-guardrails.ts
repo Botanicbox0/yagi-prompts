@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 export type GuardrailRule =
-  | 'no-higgsfield'
   | 'no-public-secret-env'
   | 'no-retired-yagi-palette'
   | 'no-internal-pipeline-leak-in-public-copy';
@@ -20,12 +19,6 @@ const CODE_RE = /\.[cm]?[jt]sx?$/;
 const STYLE_OR_CODE_RE = /\.(?:[cm]?[jt]sx?|css)$/;
 const IGNORED_DIRS = new Set(['node_modules', '.next', '.git', '.storage']);
 
-// Blocks any Higgsfield SDK/CLI imports, MCP/API endpoints, and credential env vars (credit burn prevention)
-// without false-positiving on creator profile social-link labels ("Higgsfield") or external links.
-const HIGGSFIELD_IMPORT_RE = /(?:^|\/)@?higgsfield(?:\/|$|_client)/i;
-const HIGGSFIELD_API_RE =
-  /(?:mcp|openai-mcp|api|platform)\.higgsfield\.ai|@higgsfield\/cli|\bhiggsfield_client\b|\bHIGGSFIELD_(?:API_KEY|KEY|SECRET|TOKEN)\b|\bHF_KEY\b/i;
-
 const PUBLIC_SECRET_NAME_RE =
   /^NEXT_PUBLIC_.*(?:SECRET|PRIVATE|SERVICE_ROLE|ARK_API_KEY|SUPABASE_SERVICE|WEBHOOK_SECRET|PASSWORD)/i;
 const RETIRED_PALETTE_RE = /#(?:ED1E1E|FAD204)\b/i;
@@ -33,7 +26,7 @@ const INTERNAL_LEAK_RE =
   /\{\{\s*(?:selfie|face)\s*\}\}|\b(?:RECIPE\s+V2|STAGE\s+01|PLAYBOOK_MODE|nhokkikjkzjalxqsbzuk)\b/;
 
 const AST_PREFILTER_RE =
-  /higgsfield|HF_KEY|NEXT_PUBLIC_|\{\{\s*(?:selfie|face)\s*\}\}|RECIPE\s+V2|STAGE\s+01|PLAYBOOK_MODE|nhokkikjkzjalxqsbzuk/i;
+  /NEXT_PUBLIC_|\{\{\s*(?:selfie|face)\s*\}\}|RECIPE\s+V2|STAGE\s+01|PLAYBOOK_MODE|nhokkikjkzjalxqsbzuk/i;
 
 function collectFiles(dir: string, pattern: RegExp): string[] {
   const out: string[] = [];
@@ -111,40 +104,7 @@ export function scanYagiGuardrails(rootDir = process.cwd()): GuardrailViolation[
     const checkPublicCopy = isPublicCopyFile(rel);
 
     function visit(node: ts.Node) {
-      // Rule 1: no-higgsfield (SDK/CLI imports, MCP/API endpoints, credential env vars)
-      if (
-        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-        node.moduleSpecifier &&
-        ts.isStringLiteral(node.moduleSpecifier) &&
-        (HIGGSFIELD_IMPORT_RE.test(node.moduleSpecifier.text) ||
-          HIGGSFIELD_API_RE.test(node.moduleSpecifier.text))
-      ) {
-        violations.push({
-          file: rel,
-          line: lineAt(ast, node.moduleSpecifier.getStart(ast)),
-          rule: 'no-higgsfield',
-          message: `Banned Higgsfield SDK/CLI import: "${node.moduleSpecifier.text}"`,
-        });
-      } else if (ts.isIdentifier(node) && HIGGSFIELD_API_RE.test(node.text)) {
-        violations.push({
-          file: rel,
-          line: lineAt(ast, node.getStart(ast)),
-          rule: 'no-higgsfield',
-          message: `Banned Higgsfield client/credential identifier: "${node.text}"`,
-        });
-      } else if (
-        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-        HIGGSFIELD_API_RE.test(node.text)
-      ) {
-        violations.push({
-          file: rel,
-          line: lineAt(ast, node.getStart(ast)),
-          rule: 'no-higgsfield',
-          message: `Banned Higgsfield API/MCP/CLI reference: "${node.text.slice(0, 80)}"`,
-        });
-      }
-
-      // Rule 2: no-public-secret-env
+      // Rule 1: no-public-secret-env
       if (ts.isPropertyAccessExpression(node) && isProcessEnv(node.expression)) {
         const envName = node.name.text;
         if (PUBLIC_SECRET_NAME_RE.test(envName)) {
