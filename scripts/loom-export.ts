@@ -527,11 +527,18 @@ function buildStandaloneLoomHtml(
   .card { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); overflow: hidden; transition: border-color 120ms; }
   .card.picked { border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink); }
   .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  .card-title-row { display: flex; align-items: center; gap: 8px; }
+  .card-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .circle { width: 24px; height: 24px; border-radius: 999px; background: #fff; color: #09090B; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .card-title { font-size: 14px; font-weight: 700; color: #fff; margin: 0; }
   .eng { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #D4D4D8; }
   .eng.astra { background: rgba(255,88,174,0.18); color: var(--pink); }
+  .sel-pill { font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
+  .sel-pill.both { background: var(--pink); color: #09090B; }
+  .sel-pill.desk { background: #fff; color: #09090B; }
+  .sel-pill.mob { background: rgba(255,88,174,0.16); color: #FFD4EB; border: 1px solid rgba(255,88,174,0.65); }
+  .card.picked-other { border-color: rgba(255,255,255,0.34); }
+  .slot-wrap { display: inline-flex; align-items: center; gap: 6px; }
+  .slot-lbl { font-size: 11px; font-weight: 700; color: #A1A1AA; }
   .thesis { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
   .card-actions { display: flex; align-items: center; gap: 8px; }
   .btn-ghost { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14); font-size: 12px; font-weight: 500; color: #E4E4E7; }
@@ -585,16 +592,16 @@ function buildStandaloneLoomHtml(
 <div class="subbar">
   <div class="subbar-inner">
     <div><strong>수정 의도</strong><span id="briefText"></span></div>
-    <div class="hints">오프라인 단독 파일 (서버 불필요) · 단축키: G(4시안) · S(2시안) · 0(현재) · 1~4(A~D) · M(모바일)</div>
+    <div class="hints">Desktop / Mobile 각각 따로 선택 가능 · 단축키: G(4시안) · S(2시안) · 0(현재) · 1~4(A~D) · M(모바일)</div>
   </div>
 </div>
 <main id="stage"></main>
 <footer>
   <div class="foot-inner">
     <div class="foot-left">
-      <span style="font-size:12px;font-weight:600;color:#A1A1AA">확정 시안</span>
-      <div class="seg" id="pickGroup"></div>
-      <input id="noteInput" class="note-input" type="text" placeholder="믹스/수정 메모 (선택): 예) D안 레이아웃 + A안 필터 칩" />
+      <div class="slot-wrap"><span class="slot-lbl">Desktop</span><div class="seg" id="pickDesktopGroup"></div></div>
+      <div class="slot-wrap"><span class="slot-lbl">Mobile</span><div class="seg" id="pickMobileGroup"></div></div>
+      <input id="noteInput" class="note-input" type="text" placeholder="믹스/수정 메모 (선택): 예) 헤더 간격만 살짝 좁히기" />
     </div>
     <button id="copyBtn" class="btn-cta" type="button" disabled>확정 지시 복사</button>
   </div>
@@ -604,6 +611,13 @@ function buildStandaloneLoomHtml(
 (() => {
   const DATA = JSON.parse(document.getElementById('loom-data').textContent);
   const ENGINE_LABEL = { gemini: 'Gemini', claude: 'Claude', 'astra-6.3': 'GPT Astra 6.3' };
+  function initialPicks(study) {
+    return {
+      desktop: (study && (study.selectedDesktopVariant || study.selectedVariant)) || null,
+      mobile: (study && (study.selectedMobileVariant || study.selectedVariant)) || null,
+    };
+  }
+  const init0 = initialPicks(DATA.studies[0]);
   const state = {
     studyIdx: 0,
     mode: 'grid',
@@ -612,7 +626,8 @@ function buildStandaloneLoomHtml(
     splitLeft: 'live',
     splitRight: 'D',
     singlePane: 'A',
-    picked: DATA.studies[0]?.selectedVariant || null,
+    pickedDesktop: init0.desktop,
+    pickedMobile: init0.mobile,
     note: DATA.studies[0]?.selectionNote || '',
   };
 
@@ -620,12 +635,35 @@ function buildStandaloneLoomHtml(
   const routeChip = document.getElementById('routeChip');
   const briefText = document.getElementById('briefText');
   const stateGroup = document.getElementById('stateGroup');
-  const pickGroup = document.getElementById('pickGroup');
+  const pickDesktopGroup = document.getElementById('pickDesktopGroup');
+  const pickMobileGroup = document.getElementById('pickMobileGroup');
   const noteInput = document.getElementById('noteInput');
   const copyBtn = document.getElementById('copyBtn');
   const stage = document.getElementById('stage');
 
   function currentStudy() { return DATA.studies[state.studyIdx] || DATA.studies[0]; }
+  function vpLabel() { return state.vp === 'desktop' ? 'Desktop' : 'Mobile'; }
+  function isPickedActive(id) { return state.vp === 'desktop' ? state.pickedDesktop === id : state.pickedMobile === id; }
+  function isPickedOther(id) { return state.vp === 'desktop' ? state.pickedMobile === id : state.pickedDesktop === id; }
+  function pickFor(id, targetVp) {
+    const vp = targetVp || state.vp;
+    if (vp === 'desktop') {
+      state.pickedDesktop = id;
+      if (!state.pickedMobile) state.pickedMobile = id;
+    } else {
+      state.pickedMobile = id;
+      if (!state.pickedDesktop) state.pickedDesktop = id;
+    }
+    render();
+  }
+  function selectionPillHtml(id) {
+    const d = state.pickedDesktop === id;
+    const m = state.pickedMobile === id;
+    if (d && m) return '<span class="sel-pill both">Desktop · Mobile ✓</span>';
+    if (d) return '<span class="sel-pill desk">Desktop ✓</span>';
+    if (m) return '<span class="sel-pill mob">Mobile ✓</span>';
+    return '';
+  }
   function shotKey(study, pane, uiState, vp) {
     const fallbackState = study.states?.[0]?.id || 'default';
     const st = pane === 'live' ? fallbackState : uiState;
@@ -648,34 +686,46 @@ function buildStandaloneLoomHtml(
     briefText.textContent = study.brief;
 
     document.querySelectorAll('#modeGroup button').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.mode));
-    document.querySelectorAll('#vpGroup button').forEach((b) => b.classList.toggle('active', b.dataset.vp === state.vp));
+    document.querySelectorAll('#vpGroup button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.vp === state.vp);
+      if (b.dataset.vp === 'desktop') b.textContent = 'Desktop' + (state.pickedDesktop ? ' · ' + state.pickedDesktop : '');
+      if (b.dataset.vp === 'mobile') b.textContent = 'Mobile' + (state.pickedMobile ? ' · ' + state.pickedMobile : '');
+    });
 
     stateGroup.innerHTML = (study.states || []).map((st) =>
       '<button type="button" data-st="' + esc(st.id) + '" class="' + (state.uiState === st.id ? 'active' : '') + '">' + esc(st.label) + '</button>'
     ).join('');
     stateGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.uiState = b.dataset.st; render(); }));
 
-    pickGroup.innerHTML = ['A','B','C','D'].map((id) =>
-      '<button type="button" data-pick="' + id + '" class="' + (state.picked === id ? 'active' : '') + '" style="' + (state.picked === id ? 'background:#FF58AE;color:#09090B;' : '') + '">' + (id === 'D' ? 'D · Astra 6.3' : id) + '</button>'
+    pickDesktopGroup.innerHTML = ['A','B','C','D'].map((id) =>
+      '<button type="button" data-pick-d="' + id + '" class="' + (state.pickedDesktop === id ? 'active' : '') + '">' + (id === 'D' ? 'D·Astra' : id) + '</button>'
     ).join('');
-    pickGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.picked = b.dataset.pick; render(); }));
+    pickDesktopGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => pickFor(b.dataset.pickD, 'desktop')));
+
+    pickMobileGroup.innerHTML = ['A','B','C','D'].map((id) =>
+      '<button type="button" data-pick-m="' + id + '" style="' + (state.pickedMobile === id ? 'background:#FF58AE;color:#09090B;' : '') + '">' + (id === 'D' ? 'D·Astra' : id) + '</button>'
+    ).join('');
+    pickMobileGroup.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => pickFor(b.dataset.pickM, 'mobile')));
 
     noteInput.value = state.note;
-    copyBtn.disabled = !state.picked;
+    copyBtn.disabled = !(state.pickedDesktop || state.pickedMobile);
   }
 
   function renderStage() {
     const study = currentStudy();
+    const labelVp = vpLabel();
     if (state.mode === 'grid') {
       stage.innerHTML = '<div class="grid-2">' + study.variants.map((v) => {
-        const picked = state.picked === v.id;
-        return '<section class="card' + (picked ? ' picked' : '') + '">' +
-          '<div class="card-head"><div><div class="card-title-row"><span class="circle">' + v.id + '</span><h2 class="card-title">' + esc(v.label) + '</h2><span class="eng' + (v.engine === 'astra-6.3' ? ' astra' : '') + '">' + esc(ENGINE_LABEL[v.engine] || v.engine) + '</span></div><p class="thesis">' + esc(v.thesis) + '</p></div>' +
-          '<div class="card-actions"><button type="button" class="btn-ghost" data-zoom="' + v.id + '">1:1 크게</button><button type="button" class="btn-pick' + (picked ? ' picked' : '') + '" data-choose="' + v.id + '">' + (picked ? '선택됨 ✓' : '선택') + '</button></div></div>' +
+        const pickedActive = isPickedActive(v.id);
+        const pickedOther = isPickedOther(v.id);
+        const cardCls = 'card' + (pickedActive ? ' picked' : pickedOther ? ' picked-other' : '');
+        return '<section class="' + cardCls + '">' +
+          '<div class="card-head"><div><div class="card-title-row"><span class="circle">' + v.id + '</span><h2 class="card-title">' + esc(v.label) + '</h2><span class="eng' + (v.engine === 'astra-6.3' ? ' astra' : '') + '">' + esc(ENGINE_LABEL[v.engine] || v.engine) + '</span>' + selectionPillHtml(v.id) + '</div><p class="thesis">' + esc(v.thesis) + '</p></div>' +
+          '<div class="card-actions"><button type="button" class="btn-ghost" data-zoom="' + v.id + '">1:1 크게</button><button type="button" class="btn-pick' + (pickedActive ? ' picked' : '') + '" data-choose="' + v.id + '">' + (pickedActive ? labelVp + ' 선택됨 ✓' : labelVp + ' 선택') + '</button></div></div>' +
           shotHtml(study, v.id, esc(v.id + ' ' + v.label)) + '</section>';
       }).join('') + '</div>';
       stage.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => { state.singlePane = b.dataset.zoom; state.mode = 'single'; render(); }));
-      stage.querySelectorAll('[data-choose]').forEach((b) => b.addEventListener('click', () => { state.picked = b.dataset.choose; render(); }));
+      stage.querySelectorAll('[data-choose]').forEach((b) => b.addEventListener('click', () => pickFor(b.dataset.choose)));
       return;
     }
 
@@ -685,9 +735,10 @@ function buildStandaloneLoomHtml(
         const btns = ['live','A','B','C','D'].map((opt) =>
           '<button type="button" class="pill' + (choice === opt ? ' active' : '') + '" data-side="' + side + '" data-opt="' + opt + '">' + (opt === 'live' ? '현재 화면' : opt === 'D' ? 'D · Astra' : opt) + '</button>'
         ).join('');
+        const active = choice !== 'live' && isPickedActive(choice);
         const rightAct = choice === 'live'
           ? '<span class="route-chip">' + esc(study.samplePath) + '</span>'
-          : '<button type="button" class="btn-pick' + (state.picked === choice ? ' picked' : '') + '" data-choose="' + choice + '">' + (state.picked === choice ? '선택됨 ✓' : choice + '안 선택') + '</button>';
+          : '<div class="card-actions">' + selectionPillHtml(choice) + '<button type="button" class="btn-pick' + (active ? ' picked' : '') + '" data-choose="' + choice + '">' + (active ? labelVp + ' 선택됨 ✓' : labelVp + ' ' + choice + '안 선택') + '</button></div>';
         return '<section class="card"><div class="card-head"><div class="pill-row">' + btns + '</div>' + rightAct + '</div>' + shotHtml(study, choice, esc(choice)) + '</section>';
       }).join('') + '</div>';
       stage.querySelectorAll('[data-side]').forEach((b) => b.addEventListener('click', () => {
@@ -695,7 +746,7 @@ function buildStandaloneLoomHtml(
         else state.splitRight = b.dataset.opt;
         render();
       }));
-      stage.querySelectorAll('[data-choose]').forEach((b) => b.addEventListener('click', () => { state.picked = b.dataset.choose; render(); }));
+      stage.querySelectorAll('[data-choose]').forEach((b) => b.addEventListener('click', () => pickFor(b.dataset.choose)));
       return;
     }
 
@@ -704,15 +755,16 @@ function buildStandaloneLoomHtml(
       study.variants.map((v, idx) =>
         '<button type="button" class="pill' + (state.singlePane === v.id ? (v.engine === 'astra-6.3' ? ' astra-active' : ' active') : '') + '" data-tab="' + v.id + '">' + (idx + 1) + ' · ' + v.id + ' (' + esc(v.label) + ')' + (v.engine === 'astra-6.3' ? ' · Astra 6.3' : '') + '</button>'
       ).join('');
+    const singleActive = state.singlePane !== 'live' && isPickedActive(state.singlePane);
     const pickRight = state.singlePane !== 'live'
-      ? '<button type="button" class="btn-pick' + (state.picked === state.singlePane ? ' picked' : '') + '" data-choose="' + state.singlePane + '">' + (state.picked === state.singlePane ? state.singlePane + '안 선택됨 ✓' : state.singlePane + '안으로 선택') + '</button>'
+      ? '<div class="card-actions">' + selectionPillHtml(state.singlePane) + '<button type="button" class="btn-pick' + (singleActive ? ' picked' : '') + '" data-choose="' + state.singlePane + '">' + (singleActive ? labelVp + ' ' + state.singlePane + '안 선택됨 ✓' : labelVp + ' ' + state.singlePane + '안으로 선택') + '</button></div>'
       : '';
     const metaRow = activeSpec
       ? '<div class="meta-tags"><strong style="color:#fff">' + esc(activeSpec.thesis) + '</strong>' + (activeSpec.highlights || []).map((h) => '<span class="tag">' + esc(h) + '</span>').join('') + '</div>'
       : '';
     stage.innerHTML = '<div class="single-tabs"><div class="pill-row">' + tabs + '</div>' + pickRight + '</div>' + metaRow + '<section class="card">' + shotHtml(study, state.singlePane, esc(state.singlePane)) + '</section>';
     stage.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { state.singlePane = b.dataset.tab; render(); }));
-    stage.querySelectorAll('[data-choose]').forEach((b) => b.addEventListener('click', () => { state.picked = b.dataset.choose; render(); }));
+    stage.querySelectorAll('[data-choose]').forEach((b) => b.addEventListener('click', () => pickFor(b.dataset.choose)));
   }
 
   function render() { renderHeader(); renderStage(); }
@@ -720,8 +772,10 @@ function buildStandaloneLoomHtml(
   studySelect.addEventListener('change', () => {
     state.studyIdx = Number(studySelect.value) || 0;
     const s = currentStudy();
+    const p = initialPicks(s);
     state.uiState = s.states?.[0]?.id || 'default';
-    state.picked = s.selectedVariant || null;
+    state.pickedDesktop = p.desktop;
+    state.pickedMobile = p.mobile;
     state.note = s.selectionNote || '';
     render();
   });
@@ -731,8 +785,11 @@ function buildStandaloneLoomHtml(
 
   copyBtn.addEventListener('click', async () => {
     const study = currentStudy();
-    if (!state.picked) return;
-    const text = '[LOOM 확정] study=' + study.slug + ' pick=' + state.picked + ' target=' + study.targetFile + (state.note.trim() ? ' note="' + state.note.trim() + '"' : '');
+    const d = state.pickedDesktop || state.pickedMobile;
+    const m = state.pickedMobile || state.pickedDesktop;
+    if (!d || !m) return;
+    const pickSeg = d === m ? ('pick=' + d) : ('desktop=' + d + ' mobile=' + m);
+    const text = '[LOOM 확정] study=' + study.slug + ' ' + pickSeg + ' target=' + study.targetFile + (state.note.trim() ? ' note="' + state.note.trim() + '"' : '');
     let ok = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {

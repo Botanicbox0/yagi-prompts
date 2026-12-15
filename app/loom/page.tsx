@@ -2,6 +2,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import { isLoomLabOpen, isLoomLocalStudioAllowed } from '@/lib/loom/access';
+import { formatLoomSelectionSummary, resolveLoomPicks } from '@/lib/loom/types';
 import { listLoomStudies } from '@/components/loom/registry';
 import { LoomStudioLauncher } from '@/components/loom/studio-launcher';
 
@@ -53,7 +54,13 @@ export default async function LoomIndexPage() {
         <section className="space-y-4">
           <h2 className="text-sm font-semibold text-white">진행 중인 시안 스터디 ({studies.length})</h2>
           <div className="grid gap-4 sm:grid-cols-2">
-            {studies.map((study) => (
+            {studies.map((study) => {
+              const picks = resolveLoomPicks(study);
+              const statusLabel =
+                study.status === 'selected'
+                  ? formatLoomSelectionSummary(picks.desktop, picks.mobile)
+                  : '4시안 비교 중';
+              return (
               <a
                 key={study.slug}
                 href={`/loom/${study.slug}`}
@@ -69,7 +76,7 @@ export default async function LoomIndexPage() {
                         : 'bg-white/[0.08] text-[#D4D4D8]'
                     }`}
                   >
-                    {study.status === 'selected' ? `${study.selectedVariant}안 확정` : '4시안 비교 중'}
+                    {statusLabel}
                   </span>
                 </div>
                 <h3 className="mt-3 text-lg font-bold tracking-tight text-white group-hover:text-[#FF58AE]">
@@ -91,7 +98,8 @@ export default async function LoomIndexPage() {
                   ))}
                 </div>
               </a>
-            ))}
+              );
+            })}
           </div>
         </section>
 
