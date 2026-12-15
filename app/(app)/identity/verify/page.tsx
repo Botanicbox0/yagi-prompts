@@ -59,7 +59,7 @@ export default async function VerifyIdentityPage({ searchParams }: { searchParam
     <div data-section data-theme="light" className="section min-h-screen">
       {/* Audit P2-12: switching language keeps the page's return path (the transient
           result/err outcome is not replayed). */}
-      <AppHeader locale={locale} dict={dict} rest={identityVerifyHref(requestedNext)} />
+      <AppHeader locale={locale} dict={dict} rest={identityVerifyHref(requestedNext)} signedIn />
 
       <main id="main" data-identity-status={status} className="band py-16 lg:py-20">
         <p className="text-xs font-medium text-[#71717A]">{t.eyebrow}</p>

@@ -3,7 +3,8 @@ import { TypographicPoster } from '@/components/prompts/poster';
 import { makerHref } from '@/lib/makers/links';
 import { cachedPublicBlogFeed } from '@/lib/posts/cached-public';
 import { makerBlogOpen } from '@/lib/posts/flag';
-import { makerBlogPostHref } from '@/lib/posts/links';
+import { FeedPostCard } from '@/components/posts/post-cards';
+import { blogFeedHref, postEditorHref } from '@/lib/posts/links';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { templateHref } from '@/lib/prompts/links';
 import { getViewer } from '@/lib/auth/viewer';
@@ -55,121 +56,135 @@ export default async function CommunityPage({
   const labels = new Map(all.map((card) => [card.slug, title(card)]));
   const templates = all.filter((card) => card.makerProfile).slice(0, 8);
   const stories = posts.slice(0, 6);
-  const sections = [
-    {
-      heading: t.communityTemplatesHeading,
-      cards: (templates.length ? templates : all.slice(0, 4)).map((card) => ({
-        href: templateHref(locale, card.slug),
-        title: title(card),
-        handle: card.makerProfile ? card.authorHandle : null,
-        src: card.poster?.src ?? card.gallery?.[0]?.src ?? card.video?.src,
-        isVideo: !card.poster && !card.gallery?.length && !!card.video,
-      })),
-    },
-    {
-      heading: t.communityStories,
-      cards: stories.map((post) => ({
-        href: makerBlogPostHref(locale, post.author.handle, post.slug),
-        title: post.title,
-        handle: post.author.handle,
-        src: post.cover?.src,
-        isVideo: post.cover?.kind === 'video',
-      })),
-    },
-  ];
+  const templateCards = (templates.length ? templates : all.slice(0, 6)).map((card) => ({
+    href: templateHref(locale, card.slug),
+    title: title(card),
+    handle: card.makerProfile ? card.authorHandle : null,
+    src: card.poster?.src ?? card.gallery?.[0]?.src ?? card.video?.src,
+    isVideo: !card.poster && !card.gallery?.length && !!card.video,
+  }));
   return (
     <PersonalIdentity>
-      <div data-section data-theme="light" className="section min-h-screen">
-        <AppHeader locale={locale} dict={dict} rest="/community" />
-        <main id="main" className={`${ds.dsRoot} audience-shell pt-9 pb-20 lg:pt-12`}>
+      <div data-section data-theme="light" className="section min-h-screen bg-white">
+        <AppHeader locale={locale} dict={dict} rest="/community" signedIn />
+        <main id="main" className={`${ds.dsRoot} audience-shell pt-10 pb-20 lg:pt-14`}>
           <header className="flex flex-wrap items-end justify-between gap-5">
             <div>
-              <h1 className="text-3xl font-bold tracking-[-0.035em] sm:text-[38px]">{t.communityTitle}</h1>
-              <p className="mt-3 text-[15px] leading-relaxed text-[var(--ds-text-muted)]">
-                {sections.some((section) => section.cards.length) ? t.communityIntro : copy.intro}
+              <h1 className="text-[clamp(1.75rem,3vw,2.25rem)] font-bold tracking-[-0.03em] text-[#09090B]">{t.communityTitle}</h1>
+              <p className="mt-2.5 text-sm leading-relaxed text-[#63636B] sm:text-[15px]">
+                {templateCards.length || stories.length ? t.communityIntro : copy.intro}
               </p>
             </div>
-            {creatorDoor && (
-              <a
-                href={creatorDoor.href}
-                data-creator-door
-                className="inline-flex min-h-11 items-center text-sm font-semibold underline-offset-4 hover:underline"
-              >
-                {creatorDoor.label} ↗
-              </a>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {makerBlogOpen() ? (
+                <a
+                  href={blogFeedHref(locale)}
+                  className="inline-flex min-h-10 items-center text-sm font-medium text-[#CC1573] underline-offset-4 hover:underline"
+                >
+                  {t.feedMetaTitle} →
+                </a>
+              ) : null}
+              {creatorDoor && (
+                <a
+                  href={creatorDoor.href}
+                  data-creator-door
+                  className="inline-flex min-h-10 items-center rounded-full border border-[#09090B]/15 bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]/35"
+                >
+                  {creatorDoor.label} ↗
+                </a>
+              )}
+            </div>
           </header>
           {home ? (
-            <>
-              {sections.map(
-                ({ heading, cards }, row) =>
-                  cards.length > 0 && (
-                    <section key={heading} data-community-showcase={row ? 'posts' : 'templates'} className="mt-10">
-                      <h2 className="text-[22px] font-semibold tracking-tight">{heading}</h2>
-                      <ul className="mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-3">
-                        {cards.map((item) => (
-                          <li
-                            key={item.href}
-                            className={`min-w-0 shrink-0 snap-start ${row ? 'w-[76%] sm:w-[44%] lg:w-[31%]' : 'w-[46%] sm:w-[31%] lg:w-[23%]'}`}
-                          >
-                            <a href={item.href} className="group block">
-                              <div
-                                className={`overflow-hidden rounded-[var(--ds-radius-lg)] ${row ? 'aspect-[4/3]' : 'aspect-[4/5]'}`}
-                              >
-                                {!item.src ? (
-                                  <TypographicPoster
-                                    title={item.title}
-                                    slug={item.href}
-                                    kicker=""
-                                    ratio={row ? '4 / 3' : '4 / 5'}
-                                  />
-                                ) : item.isVideo ? (
-                                  <video
-                                    src={`${item.src}#t=0.1`}
-                                    muted
-                                    playsInline
-                                    preload="metadata"
-                                    className="size-full object-cover object-[50%_15%]"
-                                  />
-                                ) : (
-                                  // eslint-disable-next-line @next/next/no-img-element -- public media gateway
-                                  <img
-                                    src={item.src}
-                                    alt=""
-                                    loading="lazy"
-                                    className="size-full object-cover object-[50%_15%] motion-safe:transition-transform motion-safe:duration-[280ms] motion-safe:group-hover:scale-[1.02]"
-                                  />
-                                )}
-                              </div>
-                              <h3 className="mt-3 line-clamp-2 text-base leading-snug font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-lg">
-                                {item.title}
-                              </h3>
-                            </a>
-                            {item.handle && (
-                              <a
-                                href={makerHref(locale, item.handle)}
-                                className="inline-flex min-h-10 items-center text-sm text-[var(--ds-text-muted)] hover:text-zinc-950 hover:underline"
-                              >
-                                @{item.handle}
-                              </a>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  ),
+            <div className="mt-8 space-y-12">
+              {stories.length > 0 && (
+                <section data-community-showcase="posts" className="max-w-[44rem] space-y-4">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-[#09090B]/[0.08] pb-3">
+                    <h2 className="text-lg font-bold tracking-[-0.02em] text-[#09090B]">{t.communityStories}</h2>
+                    <a
+                      href={postEditorHref('new')}
+                      className="text-xs font-semibold text-[#CC1573] hover:underline"
+                    >
+                      + {t.feedComposePostCta}
+                    </a>
+                  </div>
+                  <div className="divide-y divide-[#09090B]/[0.08]">
+                    {stories.map((post) => (
+                      <FeedPostCard
+                        key={`${post.author.handle}:${post.slug}`}
+                        post={post}
+                        locale={locale}
+                        readTimeTemplate={t.readTime}
+                      />
+                    ))}
+                  </div>
+                </section>
               )}
-              <CommunityHub
-                initial={home}
-                copy={copy}
-                access={access}
-                selfieId={selfie?.id ?? null}
-                renderTitles={Object.fromEntries(
-                  home.renders.map((render) => [render.template_slug, labels.get(render.template_slug) ?? copy.result]),
-                )}
-                initialRender={typeof query.render === 'string' ? query.render : ''}
-              />
-            </>
+
+              {templateCards.length > 0 && (
+                <section data-community-showcase="templates" className="space-y-4">
+                  <h2 className="text-lg font-bold tracking-[-0.02em] text-[#09090B]">{t.communityTemplatesHeading}</h2>
+                  <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                    {templateCards.map((item) => (
+                      <li key={item.href} className="min-w-0">
+                        <a href={item.href} className="group block">
+                          <div className="aspect-[4/5] overflow-hidden rounded-[var(--ds-radius-lg)] bg-[#F4F4F5]">
+                            {!item.src ? (
+                              <TypographicPoster
+                                title={item.title}
+                                slug={item.href}
+                                kicker=""
+                                ratio="4 / 5"
+                              />
+                            ) : item.isVideo ? (
+                              <video
+                                src={`${item.src}#t=0.1`}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="size-full object-cover object-[50%_15%]"
+                              />
+                            ) : (
+                              // eslint-disable-next-line @next/next/no-img-element -- public media gateway
+                              <img
+                                src={item.src}
+                                alt=""
+                                loading="lazy"
+                                className="size-full object-cover object-[50%_15%] motion-safe:transition-transform motion-safe:duration-[280ms] motion-safe:group-hover:scale-[1.02]"
+                              />
+                            )}
+                          </div>
+                          <h3 className="mt-2.5 line-clamp-2 text-sm leading-snug font-semibold tracking-tight text-[#09090B] [overflow-wrap:anywhere]">
+                            {item.title}
+                          </h3>
+                        </a>
+                        {item.handle && (
+                          <a
+                            href={makerHref(locale, item.handle)}
+                            className="inline-flex min-h-8 items-center text-xs text-[#63636B] hover:text-[#09090B] hover:underline"
+                          >
+                            @{item.handle}
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <div className="border-t border-[#09090B]/[0.08] pt-10">
+                <CommunityHub
+                  initial={home}
+                  copy={copy}
+                  access={access}
+                  selfieId={selfie?.id ?? null}
+                  renderTitles={Object.fromEntries(
+                    home.renders.map((render) => [render.template_slug, labels.get(render.template_slug) ?? copy.result]),
+                  )}
+                  initialRender={typeof query.render === 'string' ? query.render : ''}
+                />
+              </div>
+            </div>
           ) : (
             <p role="status" className="mt-10">
               {copy.unavailable}

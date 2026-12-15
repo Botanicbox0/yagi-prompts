@@ -61,7 +61,7 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
     const errorCode = !gate.ok ? gate.code : 'unavailable';
     return (
       <PersonalIdentity>
-        <AppHeader locale={locale} dict={dict} rest={rest} />
+        <AppHeader locale={locale} dict={dict} rest={rest} signedIn />
         <main
           id="main"
           data-post-editor-unavailable

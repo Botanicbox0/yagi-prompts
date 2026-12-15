@@ -72,9 +72,24 @@ export function TemplatesListing({
   const useCaseLabels = Object.fromEntries(USE_CASES.map((value) => [value, useCaseLabel(dict, value)]));
   const other: TemplateMedium = medium === 'video' ? 'image' : 'video';
   const p = dict.prompts;
-  const groupLabel: Record<FacetGroup, string> = { new: p.filterNew, length: p.filterLength, style: p.filterStyle, useCase: p.filterHeading };
+  const groupLabel: Record<FacetGroup, string> = {
+    new: p.filterNew,
+    category: p.filterCategory,
+    length: p.filterLength,
+    style: p.filterStyle,
+    useCase: p.filterHeading,
+  };
+  const categoryLabels: Record<string, string> = {
+    cinema: p.filterCategoryCinema,
+    couple: p.filterCategoryCouple,
+    'editorial-beauty': p.filterCategoryEditorialBeauty,
+    pet: p.filterCategoryPet,
+    humor: p.filterCategoryHumor,
+    trend: p.filterCategoryTrend,
+  };
   const optionLabel = (group: FacetGroup, value: string): string => {
     if (group === 'new') return p.filterNew;
+    if (group === 'category') return categoryLabels[value] ?? value;
     if (group === 'length') return value === 'short' ? p.filterLengthShort : value === 'mid' ? p.filterLengthMid : p.filterLengthLong;
     if (group === 'style') return value === 'mine' ? p.filterStyleMine : p.filterStyleStyled;
     return useCaseLabels[value] ?? value;

@@ -92,6 +92,7 @@ export function PromptRail({
                   key={card.slug}
                   data-prompt-item
                   data-use-case={facets.useCase.join(' ')}
+                  data-category={facets.categories.join(' ')}
                   data-length={facets.length ?? ''}
                   data-new={facets.new ? 'true' : 'false'}
                   data-cast={facets.cast}

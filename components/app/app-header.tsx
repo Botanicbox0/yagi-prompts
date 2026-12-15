@@ -6,7 +6,7 @@ import { makerBlogOpen } from '@/lib/posts/flag';
 import { templatesHref } from '@/lib/prompts/links';
 import { TwingsLogo } from '@/components/brand/twings-mark';
 import { LocaleToggle } from '@/components/locale-toggle';
-import { AppAccountMenu } from './app-account-menu';
+import { AppAccountMenu, AppAudienceSwitch } from './app-account-menu';
 
 function isTabActive(key: PersonalNavKey, rest: string): boolean {
   switch (key) {
@@ -17,9 +17,9 @@ function isTabActive(key: PersonalNavKey, rest: string): boolean {
     case 'campaigns':
       return rest.startsWith('/campaigns');
     case 'direct':
-      return rest.startsWith('/direct') || rest.startsWith('/creators');
+      return rest.startsWith('/direct');
     case 'blog':
-      return rest.startsWith('/blog');
+      return rest.startsWith('/blog') || rest.startsWith('/community');
     case 'pricing':
       return rest.startsWith('/pricing');
   }
@@ -36,11 +36,13 @@ export function AppHeader({
   dict,
   rest,
   theme = 'light',
+  signedIn,
 }: {
   locale: Locale;
   dict: Dictionary;
   rest: string;
   theme?: 'light' | 'dark';
+  signedIn?: boolean;
 }) {
   const dark = theme === 'dark';
   const signInTarget = rest.startsWith('/') ? rest : '/account';
@@ -59,15 +61,16 @@ export function AppHeader({
 
   const accountLabels = {
     signIn: dict.auth.signIn,
-    profile: dict.creatorProfile.profileLink,
-    selfie: dict.nav.mySelfie,
+    profile: dict.creatorProfile.publicProfileLink,
+    accountSettings: dict.creatorProfile.accountSettingsLink,
+    selfie: dict.creatorProfile.facePhotoLink,
     renders: dict.renders.title,
-    campaigns: dict.campaigns.myCampaigns,
+    campaigns: dict.creatorProfile.myCampaignsLink,
     signOut: dict.account.signOut,
     menu: dict.creatorProfile.accountMenu,
     fallbackName: dict.creatorProfile.fallbackName,
-    makerStudio: dict.creatorProgram.workspaceTitle,
-    ...(makerBlogOpen() ? { writePost: dict.makerBlog.navWrite } : {}),
+    makerStudio: dict.creatorProfile.studioManageLink,
+    ...(makerBlogOpen() ? { writePost: dict.creatorProfile.writePostLink } : {}),
   };
 
   return (
@@ -92,36 +95,15 @@ export function AppHeader({
               className="[&_[data-twings-mark]]:hidden sm:[&_[data-twings-mark]]:inline-block"
             />
           </a>
-          <div
-            role="group"
-            aria-label={dict.audience.label}
-            data-audience-switch
-            className={`flex shrink-0 items-center gap-0.5 rounded-full p-1 text-[0.6875rem] font-semibold sm:text-xs ${
-              dark ? 'border border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
-            }`}
-          >
-            <a
-              href={`/${locale}`}
-              aria-current="page"
-              data-audience="creator"
-              className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
-                dark ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
-              }`}
-            >
-              {dict.audience.personal}
-            </a>
-            <a
-              href={brandsHref(locale)}
-              data-audience="brand"
-              className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
-                dark
-                  ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
-                  : 'text-[#52525B] hover:text-[#09090B]'
-              }`}
-            >
-              {dict.audience.brand}
-            </a>
-          </div>
+          <AppAudienceSwitch
+            ariaLabel={dict.audience.label}
+            personalHref={`/${locale}`}
+            brandHref={brandsHref(locale)}
+            personalLabel={dict.audience.personal}
+            brandLabel={dict.audience.brand}
+            theme={theme}
+            {...(signedIn === undefined ? {} : { signedIn })}
+          />
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:gap-4">
@@ -154,6 +136,7 @@ export function AppHeader({
             rendersCurrent={rest.startsWith('/renders')}
             mobileLocaleToggle={<LocaleToggle current={locale} rest={rest} prefixed={false} />}
             theme={theme}
+            locale={locale}
           />
         </div>
       </div>

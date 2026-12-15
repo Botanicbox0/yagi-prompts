@@ -36,7 +36,7 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
   const code = typeof query.err === 'string' && query.err in t.errors ? query.err : null;
   const initialError = code ? { code, ...(code === 'invalid' && isApplicationField(query.field) ? { field: query.field } : {}) } : null;
   return <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
-    <AppHeader locale={locale} dict={dict} rest={CREATOR_APPLY_PATH} />
+    <AppHeader locale={locale} dict={dict} rest={CREATOR_APPLY_PATH} signedIn />
     <main id="main" data-creator-apply className={`${ds.dsRoot} mx-auto max-w-xl px-5 pt-9 pb-28 sm:px-6 sm:pb-16 lg:pt-14`}>
       <h1 className="text-[30px] leading-tight font-bold tracking-[-0.03em] sm:text-4xl">{t.applyTitle}</h1>
       <p className="mt-2 text-[15px] leading-relaxed text-[var(--ds-text-muted)]">{t.applyLede}</p>

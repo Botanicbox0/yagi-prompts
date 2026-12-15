@@ -47,11 +47,13 @@ describe('creator workspace states',()=>{
   mock.access.mockResolvedValue({ready:true,community:false,creators:true,rewards:false,onboarding:false,applications:false});
   expect(await render(base)).not.toContain('href="/creators/apply"');
  });
- it('labels the supplier row date as registration, not as the latest approval',async()=>{
+ it('labels the supplier row date as registration without exposing internal contract identifiers',async()=>{
   const html=await render({...base,creator:{...base.creator!,active:true}});
   expect(html).toContain('data-creator-state="approved"');
-  expect(html).toMatch(new RegExp(`${KO_TERMS.makerFull} · [^<]*등록 · 계약 pilot-v1`));
+  expect(html).toMatch(new RegExp(`${KO_TERMS.makerFull} · [^<]*등록`));
   expect(html).not.toContain('승인 · 계약');
+  expect(html).not.toContain('pilot-v1');
+  expect(html).not.toContain('owl-p-v1');
  });
  it('gives an approved maker the public-profile form, off by default (PLATFORM-2.0 §7.5)',async()=>{
   const approved={...base,creator:{...base.creator!,active:true}};

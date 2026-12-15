@@ -303,50 +303,52 @@ describe('catalog first screen (§15.3-5)', () => {
     expect(two).toContain('2개 템플릿');
   });
 
-  /** Founder 2026-11-24, second time: genre chips on the video list mean nothing to a buyer. */
-  it('video list: never offers genre chips, however mixed the genres are', () => {
+  /** Founder 2026-12-15: video list uses 6 curated categories (never length or raw useCase genre chips). */
+  it('video list: offers the 6 founder categories in plain Korean/English words and never length or raw genre chips', () => {
     const html = listing([
-      card({ runtimeSeconds: 15 }),
-      card({ slug: 'second', useCase: ['mv'], runtimeSeconds: 15 }),
-      card({ slug: 'third', useCase: ['brand-ad', 'ugc'], runtimeSeconds: 15 }),
+      card({ slug: 'neon-alley-dolly', runtimeSeconds: 8 }),
+      card({ slug: 'fashion-show-arrival', useCase: ['brand-ad'], runtimeSeconds: 15 }),
+      card({ slug: 'handheld-market-run', useCase: ['vlog', 'ugc'], runtimeSeconds: 30 }),
     ]);
+    expect(html).toContain('data-list-filter=""');
+    expect(html).toContain('data-filter-facet="category"');
+    expect(html).not.toContain('data-filter-facet="length"');
     expect(html).not.toContain('data-filter-facet="useCase"');
     expect(html).not.toContain('data-filter-option="useCase:');
-    for (const value of ['mv', 'brand-ad', 'ugc', 'cinematic'] as const) expect(html).not.toContain(`>${useCaseLabel(dicts.ko, value)}<`);
-  });
+    expect(html).not.toContain('>10초 이하<');
+    expect(html).not.toContain('>11~15초<');
+    expect(html).not.toContain('>16초 이상<');
+    for (const [value, label] of [
+      ['cinema', '씨네마'],
+      ['couple', '커플'],
+      ['editorial-beauty', '화보&amp;뷰티'],
+      ['pet', '반려동물'],
+      ['humor', '유머'],
+      ['trend', '트렌드'],
+    ] as const) {
+      expect(html).toContain(`data-filter-option="category:${value}"`);
+      expect(html).toContain(`>${label}<`);
+    }
+    expect(html).toContain('3개 템플릿');
+    expect(html).not.toContain('<select');
 
-  it('video list: an 8 s and a 15 s template make two length chips, in plain words', () => {
-    const html = listing([card({ runtimeSeconds: 8 }), card({ slug: 'second', runtimeSeconds: 15 })]);
-    expect(html).toContain('data-list-filter=""');
-    expect(html).toContain('data-filter-facet="length"');
-    expect(html).toContain('data-filter-option="length:short"');
-    expect(html).toContain('data-filter-option="length:mid"');
-    expect(html).not.toContain('data-filter-option="length:long"');
-    expect(html).toContain('>10초 이하<');
-    expect(html).toContain('>11~15초<');
-    expect(html).toContain('2개 템플릿');
     const en = listing([card({ runtimeSeconds: 8 }), card({ slug: 'second', runtimeSeconds: 30 })], 'video', 'en');
-    expect(en).toContain('>Up to 10s<');
-    expect(en).toContain('>16s and longer<');
+    expect(en).toContain('>Cinema<');
+    expect(en).toContain('>Couples<');
+    expect(en).toContain('>Editorial &amp; Beauty<');
+    expect(en).toContain('>Pets<');
+    expect(en).toContain('>Humor<');
+    expect(en).toContain('>Trending<');
   });
 
-  it('video list: every template at 10 s renders the count only', () => {
-    const html = listing([card({ runtimeSeconds: 10 }), card({ slug: 'second', runtimeSeconds: 10 })]);
-    expect(html).toContain('data-list-filter="count-only"');
-    expect(html).not.toContain('role="group"');
-    expect(html).not.toContain('data-filter-option');
-    expect(html).toContain('2개 템플릿');
-  });
-
-  it('video list: a NEW chip only while some — not all — templates are new, set off from the lengths by a line', () => {
+  it('video list: a NEW chip only while some — not all — templates are new, set off from categories by a divider', () => {
     const html = listing([card({ runtimeSeconds: 8 }), card({ slug: 'old', publishedAt: OLD, runtimeSeconds: 15 })]);
     expect(html).toContain('data-filter-option="new:1"');
     expect(html).toContain('>새로 나온 것<');
     expect(html).toContain('data-filter-divider');
-    expect(html.indexOf('data-filter-facet="new"')).toBeLessThan(html.indexOf('data-filter-facet="length"'));
+    expect(html.indexOf('data-filter-facet="new"')).toBeLessThan(html.indexOf('data-filter-facet="category"'));
     const allNew = listing([card({ runtimeSeconds: 8 }), card({ slug: 'second', runtimeSeconds: 15 })]);
     expect(allNew).not.toContain('data-filter-option="new:1"');
-    expect(allNew).not.toContain('data-filter-divider');
   });
 
   it('video list: the empty-filter line is the one the filter owns', () => {
@@ -376,7 +378,7 @@ describe('catalog first screen (§15.3-5)', () => {
     expect(chips).toMatch(/<button[^>]*type="button"[^>]*data-filter-option="length:short"/);
   });
 
-  it('omits style filter buttons (내 스타일 그대로 / 템플릿이 꾸며 줘요) and keeps NEW + lengths unfolded without a dropdown', () => {
+  it('omits style filter buttons (내 스타일 그대로 / 템플릿이 꾸며 줘요) and keeps NEW + 6 categories unfolded without a dropdown', () => {
     const html = listing([
       card({ slug: 'short-mine', runtimeSeconds: 8, styling: { styled: [], photo: ['hair', 'makeup'] } }),
       card({ slug: 'mid-styled', publishedAt: OLD, runtimeSeconds: 15, styling: { styled: ['hair'], photo: ['makeup'] } }),
@@ -386,9 +388,12 @@ describe('catalog first screen (§15.3-5)', () => {
     expect(html).not.toContain('내 스타일 그대로');
     expect(html).not.toContain('템플릿이 꾸며 줘요');
     expect(html).toContain('data-filter-option="new:1"');
-    expect(html).toContain('data-filter-option="length:short"');
-    expect(html).toContain('data-filter-option="length:mid"');
-    expect(html).toContain('data-filter-option="length:long"');
+    expect(html).toContain('data-filter-option="category:cinema"');
+    expect(html).toContain('data-filter-option="category:couple"');
+    expect(html).toContain('data-filter-option="category:editorial-beauty"');
+    expect(html).toContain('data-filter-option="category:pet"');
+    expect(html).toContain('data-filter-option="category:humor"');
+    expect(html).toContain('data-filter-option="category:trend"');
     expect(html).not.toContain('<select');
   });
 
@@ -398,36 +403,36 @@ describe('catalog first screen (§15.3-5)', () => {
     expect(html).toContain('9 templates');
   });
 
-  it('folds a group into one labelled menu pill when the row would pass six chips', () => {
-    const many = { group: 'useCase' as const, label: 'Use case', options: ['a', 'b', 'c', 'd', 'e', 'f'].map((value) => ({ value, label: value.toUpperCase() })) };
+  it('folds a group into one labelled menu pill when the row would pass eight chips', () => {
+    const many = { group: 'useCase' as const, label: 'Use case', options: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((value) => ({ value, label: value.toUpperCase() })) };
     const html = renderToStaticMarkup(<ListFilter rail="image" total={9} labels={labels} facets={[many]} />);
     expect(html).toContain('<select');
     expect(html).toContain('aria-label="Use case"');
-    expect(html).toContain('data-filter-option="useCase:f"');
+    expect(html).toContain('data-filter-option="useCase:h"');
     expect(html).not.toMatch(/<button[^>]*data-filter-option=/);
     expect(collapsedGroups([many])).toEqual(new Set(['useCase']));
-    // Today's video row (all + new + three lengths) stays as chips.
+    // Today's video row (all + new + six categories = 8) stays as inline chips.
     expect(collapsedGroups([
       { group: 'new', label: '', options: [{ value: '1', label: '' }] },
-      { group: 'length', label: '', options: ['short', 'mid', 'long'].map((value) => ({ value, label: value })) },
+      { group: 'category', label: '', options: ['cinema', 'couple', 'editorial-beauty', 'pet', 'humor', 'trend'].map((value) => ({ value, label: value })) },
     ])).toEqual(new Set());
   });
 
   it('filters only the catalogue rail — the cast shelves under it keep every card', () => {
-    const item = (length: string) => ({ dataset: { length, new: 'false', useCase: 'cinematic', cast: 'solo' } as Record<string, string>, hidden: false });
+    const item = (category: string) => ({ dataset: { category, length: 'mid', new: 'false', useCase: 'cinematic', cast: 'solo' } as Record<string, string>, hidden: false });
     const rail = (items: ReturnType<typeof item>[]) => {
       const empty = { hidden: true };
       return { items, empty, querySelectorAll: (selector: string) => (selector === '[data-prompt-item]' ? items : []), querySelector: (selector: string) => (selector === '[data-rail-filtered-empty]' ? empty : null) };
     };
-    const rails: Record<string, ReturnType<typeof rail>> = { video: rail([item('short'), item('mid'), item('')]), 'cast-pet-video': rail([item('mid')]) };
+    const rails: Record<string, ReturnType<typeof rail>> = { video: rail([item('cinema'), item('trend'), item('')]), 'cast-pet-video': rail([item('pet')]) };
     const root = { querySelector: (selector: string) => rails[/^\[data-rail="(.+)"\]$/.exec(selector)?.[1] ?? ''] ?? null };
 
-    expect(applyListFilter(root, 'video', { length: 'short' })).toBe(1);
+    expect(applyListFilter(root, 'video', { category: 'cinema' })).toBe(1);
     expect(rails.video!.items.map((entry) => entry.hidden)).toEqual([false, true, true]);
     expect(rails.video!.empty.hidden).toBe(true);
     expect(rails['cast-pet-video']!.items[0]!.hidden).toBe(false);
 
-    expect(applyListFilter(root, 'video', { length: 'long' })).toBe(0);
+    expect(applyListFilter(root, 'video', { category: 'humor' })).toBe(0);
     expect(rails.video!.empty.hidden).toBe(false);
 
     expect(applyListFilter(root, 'video', {})).toBe(3);

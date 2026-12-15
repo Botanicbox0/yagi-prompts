@@ -41,7 +41,7 @@ export default async function SelfiePage({ searchParams }: { searchParams: Promi
   return (
     <PersonalIdentity>
       <div data-section data-theme="light" className="section min-h-screen">
-        <AppHeader locale={locale} dict={dict} rest={IDENTITY_SELFIE_PATH} />
+        <AppHeader locale={locale} dict={dict} rest={IDENTITY_SELFIE_PATH} signedIn />
         <main id="main" data-identity-selfie className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-8 sm:py-14">
           <h1 className="audience-title max-w-[20ch] text-[#09090B]">{copy.title}</h1>
           <p className="mt-4 max-w-[52ch] text-base leading-relaxed text-[#63636B]">{copy.intro}</p>

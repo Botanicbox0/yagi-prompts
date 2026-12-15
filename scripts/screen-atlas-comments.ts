@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
+import { ALL_ATLAS_CAPTURE_SCREENS } from '@/lib/design/screen-atlas';
 import {
   buildOpenPencilCommentsBriefMarkdown,
   computeAllAtlasFigLayouts,
@@ -28,6 +28,7 @@ interface ParsedArgs {
   figPath: string;
   surface: AtlasSurfaceTrack;
   includeAll: boolean;
+  founderOnly: boolean;
   headlessOnly: boolean;
   json: boolean;
   addScreenId: string | null;
@@ -38,10 +39,18 @@ interface ParsedArgs {
   author: string | null;
 }
 
+const AI_COMMENT_AUTHORS = new Set(['Claude Fable 5.2', 'Antigravity', 'Agent']);
+
+function isFounderAuthor(author: string | undefined): boolean {
+  const clean = (author ?? '').trim();
+  return clean.length > 0 && !AI_COMMENT_AUTHORS.has(clean);
+}
+
 function parseArgs(argv: string[]): ParsedArgs {
   let figPath = DEFAULT_FIG_PATH;
   let surface: AtlasSurfaceTrack = 'all';
   let includeAll = false;
+  let founderOnly = false;
   let headlessOnly = false;
   let json = false;
   let addScreenId: string | null = null;
@@ -62,6 +71,7 @@ function parseArgs(argv: string[]): ParsedArgs {
         throw new Error(`Invalid --surface "${val}". Expected all|consumer|brand|admin.`);
       }
     } else if (arg === '--all') includeAll = true;
+    else if (arg === '--founder') founderOnly = true;
     else if (arg === '--headless-only') headlessOnly = true;
     else if (arg === '--json') json = true;
     else if (arg === '--add' && argv[i + 1]) addScreenId = argv[++i]!;
@@ -76,6 +86,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     figPath,
     surface,
     includeAll,
+    founderOnly,
     headlessOnly,
     json,
     addScreenId,
@@ -178,7 +189,7 @@ function batchAddCommentsInFig(
   liveDocId: string | null,
 ) {
   for (const item of items) {
-    if (!SCREEN_ATLAS.some((entry) => entry.id === item.screenId)) {
+    if (!ALL_ATLAS_CAPTURE_SCREENS.some((entry) => entry.id === item.screenId)) {
       throw new Error(`Unknown screenId "${item.screenId}" in --batch-add payload.`);
     }
     if (!item.text?.trim()) {
@@ -290,7 +301,7 @@ function main() {
     if (!opts.text?.trim()) {
       throw new Error('Missing comment body. Pass --text "<markdown>".');
     }
-    if (!SCREEN_ATLAS.some((entry) => entry.id === opts.addScreenId)) {
+    if (!ALL_ATLAS_CAPTURE_SCREENS.some((entry) => entry.id === opts.addScreenId)) {
       throw new Error(`Unknown screen id "${opts.addScreenId}".`);
     }
     const nodeId = findCardNodeIdInFig(opts.figPath, opts.addScreenId, liveDocId);
@@ -359,8 +370,10 @@ function main() {
     false,
   ) as { comments?: OpenPencilCommentInput[] };
 
-  const layouts = computeAllAtlasFigLayouts(SCREEN_ATLAS);
-  const matched = (listed.comments ?? []).map((comment) => matchCommentToScreen(comment, layouts));
+  const layouts = computeAllAtlasFigLayouts(ALL_ATLAS_CAPTURE_SCREENS);
+  const matched = (listed.comments ?? [])
+    .filter((comment) => (!opts.founderOnly || isFounderAuthor(comment.author)))
+    .map((comment) => matchCommentToScreen(comment, layouts));
   const surfaceFiltered =
     opts.surface === 'all'
       ? matched

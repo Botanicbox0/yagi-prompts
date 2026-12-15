@@ -76,17 +76,18 @@ export function MarketingNav({
       primary={navigation.primary}
       accountLabels={{
         signIn: dict.auth.signIn,
-        profile: dict.creatorProfile.profileLink,
-        selfie: dict.nav.mySelfie,
+        profile: dict.creatorProfile.publicProfileLink,
+        accountSettings: dict.creatorProfile.accountSettingsLink,
+        selfie: dict.creatorProfile.facePhotoLink,
         renders: dict.renders.title,
-        campaigns: dict.campaigns.myCampaigns,
+        campaigns: dict.creatorProfile.myCampaignsLink,
         signOut: dict.account.signOut,
         menu: dict.creatorProfile.accountMenu,
         fallbackName: dict.creatorProfile.fallbackName,
         ...(makerBlogOpen()
           ? {
-              makerStudio: dict.creatorProgram.workspaceTitle,
-              writePost: dict.makerBlog.navWrite,
+              makerStudio: dict.creatorProfile.studioManageLink,
+              writePost: dict.creatorProfile.writePostLink,
             }
           : {}),
       }}

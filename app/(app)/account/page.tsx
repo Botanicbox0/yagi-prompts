@@ -551,7 +551,7 @@ export default async function AccountPage({
         className="section min-h-screen"
         style={{ backgroundColor: '#08080A', color: '#EFEFF1' }}
       >
-        <AppHeader locale={locale} dict={dict} rest="/account" theme="dark" />
+        <AppHeader locale={locale} dict={dict} rest="/account" theme="dark" signedIn />
 
         <main
           id="main"

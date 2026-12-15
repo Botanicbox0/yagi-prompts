@@ -3,7 +3,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CreatorAccountView, type CreatorAccountLabels } from '@/components/nav/creator-account';
 import { observeCreatorSession, parseCreatorSession, type CreatorSession } from '@/lib/auth/observe-creator-session';
 
-const labels: CreatorAccountLabels = { signIn: '로그인', profile: '내 프로필', selfie: '내 사진', renders: '내 작품', campaigns: '내 캠페인', signOut: '로그아웃', menu: '계정 메뉴', fallbackName: '회원님' };
+const labels: CreatorAccountLabels = {
+  signIn: '로그인',
+  profile: '내 프로필',
+  accountSettings: '계정 및 구독',
+  selfie: '내 얼굴 설정',
+  renders: '내 결과물',
+  campaigns: '참여 캠페인',
+  signOut: '로그아웃',
+  menu: '계정 메뉴',
+  fallbackName: '회원님',
+};
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 function fixture() {
   const window = new EventTarget();
@@ -16,13 +26,28 @@ function fixture() {
 }
 
 describe('creator account navigation', () => {
-  it('shows the signed-in name and private destinations, including a POST sign out', () => {
-    const html = renderToStaticMarkup(<CreatorAccountView session={{ signedIn: true, displayName: 'Creator A' }} labels={labels} signInHref="/auth/signin" />);
+  it('shows the signed-in name and private destinations without duplicating /renders, including a POST sign out', () => {
+    const html = renderToStaticMarkup(<CreatorAccountView session={{ signedIn: true, displayName: 'Creator A' }} labels={labels} signInHref="/auth/signin" locale="ko" />);
     expect(html).toContain('data-creator-account');
     expect(html).toContain('Creator A');
-    for (const href of ['/account', '/renders', '/campaigns/mine']) expect(html).toContain(`href="${href}"`);
+    for (const href of ['/account', '/identity/selfie', '/campaigns/mine']) expect(html).toContain(`href="${href}"`);
+    expect(html).not.toContain('href="/renders"');
     expect(html).toMatch(/<form[^>]*action="\/auth\/signout"[^>]*method="post"/);
     expect(html).not.toContain('data-creator-signin');
+  });
+  it('links active makers with a handle to their public profile alongside account settings', () => {
+    const html = renderToStaticMarkup(
+      <CreatorAccountView
+        session={{ signedIn: true, displayName: 'Creator A', maker: { active: true, handle: 'alpha_demo' } }}
+        labels={labels}
+        signInHref="/auth/signin"
+        locale="ko"
+      />,
+    );
+    expect(html).toContain('data-creator-public-profile');
+    expect(html).toContain('href="/ko/makers/alpha_demo"');
+    expect(html).toContain('@alpha_demo');
+    expect(html).toContain('href="/account"');
   });
   it('keeps the login return path for anonymous readers', () => {
     const html = renderToStaticMarkup(<CreatorAccountView session={{ signedIn: false }} labels={labels} signInHref="/auth/signin?next=%2Fko%2Ft%2Fchosen" />);

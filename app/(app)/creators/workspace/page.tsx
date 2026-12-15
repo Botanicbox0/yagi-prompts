@@ -15,8 +15,9 @@ import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { FormatSubmitForm } from '@/components/creators/format-form';
 import { OpenMakerCard } from '@/components/creators/open-maker-card';
 import ds from '@/components/ui/tokens.module.css';
-import { makerWorkSrc } from '@/lib/makers/links';
+import { makerHref, makerWorkSrc } from '@/lib/makers/links';
 import { StudioCover, EarningsTable, FormatList, formatDate, recipeEditorHref } from '@/components/creators/workspace';
+import { WorkspaceTabs, type WorkspaceTabId } from '@/components/creators/workspace-tabs';
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { BUTTON, BUTTON_OUTLINE, PANEL } from '@/components/creators/styles';
 import { MakerProfilePanel } from '@/components/creators/maker-profile';
@@ -54,13 +55,18 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
   // A failed probe means the older form, never a broken page.
   const recipeEditor = !!sql && creatorsOpen && await recipeSchemaReady(sql).catch(() => false);
   const data = sql && creatorsOpen ? await loadCreatorWorkspace(sql, viewer, { onboarding: !!access?.onboarding, examples: recipeEditor }) : null;
-  const shell = (state: string, children: React.ReactNode) => <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen">
-    <AppHeader locale={locale} dict={dict} rest={CREATOR_WORKSPACE_PATH} />
-    <main id="main" data-creator-workspace data-creator-state={state} className={`${ds.dsRoot} mx-auto w-full max-w-[1080px] px-5 pt-8 pb-20 sm:px-8 lg:pt-12`}>
-      <h1 className="text-3xl font-bold tracking-[-0.035em] sm:text-[38px]">{t.workspaceTitle}</h1>
-      {state !== 'approved' && <p className="mt-3 max-w-2xl text-base text-[var(--ds-text-muted)]">{t.workspaceLede}</p>}
-      {query.ok === 'applied' || query.ok === 'format' ? <p role="status" className="mt-8 max-w-2xl rounded-xl border border-hairline p-4 text-sm">{query.ok === 'applied' ? t.applied : t.formatSent}</p> : null}
-      <div className="mt-6 space-y-10">{children}</div>
+  const shell = (state: string, children: React.ReactNode, headerExtra?: React.ReactNode) => <PersonalIdentity><div data-section data-theme="light" className="section min-h-screen bg-white">
+    <AppHeader locale={locale} dict={dict} rest={CREATOR_WORKSPACE_PATH} signedIn />
+    <main id="main" data-creator-workspace data-creator-state={state} className={`${ds.dsRoot} mx-auto w-full max-w-5xl px-5 pt-10 pb-20 sm:px-8 lg:pt-14`}>
+      <header className="flex flex-wrap items-end justify-between gap-5">
+        <div className="min-w-0">
+          <h1 className="text-[clamp(1.75rem,3vw,2.25rem)] font-bold tracking-[-0.03em] text-[#09090B]">{t.workspaceTitle}</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#63636B] sm:text-[15px]">{t.workspaceLede}</p>
+        </div>
+        {headerExtra}
+      </header>
+      {query.ok === 'applied' || query.ok === 'format' ? <p role="status" className="mt-6 max-w-2xl rounded-2xl border border-[#09090B]/[0.08] bg-[#F6F6F7] px-4 py-3 text-sm text-[#09090B]">{query.ok === 'applied' ? t.applied : t.formatSent}</p> : null}
+      <div className="mt-8 space-y-8">{children}</div>
     </main>
   </div></PersonalIdentity>;
   if (!data || !access) return shell('unavailable', <p role="status">{t.unavailable}</p>);
@@ -92,116 +98,217 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
     const p = t;
     const b = dict.makerBlog;
     const workIndex = new Map(works.map((work) => [work.id, work]));
-    return shell('approved', <>
-      <section id="submit" className="scroll-mt-24 space-y-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {blogEnabled && <a href={postEditorHref('new')} data-creative-blog-new className={BUTTON}>+ {b.workspaceNewCta}</a>}
-          {recipeEditor && <a href={recipeEditorHref('new', revising?.id)} data-recipe-new className={blogEnabled ? BUTTON_OUTLINE : BUTTON}>
+    const publicProfileUrl =
+      makerSettings?.publicProfile && makerSettings.handle
+        ? makerHref(locale, makerSettings.handle)
+        : null;
+    const defaultTab: WorkspaceTabId =
+      query.ok === 'profile' || typeof query.profile === 'string' ? 'profile' : 'overview';
+    const cardClass = 'rounded-2xl border border-[#09090B]/[0.08] bg-white p-6 sm:p-7 space-y-5';
+
+    const headerActions = (
+      <div id="submit" className="flex scroll-mt-24 flex-wrap items-center gap-2.5">
+        {publicProfileUrl && makerSettings?.handle ? (
+          <a
+            href={publicProfileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-workspace-public-profile
+            className={BUTTON_OUTLINE}
+          >
+            {t.workspaceTabs.publicProfileCta} (@{makerSettings.handle}) ↗
+          </a>
+        ) : null}
+        {blogEnabled ? (
+          <a href={postEditorHref('new')} data-creative-blog-new className={BUTTON}>
+            + {b.workspaceNewCta}
+          </a>
+        ) : null}
+        {recipeEditor ? (
+          <a href={recipeEditorHref('new', revising?.id)} data-recipe-new className={blogEnabled ? BUTTON_OUTLINE : BUTTON}>
             + {revising ? interpolate(t.revisionHeading, { title: revising.title }) : t.newTemplate}
-          </a>}
-          {revising && <a href={CREATOR_WORKSPACE_PATH} className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">{t.cancelRevision}</a>}
-          <nav className="flex gap-4 text-sm text-[var(--ds-text-muted)] sm:ml-auto [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a:hover]:text-zinc-950">
-            <a href="#profile">{t.profile.heading}</a>
-            {extended && <><a href="#works">{p.works.heading}</a><a href="#connect">{b.aiDockTabMcp}</a></>}
-          </nav>
-        </div>
+          </a>
+        ) : null}
+        {revising ? (
+          <a href={CREATOR_WORKSPACE_PATH} className="inline-flex min-h-11 items-center px-2 text-sm text-[#63636B] underline underline-offset-4 hover:text-[#09090B]">
+            {t.cancelRevision}
+          </a>
+        ) : null}
+      </div>
+    );
+
+    const overviewPanel = (
+      <>
         {application?.status === 'approved' ? note(application.decisionNote) : null}
-        {!recipeEditor && <details open={!!revising} className="max-w-2xl space-y-4">
-          <summary className="cursor-pointer py-2 text-lg font-semibold">{revising ? interpolate(t.revisionHeading, { title: revising.title }) : t.newTemplate}</summary>
-          <p className="text-sm leading-relaxed text-[var(--ds-text-muted)]">{dict.community.formatHint}</p>
-          <FormatSubmitForm key={revising?.id ?? 'new'} copy={formCopy} revision={revising && { id: revising.id, title: revising.title, medium: revising.medium, exampleUrl: revising.exampleUrl ?? '' }} />
-        </details>}
-      </section>
-      {blogEnabled && (
-        <section id="blog" data-creative-blog className={`scroll-mt-24 ${PANEL}`}>
-          <h2 className="text-xl font-semibold tracking-tight">{b.workspaceHeading}</h2>
-          {!posts.length ? (
-            <p className="text-sm opacity-65">{b.workspaceEmpty}</p>
-          ) : (
-            <ul className="grid gap-x-9 gap-y-6 lg:grid-cols-2">
-              {posts.map((post) => {
-                const cover = post.coverWorkId ? workIndex.get(post.coverWorkId) : undefined;
-                const statusText =
-                  post.status === 'published'
-                    ? b.statusPublished
-                    : post.status === 'hidden'
-                      ? b.statusHidden
-                      : b.statusDraft;
-                const liveHref =
-                  post.status === 'published' && makerSettings?.publicProfile && makerSettings?.handle
-                    ? makerBlogPostHref(locale, makerSettings.handle, post.slug)
-                    : null;
-                return (
-                  <li
-                    key={post.id}
-                    data-creative-blog-row={post.id}
-                    data-status={post.status}
-                    className="flex items-start gap-4"
-                  >
-                    <a href={postEditorHref(post.id)} aria-label={post.title}><StudioCover title={post.title} src={cover && makerWorkSrc(cover.id, cover.mime)} video={cover?.kind === 'video'} /></a>
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="line-clamp-2 text-[17px] font-semibold tracking-tight [overflow-wrap:anywhere]">{post.title}</h3>
-                        <span className="inline-flex min-h-6 items-center rounded-full bg-[var(--ds-bg-surface)] px-2.5 text-xs font-medium text-[var(--ds-text-secondary)]">
-                          {statusText}
-                        </span>
-                      </div>
-                      <p className="text-xs opacity-60 tabular-nums">
-                        {formatPostDate(post.updatedAt, locale)}
-                      </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <a href={postEditorHref(post.id)} className="inline-flex min-h-10 items-center text-[13px] font-semibold underline-offset-4 hover:underline">
-                        {b.workspaceEdit}
-                      </a>
-                      {liveHref ? (
-                        <a
-                          href={liveHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex min-h-11 items-center px-3 text-sm underline underline-offset-4"
-                        >
-                          {b.workspaceViewLive} ↗
-                        </a>
-                      ) : null}
-                    </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-      )}
-      {records}
-      <p className="text-xs text-[var(--ds-text-muted)]">{interpolate(t.approvedLine, { date: formatDate(creator.registeredAt, locale), contract: creator.contractVersion })}</p>
-      <MakerProfilePanel settings={makerSettings} dict={dict} locale={locale} saved={query.ok === 'profile'} error={typeof query.profile === 'string' ? query.profile : null} />
-      {extended && <>
-        <section id="works" data-creative-works-panel className={`scroll-mt-24 ${PANEL}`}>
-          <h2 className="text-xl font-semibold">{p.works.heading}</h2>
-          <p className="text-sm leading-relaxed opacity-70">{p.works.lede}</p>
-          <WorksManager initial={works.map((work) => ({ id: work.id, kind: work.kind, title: work.title, caption: work.caption, linkUrl: work.linkUrl }))} copy={p.works} />
-        </section>
-        <section id="stats" data-creative-stats className={`scroll-mt-24 ${PANEL}`}>
-          <h2 className="text-xl font-semibold">{p.stats.heading}</h2>
-          <p className="text-sm leading-relaxed opacity-70">{p.stats.lede}</p>
-          {stats.length === 0 ? <p className="text-sm opacity-60">{p.stats.empty}</p> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[28rem] text-left text-sm">
-                <thead className="text-xs opacity-60"><tr><th className="py-2 font-medium">{p.stats.colTemplate}</th><th className="py-2 text-right font-medium">{p.stats.colMembers}</th><th className="py-2 text-right font-medium">{p.stats.col7d}</th><th className="py-2 text-right font-medium">{p.stats.colOpens}</th></tr></thead>
-                <tbody className="divide-y divide-hairline">{stats.map((row) => (
-                  <tr key={row.slug}><td className="py-2.5"><a href={`/${locale}/t/${row.slug}`} className="underline-offset-4 hover:underline">{row.title}</a></td><td className="py-2.5 text-right tabular-nums">{row.members}</td><td className="py-2.5 text-right tabular-nums">{row.members7d}</td><td className="py-2.5 text-right tabular-nums">{row.opens}</td></tr>
-                ))}</tbody>
-              </table>
+        {!recipeEditor && (
+          <details open={!!revising} className={`${cardClass} max-w-2xl`}>
+            <summary className="cursor-pointer py-1 text-base font-semibold text-[#09090B]">
+              {revising ? interpolate(t.revisionHeading, { title: revising.title }) : t.newTemplate}
+            </summary>
+            <p className="text-sm leading-relaxed text-[#63636B]">{dict.community.formatHint}</p>
+            <FormatSubmitForm key={revising?.id ?? 'new'} copy={formCopy} revision={revising && { id: revising.id, title: revising.title, medium: revising.medium, exampleUrl: revising.exampleUrl ?? '' }} />
+          </details>
+        )}
+
+        {blogEnabled && (
+          <section id="blog" data-creative-blog className={`scroll-mt-24 ${cardClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight text-[#09090B]">{b.workspaceHeading}</h2>
+                <p className="mt-1 text-sm text-[#63636B]">{b.workspaceLede}</p>
+              </div>
+              <a href={postEditorHref('new')} className="inline-flex min-h-10 items-center text-sm font-semibold text-[#CC1573] hover:underline">
+                + {b.workspaceNewCta}
+              </a>
             </div>
-          )}
+            {!posts.length ? (
+              <p className="rounded-xl bg-[#F6F6F7] px-4 py-5 text-sm text-[#63636B]">{b.workspaceEmpty}</p>
+            ) : (
+              <ul className="divide-y divide-[#09090B]/[0.08]">
+                {posts.map((post) => {
+                  const cover = post.coverWorkId ? workIndex.get(post.coverWorkId) : undefined;
+                  const statusText =
+                    post.status === 'published'
+                      ? b.statusPublished
+                      : post.status === 'hidden'
+                        ? b.statusHidden
+                        : b.statusDraft;
+                  const liveHref =
+                    post.status === 'published' && makerSettings?.publicProfile && makerSettings?.handle
+                      ? makerBlogPostHref(locale, makerSettings.handle, post.slug)
+                      : null;
+                  return (
+                    <li
+                      key={post.id}
+                      data-creative-blog-row={post.id}
+                      data-status={post.status}
+                      className="flex items-start gap-4 py-4 first:pt-1 last:pb-1"
+                    >
+                      <a href={postEditorHref(post.id)} aria-label={post.title}>
+                        <StudioCover title={post.title} src={cover && makerWorkSrc(cover.id, cover.mime)} video={cover?.kind === 'video'} />
+                      </a>
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="line-clamp-2 text-[16px] font-semibold tracking-tight text-[#09090B] [overflow-wrap:anywhere]">{post.title}</h3>
+                          <span className="inline-flex min-h-6 items-center rounded-full bg-[#F4F4F5] px-2.5 text-xs font-medium text-[#52525B]">
+                            {statusText}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#71717A] tabular-nums">
+                          {formatPostDate(post.updatedAt, locale)}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-4 pt-1">
+                          <a href={postEditorHref(post.id)} className="inline-flex min-h-9 items-center text-[13px] font-semibold text-[#09090B] underline-offset-4 hover:underline">
+                            {b.workspaceEdit}
+                          </a>
+                          {liveHref ? (
+                            <a
+                              href={liveHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-9 items-center text-[13px] font-medium text-[#CC1573] underline-offset-4 hover:underline"
+                            >
+                              {b.workspaceViewLive} ↗
+                            </a>
+                          ) : null}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
+        <section className={cardClass}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold tracking-tight text-[#09090B]">{t.formatsHeading}</h2>
+            {recipeEditor ? (
+              <a href={recipeEditorHref('new', revising?.id)} className="inline-flex min-h-10 items-center text-sm font-semibold text-[#CC1573] hover:underline">
+                + {t.newTemplate}
+              </a>
+            ) : null}
+          </div>
+          <FormatList formats={data.formats} dict={dict} locale={locale} canRevise={!!creator?.active && data.onboarding} recipeEditor={recipeEditor && !!creator?.active} />
         </section>
-        <section id="connect" data-creative-connect className={`scroll-mt-24 ${PANEL}`}>
-          <h2 className="text-xl font-semibold">{p.connect.heading}</h2>
-          <p className="text-sm leading-relaxed opacity-70">{p.connect.lede}</p>
-          <McpConnect initial={tokens} endpoint={`${origin}/api/mcp`} locale={locale} copy={p.connect} />
-        </section>
-      </>}
-    </>);
+
+        <p className="text-xs text-[#71717A]">
+          {interpolate(t.approvedLine, { date: formatDate(creator.registeredAt, locale) })}
+        </p>
+      </>
+    );
+
+    const profilePanel = (
+      <>
+        <div className="rounded-2xl border border-[#09090B]/[0.08] bg-white p-6 sm:p-7 [&>section]:border-t-0 [&>section]:pt-0">
+          <MakerProfilePanel settings={makerSettings} dict={dict} locale={locale} saved={query.ok === 'profile'} error={typeof query.profile === 'string' ? query.profile : null} />
+        </div>
+        {extended ? (
+          <section id="works" data-creative-works-panel className={`scroll-mt-24 ${cardClass}`}>
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight text-[#09090B]">{p.works.heading}</h2>
+              <p className="mt-1 text-sm leading-relaxed text-[#63636B]">{p.works.lede}</p>
+            </div>
+            <WorksManager initial={works.map((work) => ({ id: work.id, kind: work.kind, title: work.title, caption: work.caption, linkUrl: work.linkUrl }))} copy={p.works} />
+          </section>
+        ) : null}
+      </>
+    );
+
+    const earningsPanel = (
+      <>
+        <div className="rounded-2xl border border-[#09090B]/[0.08] bg-white p-6 sm:p-7 [&>section]:border-t-0 [&>section]:pt-0">
+          <EarningsTable earnings={data.earnings} dict={dict} locale={locale} />
+        </div>
+        {extended ? (
+          <section id="stats" data-creative-stats className={`scroll-mt-24 ${cardClass}`}>
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight text-[#09090B]">{p.stats.heading}</h2>
+              <p className="mt-1 text-sm leading-relaxed text-[#63636B]">{p.stats.lede}</p>
+            </div>
+            {stats.length === 0 ? <p className="rounded-xl bg-[#F6F6F7] px-4 py-5 text-sm text-[#63636B]">{p.stats.empty}</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[28rem] text-left text-sm">
+                  <thead className="text-xs text-[#71717A]"><tr><th className="py-2 font-medium">{p.stats.colTemplate}</th><th className="py-2 text-right font-medium">{p.stats.colMembers}</th><th className="py-2 text-right font-medium">{p.stats.col7d}</th><th className="py-2 text-right font-medium">{p.stats.colOpens}</th></tr></thead>
+                  <tbody className="divide-y divide-[#09090B]/[0.08]">{stats.map((row) => (
+                    <tr key={row.slug}><td className="py-3 font-medium text-[#09090B]"><a href={`/${locale}/t/${row.slug}`} className="underline-offset-4 hover:underline">{row.title}</a></td><td className="py-3 text-right tabular-nums">{row.members}</td><td className="py-3 text-right tabular-nums">{row.members7d}</td><td className="py-3 text-right tabular-nums">{row.opens}</td></tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        ) : null}
+      </>
+    );
+
+    const connectPanel = extended ? (
+      <section id="connect" data-creative-connect className={`scroll-mt-24 ${cardClass}`}>
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-[#09090B]">{p.connect.heading}</h2>
+          <p className="mt-1 text-sm leading-relaxed text-[#63636B]">{p.connect.lede}</p>
+        </div>
+        <McpConnect initial={tokens} endpoint={`${origin}/api/mcp`} locale={locale} copy={p.connect} />
+      </section>
+    ) : undefined;
+
+    return shell(
+      'approved',
+      <WorkspaceTabs
+        defaultTab={defaultTab}
+        labels={{
+          overview: t.workspaceTabs.overview,
+          profile: t.workspaceTabs.profile,
+          earnings: t.workspaceTabs.earnings,
+          connect: t.workspaceTabs.connect,
+        }}
+        overview={overviewPanel}
+        profile={profilePanel}
+        earnings={earningsPanel}
+        connect={connectPanel}
+      />,
+      headerActions,
+    );
   }
   // A revoked supplier may apply again: show that application's state next to their read-only records.
   // A decline from before the supplier row existed belongs to an earlier history, not this one.

@@ -62,7 +62,7 @@ export default async function AccountDeletePage({ searchParams }: { searchParams
   return (
     <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
-      <AppHeader locale={locale} dict={dict} rest={ACCOUNT_DELETE_PATH} />
+      <AppHeader locale={locale} dict={dict} rest={ACCOUNT_DELETE_PATH} signedIn />
       <main id="main" data-account-delete data-deletion-state={state} data-deletion-grace-days={days} className="mx-auto w-full max-w-2xl px-4 py-10 sm:px-8 sm:py-14">
         <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
         <h1 className="audience-title mt-3 text-[#09090B]">{open ? copy.requestedTitle : copy.title}</h1>

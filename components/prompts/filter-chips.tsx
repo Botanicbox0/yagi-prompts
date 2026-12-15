@@ -30,7 +30,7 @@ export interface FilterFacetView {
 }
 
 /** TASTE: no chip piles. Past this many chips in the row ("all" included), a group folds into one menu pill. */
-export const FILTER_ROW_MAX_CHIPS = 6;
+export const FILTER_ROW_MAX_CHIPS = 8;
 
 /** Which groups fold: the one with the most options first, until the row fits. */
 export function collapsedGroups(facets: readonly FilterFacetView[], max = FILTER_ROW_MAX_CHIPS): Set<FacetGroup> {
@@ -164,7 +164,16 @@ export function ListFilter({
     const root = document as unknown as Parameters<typeof applyListFilter>[0];
     const scope = root.querySelector(`[data-rail="${rail}"]`);
     const result = scope ? applyRailVisibility(scope, filter, lookOn ? { look: viewerStyle, showAll: viewerShowAll } : null) : { visible: 0, lookHidden: 0, lookShown: 0 };
-    setCount(result.visible);
+    let nextVisible = result.visible;
+    if (rail === 'video' && (filter.category === 'pet' || filter.category === 'couple') && nextVisible === 0) {
+      const castItems = document.querySelectorAll(`[data-cast-rail="${filter.category}-video"] [data-prompt-item]`).length;
+      if (castItems > 0) {
+        nextVisible = castItems;
+        const empty = scope?.querySelector('[data-rail-filtered-empty]');
+        if (empty) empty.hidden = true;
+      }
+    }
+    setCount(nextVisible);
     setLookShown(result.lookShown);
     return () => { applyListFilter(root, rail, {}); };
   }, [filter, rail, lookOn, viewerStyle, viewerShowAll]);
