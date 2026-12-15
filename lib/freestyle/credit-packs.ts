@@ -14,8 +14,8 @@ import {
  */
 export const FREESTYLE_CREDIT_NET_KRW = 10;
 export const FREESTYLE_KRW_PER_USD = 1400;
-export const FREESTYLE_IMAGE_MARGIN = 0.07;
-export const FREESTYLE_VIDEO_MARGIN = 0.06;
+export const FREESTYLE_IMAGE_MARGIN = 0.08;
+export const FREESTYLE_VIDEO_MARGIN = 0.08;
 export const FREESTYLE_PACK_VALIDITY_DAYS = 365;
 
 export const FREESTYLE_CREDIT_PACK_UNIT_CREDITS = 1_000;

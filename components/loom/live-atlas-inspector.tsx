@@ -126,6 +126,8 @@ export function LiveAtlasInspector({
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [iframeReadyNonce, setIframeReadyNonce] = useState(0);
+  const [lintIssues, setLintIssues] = useState<Array<{ severity: 'error' | 'warn'; code: string; detail: string }> | null>(null);
+  const [pinOffsets, setPinOffsets] = useState<Record<string, { xPercent: number; yPercent: number }>>({});
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -303,9 +305,142 @@ export function LiveAtlasInspector({
   const rawSamplePath = selectedScreen
     ? resolvedSamplePaths[selectedScreen.id] ?? selectedScreen.samplePath
     : '/ko';
-  const samplePath = rawSamplePath
+  const baseSamplePath = rawSamplePath
     .replace('/posts/{postId}', '/posts/new')
     .replace('/formats/{formatId}', '/formats/new');
+  const samplePath = useMemo(() => {
+    if (!localStudio || !selectedScreen) return baseSamplePath;
+    const loomSurface =
+      selectedScreen.surface === 'brand'
+        ? 'brand'
+        : selectedScreen.surface === 'admin'
+          ? 'admin'
+          : null;
+    if (!loomSurface) return baseSamplePath;
+    const sep = baseSamplePath.includes('?') ? '&' : '?';
+    return `${baseSamplePath}${sep}__loom_surface=${loomSurface}`;
+  }, [baseSamplePath, localStudio, selectedScreen]);
+
+  // Selector-anchored scroll-tracking pins: sync pins to real DOM elements inside the live iframe.
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!iframe || activePins.length === 0) {
+      setPinOffsets({});
+      return;
+    }
+    const recompute = () => {
+      try {
+        const doc = iframe.contentDocument;
+        const win = iframe.contentWindow;
+        if (!doc || !win) return;
+        const vw = Math.max(1, win.innerWidth);
+        const vh = Math.max(1, win.innerHeight);
+        const next: Record<string, { xPercent: number; yPercent: number }> = {};
+        for (const pin of activePins) {
+          if (!pin.selector) continue;
+          try {
+            const el = doc.querySelector(pin.selector);
+            if (!el) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) continue;
+            next[pin.id] = {
+              xPercent: Math.max(2, Math.min(98, ((rect.left + rect.width * 0.5) / vw) * 100)),
+              yPercent: Math.max(2, Math.min(98, ((rect.top + rect.height * 0.5) / vh) * 100)),
+            };
+          } catch {
+            /* ignore invalid selector */
+          }
+        }
+        setPinOffsets(next);
+      } catch {
+        setPinOffsets({});
+      }
+    };
+    recompute();
+    try {
+      const win = iframe.contentWindow;
+      win?.addEventListener('scroll', recompute, { passive: true });
+      win?.addEventListener('resize', recompute, { passive: true });
+      return () => {
+        win?.removeEventListener('scroll', recompute);
+        win?.removeEventListener('resize', recompute);
+      };
+    } catch {
+      return;
+    }
+  }, [activePins, iframeReadyNonce, viewport, selectedScreen?.id]);
+
+  // Live DOM Guardrail Linter Overlay: scans live iframe for banned jargon, retired hexes, overflow & tap targets.
+  const runDomGuardrailLint = () => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    try {
+      const doc = iframe.contentDocument;
+      const win = iframe.contentWindow;
+      if (!doc || !win || !doc.body) {
+        flashToast('동일 출처 화면이 아직 로드되지 않았습니다.');
+        return;
+      }
+      const findings: Array<{ severity: 'error' | 'warn'; code: string; detail: string }> = [];
+      const isPublicOrBrand = selectedScreen?.surface !== 'admin';
+      const bodyText = doc.body.innerText ?? '';
+      if (isPublicOrBrand) {
+        const bannedPatterns: Array<[RegExp, string]> = [
+          [/\bRECIPE\s*V2\b/i, '내부 파이프라인 용어(RECIPE V2) 노출'],
+          [/\bSTAGE\s*01\b/i, '내부 단계 용어(STAGE 01) 노출'],
+          [/\{\{\s*selfie\s*\}\}/i, '원시 템플릿 토큰({{selfie}}) 노출'],
+          [/\b(?:Slack|슬랙|웹훅|webhook)\b/i, '내부 운영 도구명(Slack/웹훅) 노출'],
+        ];
+        for (const [re, label] of bannedPatterns) {
+          if (re.test(bodyText)) findings.push({ severity: 'error', code: 'BANNED_COPY', detail: label });
+        }
+      }
+      const htmlLower = doc.documentElement.outerHTML.toLowerCase();
+      const retiredRed = `${'#'}${'ed1e1e'}`;
+      const retiredYellow = `${'#'}${'fad204'}`;
+      if (htmlLower.includes(retiredRed) || htmlLower.includes(retiredYellow)) {
+        findings.push({ severity: 'error', code: 'RETIRED_PALETTE', detail: '폐기된 구형 v1.2 레드/옐로우 팔레트 감지' });
+      }
+      if (doc.documentElement.scrollWidth > win.innerWidth + 2) {
+        findings.push({
+          severity: 'error',
+          code: 'HORIZONTAL_OVERFLOW',
+          detail: `가로 넘침 감지 (${doc.documentElement.scrollWidth}px > ${win.innerWidth}px)`,
+        });
+      }
+      const brokenImgs = Array.from(doc.querySelectorAll('img')).filter(
+        (img) => img.complete && img.naturalWidth === 0 && img.getBoundingClientRect().width > 0,
+      );
+      if (brokenImgs.length > 0) {
+        findings.push({
+          severity: 'error',
+          code: 'BROKEN_IMAGE',
+          detail: `깨진 이미지 ${brokenImgs.length}건 감지`,
+        });
+      }
+      if (viewport === 'mobile') {
+        const smallTargets = Array.from(doc.querySelectorAll('button, a')).filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && (r.height < 36 || r.width < 36);
+        });
+        if (smallTargets.length > 0) {
+          findings.push({
+            severity: 'warn',
+            code: 'SMALL_TAP_TARGET',
+            detail: `모바일 36px 미만 터치 타겟 ${smallTargets.length}건`,
+          });
+        }
+      }
+      setLintIssues(findings);
+      flashToast(
+        findings.length === 0
+          ? 'DOM 가드레일 검사 통과 — 위반 0건!'
+          : `DOM 가드레일 이슈 ${findings.length}건 감지`,
+      );
+    } catch {
+      flashToast('교차 출처 화면은 DOM 검사를 실행할 수 없습니다.');
+    }
+  };
 
   const effectivePersona: 'anon' | 'member' | 'brand' | 'admin' =
     personaMode === 'auto' ? (selectedScreen?.authRole ?? 'anon') : personaMode;
@@ -644,6 +779,14 @@ export function LiveAtlasInspector({
               ) : null}
               <button
                 type="button"
+                data-loom-dom-linter
+                onClick={runDomGuardrailLint}
+                className="rounded-full border border-[#3875C5]/50 bg-[#3875C5]/15 px-3 py-1.5 text-[11px] font-semibold text-[#93C5FD] hover:bg-[#3875C5]/25"
+              >
+                DOM 가드레일 검사
+              </button>
+              <button
+                type="button"
                 data-loom-inspect-toggle
                 onClick={() => setInspectMode((v) => !v)}
                 className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
@@ -685,6 +828,29 @@ export function LiveAtlasInspector({
             </div>
           </div>
 
+          {lintIssues !== null && (
+            <div
+              data-loom-dom-lint-results
+              className={`border-b border-white/[0.08] px-4 py-2 text-[11px] ${
+                lintIssues.length === 0
+                  ? 'bg-emerald-500/10 text-emerald-300'
+                  : 'bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              {lintIssues.length === 0 ? (
+                <span>✓ DOM 가드레일 0건 (금지 용어 · 구 팔레트 · 가로 넘침 · 깨진 이미지 이상 없음)</span>
+              ) : (
+                <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                  {lintIssues.map((iss, i) => (
+                    <li key={`${iss.code}-${i}`}>
+                      <strong>[{iss.code}]</strong> {iss.detail}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div
             ref={stageRef}
             className="relative flex flex-1 items-start justify-center overflow-hidden bg-[#141418] p-3"
@@ -720,8 +886,10 @@ export function LiveAtlasInspector({
                   로그인 세션 전환 중...
                 </div>
               )}
-              {/* Numbered pin overlays anchored to the live screen */}
-              {activePins.map((pin, idx) => (
+              {/* Numbered pin overlays anchored to the live DOM element (tracks iframe scroll) */}
+              {activePins.map((pin, idx) => {
+                const pos = pinOffsets[pin.id] ?? { xPercent: pin.xPercent, yPercent: pin.yPercent };
+                return (
                 <button
                   key={pin.id}
                   type="button"
@@ -733,8 +901,8 @@ export function LiveAtlasInspector({
                     )
                   }
                   style={{
-                    left: `${pin.xPercent}%`,
-                    top: `${pin.yPercent}%`,
+                    left: `${pos.xPercent}%`,
+                    top: `${pos.yPercent}%`,
                   }}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold shadow-lg transition-transform hover:scale-110 ${
                     pin.resolved
@@ -744,7 +912,8 @@ export function LiveAtlasInspector({
                 >
                   {idx + 1}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 

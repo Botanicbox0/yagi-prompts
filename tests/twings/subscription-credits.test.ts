@@ -64,22 +64,22 @@ describe('subscriptionCreditQuote', () => {
       expect(quote!.providerUsd).toBeCloseTo(costOf(sized), 4);
       credits[resolution] = quote!.credits;
     }
-    // 10 s 9:16: the draft is not priced as the film it was written as.
-    expect(credits).toEqual({ '480p': 154, '720p': 345, '1080p': 847 });
+    // 10 s 9:16 at 8% target margin: the draft is not priced as the film it was written as.
+    expect(credits).toEqual({ '480p': 157, '720p': 352, '1080p': 866 });
     // Nothing chosen: the recipe's default (720p), whatever it was written at.
-    expect(subscriptionCreditQuote({ template: videoRow, recipe: authored })).toMatchObject({ resolution: '720p', credits: 345 });
-    expect(subscriptionCreditQuote({ template: videoRow, recipe: authored, resolution: '' })).toMatchObject({ resolution: '720p', credits: 345 });
+    expect(subscriptionCreditQuote({ template: videoRow, recipe: authored })).toMatchObject({ resolution: '720p', credits: 352 });
+    expect(subscriptionCreditQuote({ template: videoRow, recipe: authored, resolution: '' })).toMatchObject({ resolution: '720p', credits: 352 });
   });
 
   it('reads the recipe, not the row: a row with another engine and length does not move the price', () => {
     const tenSeconds = film('seedance-2.5', '720p', 10);
     const staleRow: SubscriptionQuoteTemplate = { ...videoRow, engine: 'seedance-2.0', runtimeSeconds: 5 };
-    expect(subscriptionCreditQuote({ template: staleRow, recipe: tenSeconds, resolution: '720p' })!.credits).toBe(345);
+    expect(subscriptionCreditQuote({ template: staleRow, recipe: tenSeconds, resolution: '720p' })!.credits).toBe(352);
     // A row with no length at all is still quoted from its recipe (the row-only path would refuse it).
-    expect(subscriptionCreditQuote({ template: { ...videoRow, runtimeSeconds: null }, recipe: tenSeconds })!.credits).toBe(345);
+    expect(subscriptionCreditQuote({ template: { ...videoRow, runtimeSeconds: null }, recipe: tenSeconds })!.credits).toBe(352);
     expect(subscriptionCreditQuote({ template: { ...videoRow, runtimeSeconds: null }, recipe: null })).toBeNull();
     // Fixed reference video belongs to the row-only path: a recipe carries its own reference slots.
-    expect(subscriptionCreditQuote({ template: videoRow, recipe: tenSeconds, fixedReferenceVideoSeconds: 12 })!.credits).toBe(345);
+    expect(subscriptionCreditQuote({ template: videoRow, recipe: tenSeconds, fixedReferenceVideoSeconds: 12 })!.credits).toBe(352);
   });
 
   it('offers no 480p on an engine without it, refuses it when asked, and defaults a 1080p-only recipe to 1080p', () => {
@@ -87,12 +87,12 @@ describe('subscriptionCreditQuote', () => {
     expect(subscriptionQuoteResolutions(videoRow, magiFilm)).toEqual(['1080p']);
     expect(subscriptionCreditQuote({ template: videoRow, recipe: magiFilm, resolution: '480p' })).toBeNull();
     expect(subscriptionCreditQuote({ template: videoRow, recipe: magiFilm, resolution: '720p' })).toBeNull();
-    expect(subscriptionCreditQuote({ template: videoRow, recipe: magiFilm })).toMatchObject({ resolution: '1080p', credits: 126, basis: 'recipe' });
-    expect(subscriptionCreditQuote({ template: videoRow, recipe: magiFilm, resolution: '1080p' })).toMatchObject({ resolution: '1080p', credits: 126 });
+    expect(subscriptionCreditQuote({ template: videoRow, recipe: magiFilm })).toMatchObject({ resolution: '1080p', credits: 128, basis: 'recipe' });
+    expect(subscriptionCreditQuote({ template: videoRow, recipe: magiFilm, resolution: '1080p' })).toMatchObject({ resolution: '1080p', credits: 128 });
     // The quote itself refuses a resolution the recipe could not be sized to, instead of pricing it as written.
     expect(() => quoteRecipe(magiFilm, 0, '480p')).toThrow(/unquotable_step/);
     expect(() => quoteRecipe(magiFilm, 0, '720p')).toThrow(/unquotable_step/);
-    expect(quoteRecipe(magiFilm, 0, '1080p').baseCredits).toBe(126);
+    expect(quoteRecipe(magiFilm, 0, '1080p').baseCredits).toBe(128);
     // Unknown strings and an unknown engine: no quote, never a guess.
     expect(subscriptionCreditQuote({ template: videoRow, recipe: film(), resolution: '360p' })).toBeNull();
     const unknownEngine = { ...film(), steps: [{ ...film().steps[0]!, engine: 'nonexistent-video-engine' }] } as Recipe;
@@ -103,8 +103,8 @@ describe('subscriptionCreditQuote', () => {
     const none = subscriptionCreditQuote({ template: videoRow, recipe: null, resolution: '720p' });
     const zero = subscriptionCreditQuote({ template: videoRow, recipe: null, resolution: '720p', fixedReferenceVideoSeconds: 0 });
     const twelve = subscriptionCreditQuote({ template: videoRow, recipe: null, resolution: '720p', fixedReferenceVideoSeconds: 12 });
-    expect(none).toMatchObject({ basis: 'template', medium: 'video', requiresVideo: true, resolution: '720p', credits: 345 });
-    expect(zero!.credits).toBe(345);
+    expect(none).toMatchObject({ basis: 'template', medium: 'video', requiresVideo: true, resolution: '720p', credits: 352 });
+    expect(zero!.credits).toBe(352);
     expect(twelve!.credits).toBeGreaterThan(none!.credits);
     expect(twelve!.providerUsd).toBeGreaterThan(none!.providerUsd);
     // The row-only estimate takes the same input and lands on the same number.

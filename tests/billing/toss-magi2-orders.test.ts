@@ -115,11 +115,11 @@ describe('a MAGI-2 template at checkout while the order switch is off', () => {
     // Disabled MAGI-2 engine admits nothing on the subscription path.
     expect(subscriptionTemplateEligibility(row)).toBeNull();
     expect(subscriptionTemplateEligibility(row, '1080p')).toBeNull();
-    // Once opened, MAGI-2 admits 1080p at its unified credit price (126 cr), never 720p/480p.
+    // Once opened, MAGI-2 admits 1080p at its unified credit price (128 cr at 8% target margin), never 720p/480p.
     ordersSwitch(true);
     expect(subscriptionTemplateEligibility(row, '1080p')).toEqual({
       // The quote now also says what it was priced on: the row (no recipe), at this provider cost.
-      quote: { credits: 126, units: 126, providerUsd: 0.84, basis: 'template' },
+      quote: { credits: 128, units: 128, baseCredits: 128, raiseCredits: 0, providerUsd: 0.84, basis: 'template' },
       resolution: '1080p',
       supportsEditing: false,
       scopes: [],

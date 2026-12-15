@@ -12,7 +12,14 @@ import { templateEditableScopes } from './guard';
 
 export interface SubscriptionTemplateEligibility {
   /** `units` and `credits` are the same number (one unit is one credit); `providerUsd` and `basis` are what it was quoted on. */
-  quote: { units: number; credits: number; providerUsd: number; basis: SubscriptionQuoteBasis };
+  quote: {
+    units: number;
+    credits: number;
+    baseCredits: number;
+    raiseCredits: number;
+    providerUsd: number;
+    basis: SubscriptionQuoteBasis;
+  };
   scopes: EditScope[];
   supportsEditing: boolean;
   resolution: SubscriptionVideoResolution | null;
@@ -38,6 +45,8 @@ export function subscriptionTemplateEligibility(
     recipe?: Recipe | null;
     /** Seconds of the template's fixed reference video (a film template without a recipe); billed with the film. */
     fixedReferenceVideoSeconds?: number;
+    /** Optional maker-set raise in KRW (0..5,000원) honored across credit renders too. */
+    royaltyKrw?: number | null;
   },
 ): SubscriptionTemplateEligibility | null {
   if (template.status !== 'published' || template.audience === 'brand' || !isForSale(template)) return null;
@@ -50,9 +59,19 @@ export function subscriptionTemplateEligibility(
     resolution: resolution == null ? null : String(resolution),
     selectedFrames: options?.selectedFrames ?? null,
     ...(options?.fixedReferenceVideoSeconds !== undefined ? { fixedReferenceVideoSeconds: options.fixedReferenceVideoSeconds } : {}),
+    ...(options?.royaltyKrw !== undefined ? { royaltyKrw: options.royaltyKrw } : {}),
   });
   if (!quoted) return null;
-  const quote = { units: quoted.credits, credits: quoted.credits, providerUsd: quoted.providerUsd, basis: quoted.basis };
+  const raiseCredits = quoted.raiseCredits ?? 0;
+  const baseCredits = quoted.baseCredits ?? Math.max(0, quoted.credits - raiseCredits);
+  const quote = {
+    units: quoted.credits,
+    credits: quoted.credits,
+    baseCredits,
+    raiseCredits,
+    providerUsd: quoted.providerUsd,
+    basis: quoted.basis,
+  };
 
   if (template.medium === 'image') {
     return { quote, scopes: [], supportsEditing: false, resolution: null, selectedFrames: quoted.selectedFrames, requiresVideo: quoted.requiresVideo };

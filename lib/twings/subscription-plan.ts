@@ -2,7 +2,11 @@ import type { PromptCard } from '@/lib/prompts/catalog';
 import { VIDEO_ASPECTS, estimateImageUsd } from '@/lib/images/engines';
 import { quoteArkVideo } from '@/lib/ark/pricing';
 import { estimateHappyWanUsd } from '@/lib/sunra/happywan';
-import { SUBSCRIPTION_PLANS, SUBSCRIPTION_PLAN_IDS } from '@/lib/creator-subscriptions/plans';
+import {
+  SUBSCRIPTION_PLANS,
+  SUBSCRIPTION_PLAN_IDS,
+  type StoreFeeTier,
+} from '@/lib/creator-subscriptions/plans';
 import type { SubscriptionPlanId } from '@/lib/creator-subscriptions/types';
 import { COST_ASSUMPTIONS } from './cost-model';
 import { templateCredits } from './credits';
@@ -14,23 +18,18 @@ import {
   IMAGE_MARGIN,
   PG_FEE_RATE,
   STORE_FEE_RATE_SMALL_BUSINESS,
+  STORE_FEE_RATE_STANDARD,
   VIDEO_MARGIN,
   type PersonalVideoResolution,
 } from './template-price';
 
-export { STORE_FEE_RATE_SMALL_BUSINESS };
+export { STORE_FEE_RATE_SMALL_BUSINESS, STORE_FEE_RATE_STANDARD };
 
 /**
- * 4-tier unified credit subscription pricing design (founder decision 2026-12-07).
- * - Starter (4,900원 · 430 cr): image generation only (`allowsVideo: false`).
- * - Creator (24,900원 · 2,180 cr): images + 480p/720p/1080p video templates.
- * - Pro (49,000원 · 4,300 cr): images + video + optional prompt editing when enabled.
- * - Ultra (99,000원 · 8,700 cr): high-volume images + video + optional prompt editing when enabled.
- *
- * Image templates carry a 7% margin (`cost / 0.93`) and video templates a 6% margin (`cost / 0.94`),
- * keeping full-utilization web net margin inside the founder's 5%~8% band at 1,400 KRW/USD.
+ * 4-tier unified credit subscription pricing design (updated 2026-12-16: 8% target margin across
+ * image & HappyWan/video templates + differential Web / Google Play 15% / iOS 15% & 30% store pricing).
  */
-export const SUBSCRIPTION_TARGET_MARGIN = 0.06;
+export const SUBSCRIPTION_TARGET_MARGIN = 0.08;
 
 const VIDEO_WORST_API_KRW_PER_CREDIT =
   (quoteArkVideo({ model: 'seedance-2.5', seconds: 10, resolution: '720p', aspect: '9:16' })!.providerUsd *
@@ -51,9 +50,11 @@ export const CREATOR_PLANS = {
   starter: {
     ...COST_ASSUMPTIONS,
     pgFeeRate: PG_FEE_RATE,
-    targetMargin: 0.07,
+    targetMargin: 0.08,
     priceKrw: SUBSCRIPTION_PLANS.starter.amountKrw,
     appStorePriceKrw: FOUNDER_CREDIT_PLANS.starter.appStorePriceKrw,
+    appStoreStandard30PriceKrw: FOUNDER_CREDIT_PLANS.starter.appStoreStandard30PriceKrw,
+    googlePlayPriceKrw: FOUNDER_CREDIT_PLANS.starter.googlePlayPriceKrw,
     monthlyCredits: FOUNDER_CREDIT_PLANS.starter.monthlyCredits,
     monthlyUnits: FOUNDER_CREDIT_PLANS.starter.monthlyCredits,
     allowsVideo: false,
@@ -66,6 +67,8 @@ export const CREATOR_PLANS = {
     targetMargin: SUBSCRIPTION_TARGET_MARGIN,
     priceKrw: SUBSCRIPTION_PLANS.creator.amountKrw,
     appStorePriceKrw: FOUNDER_CREDIT_PLANS.creator.appStorePriceKrw,
+    appStoreStandard30PriceKrw: FOUNDER_CREDIT_PLANS.creator.appStoreStandard30PriceKrw,
+    googlePlayPriceKrw: FOUNDER_CREDIT_PLANS.creator.googlePlayPriceKrw,
     monthlyCredits: FOUNDER_CREDIT_PLANS.creator.monthlyCredits,
     monthlyUnits: FOUNDER_CREDIT_PLANS.creator.monthlyCredits,
     allowsVideo: true,
@@ -78,6 +81,8 @@ export const CREATOR_PLANS = {
     targetMargin: SUBSCRIPTION_TARGET_MARGIN,
     priceKrw: SUBSCRIPTION_PLANS.pro.amountKrw,
     appStorePriceKrw: FOUNDER_CREDIT_PLANS.pro.appStorePriceKrw,
+    appStoreStandard30PriceKrw: FOUNDER_CREDIT_PLANS.pro.appStoreStandard30PriceKrw,
+    googlePlayPriceKrw: FOUNDER_CREDIT_PLANS.pro.googlePlayPriceKrw,
     monthlyCredits: FOUNDER_CREDIT_PLANS.pro.monthlyCredits,
     monthlyUnits: FOUNDER_CREDIT_PLANS.pro.monthlyCredits,
     allowsVideo: true,
@@ -90,6 +95,8 @@ export const CREATOR_PLANS = {
     targetMargin: SUBSCRIPTION_TARGET_MARGIN,
     priceKrw: SUBSCRIPTION_PLANS.ultra.amountKrw,
     appStorePriceKrw: FOUNDER_CREDIT_PLANS.ultra.appStorePriceKrw,
+    appStoreStandard30PriceKrw: FOUNDER_CREDIT_PLANS.ultra.appStoreStandard30PriceKrw,
+    googlePlayPriceKrw: FOUNDER_CREDIT_PLANS.ultra.googlePlayPriceKrw,
     monthlyCredits: FOUNDER_CREDIT_PLANS.ultra.monthlyCredits,
     monthlyUnits: FOUNDER_CREDIT_PLANS.ultra.monthlyCredits,
     allowsVideo: true,
@@ -128,15 +135,62 @@ export interface AppStoreEconomics {
  * ceiling is `credits × 10원 × (1 − template margin)`: films at 6% on a video plan, images at 7% on Starter.
  * KRW prices include 10% VAT; USD prices are tax-exclusive and the cost is converted at the design rate.
  */
-export function appStoreEconomics(planId: CreatorPlanId, currency: 'KRW' | 'USD'): AppStoreEconomics {
+export function appStoreEconomics(
+  planId: CreatorPlanId,
+  currency: 'KRW' | 'USD',
+  feeTier: StoreFeeTier = 'small_business_15',
+): AppStoreEconomics {
   const plan = SUBSCRIPTION_PLANS[planId];
   const templateMargin = plan.allowsVideo ? VIDEO_MARGIN.target : IMAGE_MARGIN.target;
   const costCeilingKrw = plan.monthlyUnits * CREDIT_NET_KRW * (1 - templateMargin);
-  const price = currency === 'KRW' ? plan.appStoreAmountKrw : plan.appStoreAmountUsd;
+  const feeRate = feeTier === 'standard_30' ? STORE_FEE_RATE_STANDARD : STORE_FEE_RATE_SMALL_BUSINESS;
+  const price =
+    feeTier === 'standard_30'
+      ? (currency === 'KRW' ? plan.appStoreStandard30AmountKrw : plan.appStoreStandard30AmountUsd)
+      : (currency === 'KRW' ? plan.appStoreAmountKrw : plan.appStoreAmountUsd);
   const revenueExTax = currency === 'KRW' ? price / (1 + COST_ASSUMPTIONS.vatRate) : price;
   const costCeiling = currency === 'KRW' ? costCeilingKrw : costCeilingKrw / COST_ASSUMPTIONS.krwPerUsd;
-  const settlement = revenueExTax * (1 - STORE_FEE_RATE_SMALL_BUSINESS);
+  const settlement = revenueExTax * (1 - feeRate);
   return { currency, price, revenueExTax, settlement, costCeiling, marginRate: (settlement - costCeiling) / revenueExTax };
+}
+
+export interface StoreSubscriptionEconomics extends AppStoreEconomics {
+  platform: 'ios' | 'android';
+  feeTier: StoreFeeTier;
+  feeRate: number;
+  productId: string;
+  /** Margin as a share of actual net settlement received from the store (`(settlement - costCeiling) / settlement`). */
+  settlementMarginRate: number;
+}
+
+/**
+ * Unified differential pricing economics for iOS App Store (15% Small Business or 30% Standard)
+ * and Google Play Store (15% Day-1 subscription fee). Guarantees >= 8% net margin at 100% credit burn.
+ */
+export function storeSubscriptionEconomics(
+  planId: CreatorPlanId,
+  currency: 'KRW' | 'USD',
+  options: { platform: 'ios' | 'android'; feeTier?: StoreFeeTier } = { platform: 'ios', feeTier: 'small_business_15' },
+): StoreSubscriptionEconomics {
+  const plan = SUBSCRIPTION_PLANS[planId];
+  // Google Play charges 15% on auto-renewing subscriptions from Day 1 for all developers.
+  const feeTier: StoreFeeTier = options.platform === 'android' ? 'small_business_15' : (options.feeTier ?? 'small_business_15');
+  const feeRate = feeTier === 'standard_30' ? STORE_FEE_RATE_STANDARD : STORE_FEE_RATE_SMALL_BUSINESS;
+  const base = appStoreEconomics(planId, currency, feeTier);
+  const productId =
+    options.platform === 'android'
+      ? plan.googlePlayProductId
+      : feeTier === 'standard_30'
+        ? plan.appStoreStandard30ProductId
+        : plan.appStoreProductId;
+  return {
+    ...base,
+    platform: options.platform,
+    feeTier,
+    feeRate,
+    productId,
+    settlementMarginRate: base.settlement > 0 ? (base.settlement - base.costCeiling) / base.settlement : 0,
+  };
 }
 
 export function quoteSubscriptionVideo(

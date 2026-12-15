@@ -29,18 +29,18 @@ const film = (seconds: number) => quoteVideo({ model: 'seedance-2.5', seconds, r
 const set = (engine: 'nano-banana-2.1' | 'seedream-5.5', n: number) => estimateImageUsd(engine, 1) * n;
 
 describe('template price', () => {
-  it('puts an image set at a 7% margin and a film at a 6% margin, in 10원 credits', () => {
+  it('puts an image set and a film at an 8% target margin, in 10원 credits', () => {
     expect(baseCredits({ medium: 'image', providerUsd: set('nano-banana-2.1', 5) })).toBe(40);
     expect(baseCredits({ medium: 'image', providerUsd: set('seedream-5.5', 5) })).toBe(33);
-    expect(baseCredits({ medium: 'image', providerUsd: 0.09 * 5 })).toBe(68);
-    expect(baseCredits({ medium: 'video', providerUsd: film(10) })).toBe(345);
-    expect(baseCredits({ medium: 'video', providerUsd: film(15) })).toBe(517);
+    expect(baseCredits({ medium: 'image', providerUsd: 0.09 * 5 })).toBe(69);
+    expect(baseCredits({ medium: 'video', providerUsd: film(10) })).toBe(352);
+    expect(baseCredits({ medium: 'video', providerUsd: film(15) })).toBe(528);
   });
 
-  it('keeps the live film prices at the lower edge of the 5~7% band', () => {
+  it('keeps the live film prices at the lower edge of the 5~8% band', () => {
     expect(baseKrw({ medium: 'video', providerUsd: film(10) }, 'min')).toBe(3900);
     expect(baseKrw({ medium: 'video', providerUsd: film(15) }, 'min')).toBe(5900);
-    expect(baseKrw({ medium: 'video', providerUsd: film(10) })).toBe(4000);
+    expect(baseKrw({ medium: 'video', providerUsd: film(10) })).toBe(4100);
   });
 
   it('sells credits in won after VAT and the contract card fee, never an image under 200원', () => {
@@ -80,24 +80,27 @@ describe('template price', () => {
     expect(FOUNDER_CREDIT_PLANS.creator.appStorePriceKrw).toBe(29000);
     expect(FOUNDER_CREDIT_PLANS.creator.monthlyCredits).toBe(2180);
     expect(FOUNDER_CREDIT_PLANS.creator.allowsVideo).toBe(true);
+    expect(FOUNDER_CREDIT_PLANS.creator.maxHappyWan10s720p).toBe(13);
     expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s720p).toBe(6);
 
     expect(FOUNDER_CREDIT_PLANS.pro.priceKrw).toBe(49000);
     expect(FOUNDER_CREDIT_PLANS.pro.appStorePriceKrw).toBe(57000);
     expect(FOUNDER_CREDIT_PLANS.pro.monthlyCredits).toBe(4300);
+    expect(FOUNDER_CREDIT_PLANS.pro.maxHappyWan10s720p).toBe(26);
     expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s720p).toBe(12);
     expect(FOUNDER_CREDIT_PLANS.pro.upscaleIncluded).toBe(true);
 
     expect(FOUNDER_CREDIT_PLANS.ultra.priceKrw).toBe(99000);
     expect(FOUNDER_CREDIT_PLANS.ultra.appStorePriceKrw).toBe(115000);
     expect(FOUNDER_CREDIT_PLANS.ultra.monthlyCredits).toBe(8700);
-    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s720p).toBe(25);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxHappyWan10s720p).toBe(54);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s720p).toBe(24);
     expect(FOUNDER_CREDIT_PLANS.ultra.upscaleIncluded).toBe(true);
   });
 
   it('calculates selective frame credits and KRW proportionally when picking 1..5 shots out of a 5-shot set', () => {
     expect(estimateImageUsd('seedream-5.5', 1)).toBe(0.043);
-    const seedreamUsd = 0.09; // Benchmark ($0.09/shot → 68 cr set at 7% margin)
+    const seedreamUsd = 0.09; // Benchmark ($0.09/shot → 69 cr set at 8% margin)
     const shot1 = quoteSelectiveImageSet({
       perFrameProviderUsd: seedreamUsd,
       totalFrames: 5,
@@ -106,8 +109,8 @@ describe('template price', () => {
     expect(shot1.selectedCount).toBe(1);
     expect(shot1.totalCredits).toBe(14);
     expect(shot1.totalKrw).toBe(200);
-    expect(shot1.fullSetCredits).toBe(68);
-    expect(shot1.savedCredits).toBe(54);
+    expect(shot1.fullSetCredits).toBe(69);
+    expect(shot1.savedCredits).toBe(55);
 
     const shot3 = quoteSelectiveImageSet({
       perFrameProviderUsd: seedreamUsd,
@@ -115,7 +118,7 @@ describe('template price', () => {
       selectedFrameIndices: [0, 2, 4],
     });
     expect(shot3.selectedCount).toBe(3);
-    expect(shot3.totalCredits).toBe(41);
+    expect(shot3.totalCredits).toBe(42);
     expect(shot3.totalKrw).toBe(500);
     expect(shot3.savedCredits).toBe(27);
 
@@ -126,7 +129,7 @@ describe('template price', () => {
     });
     expect(all5.selectedCount).toBe(5);
     expect(all5.isPartialSelection).toBe(false);
-    expect(all5.totalCredits).toBe(68);
+    expect(all5.totalCredits).toBe(69);
     expect(all5.totalKrw).toBe(800);
     expect(all5.savedCredits).toBe(0);
   });
@@ -158,8 +161,8 @@ describe('template price', () => {
 
     const quote2 = quoteSelectiveRecipe(parsed.recipe, [1, 3], 1000);
     expect(quote2.selectedCount).toBe(2);
-    expect(quote2.baseCredits).toBe(13);
-    expect(quote2.savedCredits).toBe(20);
+    expect(quote2.baseCredits).toBe(14);
+    expect(quote2.savedCredits).toBe(19);
   });
 
   it('simulates Maker 80% template revenue milestones accurately', () => {
@@ -168,8 +171,8 @@ describe('template price', () => {
       providerUsd: film(10),
       royaltyKrw: 1000,
     });
-    expect(sim.floorKrw).toBe(4000);
-    expect(sim.salePriceKrw).toBe(5000);
+    expect(sim.floorKrw).toBe(4100);
+    expect(sim.salePriceKrw).toBe(5100);
     expect(sim.perMake.creator).toBeGreaterThan(800);
     expect(sim.milestones.find((m) => m.makes === 100)?.creatorTotalKrw).toBe(
       sim.perMake.creator * 100
@@ -179,40 +182,40 @@ describe('template price', () => {
   it('quotes 3-tier personal video resolutions (480p Draft · 720p Standard · 1080p Masterpiece) with 55% Draft credit savings', () => {
     const multi = quoteVideoResolutionTiers({ seconds: 10, aspect: '9:16' });
 
-    // 480p Draft: $1.03 provider cost -> 154 credits (1,800 KRW) -> saves 191 credits (55%) vs 720p
+    // 480p Draft: $1.03 provider cost -> 157 credits (1,800 KRW) at 8% margin -> saves 195 credits (55%) vs 720p
     expect(multi.tiers['480p'].tierRole).toBe('draft_preview');
     expect(multi.tiers['480p'].providerUsd).toBeCloseTo(1.03, 2);
-    expect(multi.tiers['480p'].baseCredits).toBe(154);
+    expect(multi.tiers['480p'].baseCredits).toBe(157);
     expect(multi.tiers['480p'].totalKrw).toBe(1800);
 
-    // 720p Standard High-Quality: $2.31 provider cost -> 345 credits (4,000 KRW)
+    // 720p Standard High-Quality: $2.31 provider cost -> 352 credits (4,100 KRW)
     expect(multi.tiers['720p'].tierRole).toBe('standard_high');
     expect(multi.tiers['720p'].providerUsd).toBeCloseTo(2.31, 2);
-    expect(multi.tiers['720p'].baseCredits).toBe(345);
-    expect(multi.tiers['720p'].totalKrw).toBe(4000);
+    expect(multi.tiers['720p'].baseCredits).toBe(352);
+    expect(multi.tiers['720p'].totalKrw).toBe(4100);
     expect(multi.tiers['720p'].recommendedDefault).toBe(true);
 
-    // 1080p Masterpiece Flagship: $5.6862 provider cost -> 847 credits (9,700 KRW)
+    // 1080p Masterpiece Flagship: $5.6862 provider cost -> 866 credits (9,900 KRW)
     expect(multi.tiers['1080p'].tierRole).toBe('masterpiece_max');
     expect(multi.tiers['1080p'].providerUsd).toBeCloseTo(5.6862, 4);
-    expect(multi.tiers['1080p'].baseCredits).toBe(847);
-    expect(multi.tiers['1080p'].totalKrw).toBe(9700);
+    expect(multi.tiers['1080p'].baseCredits).toBe(866);
+    expect(multi.tiers['1080p'].totalKrw).toBe(9900);
 
-    expect(multi.draftWorkflow.draftSavedCreditsVs720p).toBe(191);
+    expect(multi.draftWorkflow.draftSavedCreditsVs720p).toBe(195);
     expect(multi.draftWorkflow.draftSavedPercentVs720p).toBe(55);
-    expect(multi.draftWorkflow.draftSavedCreditsVs1080p).toBe(693);
-    expect(multi.draftWorkflow.draftThen720pTotalCredits).toBe(499);
+    expect(multi.draftWorkflow.draftSavedCreditsVs1080p).toBe(709);
+    expect(multi.draftWorkflow.draftThen720pTotalCredits).toBe(509);
 
-    expect(FOUNDER_CREDIT_PLANS.creator.maxDrafts10s480p).toBe(14);
+    expect(FOUNDER_CREDIT_PLANS.creator.maxDrafts10s480p).toBe(13);
     expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s720p).toBe(6);
     expect(FOUNDER_CREDIT_PLANS.creator.maxFilms10s1080p).toBe(2);
 
     expect(FOUNDER_CREDIT_PLANS.pro.maxDrafts10s480p).toBe(27);
     expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s720p).toBe(12);
-    expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s1080p).toBe(5);
+    expect(FOUNDER_CREDIT_PLANS.pro.maxFilms10s1080p).toBe(4);
 
-    expect(FOUNDER_CREDIT_PLANS.ultra.maxDrafts10s480p).toBe(56);
-    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s720p).toBe(25);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxDrafts10s480p).toBe(55);
+    expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s720p).toBe(24);
     expect(FOUNDER_CREDIT_PLANS.ultra.maxFilms10s1080p).toBe(10);
 
     const cardByRes = templateCreditsByResolution({
@@ -223,9 +226,9 @@ describe('template price', () => {
       gallery: [],
     });
     expect(cardByRes).toEqual({
-      '480p': 154,
-      '720p': 345,
-      '1080p': 847,
+      '480p': 157,
+      '720p': 352,
+      '1080p': 866,
     });
   });
 
@@ -301,7 +304,7 @@ describe('template price', () => {
     ).toBe(false);
   });
 
-  it('prices 10s and 30s MAGI-2 templates from their 0.08 * 1.05/s cost row (not Seedance or hard-coded won)', () => {
+  it('prices 10s and 30s MAGI-2 templates from their 0.08 * 1.05/s cost row at 8% margin', () => {
     const q = quoteVideoTemplatePrice({ model: 'magi-2', seconds: 10, aspect: '9:16' });
     expect(q).toEqual({
       model: 'magi-2',
@@ -309,37 +312,39 @@ describe('template price', () => {
       seconds: 10,
       providerUsd: 0.84,
       providerKrw: 1176,
-      baseCredits: 126,
+      baseCredits: 128,
       floorKrw: 1500,
       royaltyKrw: 0,
-      totalCredits: 126,
+      totalCredits: 128,
       totalKrw: 1500,
     });
-    // Hand values for 30s MAGI-2: 30 * $0.08 * 1.05 = $2.52, ceil((2.52*1400/0.94)/10) = 376 credits, ceil(3760/NET_SHARE/100)*100 = 4,300원.
+    // Hand values for 30s MAGI-2 at 8% margin: 30 * $0.08 * 1.05 = $2.52, ceil((2.52*1400/0.92)/10) = 384 credits, ceil(3840/NET_SHARE/100)*100 = 4,400원.
     expect(quoteVideoTemplatePrice({ model: 'magi-2', seconds: 30, aspect: '9:16' })).toEqual({
       model: 'magi-2',
       resolution: '1080p',
       seconds: 30,
       providerUsd: 2.52,
       providerKrw: 3528,
-      baseCredits: 376,
-      floorKrw: 4300,
+      baseCredits: 384,
+      floorKrw: 4400,
       royaltyKrw: 0,
-      totalCredits: 376,
-      totalKrw: 4300,
+      totalCredits: 384,
+      totalKrw: 4400,
     });
     expect(quoteVideoTemplatePrice({ model: 'magi-2', resolution: '720p', seconds: 10, aspect: '9:16' })).toBeNull();
     expect(quoteVideoTemplatePrice({ model: 'magi-2', seconds: 10, royaltyKrw: 1000 })?.totalKrw).toBe(2500);
   });
 
-  it('pins unchanged main won prices for Seedance 2.0, Seedance 2.5, and Kling at 720p and 1080p for 5/10/15s', () => {
+  it('pins 8%-margin won prices for HappyWan, Seedance 2.0, Seedance 2.5, and Kling at 720p and 1080p for 5/10/15s', () => {
     const expected = [
-      ['seedance-2.0', '720p', [1300, 2600, 3900]],
-      ['seedance-2.0', '1080p', [3200, 6400, 9600]],
-      ['seedance-2.5', '720p', [2000, 4000, 6000]],
-      ['seedance-2.5', '1080p', [4900, 9700, 14600]],
-      ['kling-3.0-omni', '720p', [1000, 2000, 2900]],
-      ['kling-3.0-omni', '1080p', [1200, 2400, 3600]],
+      ['happywan', '720p', [1000, 1900, 2800]],
+      ['happywan', '1080p', [1900, 3700, 5500]],
+      ['seedance-2.0', '720p', [1400, 2700, 4000]],
+      ['seedance-2.0', '1080p', [3300, 6600, 9800]],
+      ['seedance-2.5', '720p', [2100, 4100, 6100]],
+      ['seedance-2.5', '1080p', [5000, 9900, 14900]],
+      ['kling-3.0-omni', '720p', [1000, 2000, 3000]],
+      ['kling-3.0-omni', '1080p', [1300, 2500, 3700]],
     ] as const;
     for (const [model, resolution, [w5, w10, w15]] of expected) {
       expect(quoteVideoTemplatePrice({ model, resolution, seconds: 5, aspect: '9:16' })?.floorKrw, `${model} ${resolution} 5s`).toBe(w5);

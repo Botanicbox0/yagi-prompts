@@ -347,6 +347,7 @@ const NON_WRITER_OPS: readonly string[] = [
   'landingMedia.replace',
   'landingMedia.reset',
   'payout.export',
+  'payout.reviewRequest',
   'platform.manage',
   'platform.review',
   'playbook.archive',

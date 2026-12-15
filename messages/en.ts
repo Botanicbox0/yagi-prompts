@@ -6691,7 +6691,7 @@ export const en = {
     authorStep2Body: 'Output type, models, engine and aspect, price, visibility',
     authorStep3Title: 'Sample media',
     authorStep3Body: 'A poster image is required; a result clip or audio is optional',
-    authorPublishNotice: 'Pressing “Publish template” puts it on the public template list right away. There is no draft step.',
+    authorPublishNotice: 'Save an unlisted QC draft first with “Confirm workflow · save draft”, or publish straight to the public catalog with “Publish template”.',
     setLink: 'Add an image set',
     setLinkHint: 'If one order makes several photos, register it as an image set.',
     setHeading: 'New image set',

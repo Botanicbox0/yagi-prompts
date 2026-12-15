@@ -265,7 +265,7 @@ describe('TemplateDirectorPanel UI/UX (4-Pass SOTA Verification)', () => {
 
     expect(html).toContain('data-video-resolution-tiers');
     expect(html).toContain('data-selected-resolution="480p"');
-    expect(html).toContain('data-selected-resolution-credits="154"');
+    expect(html).toContain('data-selected-resolution-credits="157"');
     expect(html).toContain('data-resolution-tier-option="480p"');
     expect(html).toContain('data-resolution-tier-option="720p"');
     expect(html).toContain('data-resolution-tier-option="1080p"');

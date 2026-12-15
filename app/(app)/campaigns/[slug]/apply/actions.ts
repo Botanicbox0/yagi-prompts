@@ -25,7 +25,7 @@ async function run(slug: string, form: FormData): Promise<string> {
   const sql = await getSqlRunner();
   if (sql === null) return 'err=invalid&detail=no+database+configured';
 
-  const result = await applyToCampaign({ sql }, viewer, slug, {
+  const result = await applyToCampaign({ sql, requireCreatorTrust: true }, viewer, slug, {
     pitch: text(form, 'pitch'),
     snsUrl: str(form, 'snsUrl'),
     followerCount: str(form, 'followerCount'),

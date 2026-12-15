@@ -55,6 +55,70 @@ const PROMPT_INJECTION_RE =
 const CELEBRITY_SWAP_RE =
   /(?:swap\s+(?:their|someone'?s|celebrity)\s+face|(?:타인|연예인|다른\s*사람)\s*얼굴로\s*바꿔)/i;
 
+export interface ParsedKoreanRefBinding {
+  index: number;
+  role: 'person' | 'outfit' | 'background' | 'prop';
+  directive: string;
+}
+
+const ORDINAL_PATTERNS: ReadonlyArray<{ index: number; re: RegExp }> = [
+  { index: 1, re: /(?:@사진\s*1|1번\s*사진|첫\s*번째\s*사진|첫번째\s*사진|@Image\s*1)/i },
+  { index: 2, re: /(?:@사진\s*2|2번\s*사진|두\s*번째\s*사진|두번째\s*사진|@Image\s*2)/i },
+  { index: 3, re: /(?:@사진\s*3|3번\s*사진|세\s*번째\s*사진|세번째\s*사진|@Image\s*3)/i },
+];
+
+/**
+ * Parses natural Korean/English photo ordinal + role mentions (Genjutsu reference authority)
+ * so e.g. "첫 번째 사진 내 얼굴로, 두 번째 사진 의상 입혀줘" deterministically binds
+ * `@Image1` -> face/hair identity and `@Image2` -> garment styling.
+ */
+export function parseKoreanReferenceAuthority(
+  userMessage: string,
+  imageAssetCount: number,
+): ParsedKoreanRefBinding[] {
+  if (!userMessage.trim() || imageAssetCount <= 0) return [];
+  const clauses = userMessage
+    .split(/[,.\n;/]|(?:하고|이고|으로|에서)\s+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const byIndex = new Map<number, ParsedKoreanRefBinding>();
+
+  for (const clause of clauses) {
+    for (const ord of ORDINAL_PATTERNS) {
+      if (ord.index > imageAssetCount) continue;
+      if (!ord.re.test(clause)) continue;
+      if (/얼굴|인물|셀카|셀피|주인공|나로|face|selfie|person|identity/i.test(clause)) {
+        byIndex.set(ord.index, {
+          index: ord.index,
+          role: 'person',
+          directive: `@Image${ord.index} supplies exact facial identity, hair, and natural skin tone only.`,
+        });
+      } else if (/의상|옷|착장|드레스|자켓|코디|룩|outfit|garment|dress|clothes/i.test(clause)) {
+        byIndex.set(ord.index, {
+          index: ord.index,
+          role: 'outfit',
+          directive: `@Image${ord.index} supplies garment silhouette, fabric texture, and styling only (never face identity).`,
+        });
+      } else if (/배경|장소|공간|스튜디오|background|location|setting|scene/i.test(clause)) {
+        byIndex.set(ord.index, {
+          index: ord.index,
+          role: 'background',
+          directive: `@Image${ord.index} supplies environment, architecture, and background lighting.`,
+        });
+      } else if (/소품|제품|가방|신발|prop|product|accessory/i.test(clause)) {
+        byIndex.set(ord.index, {
+          index: ord.index,
+          role: 'prop',
+          directive: `@Image${ord.index} supplies exact hero prop/product appearance.`,
+        });
+      }
+    }
+  }
+
+  return Array.from(byIndex.values()).sort((a, b) => a.index - b.index);
+}
+
 /** Single Gemini gateway site for Freestyle Studio (`tests/ai-guard/inventory.ts`). */
 async function runFreestyleGemini(
   request: {
@@ -455,15 +519,24 @@ function deterministicFallbackPlan(input: FreestyleDirectorTurnInput): Freestyle
 
   const videoSpec = freestyleVideoModelSpec(settings.selectedVideoModel);
   const duration = Math.max(videoSpec.minSeconds, Math.min(videoSpec.maxSeconds, settings.durationSeconds));
+  const koreanAuthority = parseKoreanReferenceAuthority(userMessage, imageAssets.length);
+  const authorityByIdx = new Map(koreanAuthority.map((b) => [b.index, b]));
+
   const refLines: string[] = [];
   if (hasVideo && videoMode === 'direct_reference') {
     refLines.push('@Video1 supplies the reference camera choreography, pacing, and spatial staging.');
   }
   imageAssets.forEach((a, i) => {
-    const token = `@Image${i + 1}`;
+    const idx = i + 1;
+    const explicit = authorityByIdx.get(idx);
+    if (explicit) {
+      refLines.push(explicit.directive);
+      return;
+    }
+    const token = `@Image${idx}`;
     if (a.role === 'person') {
       refLines.push(
-        `${token} supplies face and hair identity only; ${sleeveVolumeLine(`@Image ${i + 1}`)}.`,
+        `${token} supplies face and hair identity only; ${sleeveVolumeLine(`@Image ${idx}`)}.`,
       );
     } else {
       refLines.push(`${token} supplies ${a.role} styling and material detail.`);

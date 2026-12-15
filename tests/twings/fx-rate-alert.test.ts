@@ -77,18 +77,18 @@ describe('USD/KRW > 1,400원 threshold guard and founder email alert', () => {
     });
 
     expect(summary.triggered).toBe(true);
-    // 10s 1080p single card: 9,700 KRW * 0.87509 = 8,488 KRW net / $5.6862 = ~1,492 KRW/USD
-    expect(summary.breakEvenKrwPerUsd1080pSingleCard).toBeGreaterThanOrEqual(1490);
-    expect(summary.breakEvenKrwPerUsd1080pSingleCard).toBeLessThanOrEqual(1495);
+    // 10s 1080p single card at 8% target margin: 9,900 KRW * 0.87509 = 8,663 KRW net / $5.6862 = ~1,523 KRW/USD
+    expect(summary.breakEvenKrwPerUsd1080pSingleCard).toBeGreaterThanOrEqual(1515);
+    expect(summary.breakEvenKrwPerUsd1080pSingleCard).toBeLessThanOrEqual(1530);
 
-    // Both channels spend the same dollars: every Creator credit on video (2,180 cr ≈ $14.58).
+    // Both channels spend the same dollars: every Creator credit on video (2,180 cr).
     const film720 = quoteVideoResolutionTiers({ seconds: 10 }).tiers['720p'];
     const maxVideoUsd = (film720.providerUsd / film720.baseCredits) * SUBSCRIPTION_PLANS.creator.monthlyUnits;
-    // Web: the web price after VAT and the 3.4% card fee (24,900원 → ~21,790원) ≈ 1,494 KRW/USD.
+    // Web: the web price after VAT and the 3.4% card fee (24,900원 → ~21,790원) ≈ 1,522 KRW/USD.
     const webNet = Math.round(SUBSCRIPTION_PLANS.creator.amountKrw * NET_SHARE);
     expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBe(Math.floor(webNet / maxVideoUsd));
-    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBeGreaterThanOrEqual(1485);
-    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBeLessThanOrEqual(1505);
+    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBeGreaterThanOrEqual(1510);
+    expect(summary.breakEvenKrwPerUsdCreatorPlanWeb).toBeLessThanOrEqual(1535);
     // App store: ITS price, VAT off, then the store's 15% (29,000원 ÷ 1.1 × 0.85 ≈ 22,409원) ≈ 1,537 KRW/USD.
     const storeNet = Math.round((SUBSCRIPTION_PLANS.creator.appStoreAmountKrw / 1.1) * 0.85);
     expect(storeNet).toBe(22409);

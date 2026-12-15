@@ -2355,6 +2355,46 @@ export function RecipeEditor({
               />
             </div>
 
+            {!company && quote ? (
+              <div data-deliverable-pricing-control className="space-y-2 border-t border-[#E4E4E7] pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#09090B]">
+                    {locale === 'en' ? 'Creator pricing & 80% payout' : '내 판매 가격 · 80% 수익 설정'}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[#09090B] tabular-nums">
+                    {quote.baseCredits + Math.ceil((royalty * 0.87509) / 10 - 1e-9)} cr · {won(quote.proposedKrw)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={ROYALTY_MAX_KRW}
+                    step={ROYALTY_STEP_KRW}
+                    value={royalty}
+                    disabled={disabled}
+                    aria-label={locale === 'en' ? 'Creator add-on price' : '메이커 추가 수익 설정'}
+                    data-deliverable-royalty-slider
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      if (isRoyalty(next)) {
+                        setRoyalty(next);
+                      }
+                    }}
+                    className="h-1.5 flex-1 cursor-pointer accent-[#09090B]"
+                  />
+                  <span className="w-16 text-right font-mono text-[11px] text-[#52525B] tabular-nums">
+                    +{royalty.toLocaleString('ko-KR')}원
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug text-[#63636B]">
+                  {locale === 'en'
+                    ? `Base ${quote.baseCredits} cr + add-on · Est. creator payout ${earning ? won(earning.creator) : '—'}/make (80% net margin)`
+                    : `기본 ${quote.baseCredits} cr + 추가 수익 · 1회 생성당 내 예상 수익 ${earning ? won(earning.creator) : '—'} (순마진 80%)`}
+                </p>
+              </div>
+            ) : null}
+
             {editable ? (
               <div className="space-y-2 border-t border-[#E4E4E7] pt-3">
                 {selfPublish && !isPublished ? (

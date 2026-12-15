@@ -14,6 +14,8 @@ import { PITCH_MAX, URL_MAX, isApplyField, type ApplyField } from '@/lib/campaig
 import { AppHeader } from '@/components/app/app-header';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { campaignLabels } from '@/components/campaigns/labels';
+import { CreatorTrustCard } from '@/components/campaigns/creator-trust-card';
+import { loadCreatorTrustStatus } from '@/lib/identity/phone-verify';
 import { TextSwap } from '@/components/ui/text-swap';
 import { applyAction } from './actions';
 
@@ -53,7 +55,10 @@ export default async function CampaignApplyPage({
   const labels = campaignLabels(dict);
 
   const sql = await getSqlRunner();
-  const state = sql === null ? null : await loadApplyState({ sql }, slug, viewer.userId);
+  const [state, trustStatus] = await Promise.all([
+    sql === null ? Promise.resolve(null) : loadApplyState({ sql }, slug, viewer.userId),
+    sql !== null && viewer.userId ? loadCreatorTrustStatus(sql, viewer.userId).catch(() => null) : Promise.resolve(null),
+  ]);
   if (state === null) notFound();
 
   const { campaign, existing, open, slotsLeft } = state;
@@ -80,6 +85,14 @@ export default async function CampaignApplyPage({
         return c.errInvalid;
       case 'influencer_required':
         return dict.social.applyBlockedBody;
+      case 'country_required':
+        return locale === 'en'
+          ? 'Please select and save your country of residence above before applying.'
+          : '지원 전 위에서 거주 국가를 선택해 저장해 주세요.';
+      case 'phone_verification_required':
+        return locale === 'en'
+          ? 'Please complete one-time phone verification above before applying.'
+          : '중복 참여 방지를 위해 지원 전 위에서 휴대폰 본인 확인을 완료해 주세요.';
       default:
         return null;
     }
@@ -111,6 +124,12 @@ export default async function CampaignApplyPage({
           <p role="alert" data-apply-error={err} className="text-accent mt-6 max-w-detail border border-accent px-4 py-3 text-[0.95rem]">
             {errorMessage}
           </p>
+        )}
+
+        {trustStatus && (
+          <div className="mt-8 max-w-detail">
+            <CreatorTrustCard locale={locale === 'en' ? 'en' : 'ko'} initial={trustStatus} />
+          </div>
         )}
 
         {/* What is being agreed to — the terms, printed, not linked. */}

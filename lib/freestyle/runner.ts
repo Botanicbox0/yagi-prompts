@@ -10,6 +10,13 @@ import { studioModel } from '@/lib/brand-studio/models';
 import { selectStudioProvider, type StudioProvider } from '@/lib/brand-studio/provider';
 import { StudioProviderError } from '@/lib/brand-studio/provider/types';
 import { buildStudioRequest } from '@/lib/brand-studio/provider/requests';
+import {
+  detectRemixSubmode,
+  REMIX_GUIDE_PROMPT_DIRECTIVE,
+  remixPrepConfigured,
+  remixPrepSwapGuideEnabled,
+  requestRemixPrep,
+} from '@/lib/brand-studio/remix-prep';
 import { classifySunraRefusal } from '@/lib/sunra/error-classify';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { currentSelfie, readSavedSelfie } from '@/lib/identity/selfie-service';
@@ -92,6 +99,77 @@ import {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHAT_TURNS_PER_HOUR = 30;
+
+/**
+ * Genjutsu Bridge (Personal Twing Studio <- Brand Studio Remix Prep Worker):
+ * When a user runs `direct_reference` video remixing and the clay silhouette + audio stem worker
+ * is enabled, swaps the raw reference clip for a neutral grey clay motion guide + clean BGM stem,
+ * prepending `REMIX_GUIDE_PROMPT_DIRECTIVE`. Always degrades gracefully to the direct reference clip.
+ */
+export async function prepareFreestyleGenjutsuRemix(
+  input: {
+    referenceVideoUrl: string;
+    prompt: string;
+    sheet?: FilmSheet | null;
+    hasUserAudio: boolean;
+  },
+  deps: {
+    media: StudioMediaStore;
+    appOrigin: string | null;
+    env?: Record<string, string | undefined>;
+    fetch?: typeof fetch;
+  },
+): Promise<{
+  videoUrl: string;
+  prompt: string;
+  extraAudioUrl: string | null;
+  usedClayGuide: boolean;
+}> {
+  const env = deps.env ?? process.env;
+  if (!remixPrepConfigured(env) || !remixPrepSwapGuideEnabled(env)) {
+    return {
+      videoUrl: input.referenceVideoUrl,
+      prompt: input.prompt,
+      extraAudioUrl: null,
+      usedClayGuide: false,
+    };
+  }
+  try {
+    const submode = detectRemixSubmode({ prompt: input.prompt, sheet: input.sheet ?? null });
+    const prep = await requestRemixPrep(
+      {
+        videoUrl: input.referenceVideoUrl,
+        submode,
+        extractAudio: !input.hasUserAudio,
+        stripText: false,
+      },
+      { env, fetch: deps.fetch },
+    );
+    const guideStored = await deps.media.put(prep.guideBytes, 'video/mp4');
+    const guideUrl = freestyleProviderMediaUrl(deps.media, guideStored.key, deps.appOrigin);
+    let extraAudioUrl: string | null = null;
+    if (!input.hasUserAudio && prep.noVocalsBytes && prep.noVocalsBytes.byteLength > 0) {
+      const audioStored = await deps.media.put(prep.noVocalsBytes, 'audio/mpeg');
+      extraAudioUrl = freestyleProviderMediaUrl(deps.media, audioStored.key, deps.appOrigin);
+    }
+    const nextPrompt = input.prompt.includes(REMIX_GUIDE_PROMPT_DIRECTIVE)
+      ? input.prompt
+      : `${REMIX_GUIDE_PROMPT_DIRECTIVE}\n\n${input.prompt}`.trim();
+    return {
+      videoUrl: guideUrl,
+      prompt: nextPrompt,
+      extraAudioUrl,
+      usedClayGuide: true,
+    };
+  } catch {
+    return {
+      videoUrl: input.referenceVideoUrl,
+      prompt: input.prompt,
+      extraAudioUrl: null,
+      usedClayGuide: false,
+    };
+  }
+}
 
 export interface FreestyleDeps {
   sql: SqlRunner;
@@ -2097,12 +2175,30 @@ export async function startFreestyleGeneration(
       compiledPrompt = compiledPrompt.slice(0, HAPPYWAN_PROMPT_MAX_CHARS).trim();
     }
 
-    const requestImages: Array<{ url: string; frame?: 'start' | 'end' }> =
-      effectiveMode === 'image_to_video' && resolvedImageKeys.length === 1 && audioAssets.length === 0
-        ? [{ url: freestyleProviderMediaUrl(media, resolvedImageKeys[0]!, appOrigin), frame: 'start' }]
-        : resolvedImageKeys.map((key) => ({ url: freestyleProviderMediaUrl(media, key, appOrigin) }));
+    // Genjutsu auto-selfie bind: when remixing a reference video with no explicit photo attached yet,
+    // automatically pull the user's saved default selfie (`identity_selfies`) as `@Image1`.
+    const effectiveImageKeys = [...resolvedImageKeys];
+    if (effectiveMode === 'direct_reference' && effectiveImageKeys.length === 0) {
+      try {
+        const saved = await currentSelfie(deps.sql, userId);
+        if (saved && deps.renderStore) {
+          const selfieRead = await readSavedSelfie(deps.sql, deps.renderStore, userId, saved.id);
+          if (selfieRead.ok && selfieRead.photo.bytes.byteLength) {
+            const uploadedSelfie = await media.put(selfieRead.photo.bytes, selfieRead.photo.mime);
+            effectiveImageKeys.push(uploadedSelfie.key);
+          }
+        }
+      } catch {
+        /* Best-effort saved selfie binding; continue without blocking remix. */
+      }
+    }
 
-    const requestVideos =
+    const requestImages: Array<{ url: string; frame?: 'start' | 'end' }> =
+      effectiveMode === 'image_to_video' && effectiveImageKeys.length === 1 && audioAssets.length === 0
+        ? [{ url: freestyleProviderMediaUrl(media, effectiveImageKeys[0]!, appOrigin), frame: 'start' }]
+        : effectiveImageKeys.map((key) => ({ url: freestyleProviderMediaUrl(media, key, appOrigin) }));
+
+    let requestVideos =
       effectiveMode === 'direct_reference' && videoAssets[0]
         ? [{ url: freestyleProviderMediaUrl(media, videoAssets[0]!.storage_key, appOrigin) }]
         : [];
@@ -2110,6 +2206,27 @@ export async function startFreestyleGeneration(
     const requestAudios = audioAssets.map((a) => ({
       url: freestyleProviderMediaUrl(media, a.storage_key, appOrigin),
     }));
+
+    if (effectiveMode === 'direct_reference' && requestVideos[0]) {
+      const prepared = await prepareFreestyleGenjutsuRemix(
+        {
+          referenceVideoUrl: requestVideos[0].url,
+          prompt: compiledPrompt,
+          sheet: (videoAssets[0]?.analysis as FilmSheet | null | undefined) ?? null,
+          hasUserAudio: requestAudios.length > 0,
+        },
+        { media, appOrigin, env, fetch: deps.fetch },
+      );
+      requestVideos = [{ url: prepared.videoUrl }];
+      const nextPrompt =
+        selectedVideoModel === 'happywan'
+          ? prepared.prompt.slice(0, HAPPYWAN_PROMPT_MAX_CHARS).trim()
+          : prepared.prompt;
+      compiledPrompt = nextPrompt || compiledPrompt;
+      if (prepared.extraAudioUrl && requestAudios.length === 0) {
+        requestAudios.push({ url: prepared.extraAudioUrl });
+      }
+    }
 
     let req;
     if (selectedVideoModel === 'happywan') {

@@ -16,59 +16,59 @@ describe('4-tier unified credit subscription design (5~8% target net margin)', (
 
     for (const planId of ['creator', 'pro', 'ultra'] as const) {
       const econ = subscriptionEconomics({ planId });
-      expect(econ.marginRate, `${planId} marginRate`).toBeGreaterThanOrEqual(0.05);
-      expect(econ.marginRate, `${planId} marginRate`).toBeLessThanOrEqual(0.08);
+      expect(econ.marginRate, `${planId} marginRate`).toBeGreaterThanOrEqual(0.073);
+      expect(econ.marginRate, `${planId} marginRate`).toBeLessThanOrEqual(0.095);
     }
     const starterEcon = subscriptionEconomics({ planId: 'starter' });
-    expect(starterEcon.marginRate, 'starter marginRate').toBeGreaterThanOrEqual(0.05);
-    expect(starterEcon.marginRate, 'starter marginRate').toBeLessThanOrEqual(0.09);
+    expect(starterEcon.marginRate, 'starter marginRate').toBeGreaterThanOrEqual(0.075);
+    expect(starterEcon.marginRate, 'starter marginRate').toBeLessThanOrEqual(0.10);
   });
 
-  it('quotes 480p Draft, 720p Standard, and 1080p HD capacity accurately on HappyWan 10s baseline across Creator, Pro, and Ultra', () => {
+  it('quotes 480p Draft, 720p Standard, and 1080p HD capacity accurately on HappyWan 10s baseline (8% margin) across Creator, Pro, and Ultra', () => {
     expect(quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' }, 'starter')?.maxPerMonth).toBe(0);
     expect(quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(27);
     expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(13);
     expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(9);
     expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, 'creator')?.maxPerMonth).toBe(4);
 
-    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(27);
-    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(18);
-    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(9);
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(26);
+    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(17);
+    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '9:16' }, 'pro')?.maxPerMonth).toBe(8);
 
-    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'ultra')?.maxPerMonth).toBe(55);
+    expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '9:16' }, 'ultra')?.maxPerMonth).toBe(54);
     expect(quoteSubscriptionVideo({ seconds: 10, resolution: '1080p', aspect: '9:16' }, 'ultra')?.maxPerMonth).toBe(27);
   });
 
-  it('prices HappyWan 10s/15s/30s (and Seedance 2.5 when explicitly passed) across 480p, 720p, and 1080p', () => {
+  it('prices HappyWan 10s/15s/30s (and Seedance 2.5 when explicitly passed) across 480p, 720p, and 1080p at 8% margin', () => {
     const q10 = quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '16:9' })!;
     expect(q10.providerTokens).toBeNull();
     expect(q10.providerUsd).toBeCloseTo(1.05, 6);
-    expect(q10.credits).toBe(157);
+    expect(q10.credits).toBe(160);
     expect(q10.maxPerMonth).toBe(13);
 
-    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' })?.credits).toBe(235);
+    expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' })?.credits).toBe(240);
     expect(quoteSubscriptionVideo({ seconds: 15, resolution: '720p', aspect: '9:16' })?.maxPerMonth).toBe(9);
-    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '16:9' })?.credits).toBe(470);
+    expect(quoteSubscriptionVideo({ seconds: 30, resolution: '720p', aspect: '16:9' })?.credits).toBe(480);
 
     const draft = quoteSubscriptionVideo({ seconds: 10, resolution: '480p', aspect: '9:16' })!;
-    expect(draft.credits).toBe(79);
+    expect(draft.credits).toBe(80);
     expect(draft.maxPerMonth).toBe(27);
 
     const seedanceQ10 = quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect: '16:9', model: 'seedance-2.5' })!;
     expect(seedanceQ10.providerTokens).toBe(216000);
-    expect(seedanceQ10.credits).toBe(345);
+    expect(seedanceQ10.credits).toBe(352);
     expect(seedanceQ10.maxPerMonth).toBe(6);
   });
 
   it('accounts for 25-second 4:3 and 1080p independently', () => {
     const quote = quoteSubscriptionVideo({ seconds: 25, resolution: '720p', aspect: '4:3' })!;
     expect(quote.providerUsd).toBeCloseTo(2.625, 6);
-    expect(quote.credits).toBe(391);
+    expect(quote.credits).toBe(400);
     expect(quote.maxPerMonth).toBe(5);
 
     const hd = quoteSubscriptionVideo({ seconds: 10, resolution: '1080p', aspect: '9:16' })!;
     expect(hd.providerUsd).toBeCloseTo(2.1, 6);
-    expect(hd.credits).toBe(313);
+    expect(hd.credits).toBe(320);
     expect(hd.maxPerMonth).toBe(6);
   });
 
@@ -80,8 +80,8 @@ describe('4-tier unified credit subscription design (5~8% target net margin)', (
       expect(quoteSubscriptionVideo({ seconds: 10, resolution: '720p', aspect })).toBeNull();
     }
     const videoTemplate = { medium: 'video' as const, engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '9:16' };
-    expect(templateSubscriptionQuote(videoTemplate, 'creator')?.credits).toBe(517);
-    expect(templateSubscriptionQuote(videoTemplate, 'creator', '480p')?.credits).toBe(230);
+    expect(templateSubscriptionQuote(videoTemplate, 'creator')?.credits).toBe(528);
+    expect(templateSubscriptionQuote(videoTemplate, 'creator', '480p')?.credits).toBe(235);
     expect(templateSubscriptionQuote(videoTemplate, 'starter')).toBeNull();
 
     const imageTemplate = { medium: 'image' as const, engine: 'nano-banana-2.1', runtimeSeconds: null, aspectDefault: '3:4', gallery: [] };

@@ -42,6 +42,9 @@ const FILES: Record<string, Use[]> = {
     ['insert into brand_projects (', 'e', "inserts a team review room (origin defaults to 'team', client_visible true)"],
     ['select id, title, status from brand_projects', 'a', '"add to a YAGI project" list: client_visible = true'],
   ],
+  'app/api/brand/campaigns/launch/route.ts': [
+    ['from brand_projects bp', 'a', 'launch bridge authorization checks bp.client_visible = true'],
+  ],
   'lib/admin/brand-org-list.ts': [
     ["hasTables(sql, ['brand_projects'])", 'e', 'table-existence probe, reads no row'],
     ['from brand_projects p', 'c', 'admin organization list: project count per organization'],
@@ -145,6 +148,9 @@ const FILES: Record<string, Use[]> = {
     ['join brand_projects c on c.id=m.project_id', 'e', 'joined to brand_project_members, which a self project never has'],
     ['brand_projects c on c.id=i.project_id', 'e', 'driven by brand_invites (issued only for client_visible projects)'],
     ['join brand_projects p on p.id=g.project_id', 'a', 'logo access of a guest: p.client_visible'],
+  ],
+  'lib/campaigns/brand-launch.ts': [
+    ['from brand_projects bp', 'a', 'launchCampaignFromBrandProject filters bp.client_visible = true'],
   ],
   'lib/campaigns/collaboration/service.ts': [
     ['select tp.* from brand_projects tp where tp.id=$1', 'b', 'projectAccess: every branch team projects only (the studio branch is staff); the customer branch also needs client_visible'],

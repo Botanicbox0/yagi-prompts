@@ -36,6 +36,7 @@ import {
 } from './state';
 import { toCampaignCard, type CampaignCard } from './catalog';
 import { loadProfileSnsUrl, saveProfileSnsUrl } from '@/lib/contests/repo';
+import { loadCreatorTrustStatus, profileTrustSchemaReady } from '@/lib/identity/phone-verify';
 import { loadCreatorProduction, loadCreatorProductions, type CreatorProduction } from './production';
 import { normalizeBrandPostUrl } from '@/lib/brands/workspace/schemas';
 import { campaignAccess } from '@/lib/influencers/visibility';
@@ -56,6 +57,8 @@ function creatorCampaign(row: CampaignRow, slotsTaken = 0): CreatorCampaign {
 export interface CampaignServiceDeps {
   sql: SqlRunner;
   now?: Date | number;
+  /** When true (and 0251 schema is present), requires verified country + phone OTP before applying. */
+  requireCreatorTrust?: boolean;
 }
 
 const RATE_WINDOW_HOURS = 24;
@@ -68,6 +71,9 @@ export type ApplyFailure =
   | { code: 'locked' }
   /** docs/PLATFORM-2.0.md §17.2 — an `influencers` campaign and a member without a verified 3,000+ account. */
   | { code: 'influencer_required' }
+  /** Migration 0251 — creator must select country & verify unique phone OTP before applying. */
+  | { code: 'country_required' }
+  | { code: 'phone_verification_required' }
   | { code: 'invalid'; detail: string; field?: ApplyField }
   | { code: 'rate_limited' };
 
@@ -155,6 +161,13 @@ export async function applyToCampaign(
   const recent = await countRecentApplicationWrites(deps.sql, userId, RATE_WINDOW_HOURS);
   if (recent >= APPLICATION_WRITES_PER_DAY) return { ok: false, code: 'rate_limited' };
 
+  const trustSchema = await profileTrustSchemaReady(deps.sql);
+  const trustStatus = trustSchema ? await loadCreatorTrustStatus(deps.sql, userId) : null;
+  if (deps.requireCreatorTrust === true && trustStatus?.schemaReady) {
+    if (!trustStatus.countryCode) return { ok: false, code: 'country_required' };
+    if (!trustStatus.phoneVerified) return { ok: false, code: 'phone_verification_required' };
+  }
+
   const v2Ready = await campaignOpsV2Ready(deps.sql);
 
   try {
@@ -204,6 +217,14 @@ export async function applyToCampaign(
           : {}),
       });
       await recordApplicationWrite(tx, userId, state.campaign.id);
+      if (trustStatus?.schemaReady) {
+        await tx
+          .query(
+            `update campaign_applications set country_code = $2, phone_verified = $3 where id = $1`,
+            [application.id, trustStatus.countryCode, trustStatus.phoneVerified],
+          )
+          .catch(() => undefined);
+      }
       if (input.rememberSns === true) await saveProfileSnsUrl(tx, userId, parsed.data.snsUrl);
       return { full: false as const, notFound: false as const, ...application };
     });

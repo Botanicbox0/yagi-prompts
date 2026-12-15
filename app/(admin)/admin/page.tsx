@@ -88,6 +88,12 @@ export default async function AdminHomePage() {
               </summary>
               <ul className="admin-overflow-menu">
                 <li>
+                  <a href="/admin/pricing">모델 원가 · 마진 시뮬레이터</a>
+                </li>
+                <li>
+                  <a href="/admin/payouts">메이커 정산 · 출금 심사</a>
+                </li>
+                <li>
                   <a href="/admin/inquiries">{c.nav.inquiries}</a>
                 </li>
                 <li>

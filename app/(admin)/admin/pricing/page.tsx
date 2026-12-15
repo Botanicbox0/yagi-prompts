@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { AdminShell } from '@/components/admin/chrome';
 import { AdminPageHeader } from '@/components/admin/patterns';
 import { PricingMatrixPanel } from '@/components/admin/pricing-matrix-panel';
+import { UnitEconomicsSimulator } from '@/components/loom/unit-economics-simulator';
 import { requireAdmin } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
 import { getDictionary } from '@/lib/i18n/dictionaries';
@@ -159,6 +160,9 @@ export default async function AdminPricingPage() {
         csvContent={csvContent}
         markdownContent={markdownContent}
       />
+      <div className="mt-6">
+        <UnitEconomicsSimulator theme="light" />
+      </div>
     </AdminShell>
   );
 }

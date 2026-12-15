@@ -88,8 +88,29 @@ export function Notice({ labels, locale }: { labels: NoticeLabels; locale: strin
     setCode(found);
     const { pathname, hash } = window.location;
     // The gate (and, since audit P1-5, a failed OAuth round trip) sent `next` along; keep it as
-    // the sign-in's return before the URL is cleaned.
-    setSigninHref(noticeSigninHref(found, window.location.search, pathname, locale));
+    // the sign-in's return before the URL is cleaned — and propagate it to header sign-in links so
+    // clicking the top GNB login button returns to the same destination.
+    const computedHref = noticeSigninHref(found, window.location.search, pathname, locale);
+    setSigninHref(computedHref);
+    if (computedHref) {
+      try {
+        const parsed = new URL(computedHref, window.location.origin);
+        const nextDest = parsed.searchParams.get('next');
+        if (nextDest) {
+          document
+            .querySelectorAll<HTMLAnchorElement>('a[href^="/auth/signin"], a[href^="/auth/choose"]')
+            .forEach((anchor) => {
+              const current = new URL(anchor.href, window.location.origin);
+              if (!current.searchParams.has('next')) {
+                current.searchParams.set('next', nextDest);
+                anchor.setAttribute('href', `${current.pathname}${current.search}${current.hash}`);
+              }
+            });
+        }
+      } catch {
+        /* ignore malformed href */
+      }
+    }
     window.history.replaceState(null, '', `${pathname}${stripNoticeParams(window.location.search)}${hash}`);
   }, [locale]);
 

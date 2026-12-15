@@ -60,6 +60,9 @@ export function QcBoardActions({ navPromptsLabel, runnerProps }: QcBoardActionsP
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
+        <a href={`${ADMIN_PROMPTS_PATH}/new`} data-qc-new-template className="admin-btn">
+          + 템플릿 올리기
+        </a>
         <a href={ADMIN_PROMPTS_PATH} className="admin-btn">
           {navPromptsLabel}
         </a>

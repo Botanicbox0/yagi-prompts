@@ -74,10 +74,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
         aspectDefault: '16:9',
       }),
     ).toEqual({
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
       mode: 'video-dual',
     });
 
@@ -93,8 +93,8 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     ).toEqual({
       priceKrw: 4100,
       priceCents: 293,
-      price1080Krw: 9900,
-      price1080Cents: 708,
+      price1080Krw: 10100,
+      price1080Cents: 722,
       mode: 'video-dual',
     });
 
@@ -212,10 +212,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     const draftRow = (await loadPromptBySlug(sql, draft.detail!))!;
     expect(draftRow).toMatchObject({
       status: 'pending',
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
     });
 
     // 2. Direct publish without price inputs -> never publishes at 0 KRW
@@ -236,10 +236,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     );
     expect((await loadPromptBySlug(sql, pub.detail!))!).toMatchObject({
       status: 'published',
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
     });
 
     // 3. Updating an existing 0 KRW row without explicit prices fills auto prices
@@ -267,10 +267,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
       }),
     );
     expect((await loadPromptById(sql, draftRow.id))!).toMatchObject({
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
     });
 
     // 4. Explicit manual override (including 720p-only 0 for 1080p) is preserved
@@ -367,10 +367,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     };
     const editHtml = await renderStudioHtml(zeroRow, 'edit');
     expect(editHtml).toContain('data-auto-price-sync="true"');
-    expect(editHtml).toMatch(/name="priceKrw"[^>]*value="7900"/);
-    expect(editHtml).toMatch(/name="priceCents"[^>]*value="565"/);
-    expect(editHtml).toMatch(/name="price1080Krw"[^>]*value="19400"/);
-    expect(editHtml).toMatch(/name="price1080Cents"[^>]*value="1386"/);
+    expect(editHtml).toMatch(/name="priceKrw"[^>]*value="8100"/);
+    expect(editHtml).toMatch(/name="priceCents"[^>]*value="579"/);
+    expect(editHtml).toMatch(/name="price1080Krw"[^>]*value="19800"/);
+    expect(editHtml).toMatch(/name="price1080Cents"[^>]*value="1415"/);
   });
 
   it('prices HappyWan by engine/runtime independently of model checkboxes and preserves happywan & unlisted model tags in SSR', async () => {
@@ -382,10 +382,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
         aspectDefault: '9:16',
       }),
     ).toEqual({
-      priceKrw: 4000,
-      priceCents: 286,
-      price1080Krw: 7900,
-      price1080Cents: 565,
+      priceKrw: 4100,
+      priceCents: 293,
+      price1080Krw: 8100,
+      price1080Cents: 579,
       mode: 'video-dual',
     });
 
@@ -422,7 +422,7 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
       publishedAt: null,
     };
     const happyHtml = await renderStudioHtml(happyRow, 'edit');
-    expect(happyHtml).toContain('data-cost-floor="4000/7900"');
+    expect(happyHtml).toContain('data-cost-floor="4100/8100"');
     expect(happyHtml).toContain('data-model-tag-hint');
     expect(happyHtml).toContain('표시용 모델 태그');
     const happyModelInputs = happyHtml.match(/<input[^>]*name="models"[^>]*>/g) ?? [];
@@ -484,10 +484,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     expect(createdPayload?.ok).toBe(true);
     const createdRow = (await loadPromptById(sql, String(createdPayload.id)))!;
     expect(createdRow).toMatchObject({
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
     });
 
     // Zeroed pending row gets auto-repriced on admin_update_template_draft
@@ -509,10 +509,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     });
     expect(updateRes.kind).toBe('json');
     expect((await loadPromptById(sql, createdRow.id))!).toMatchObject({
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
     });
 
     // Explicit suggestedPriceKrw: 0 on pending draft also stays auto-priced instead of resetting to 0
@@ -530,10 +530,10 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
       },
     });
     expect((await loadPromptById(sql, createdRow.id))!).toMatchObject({
-      priceKrw: 7900,
-      priceCents: 565,
-      price1080Krw: 19400,
-      price1080Cents: 1386,
+      priceKrw: 8100,
+      priceCents: 579,
+      price1080Krw: 19800,
+      price1080Cents: 1415,
     });
 
     // Published rows still reject price changes over MCP

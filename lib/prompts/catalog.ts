@@ -350,10 +350,11 @@ export function toPromptCard(
   };
 }
 
-/** Every published template's raw recipe and the seconds of fixed reference video billed with its film. */
+/** Every published template's raw recipe, fixed reference video seconds, and optional maker raise (KRW). */
 export interface CardPricingInputs {
   recipes: ReadonlyMap<string, unknown>;
   referenceVideoSeconds: ReadonlyMap<string, number>;
+  makerRoyaltiesKrw?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -366,11 +367,12 @@ function cardSubscriptionCredits(row: PromptRow, pricing: CardPricingInputs): Pr
   const checked = raw === null || raw === undefined ? null : parseRecipe(raw, { studio: true });
   const recipe = checked?.ok ? checked.recipe : null;
   const fixedReferenceVideoSeconds = recipe ? 0 : pricing.referenceVideoSeconds.get(row.id) ?? 0;
-  const base = subscriptionCreditQuote({ template: row, recipe, fixedReferenceVideoSeconds });
+  const royaltyKrw = pricing.makerRoyaltiesKrw?.get(row.id) ?? 0;
+  const base = subscriptionCreditQuote({ template: row, recipe, fixedReferenceVideoSeconds, royaltyKrw });
   if (!base) return null;
   const byResolution: Record<string, number> = {};
   for (const resolution of subscriptionQuoteResolutions(row, recipe)) {
-    const quote = subscriptionCreditQuote({ template: row, recipe, resolution, fixedReferenceVideoSeconds });
+    const quote = subscriptionCreditQuote({ template: row, recipe, resolution, fixedReferenceVideoSeconds, royaltyKrw });
     if (quote) byResolution[resolution] = quote.credits;
   }
   return { default: base.credits, ...(Object.keys(byResolution).length > 0 ? { byResolution } : {}) };
@@ -407,7 +409,22 @@ async function loadCardPricingInputs(sql: SqlRunner): Promise<CardPricingInputs>
     );
     for (const row of rows) referenceVideoSeconds.set(row.prompt_id, Number(row.seconds));
   }
-  return { recipes, referenceVideoSeconds };
+  const makerRoyaltiesKrw = new Map<string, number>();
+  const { rows: platformTables } = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.platform_formats') is not null and to_regclass('public.platform_creators') is not null as ready`,
+  );
+  if (platformTables[0]?.ready === true) {
+    const { rows } = await sql.query<{ template_id: string; royalty_krw: number | null }>(
+      `select f.template_id, f.royalty_krw
+         from platform_formats f
+         join platform_creators c on c.user_id = f.user_id
+        where f.template_id is not null and f.status = 'accepted' and c.active = true and c.payout <> 'company' and coalesce(f.royalty_krw, 0) > 0`,
+    );
+    for (const row of rows) {
+      if (row.template_id && row.royalty_krw) makerRoyaltiesKrw.set(row.template_id, Number(row.royalty_krw));
+    }
+  }
+  return { recipes, referenceVideoSeconds, makerRoyaltiesKrw };
 }
 
 /**

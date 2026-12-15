@@ -194,6 +194,10 @@ export function FreestyleStudio({
     mode: 'template' | 'blog';
     run: FreestyleRunView;
   } | null>(null);
+  const [compareRunId, setCompareRunId] = useState<string | null>(null);
+  const [comparePlaying, setComparePlaying] = useState<boolean>(false);
+  const compareRefVideoEl = useRef<HTMLVideoElement | null>(null);
+  const compareOutVideoEl = useRef<HTMLVideoElement | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1355,7 +1359,51 @@ export function FreestyleStudio({
                   ))}
               </div>
 
-              {hasVideo && settings.videoMode === 'direct_reference' && (
+              {hasVideo && (
+                <div
+                  data-genjutsu-mode-pills
+                  className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-white/[0.1] bg-[#131519] px-3 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-genjutsu-mode="direct_reference"
+                      aria-pressed={settings.videoMode !== 'blueprint'}
+                      onClick={() => void patchSettings({ videoMode: 'direct_reference', medium: 'video' })}
+                      className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors ${
+                        settings.videoMode !== 'blueprint'
+                          ? 'bg-[#3875C5] text-white'
+                          : 'border border-white/[0.12] bg-[#0B0C0E] text-[#EFEFF1]/75 hover:border-white/[0.25]'
+                      }`}
+                    >
+                      {locale === 'en' ? 'Motion Remix · Keep choreography' : '모션·구도 그대로 내 얼굴로'}
+                    </button>
+                    <button
+                      type="button"
+                      data-genjutsu-mode="blueprint"
+                      aria-pressed={settings.videoMode === 'blueprint'}
+                      onClick={() => void patchSettings({ videoMode: 'blueprint', medium: 'video' })}
+                      className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors ${
+                        settings.videoMode === 'blueprint'
+                          ? 'bg-[#3875C5] text-white'
+                          : 'border border-white/[0.12] bg-[#0B0C0E] text-[#EFEFF1]/75 hover:border-white/[0.25]'
+                      }`}
+                    >
+                      {locale === 'en' ? 'Scene Blueprint · New direction' : '장면 무드만 참고해 새로 연출'}
+                    </button>
+                  </div>
+                  {hasSavedSelfie && imageAssets.length === 0 && settings.videoMode !== 'blueprint' && (
+                    <span
+                      data-genjutsu-auto-selfie
+                      className="inline-flex items-center rounded-full border border-[#3875C5]/40 bg-[#3875C5]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#93C5FD]"
+                    >
+                      {locale === 'en' ? 'Saved selfie auto-linked' : '내 저장 셀카 자동 연결'}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {hasVideo && settings.videoMode !== 'blueprint' && (
                 <div className="mb-3 rounded-[12px] border border-white/[0.08] bg-[#17171C] p-3">
                   <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#EFEFF1]/85">
                     <input
@@ -2221,12 +2269,82 @@ export function FreestyleStudio({
                     {run.status === 'succeeded' && run.outputUrl && (
                       <div className="mt-3 overflow-hidden rounded-[14px] bg-[#17171C]">
                         {run.medium === 'video' ? (
-                          <video
-                            src={run.outputUrl}
-                            controls
-                            playsInline
-                            className="max-h-[420px] w-full object-contain"
-                          />
+                          compareRunId === run.id && videoAssets[0]?.url ? (
+                            <div
+                              data-genjutsu-sync-compare={run.id}
+                              className="space-y-2 p-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 px-0.5">
+                                <span className="text-[11px] font-medium text-[#9CA3AF]">
+                                  {locale === 'en' ? 'Side-by-side sync' : '원본 · 내 결과물 동시 비교'}
+                                </span>
+                                <button
+                                  type="button"
+                                  data-genjutsu-sync-play
+                                  onClick={() => {
+                                    const refEl = compareRefVideoEl.current;
+                                    const outEl = compareOutVideoEl.current;
+                                    if (!refEl || !outEl) return;
+                                    if (comparePlaying) {
+                                      refEl.pause();
+                                      outEl.pause();
+                                      setComparePlaying(false);
+                                    } else {
+                                      refEl.currentTime = outEl.currentTime;
+                                      void refEl.play().catch(() => undefined);
+                                      void outEl.play().catch(() => undefined);
+                                      setComparePlaying(true);
+                                    }
+                                  }}
+                                  className="inline-flex min-h-7 items-center rounded-full bg-[#3875C5] px-3 text-[11px] font-semibold text-white hover:opacity-90"
+                                >
+                                  {comparePlaying
+                                    ? locale === 'en'
+                                      ? 'Pause both'
+                                      : '함께 일시정지'
+                                    : locale === 'en'
+                                      ? 'Play both in sync'
+                                      : '함께 재생'}
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <span className="block px-1 text-[10px] font-semibold text-[#9CA3AF]">
+                                    {locale === 'en' ? 'Original' : '원본 레퍼런스'}
+                                  </span>
+                                  <video
+                                    ref={compareRefVideoEl}
+                                    src={videoAssets[0].url}
+                                    controls
+                                    playsInline
+                                    muted
+                                    onPause={() => setComparePlaying(false)}
+                                    className="max-h-[260px] w-full rounded-[10px] bg-black object-contain sm:max-h-[360px]"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <span className="block px-1 text-[10px] font-semibold text-[#60A5FA]">
+                                    {locale === 'en' ? 'My Result' : '내 결과물'}
+                                  </span>
+                                  <video
+                                    ref={compareOutVideoEl}
+                                    src={run.outputUrl}
+                                    controls
+                                    playsInline
+                                    onPause={() => setComparePlaying(false)}
+                                    className="max-h-[260px] w-full rounded-[10px] bg-black object-contain sm:max-h-[360px]"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <video
+                              src={run.outputUrl}
+                              controls
+                              playsInline
+                              className="max-h-[420px] w-full object-contain"
+                            />
+                          )
                         ) : (
                           // eslint-disable-next-line @next/next/no-img-element -- authenticated user output
                           <img
@@ -2257,6 +2375,26 @@ export function FreestyleStudio({
                             }`}
                           >
                             {run.selected ? copy.runActionSelected : copy.runActionSelect}
+                          </button>
+                        )}
+                        {run.medium === 'video' && videoAssets[0]?.url && (
+                          <button
+                            type="button"
+                            data-genjutsu-compare-toggle={run.id}
+                            onClick={() => setCompareRunId((cur) => (cur === run.id ? null : run.id))}
+                            className={`inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-semibold ${
+                              compareRunId === run.id
+                                ? 'border-[#3875C5] bg-[#3875C5] text-white'
+                                : 'border-white/[0.14] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.28]'
+                            }`}
+                          >
+                            {compareRunId === run.id
+                              ? locale === 'en'
+                                ? 'Exit Compare'
+                                : '단독 보기'
+                              : locale === 'en'
+                                ? 'Compare Original'
+                                : '원본과 나란히 비교'}
                           </button>
                         )}
                         <button

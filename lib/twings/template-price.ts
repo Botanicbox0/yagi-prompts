@@ -2,6 +2,7 @@ import { marginSplit } from '@/lib/creator-platform/economics';
 import { quoteArkVideo } from '@/lib/ark/pricing';
 import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
 import { estimateImageUsd, type ImageEngineId } from '@/lib/images/engines';
+import { estimateHappyWanUsd } from '@/lib/sunra/happywan';
 import { quoteVideo, videoResolutions, type VideoModelKey } from '@/lib/video/models';
 import { COST_ASSUMPTIONS, IMAGE_MIN_PRICE_KRW, roundUpToHundred } from './cost-model';
 import type { CreatorResolution } from './resolution';
@@ -24,14 +25,14 @@ import type { CreatorResolution } from './resolution';
  */
 
 export const CREDIT_NET_KRW = 10;
-/** Founder decision (2026-12-07): image & video subscription margins sit in the 5%~8% band after VAT and fees. */
-export const IMAGE_MARGIN = { min: 0.05, target: 0.07, max: 0.08 } as const;
+/** Founder decision (2026-12-16): image & HappyWan/video templates target an 8% margin after VAT and fees. */
+export const IMAGE_MARGIN = { min: 0.05, target: 0.08, max: 0.10 } as const;
 export const IMAGE_MARKUP = {
   min: 1 / (1 - IMAGE_MARGIN.min),
   target: 1 / (1 - IMAGE_MARGIN.target),
   max: 1 / (1 - IMAGE_MARGIN.max),
 } as const;
-export const VIDEO_MARGIN = { min: 0.05, target: 0.06, max: 0.08 } as const;
+export const VIDEO_MARGIN = { min: 0.05, target: 0.08, max: 0.10 } as const;
 /**
  * Contract card fee 3.74% incl. VAT → 3.4% after the input-tax credit (docs/TOSS-CONTRACT.md).
  * `COST_ASSUMPTIONS.pgFeeRate` keeps its provisional 3.3%: the approved 604-unit creator subscription
@@ -40,8 +41,10 @@ export const VIDEO_MARGIN = { min: 0.05, target: 0.06, max: 0.08 } as const;
 export const PG_FEE_RATE = 0.034;
 /** What 1원 of a card payment leaves after VAT and the PG fee. */
 export const NET_SHARE = 1 / (1 + COST_ASSUMPTIONS.vatRate) - PG_FEE_RATE;
-/** The app store's commission under its Small Business Program, taken from the price before tax. */
+/** The app store's commission under its Small Business Program (15%), taken from the price before tax. */
 export const STORE_FEE_RATE_SMALL_BUSINESS = 0.15;
+/** Standard App Store / Google Play 30% commission rate before Small Business approval or above $1M/yr. */
+export const STORE_FEE_RATE_STANDARD = 0.30;
 /** How much a creative may raise a template above its base, in won (the 0059 CHECK). */
 export const RAISE_MAX_KRW = 5000;
 export const RAISE_STEP_KRW = 100;
@@ -173,10 +176,16 @@ export interface FounderCreditPlanSpec {
   nameEn: string;
   /** Korean web storefront price in KRW (card fee 3.4%, VAT 10% included) */
   priceKrw: number;
-  /** Korean app-store price in KRW, VAT included (`SUBSCRIPTION_PLANS[id].appStoreAmountKrw`) */
+  /** Korean app-store price in KRW under Small Business 15% (`SUBSCRIPTION_PLANS[id].appStoreAmountKrw`) */
   appStorePriceKrw: number;
+  /** Korean app-store price in KRW under Standard 30% fee (`SUBSCRIPTION_PLANS[id].appStoreStandard30AmountKrw`) */
+  appStoreStandard30PriceKrw: number;
+  /** Korean Google Play subscription price in KRW (15% fee from Day 1) */
+  googlePlayPriceKrw: number;
   /** App-store price in USD on a USD storefront, tax-exclusive (`SUBSCRIPTION_PLANS[id].appStoreAmountUsd`) */
   priceUsd: number;
+  /** Standard 30%-fee App Store price in USD, tax-exclusive */
+  appStoreStandard30PriceUsd: number;
   /** Net USD received after the store's 15% Small Business fee */
   netStoreRevenueUsd: number;
   monthlyCredits: number;
@@ -188,13 +197,19 @@ export interface FounderCreditPlanSpec {
   /** Max individual images (1 shot) on Seedream 5.5 2K vs Nano Banana 2.1 */
   maxSingleImagesSeedream55: number;
   maxSingleImagesNanoBanana: number;
-  /** Max 10s 480p Draft preview films */
+  /** Max 10s 480p Draft preview films (HappyWan default engine) */
+  maxHappyWan10s480p: number;
+  /** Max 10s 720p Standard high-quality films (HappyWan default engine) */
+  maxHappyWan10s720p: number;
+  /** Max 10s 1080p Masterpiece films (HappyWan default engine) */
+  maxHappyWan10s1080p: number;
+  /** Max 10s 480p Draft preview films (Seedance 2.5 benchmark) */
   maxDrafts10s480p: number;
-  /** Max 10s 720p Standard high-quality films */
+  /** Max 10s 720p Standard high-quality films (Seedance 2.5 benchmark) */
   maxFilms10s720p: number;
-  /** Max 15s 720p Standard films */
+  /** Max 15s 720p Standard films (Seedance 2.5 benchmark) */
   maxFilms15s720p: number;
-  /** Max 10s 1080p Masterpiece flagship films */
+  /** Max 10s 1080p Masterpiece flagship films (Seedance 2.5 benchmark) */
   maxFilms10s1080p: number;
 }
 
@@ -208,6 +223,12 @@ const FOUNDER_PLAN_NAMES: Record<FounderCreditPlanSpec['id'], { ko: string; en: 
 /** Credits of one reference make, from the same rule every template is priced by (`baseCredits`). */
 function referenceImageCredits(engine: ImageEngineId, frames: number): number {
   return baseCredits({ medium: 'image', providerUsd: estimateImageUsd(engine, 1) * frames });
+}
+function referenceHappyWanCredits(seconds: number, resolution: '480p' | '720p' | '1080p'): number {
+  return baseCredits({
+    medium: 'video',
+    providerUsd: estimateHappyWanUsd({ model: 'happywan', resolution, seconds, includeTopupFee: true }),
+  });
 }
 function referenceFilmCredits(seconds: number, resolution: '480p' | '720p' | '1080p'): number {
   return baseCredits({ medium: 'video', providerUsd: quoteArkVideo({ model: 'seedance-2.5', resolution, seconds, aspect: '9:16' })!.providerUsd });
@@ -224,7 +245,10 @@ function founderCreditPlan(id: FounderCreditPlanSpec['id']): FounderCreditPlanSp
     nameEn: FOUNDER_PLAN_NAMES[id].en,
     priceKrw: plan.amountKrw,
     appStorePriceKrw: plan.appStoreAmountKrw,
+    appStoreStandard30PriceKrw: plan.appStoreStandard30AmountKrw,
+    googlePlayPriceKrw: plan.googlePlayAmountKrw,
     priceUsd: plan.appStoreAmountUsd,
+    appStoreStandard30PriceUsd: plan.appStoreStandard30AmountUsd,
     netStoreRevenueUsd: Math.round(plan.appStoreAmountUsd * (1 - STORE_FEE_RATE_SMALL_BUSINESS) * 10000) / 10000,
     monthlyCredits: credits,
     allowsVideo: plan.allowsVideo,
@@ -233,6 +257,9 @@ function founderCreditPlan(id: FounderCreditPlanSpec['id']): FounderCreditPlanSp
     maxImageSetsNanoBanana: makes(referenceImageCredits('nano-banana-2.1', 5)),
     maxSingleImagesSeedream55: makes(referenceImageCredits('seedream-5.5', 1)),
     maxSingleImagesNanoBanana: makes(referenceImageCredits('nano-banana-2.1', 1)),
+    maxHappyWan10s480p: films(referenceHappyWanCredits(10, '480p')),
+    maxHappyWan10s720p: films(referenceHappyWanCredits(10, '720p')),
+    maxHappyWan10s1080p: films(referenceHappyWanCredits(10, '1080p')),
     maxDrafts10s480p: films(referenceFilmCredits(10, '480p')),
     maxFilms10s720p: films(referenceFilmCredits(10, '720p')),
     maxFilms15s720p: films(referenceFilmCredits(15, '720p')),

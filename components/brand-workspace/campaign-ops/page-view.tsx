@@ -17,7 +17,9 @@ import {
   type CampaignOpsKind,
 } from './model';
 import { CampaignOpsList } from './ops-list';
+import { BrandConsumerLaunchStrip } from './consumer-launch-strip';
 import { ReelCard } from './reel-card';
+import type { BrandLinkedCampaignSummary } from '@/lib/campaigns/brand-launch';
 import s from './campaign-ops.module.css';
 
 export interface CampaignOpsPageViewProps {
@@ -32,6 +34,7 @@ export interface CampaignOpsPageViewProps {
   trackLabels: Record<RoomTrack, string>;
   selfStudioClosed?: boolean;
   opsCopy?: CampaignOpsV2Copy['ops'];
+  linkedCampaigns?: readonly BrandLinkedCampaignSummary[];
 }
 
 export function CampaignOpsPageView({
@@ -46,6 +49,7 @@ export function CampaignOpsPageView({
   trackLabels,
   selfStudioClosed = false,
   opsCopy,
+  linkedCampaigns = [],
 }: CampaignOpsPageViewProps) {
   const section = kind === 'campaigns' ? copy.campaigns : copy.production;
   const pageTitle = copy.rail[kind];
@@ -325,6 +329,14 @@ export function CampaignOpsPageView({
                 <strong className={s.resultsStatValue}>{publishedCampaignCount}</strong>
               </div>
             </section>
+          ) : null}
+          {kind === 'campaigns' && projects.length > 0 ? (
+            <BrandConsumerLaunchStrip
+              locale={locale}
+              projects={projects.map((p) => ({ id: p.id, title: p.title, status: p.status }))}
+              linked={linkedCampaigns}
+              canLaunch={canRequest}
+            />
           ) : null}
           {canRequest && kind === 'production' && !selfStudioClosed ? (
             <div className={s.afterQuickBar} data-campaign-ops-after-tracks="">
