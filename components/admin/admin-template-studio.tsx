@@ -40,7 +40,6 @@ import type { TemplateTextInputSpec } from '@/lib/prompts/text-inputs';
 import {
   AUDIO_MAX_BYTES,
   DEFAULT_PROMPT_MODEL,
-  PROMPT_MODELS,
   PROMPT_TEXT_MAX,
   PROMPT_TEXT_MIN,
   TEMPLATE_CASTS,
@@ -49,6 +48,7 @@ import {
   USE_CASE_MAX,
   USE_CASE_MIN,
   VIDEO_MAX_BYTES,
+  promptModelOptions,
   type TemplateCast,
   type TemplateMedium,
 } from '@/lib/prompts/schemas';
@@ -276,6 +276,10 @@ export function AdminTemplateStudio({
   const [models, setModels] = useState<string[]>(row?.models ?? [DEFAULT_PROMPT_MODEL]);
   const [promptText, setPromptText] = useState<string>(row?.promptText ?? '');
   const [useCases, setUseCases] = useState<string[]>(row?.useCase ?? []);
+  const modelOptions = useMemo(
+    () => promptModelOptions([...(row?.models ?? []), ...models]),
+    [row?.models, models],
+  );
   const initialPriceAutoSync = creating || ((row?.priceKrw ?? 0) === 0 && (row?.priceCents ?? 0) === 0);
   const initialAutoPrices = initialPriceAutoSync
     ? computeAutoTemplatePrices({
@@ -2712,8 +2716,11 @@ export function AdminTemplateStudio({
           {/* Models Checkboxes */}
           <div>
             <span className={LABEL_CLS}>{a.fieldItemModel}</span>
+            <p data-model-tag-hint className="mt-1 font-mono text-[0.72rem] opacity-70">
+              {ts.modelTagHint}
+            </p>
             <div className="mt-1.5 flex flex-wrap gap-2">
-              {PROMPT_MODELS.map((model) => {
+              {modelOptions.map((model) => {
                 const checked = models.includes(model.id);
                 return (
                   <label

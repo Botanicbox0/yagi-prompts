@@ -373,6 +373,81 @@ describe('Automatic template pricing (single-source unit, Studio SSR, operations
     expect(editHtml).toMatch(/name="price1080Cents"[^>]*value="1386"/);
   });
 
+  it('prices HappyWan by engine/runtime independently of model checkboxes and preserves happywan & unlisted model tags in SSR', async () => {
+    expect(
+      computeAutoTemplatePrices({
+        medium: 'video',
+        engine: 'happywan',
+        runtimeSeconds: 22,
+        aspectDefault: '9:16',
+      }),
+    ).toEqual({
+      priceKrw: 4000,
+      priceCents: 286,
+      price1080Krw: 7900,
+      price1080Cents: 565,
+      mode: 'video-dual',
+    });
+
+    const happyRow: PromptRow = {
+      id: randomUUID(),
+      slug: 'happywan-22s-manual-row',
+      source: 'yagi',
+      authorId: null,
+      authorHandle: null,
+      status: 'pending',
+      models: ['happywan'],
+      title: 'HappyWan 22s Film',
+      titleKo: '해피완 22초 필름',
+      promptText: `Clean studio motion.\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`,
+      processMd: null,
+      processMdKo: null,
+      sourceUrl: null,
+      textVisibility: 'pro',
+      media: null,
+      useCase: ['cinematic'],
+      featured: false,
+      medium: 'video',
+      cast: 'solo',
+      priceCents: 622,
+      priceKrw: 8700,
+      price1080Cents: 1529,
+      price1080Krw: 21400,
+      runtimeSeconds: 22,
+      engine: 'happywan',
+      aspectDefault: '9:16',
+      rejectReason: null,
+      announcedAt: null,
+      createdAt: '2026-12-15T09:00:00.000Z',
+      publishedAt: null,
+    };
+    const happyHtml = await renderStudioHtml(happyRow, 'edit');
+    expect(happyHtml).toContain('data-cost-floor="4000/7900"');
+    expect(happyHtml).toContain('data-model-tag-hint');
+    expect(happyHtml).toContain('표시용 모델 태그');
+    const happyModelInputs = happyHtml.match(/<input[^>]*name="models"[^>]*>/g) ?? [];
+    const happyInput = happyModelInputs.find((tag) => tag.includes('value="happywan"'));
+    expect(happyInput).toBeDefined();
+    expect(happyInput).toMatch(/\bchecked(?:=""|\s|>)/);
+
+    const unlistedRow: PromptRow = {
+      ...happyRow,
+      id: randomUUID(),
+      slug: 'unlisted-model-tag-row',
+      medium: 'image',
+      engine: 'nano-banana-3',
+      runtimeSeconds: null,
+      aspectDefault: '4:5',
+      models: ['nano-banana-3'],
+    };
+    const unlistedHtml = await renderStudioHtml(unlistedRow, 'edit');
+    const unlistedModelInputs = unlistedHtml.match(/<input[^>]*name="models"[^>]*>/g) ?? [];
+    const unlistedInput = unlistedModelInputs.find((tag) => tag.includes('value="nano-banana-3"'));
+    expect(unlistedInput).toBeDefined();
+    expect(unlistedInput).toMatch(/\bchecked(?:=""|\s|>)/);
+    expect(unlistedHtml).toContain('NANO BANANA 3');
+  });
+
   it('auto-populates prices in admin_create_template_draft & admin_update_template_draft while preserving published price_locked', async () => {
     const sql = runner(harness.db);
     const ctx = {

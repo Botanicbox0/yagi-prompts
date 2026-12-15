@@ -43,11 +43,11 @@ import {
   AUDIO_MAX_BYTES,
   DEFAULT_PROMPT_MODEL,
   VIDEO_MAX_BYTES,
-  PROMPT_MODELS,
   USE_CASES,
   USE_CASE_MAX,
   USE_CASE_MIN,
   parsePromptMedia,
+  promptModelOptions,
 } from '@/lib/prompts/schemas';
 import { Field, INPUT, LABEL, OpForm } from '@/components/admin/chrome';
 import { StatusPill } from '@/components/admin/patterns';
@@ -425,7 +425,7 @@ export function PromptFields({
         <span className={LABEL}>{a.fieldItemModel}</span>
         <p className="mt-1 font-mono text-[0.72rem] opacity-50">{a.promptModelsHint}</p>
         <div className="mt-1.5 flex flex-wrap gap-2">
-          {PROMPT_MODELS.map((model) => (
+          {promptModelOptions(row?.models).map((model) => (
             <label
               key={model.id}
               className="flex items-center gap-1.5 border border-hairline px-2 py-1 font-label text-[0.62rem] tracking-[0.1em] uppercase"
