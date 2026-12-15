@@ -202,6 +202,12 @@ describe('models (§13.3-3, plural)', () => {
     expect(isPromptModel('seedance-2.0')).toBe(true);
     expect(isPromptModel('some-new-model-9')).toBe(false);
   });
+
+  it('includes happywan in PROMPT_MODELS so HappyWan templates keep their tag when edited', () => {
+    expect(PROMPT_MODEL_IDS).toContain('happywan');
+    expect(isPromptModel('happywan')).toBe(true);
+    expect(promptModelLabel('happywan')).toBe('HAPPYWAN');
+  });
 });
 
 describe('slug + handle normalisation', () => {

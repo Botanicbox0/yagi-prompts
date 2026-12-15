@@ -39,6 +39,7 @@ export const PROMPT_MODEL_LABEL = 'SEEDANCE 2.5';
  * chips in `lib/contests/schemas.ts`). Adding one is a line in this array.
  */
 export const PROMPT_MODELS = [
+  { id: 'happywan', label: 'HAPPYWAN' },
   { id: 'seedance-2.5', label: 'SEEDANCE 2.5' },
   { id: 'seedance-2.0', label: 'SEEDANCE 2.0' },
   { id: 'kling-3.0', label: 'KLING 3.0' },
@@ -67,6 +68,22 @@ export const MODELS_MAX = 4;
  */
 export function promptModelLabel(id: string): string {
   return PROMPT_MODELS.find((model) => model.id === id)?.label ?? id.replace(/-/g, ' ').toUpperCase();
+}
+
+/**
+ * Combines the standard `PROMPT_MODELS` options with any unlisted model IDs already present on a row
+ * so editing a template never hides or silently drops its saved model tags.
+ */
+export function promptModelOptions(extraIds: readonly string[] = []): Array<{ id: string; label: string }> {
+  const seen = new Set<string>(PROMPT_MODEL_IDS);
+  const extras: Array<{ id: string; label: string }> = [];
+  for (const rawId of extraIds) {
+    const id = rawId.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    extras.push({ id, label: promptModelLabel(id) });
+  }
+  return [...PROMPT_MODELS, ...extras];
 }
 
 export function isPromptModel(value: unknown): value is PromptModelId {
