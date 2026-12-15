@@ -83,8 +83,14 @@ function listStudies() {
     const screenId = /screenId:\s*'([^']+)'/.exec(raw)?.[1] ?? '-';
     const status = /status:\s*'([^']+)'/.exec(raw)?.[1] ?? 'reviewing';
     const picked = /selectedVariant:\s*'([ABCD])'/.exec(raw)?.[1];
+    const pickedDesktop = /selectedDesktopVariant:\s*'([ABCD])'/.exec(raw)?.[1] ?? picked;
+    const pickedMobile = /selectedMobileVariant:\s*'([ABCD])'/.exec(raw)?.[1] ?? picked;
+    const pickedTag =
+      pickedDesktop && pickedMobile && pickedDesktop !== pickedMobile
+        ? `${pickedDesktop}/${pickedMobile}`
+        : pickedDesktop ?? '?';
     console.log(
-      `${dir.name.padEnd(26)} ${screenId.padEnd(28)} ${status === 'selected' ? `selected(${picked ?? '?'})` : 'reviewing'.padEnd(11)}  ${title}`,
+      `${dir.name.padEnd(26)} ${screenId.padEnd(28)} ${status === 'selected' ? `selected(${pickedTag})`.padEnd(13) : 'reviewing'.padEnd(13)}  ${title}`,
     );
   }
 }
@@ -338,11 +344,23 @@ function runAstraSlot(slug: string) {
 }
 
 function pickStudyVariant(argv: string[]) {
-  const [slug, rawVariant] = argv;
-  const variant = rawVariant?.toUpperCase() as LoomVariantId | undefined;
+  const [slug, maybePositional] = argv;
+  const parseId = (raw: string | null | undefined): LoomVariantId | null => {
+    if (!raw || raw.startsWith('--')) return null;
+    const up = raw.trim().toUpperCase() as LoomVariantId;
+    return LOOM_VARIANT_IDS.includes(up) ? up : null;
+  };
+  const positional = parseId(maybePositional);
+  const desktopFlag = parseId(flagValue(argv, '--desktop'));
+  const mobileFlag = parseId(flagValue(argv, '--mobile'));
+  const desktop = desktopFlag ?? positional ?? mobileFlag;
+  const mobile = mobileFlag ?? desktopFlag ?? positional;
   const why = flagValue(argv, '--why') ?? '';
-  if (!slug || !variant || !LOOM_VARIANT_IDS.includes(variant)) {
-    throw new Error('Usage: npm run loom -- pick <study-slug> <A|B|C|D> --why "<reason>"');
+
+  if (!slug || !desktop || !mobile) {
+    throw new Error(
+      'Usage: npm run loom -- pick <study-slug> <A|B|C|D> [--mobile <A|B|C|D>] [--why "<reason>"]  OR  pick <study-slug> --desktop <A|B|C|D> --mobile <A|B|C|D> --why "<reason>"',
+    );
   }
 
   const metaPath = join(STUDIES_DIR, slug, 'meta.ts');
@@ -352,35 +370,49 @@ function pickStudyVariant(argv: string[]) {
   const samplePath = /samplePath:\s*'([^']+)'/.exec(raw)?.[1] ?? '/';
   const targetFile = /targetFile:\s*'([^']+)'/.exec(raw)?.[1] ?? '';
 
-  raw = raw.replace(/status:\s*'[^']+'/, "status: 'selected'");
-  if (/selectedVariant:\s*'[^']+'/.test(raw)) {
-    raw = raw.replace(/selectedVariant:\s*'[^']+'/, `selectedVariant: '${variant}'`);
-  } else {
-    raw = raw.replace("status: 'selected',", `status: 'selected',\n  selectedVariant: '${variant}',`);
-  }
-  if (why) {
-    if (/selectionNote:\s*[^\n]+/.test(raw)) {
-      raw = raw.replace(/selectionNote:\s*[^\n]+/, `selectionNote: ${JSON.stringify(why)},`);
-    } else {
-      raw = raw.replace(`selectedVariant: '${variant}',`, `selectedVariant: '${variant}',\n  selectionNote: ${JSON.stringify(why)},`);
+  const upsertField = (src: string, key: string, valueLiteral: string, afterLine: string) => {
+    const re = new RegExp(`^\\s*${key}:\\s*[^\\n]+$`, 'm');
+    if (re.test(src)) {
+      return src.replace(re, `  ${key}: ${valueLiteral},`);
     }
+    return src.replace(afterLine, `${afterLine}\n  ${key}: ${valueLiteral},`);
+  };
+
+  raw = raw.replace(/status:\s*'[^']+'/, "status: 'selected'");
+  raw = upsertField(raw, 'selectedVariant', `'${desktop}'`, "  status: 'selected',");
+  raw = upsertField(raw, 'selectedDesktopVariant', `'${desktop}'`, `  selectedVariant: '${desktop}',`);
+  raw = upsertField(raw, 'selectedMobileVariant', `'${mobile}'`, `  selectedDesktopVariant: '${desktop}',`);
+  if (why) {
+    raw = upsertField(raw, 'selectionNote', JSON.stringify(why), `  selectedMobileVariant: '${mobile}',`);
   }
   writeFileSync(metaPath, raw, 'utf8');
 
+  const isSplit = desktop !== mobile;
   if (existsSync(TASTE_PATH) && why) {
     const taste = readFileSync(TASTE_PATH, 'utf8');
     const today = new Date().toISOString().slice(0, 10);
     const safeWhy = why.replace(/\|/g, '/');
-    const row = `| ${today} | ${title} (\`${samplePath}\`) | LOOM 확정(${variant}안) | "${safeWhy}" | TWINGS LOOM 4시안 비교(\`/loom/${slug}\`)에서 **${variant}안** 확정 및 나머지 3안 기각 사유 기록 | \`${targetFile}\`, \`components/loom/studies/${slug}/variant-${variant.toLowerCase()}.tsx\` |`;
-    const anchor = '\n## 승인된 우리 화면 캡처';
+    const label = isSplit ? `LOOM 확정(Desktop ${desktop}안 · Mobile ${mobile}안)` : `LOOM 확정(${desktop}안)`;
+    const rule = isSplit
+      ? `TWINGS LOOM 4시안 비교(\`/loom/${slug}\`)에서 **Desktop ${desktop}안 · Mobile ${mobile}안** 반응형 분리 확정 및 나머지 안 기각 사유 기록`
+      : `TWINGS LOOM 4시안 비교(\`/loom/${slug}\`)에서 **${desktop}안** 확정 및 나머지 3안 기각 사유 기록`;
+    const evidence = isSplit
+      ? `\`${targetFile}\`, \`components/loom/studies/${slug}/variant-${desktop.toLowerCase()}.tsx\`, \`components/loom/studies/${slug}/variant-${mobile.toLowerCase()}.tsx\``
+      : `\`${targetFile}\`, \`components/loom/studies/${slug}/variant-${desktop.toLowerCase()}.tsx\``;
+    const row = `| ${today} | ${title} (\`${samplePath}\`) | ${label} | "${safeWhy}" | ${rule} | ${evidence} |`;
+    const anchor = '\n\n## 승인된 우리 화면 캡처';
     const nextTaste = taste.includes(anchor)
-      ? taste.replace(anchor, `\n${row}\n${anchor}`)
-      : `${taste.trimEnd()}\n${row}\n`;
+      ? taste.replace(anchor, `\n${row}${anchor}`)
+      : taste.includes('\n## 승인된 우리 화면 캡처')
+        ? taste.replace('\n## 승인된 우리 화면 캡처', `\n${row}\n\n## 승인된 우리 화면 캡처`)
+        : `${taste.trimEnd()}\n${row}\n`;
     writeFileSync(TASTE_PATH, nextTaste, 'utf8');
-    console.log(`[loom:pick] Recorded decision (${variant}) into docs/design/TASTE.md`);
+    console.log(`[loom:pick] Recorded decision (${isSplit ? `Desktop ${desktop} / Mobile ${mobile}` : desktop}) into docs/design/TASTE.md`);
   }
 
-  console.log(`[loom:pick] Marked "${slug}" -> Variant ${variant} selected. Ready to promote to ${targetFile}`);
+  console.log(
+    `[loom:pick] Marked "${slug}" -> ${isSplit ? `Desktop ${desktop} / Mobile ${mobile}` : `Variant ${desktop}`} selected. Ready to promote to ${targetFile}`,
+  );
 }
 
 function runChildTsx(scriptRel: string, args: string[]) {

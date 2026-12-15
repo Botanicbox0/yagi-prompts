@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  formatLoomDecisionBrief,
   LOOM_VARIANT_IDS,
+  resolveLoomPicks,
   type LoomEngineId,
   type LoomStudyMeta,
   type LoomVariantId,
@@ -51,7 +53,7 @@ function ScaledLiveFrame({
     return () => ro.disconnect();
   }, [targetWidth]);
 
-  const scale = viewport === 'mobile' ? Math.min(1, hostWidth / targetWidth) : Math.min(1, hostWidth / targetWidth);
+  const scale = Math.min(1, hostWidth / targetWidth);
   const innerHeight = Math.round(heightPx / Math.max(scale, 0.2));
 
   return (
@@ -94,13 +96,15 @@ export function LoomWorkbench({
   meta: LoomStudyMeta;
   localStudio?: boolean;
 }) {
+  const initialPicks = resolveLoomPicks(meta);
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [viewport, setViewport] = useState<ViewportMode>('desktop');
   const [activeState, setActiveState] = useState<string>(meta.states[0]?.id ?? 'default');
   const [singlePane, setSinglePane] = useState<PaneChoice>('A');
   const [splitLeft, setSplitLeft] = useState<PaneChoice>('live');
   const [splitRight, setSplitRight] = useState<PaneChoice>('D');
-  const [picked, setPicked] = useState<LoomVariantId | null>(meta.selectedVariant ?? null);
+  const [pickedDesktop, setPickedDesktop] = useState<LoomVariantId | null>(initialPicks.desktop);
+  const [pickedMobile, setPickedMobile] = useState<LoomVariantId | null>(initialPicks.mobile);
   const [note, setNote] = useState<string>(meta.selectionNote ?? '');
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -108,6 +112,21 @@ export function LoomWorkbench({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const variantById = new Map<LoomVariantId, LoomVariantSpec>(meta.variants.map((v) => [v.id, v]));
+  const hasAnyPick = Boolean(pickedDesktop || pickedMobile);
+  const activeViewportLabel = viewport === 'desktop' ? 'Desktop' : 'Mobile';
+
+  const pickForViewport = (id: LoomVariantId, target: ViewportMode = viewport) => {
+    if (target === 'desktop') {
+      setPickedDesktop(id);
+      if (pickedMobile === null) setPickedMobile(id);
+    } else {
+      setPickedMobile(id);
+      if (pickedDesktop === null) setPickedDesktop(id);
+    }
+  };
+
+  const isPickedForActiveViewport = (id: LoomVariantId) =>
+    viewport === 'desktop' ? pickedDesktop === id : pickedMobile === id;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -140,9 +159,13 @@ export function LoomWorkbench({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const decisionText = picked
-    ? `[LOOM 확정] study=${meta.slug} pick=${picked} target=${meta.targetFile}${note.trim() ? ` note="${note.trim()}"` : ''}`
-    : '';
+  const decisionText = formatLoomDecisionBrief({
+    slug: meta.slug,
+    targetFile: meta.targetFile,
+    desktop: pickedDesktop,
+    mobile: pickedMobile,
+    note,
+  });
 
   const copyDecision = async () => {
     if (!decisionText) return;
@@ -185,13 +208,23 @@ export function LoomWorkbench({
   };
 
   const confirmAndCopy = async () => {
-    if (!picked) return;
+    if (!hasAnyPick) return;
+    const d = pickedDesktop ?? pickedMobile!;
+    const m = pickedMobile ?? pickedDesktop!;
     await copyDecision();
     if (localStudio) {
+      const summary = d === m ? `${d}안` : `Desktop ${d}안 · Mobile ${m}안`;
       await runLocalAction(
-        { action: 'pick', slug: meta.slug, variant: picked, why: note.trim() || `${picked}안 확정` },
+        {
+          action: 'pick',
+          slug: meta.slug,
+          variant: d,
+          desktopVariant: d,
+          mobileVariant: m,
+          why: note.trim() || `${summary} 확정`,
+        },
         'TASTE.md 기록 중...',
-        `${picked}안 확정 · TASTE.md 기록 & 복사 완료 ✓`,
+        `${summary} 확정 · TASTE.md 기록 & 복사 완료 ✓`,
       );
     }
   };
@@ -207,6 +240,31 @@ export function LoomWorkbench({
         }`}
       >
         {ENGINE_LABEL[spec.engine]}
+      </span>
+    );
+  };
+
+  const renderSelectionPills = (id: LoomVariantId) => {
+    const d = pickedDesktop === id;
+    const m = pickedMobile === id;
+    if (!d && !m) return null;
+    if (d && m) {
+      return (
+        <span className="inline-flex items-center rounded-full bg-[#FF58AE] px-2 py-0.5 text-[10px] font-bold text-[#09090B]">
+          Desktop · Mobile ✓
+        </span>
+      );
+    }
+    if (d) {
+      return (
+        <span className="inline-flex items-center rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#09090B]">
+          Desktop ✓
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center rounded-full border border-[#FF58AE]/70 bg-[#FF58AE]/15 px-2 py-0.5 text-[10px] font-bold text-[#FFD4EB]">
+        Mobile ✓
       </span>
     );
   };
@@ -267,7 +325,7 @@ export function LoomWorkbench({
                   viewport === 'desktop' ? 'bg-white text-[#09090B]' : 'text-[#A1A1AA] hover:text-white'
                 }`}
               >
-                Desktop
+                Desktop{pickedDesktop ? ` · ${pickedDesktop}` : ''}
               </button>
               <button
                 type="button"
@@ -277,7 +335,7 @@ export function LoomWorkbench({
                   viewport === 'mobile' ? 'bg-white text-[#09090B]' : 'text-[#A1A1AA] hover:text-white'
                 }`}
               >
-                Mobile
+                Mobile{pickedMobile ? ` · ${pickedMobile}` : ''}
               </button>
             </div>
 
@@ -344,7 +402,7 @@ export function LoomWorkbench({
         </div>
       ) : null}
 
-      {/* Brief & Single/Split Sub-bar */}
+      {/* Brief & Shortcut Sub-bar */}
       <div className="border-b border-white/[0.06] bg-[#101013]">
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs text-[#A1A1AA] sm:px-6">
           <p className="max-w-3xl break-keep">
@@ -352,33 +410,40 @@ export function LoomWorkbench({
             {meta.brief}
           </p>
           <p className="hidden font-mono text-[11px] text-[#71717A] xl:block">
-            단축키: G(4시안) · S(2시안) · 0(현재) · 1~4(A~D) · M(모바일)
+            Desktop / Mobile 각각 따로 선택 가능 · 단축키: G(4시안) · S(2시안) · 0(현재) · 1~4(A~D) · M(모바일)
           </p>
         </div>
       </div>
 
       {/* Main Stage */}
-      <main className="mx-auto max-w-[1680px] px-4 py-5 pb-28 sm:px-6">
+      <main className="mx-auto max-w-[1680px] px-4 py-5 pb-32 sm:px-6">
         {viewMode === 'grid' ? (
           <div data-loom-grid className="grid gap-5 lg:grid-cols-2">
             {meta.variants.map((spec) => {
-              const isPicked = picked === spec.id;
+              const isPickedActive = isPickedForActiveViewport(spec.id);
+              const isPickedOther =
+                viewport === 'desktop' ? pickedMobile === spec.id : pickedDesktop === spec.id;
               return (
                 <section
                   key={spec.id}
                   data-loom-variant-card={spec.id}
                   className={`overflow-hidden rounded-2xl border bg-[#101013] transition-colors ${
-                    isPicked ? 'border-[#FF58AE] ring-1 ring-[#FF58AE]' : 'border-white/[0.09]'
+                    isPickedActive
+                      ? 'border-[#FF58AE] ring-1 ring-[#FF58AE]'
+                      : isPickedOther
+                        ? 'border-white/35'
+                        : 'border-white/[0.09]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex size-6 items-center justify-center rounded-full bg-white text-xs font-bold text-[#09090B]">
                           {spec.id}
                         </span>
                         <h2 className="truncate text-sm font-semibold text-white">{spec.label}</h2>
                         {renderVariantBadge(spec)}
+                        {renderSelectionPills(spec.id)}
                       </div>
                       <p className="mt-1 line-clamp-1 text-xs text-[#A1A1AA]">{spec.thesis}</p>
                     </div>
@@ -414,14 +479,14 @@ export function LoomWorkbench({
                       <button
                         type="button"
                         data-loom-pick={spec.id}
-                        onClick={() => setPicked(spec.id)}
+                        onClick={() => pickForViewport(spec.id)}
                         className={`min-h-8 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                          isPicked
+                          isPickedActive
                             ? 'bg-[#FF58AE] text-[#09090B]'
                             : 'bg-white text-[#09090B] hover:bg-[#E4E4E7]'
                         }`}
                       >
-                        {isPicked ? '선택됨 ✓' : '선택'}
+                        {isPickedActive ? `${activeViewportLabel} 선택됨 ✓` : `${activeViewportLabel} 선택`}
                       </button>
                     </div>
                   </div>
@@ -468,15 +533,22 @@ export function LoomWorkbench({
                     ))}
                   </div>
                   {choice !== 'live' ? (
-                    <button
-                      type="button"
-                      onClick={() => setPicked(choice)}
-                      className={`min-h-8 rounded-full px-3.5 text-xs font-semibold ${
-                        picked === choice ? 'bg-[#FF58AE] text-[#09090B]' : 'bg-white text-[#09090B]'
-                      }`}
-                    >
-                      {picked === choice ? '선택됨 ✓' : `${choice}안 선택`}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {renderSelectionPills(choice)}
+                      <button
+                        type="button"
+                        onClick={() => pickForViewport(choice)}
+                        className={`min-h-8 rounded-full px-3.5 text-xs font-semibold ${
+                          isPickedForActiveViewport(choice)
+                            ? 'bg-[#FF58AE] text-[#09090B]'
+                            : 'bg-white text-[#09090B]'
+                        }`}
+                      >
+                        {isPickedForActiveViewport(choice)
+                          ? `${activeViewportLabel} 선택됨 ✓`
+                          : `${activeViewportLabel} ${choice}안 선택`}
+                      </button>
+                    </div>
                   ) : (
                     <span className="font-mono text-[11px] text-[#A1A1AA]">{meta.samplePath}</span>
                   )}
@@ -532,15 +604,22 @@ export function LoomWorkbench({
                 ))}
               </div>
               {singlePane !== 'live' ? (
-                <button
-                  type="button"
-                  onClick={() => setPicked(singlePane)}
-                  className={`min-h-9 rounded-full px-4 text-xs font-semibold ${
-                    picked === singlePane ? 'bg-[#FF58AE] text-[#09090B]' : 'bg-white text-[#09090B]'
-                  }`}
-                >
-                  {picked === singlePane ? `${singlePane}안 선택됨 ✓` : `${singlePane}안으로 선택`}
-                </button>
+                <div className="flex items-center gap-2">
+                  {renderSelectionPills(singlePane)}
+                  <button
+                    type="button"
+                    onClick={() => pickForViewport(singlePane)}
+                    className={`min-h-9 rounded-full px-4 text-xs font-semibold ${
+                      isPickedForActiveViewport(singlePane)
+                        ? 'bg-[#FF58AE] text-[#09090B]'
+                        : 'bg-white text-[#09090B]'
+                    }`}
+                  >
+                    {isPickedForActiveViewport(singlePane)
+                      ? `${activeViewportLabel} ${singlePane}안 선택됨 ✓`
+                      : `${activeViewportLabel} ${singlePane}안으로 선택`}
+                  </button>
+                </div>
               ) : null}
             </div>
 
@@ -567,36 +646,59 @@ export function LoomWorkbench({
         ) : null}
       </main>
 
-      {/* Bottom Sticky Decision Bar */}
+      {/* Bottom Sticky Decision Bar — Independent Desktop & Mobile Slots */}
       <footer
         data-loom-decision-bar
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.1] bg-[#08080A]/95 backdrop-blur-md"
       >
         <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-            <span className="text-xs font-semibold text-[#A1A1AA]">확정 시안</span>
-            <div className="inline-flex items-center gap-1 rounded-full bg-[#17171C] p-1">
-              {LOOM_VARIANT_IDS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setPicked(id)}
-                  className={`min-h-8 rounded-full px-3 text-xs font-semibold transition-colors ${
-                    picked === id
-                      ? 'bg-[#FF58AE] text-[#09090B]'
-                      : 'text-[#A1A1AA] hover:text-white'
-                  }`}
-                >
-                  {id === 'D' ? 'D · Astra 6.3' : id}
-                </button>
-              ))}
+            <div data-loom-pick-desktop className="inline-flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#A1A1AA]">Desktop</span>
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-[#17171C] p-1">
+                {LOOM_VARIANT_IDS.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => pickForViewport(id, 'desktop')}
+                    className={`min-h-7 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+                      pickedDesktop === id
+                        ? 'bg-white text-[#09090B]'
+                        : 'text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    {id === 'D' ? 'D·Astra' : id}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            <div data-loom-pick-mobile className="inline-flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#A1A1AA]">Mobile</span>
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-[#17171C] p-1">
+                {LOOM_VARIANT_IDS.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => pickForViewport(id, 'mobile')}
+                    className={`min-h-7 rounded-full px-2.5 text-xs font-semibold transition-colors ${
+                      pickedMobile === id
+                        ? 'bg-[#FF58AE] text-[#09090B]'
+                        : 'text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    {id === 'D' ? 'D·Astra' : id}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <input
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="믹스/수정 메모 (선택): 예) D안 레이아웃 + A안 필터 칩"
-              className="min-h-9 min-w-[16rem] flex-1 rounded-full border border-white/[0.12] bg-[#17171C] px-4 text-xs text-white placeholder:text-[#71717A] focus:border-[#FF58AE] focus:outline-none"
+              placeholder="믹스/수정 메모 (선택): 예) 헤더 간격만 살짝 좁히기"
+              className="min-h-9 min-w-[14rem] flex-1 rounded-full border border-white/[0.12] bg-[#17171C] px-4 text-xs text-white placeholder:text-[#71717A] focus:border-[#FF58AE] focus:outline-none"
             />
           </div>
 
@@ -604,7 +706,7 @@ export function LoomWorkbench({
             <button
               type="button"
               data-loom-copy-decision
-              disabled={!picked || Boolean(busyAction)}
+              disabled={!hasAnyPick || Boolean(busyAction)}
               onClick={() => void confirmAndCopy()}
               className="inline-flex min-h-9 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -613,7 +715,7 @@ export function LoomWorkbench({
                   ? 'TASTE 기록 & 복사됨 ✓'
                   : '확정 지시 복사됨 ✓ (채팅에 붙여넣기)'
                 : localStudio
-                  ? '이 시안 확정 (TASTE 기록 + 복사)'
+                  ? '확정 (TASTE 기록 + 복사)'
                   : '확정 지시 복사'}
             </button>
           </div>

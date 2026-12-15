@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { listLoomStudies } from '@/components/loom/registry';
 import { ATLAS_FIG_GEOMETRY, ATLAS_FIG_LOOM_PAGE } from '@/lib/design/screen-atlas-fig-layout';
-import { LOOM_VARIANT_IDS, type LoomStudyMeta, type LoomVariantSpec } from '@/lib/loom/types';
+import { LOOM_VARIANT_IDS, resolveLoomPicks, type LoomStudyMeta, type LoomVariantSpec } from '@/lib/loom/types';
 import { captureLoomShots, LOOM_SHOTS_DIR, loomShotFilename } from './loom-export';
 import {
   findOpenDesktopDocumentByPath,
@@ -397,19 +397,30 @@ async function buildStudyRow(study: LoomStudyMeta, useJpg: boolean): Promise<Loo
     mobileHeight: Math.max(844, Math.round(390 * liveM.height)),
   });
 
+  const picks = resolveLoomPicks(study);
   const variantById = new Map<string, LoomVariantSpec>(study.variants.map((v) => [v.id, v]));
   for (const id of LOOM_VARIANT_IDS) {
     const spec = variantById.get(id);
     if (!spec) continue;
     const isAstra = spec.engine === 'astra-6.3';
-    const isSelected = study.selectedVariant === id;
+    const pickedDesktop = picks.desktop === id;
+    const pickedMobile = picks.mobile === id;
+    const isSelected = pickedDesktop || pickedMobile;
     const dShot = await encodeShotPngBase64(join(LOOM_SHOTS_DIR, loomShotFilename(study.slug, id, defaultState, 'desktop')), useJpg);
     const mShot = await encodeShotPngBase64(join(LOOM_SHOTS_DIR, loomShotFilename(study.slug, id, defaultState, 'mobile')), useJpg);
     const engineLabel = isAstra ? 'GPT Astra 6.3 · Ultra' : spec.engine === 'claude' ? 'Claude' : 'Gemini';
+    const pickedPrefix =
+      pickedDesktop && pickedMobile
+        ? '✓ Desktop·Mobile 확정'
+        : pickedDesktop
+          ? '✓ Desktop 확정'
+          : pickedMobile
+            ? '✓ Mobile 확정'
+            : null;
     cards.push({
       cardKey: `${study.slug}:${id}`,
       frameName: `[loom:${study.slug}:${id}] ${id} · ${spec.label} (${engineLabel})`,
-      badgeText: isSelected ? `✓ 확정됨 · ${engineLabel}` : engineLabel,
+      badgeText: pickedPrefix ? `${pickedPrefix} · ${engineLabel}` : engineLabel,
       isAstra,
       isLive: false,
       isSelected,
@@ -428,7 +439,10 @@ async function buildStudyRow(study: LoomStudyMeta, useJpg: boolean): Promise<Loo
     title: study.title,
     samplePath: study.samplePath,
     brief: study.brief,
-    selectedVariant: study.selectedVariant ?? null,
+    selectedVariant:
+      picks.desktop && picks.mobile && picks.desktop !== picks.mobile
+        ? `Desktop ${picks.desktop} · Mobile ${picks.mobile}`
+        : picks.desktop ?? picks.mobile ?? null,
     cards,
   };
 }
