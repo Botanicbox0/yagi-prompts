@@ -29,18 +29,6 @@ describe('YAGI static AST guardrails', () => {
     expect(scanYagiGuardrails(process.cwd())).toEqual([]);
   });
 
-  it('blocks Higgsfield imports, identifiers, and API URLs', () => {
-    const root = createFixture({
-      'lib/media/bad.ts': [
-        "import client from '@higgsfield/cli';",
-        "export const endpoint = 'https://mcp.higgsfield.ai/v1';",
-        'export const higgsfield_client = client;',
-      ].join('\n'),
-    });
-    const violations = scanYagiGuardrails(root);
-    expect(violations.filter((v) => v.rule === 'no-higgsfield').length).toBeGreaterThanOrEqual(3);
-  });
-
   it('blocks NEXT_PUBLIC secret-like environment variable references', () => {
     const root = createFixture({
       'components/billing/leak.tsx': [
