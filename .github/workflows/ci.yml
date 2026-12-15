@@ -38,6 +38,27 @@ env:
   PLAYBOOK_MODE: local
 
 jobs:
+  static_gate:
+    name: static guardrails & typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install (exact pins, lockfile authoritative)
+        run: npm ci
+
+      - name: Fast AST & boundary guardrails
+        run: npm run lint:fast
+
+      - name: Typecheck
+        run: npm run typecheck
+
   test_shards:
     name: tests (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
@@ -57,27 +78,22 @@ jobs:
       - name: Install (exact pins, lockfile authoritative)
         run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
-
       # Every file is assigned exactly once; all shards feed the existing required check below.
       - name: Vitest shard
         run: npx vitest run --shard=${{ matrix.shard }}/6
 
-      - name: Private client import boundaries
-        run: npm run security:client
-
   check:
     name: typecheck + tests
-    needs: test_shards
+    needs: [static_gate, test_shards]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every shard to pass
+      - name: Require static gate and every shard to pass
         env:
+          STATIC_RESULT: ${{ needs.static_gate.result }}
           SHARD_RESULT: ${{ needs.test_shards.result }}
-        run: test "$SHARD_RESULT" = success
+        run: test "$STATIC_RESULT" = success && test "$SHARD_RESULT" = success
 
   # PLAN §8 M2 — "Playwright authz sweep: zero gated bytes or storage keys for anon".
   # Implemented as a fetch-level sweep against a real `next start` (scripts/sweep-anon.ts): no

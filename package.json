@@ -55,6 +55,8 @@
     "loom": "tsx scripts/loom.ts",
     "canvas": "tsx scripts/openpencil-canvas.ts",
     "check:boundaries": "tsx scripts/check-surface-boundaries.ts",
+    "check:guardrails": "tsx scripts/check-yagi-guardrails.ts",
+    "lint:fast": "tsx scripts/check-private-client.ts && tsx scripts/check-surface-boundaries.ts && tsx scripts/check-yagi-guardrails.ts",
     "predev": "node scripts/prepare-face-assets.mjs",
     "prebuild": "node scripts/prepare-face-assets.mjs",
     "prebuild:local": "node scripts/prepare-face-assets.mjs",
