@@ -96,85 +96,83 @@ export default async function CommunityPage({
             </div>
           </header>
           {home ? (
-            <div className="mt-8 grid gap-12 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-              <div className="min-w-0 space-y-10">
-                {stories.length > 0 && (
-                  <section data-community-showcase="posts" className="space-y-4">
-                    <div className="flex items-baseline justify-between gap-3 border-b border-[#09090B]/[0.08] pb-3">
-                      <h2 className="text-lg font-bold tracking-[-0.02em] text-[#09090B]">{t.communityStories}</h2>
-                      <a
-                        href={postEditorHref('new')}
-                        className="text-xs font-semibold text-[#CC1573] hover:underline"
-                      >
-                        + {t.feedComposePostCta}
-                      </a>
-                    </div>
-                    <div className="divide-y divide-[#09090B]/[0.08]">
-                      {stories.map((post) => (
-                        <FeedPostCard
-                          key={`${post.author.handle}:${post.slug}`}
-                          post={post}
-                          locale={locale}
-                          readTimeTemplate={t.readTime}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
+            <div className="mt-8 space-y-12">
+              {stories.length > 0 && (
+                <section data-community-showcase="posts" className="max-w-[44rem] space-y-4">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-[#09090B]/[0.08] pb-3">
+                    <h2 className="text-lg font-bold tracking-[-0.02em] text-[#09090B]">{t.communityStories}</h2>
+                    <a
+                      href={postEditorHref('new')}
+                      className="text-xs font-semibold text-[#CC1573] hover:underline"
+                    >
+                      + {t.feedComposePostCta}
+                    </a>
+                  </div>
+                  <div className="divide-y divide-[#09090B]/[0.08]">
+                    {stories.map((post) => (
+                      <FeedPostCard
+                        key={`${post.author.handle}:${post.slug}`}
+                        post={post}
+                        locale={locale}
+                        readTimeTemplate={t.readTime}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-                {templateCards.length > 0 && (
-                  <section data-community-showcase="templates" className="space-y-4">
-                    <h2 className="text-lg font-bold tracking-[-0.02em] text-[#09090B]">{t.communityTemplatesHeading}</h2>
-                    <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                      {templateCards.map((item) => (
-                        <li key={item.href} className="min-w-0">
-                          <a href={item.href} className="group block">
-                            <div className="aspect-[4/5] overflow-hidden rounded-[var(--ds-radius-lg)] bg-[#F4F4F5]">
-                              {!item.src ? (
-                                <TypographicPoster
-                                  title={item.title}
-                                  slug={item.href}
-                                  kicker=""
-                                  ratio="4 / 5"
-                                />
-                              ) : item.isVideo ? (
-                                <video
-                                  src={`${item.src}#t=0.1`}
-                                  muted
-                                  playsInline
-                                  preload="metadata"
-                                  className="size-full object-cover object-[50%_15%]"
-                                />
-                              ) : (
-                                // eslint-disable-next-line @next/next/no-img-element -- public media gateway
-                                <img
-                                  src={item.src}
-                                  alt=""
-                                  loading="lazy"
-                                  className="size-full object-cover object-[50%_15%] motion-safe:transition-transform motion-safe:duration-[280ms] motion-safe:group-hover:scale-[1.02]"
-                                />
-                              )}
-                            </div>
-                            <h3 className="mt-2.5 line-clamp-2 text-sm leading-snug font-semibold tracking-tight text-[#09090B] [overflow-wrap:anywhere]">
-                              {item.title}
-                            </h3>
+              {templateCards.length > 0 && (
+                <section data-community-showcase="templates" className="space-y-4">
+                  <h2 className="text-lg font-bold tracking-[-0.02em] text-[#09090B]">{t.communityTemplatesHeading}</h2>
+                  <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                    {templateCards.map((item) => (
+                      <li key={item.href} className="min-w-0">
+                        <a href={item.href} className="group block">
+                          <div className="aspect-[4/5] overflow-hidden rounded-[var(--ds-radius-lg)] bg-[#F4F4F5]">
+                            {!item.src ? (
+                              <TypographicPoster
+                                title={item.title}
+                                slug={item.href}
+                                kicker=""
+                                ratio="4 / 5"
+                              />
+                            ) : item.isVideo ? (
+                              <video
+                                src={`${item.src}#t=0.1`}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="size-full object-cover object-[50%_15%]"
+                              />
+                            ) : (
+                              // eslint-disable-next-line @next/next/no-img-element -- public media gateway
+                              <img
+                                src={item.src}
+                                alt=""
+                                loading="lazy"
+                                className="size-full object-cover object-[50%_15%] motion-safe:transition-transform motion-safe:duration-[280ms] motion-safe:group-hover:scale-[1.02]"
+                              />
+                            )}
+                          </div>
+                          <h3 className="mt-2.5 line-clamp-2 text-sm leading-snug font-semibold tracking-tight text-[#09090B] [overflow-wrap:anywhere]">
+                            {item.title}
+                          </h3>
+                        </a>
+                        {item.handle && (
+                          <a
+                            href={makerHref(locale, item.handle)}
+                            className="inline-flex min-h-8 items-center text-xs text-[#63636B] hover:text-[#09090B] hover:underline"
+                          >
+                            @{item.handle}
                           </a>
-                          {item.handle && (
-                            <a
-                              href={makerHref(locale, item.handle)}
-                              className="inline-flex min-h-8 items-center text-xs text-[#63636B] hover:text-[#09090B] hover:underline"
-                            >
-                              @{item.handle}
-                            </a>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
-              <aside className="min-w-0 border-t border-[#09090B]/[0.08] pt-8 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+              <div className="border-t border-[#09090B]/[0.08] pt-10">
                 <CommunityHub
                   initial={home}
                   copy={copy}
@@ -185,7 +183,7 @@ export default async function CommunityPage({
                   )}
                   initialRender={typeof query.render === 'string' ? query.render : ''}
                 />
-              </aside>
+              </div>
             </div>
           ) : (
             <p role="status" className="mt-10">

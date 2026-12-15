@@ -19,7 +19,7 @@ function isTabActive(key: PersonalNavKey, rest: string): boolean {
     case 'direct':
       return rest.startsWith('/direct');
     case 'blog':
-      return rest.startsWith('/blog');
+      return rest.startsWith('/blog') || rest.startsWith('/community');
     case 'pricing':
       return rest.startsWith('/pricing');
   }
