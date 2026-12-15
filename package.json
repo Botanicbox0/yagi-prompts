@@ -52,6 +52,7 @@
     "atlas:sync": "tsx scripts/screen-atlas-sync.ts",
     "atlas:sync:changed": "tsx scripts/screen-atlas-sync-changed.ts",
     "atlas:watch-main": "tsx scripts/screen-atlas-watch-main.ts",
+    "loom": "tsx scripts/loom.ts",
     "canvas": "tsx scripts/openpencil-canvas.ts",
     "check:boundaries": "tsx scripts/check-surface-boundaries.ts",
     "predev": "node scripts/prepare-face-assets.mjs",

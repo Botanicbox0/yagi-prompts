@@ -29,6 +29,7 @@ import {
 import { createNonce, needsWorkspaceCsp, NONCE_HEADER, workspaceCsp } from '@/lib/security/workspace-csp';
 import { BRAND_LANDING_PATH } from '@/lib/brands/workspace/home';
 import { STORE_CHECKOUT_UNAVAILABLE, storeCheckoutRefused, tossCheckoutBlocked } from '@/lib/mobile/store-bridge';
+import { isLoomLabOpen, isLoomPath } from '@/lib/loom/access';
 
 /**
  * Edge middleware first checks the host/path boundary, including API/auth/static requests.
@@ -53,6 +54,9 @@ export async function middleware(request: NextRequest) {
   const surface = resolveSurface(new URL(request.url), request.headers);
   const privateHeaders = { 'Cache-Control': NO_STORE, 'X-Robots-Tag': 'noindex, nofollow' };
   if (surface === 'unknown' || requestUrl === null) return new NextResponse(null, { status: 404, headers: privateHeaders });
+  if (isLoomPath(pathname) && (!isLoomLabOpen() || surface !== 'consumer')) {
+    return new NextResponse(null, { status: 404, headers: privateHeaders });
+  }
   if (['admin', 'brand', 'brands'].includes(surface) && pathname === '/robots.txt' && ['GET', 'HEAD'].includes(request.method)) {
     return new NextResponse(request.method === 'HEAD' ? null : 'User-agent: *\nDisallow: /\n', {
       headers: { ...privateHeaders, 'Content-Type': 'text/plain; charset=utf-8' },
@@ -140,7 +144,9 @@ export async function middleware(request: NextRequest) {
     if (pathname === '/auth/choose' && isLocale(explicitLocale)) {
       response.cookies.set(LOCALE_COOKIE, explicitLocale, { path: '/', maxAge: LOCALE_COOKIE_MAX_AGE, sameSite: 'lax' });
     }
-    if (surface === 'admin' || surface === 'brand') for (const [key, value] of Object.entries(privateHeaders)) response.headers.set(key, value);
+    if (surface === 'admin' || surface === 'brand' || isLoomPath(pathname)) {
+      for (const [key, value] of Object.entries(privateHeaders)) response.headers.set(key, value);
+    }
     return secured(response);
   }
 
