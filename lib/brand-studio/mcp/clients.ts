@@ -5,6 +5,7 @@
  */
 
 export const MCP_CLIENT_IDS = [
+  'antigravity',
   'claude',
   'claude-code',
   'chatgpt',
@@ -19,12 +20,13 @@ export type McpClientId = (typeof MCP_CLIENT_IDS)[number];
 export interface McpClientTabSpec {
   id: McpClientId;
   label: string;
-  dictKey: 'claude' | 'claudeCode' | 'chatgpt' | 'gemini' | 'cursor' | 'codex' | 'openclaw' | 'hermes';
+  dictKey: 'antigravity' | 'claude' | 'claudeCode' | 'chatgpt' | 'gemini' | 'cursor' | 'codex' | 'openclaw' | 'hermes';
   supportsBrowserOAuth: boolean;
   snippetLanguage: 'url' | 'bash' | 'json';
 }
 
 export const MCP_CLIENT_TABS: readonly McpClientTabSpec[] = [
+  { id: 'antigravity', label: 'Antigravity', dictKey: 'antigravity', supportsBrowserOAuth: false, snippetLanguage: 'json' },
   { id: 'claude', label: 'Claude', dictKey: 'claude', supportsBrowserOAuth: true, snippetLanguage: 'url' },
   { id: 'claude-code', label: 'Claude Code', dictKey: 'claudeCode', supportsBrowserOAuth: true, snippetLanguage: 'bash' },
   { id: 'chatgpt', label: 'ChatGPT', dictKey: 'chatgpt', supportsBrowserOAuth: true, snippetLanguage: 'url' },
@@ -48,6 +50,19 @@ export function buildMcpClientSnippet(clientId: McpClientId, rawToken?: string |
   const tok = rawToken?.trim() || '<TOKEN>';
 
   switch (clientId) {
+    case 'antigravity':
+      return JSON.stringify(
+        {
+          mcpServers: {
+            twings: {
+              url: `${endpoint}?token=${tok}`,
+            },
+          },
+        },
+        null,
+        2,
+      );
+
     case 'claude':
     case 'chatgpt':
       return `${endpoint}?token=${tok}`;

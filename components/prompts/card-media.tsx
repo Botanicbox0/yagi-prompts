@@ -199,7 +199,22 @@ export function PromptCardMedia({
             className={`h-full w-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`}
           />
         ) : (
-          fallback
+          <>
+            {fallback}
+            {hydrated && !armed && video && !videoFailed ? (
+              <video
+                data-card-video-poster-fallback
+                src={`${video.src}#t=0.1`}
+                muted
+                playsInline
+                preload="metadata"
+                aria-hidden
+                tabIndex={-1}
+                onError={() => setVideoFailed(true)}
+                className={`absolute inset-0 h-full w-full ${fit === 'cover' ? 'object-cover' : 'object-contain'}`}
+              />
+            ) : null}
+          </>
         )}
 
         {armed && (

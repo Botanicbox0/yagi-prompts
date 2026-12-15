@@ -39,7 +39,7 @@ import { buildTwoPanelGarmentSheetPrompt } from '@/lib/recipes/sota-compile-guar
 import { templateChatStudioEn, templateChatStudioKo } from '@/messages/template-chat-studio';
 import { TemplateChatWorkbench, type TemplateChatEngineOption } from './template-chat-workbench';
 import { ImportWorksModal, type ImportedPersonalPayload } from './import-works-modal';
-import { captureVideoFrameDataUrl } from './video-poster-capture';
+import { captureVideoFrameDataUrl, compressPosterImageDataUrl } from './video-poster-capture';
 import { maskOutfitFaceHairGreyInBrowser } from './outfit-grey-mask';
 
 /**
@@ -459,6 +459,7 @@ export function RecipeEditor({
         presentation,
         royalty,
         postProcessSpec: cleanPostProcess,
+        ...(capturedPoster?.dataUrl ? { posterDataUrl: capturedPoster.dataUrl } : {}),
       });
       if (result) {
         setNotice({ tone: 'ok', text: copy.updatedPublished });
@@ -484,11 +485,22 @@ export function RecipeEditor({
         : rawFile;
     const mime = inferUploadMime(file);
     const refPerson = role === 'reference' && containsPerson;
+    const draftTitle = title.trim() || titleKo.trim() || undefined;
+    const draftTitleKo = titleKo.trim() || undefined;
+    const draftMedium: 'image' | 'video' = medium === 'video' ? 'video' : 'image';
     setUploadStage(sCopy.uploadPreparing);
     const presignRes = await fetch(`${ACTIONS}/${formatId}/files/presign`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role, mime, bytes: file.size }),
+      body: JSON.stringify({
+        role,
+        mime,
+        bytes: file.size,
+        ...(draftTitle ? { title: draftTitle } : {}),
+        ...(draftTitleKo ? { titleKo: draftTitleKo } : {}),
+        look,
+        medium: draftMedium,
+      }),
     });
     const presignData = (await presignRes.json().catch(() => ({}))) as {
       mode?: 'presigned' | 'direct';
@@ -531,8 +543,11 @@ export function RecipeEditor({
       }
       uploaded = completeData.file;
     } else {
-      const qs = refPerson ? `role=${role}&containsPerson=1` : `role=${role}`;
-      const directRes = await fetch(`${ACTIONS}/${formatId}/files?${qs}`, {
+      const params = new URLSearchParams({ role, look, medium: draftMedium });
+      if (refPerson) params.set('containsPerson', '1');
+      if (draftTitle) params.set('title', draftTitle);
+      if (draftTitleKo) params.set('titleKo', draftTitleKo);
+      const directRes = await fetch(`${ACTIONS}/${formatId}/files?${params.toString()}`, {
         method: 'POST',
         headers: { 'Content-Type': mime },
         body: file,
@@ -710,7 +725,12 @@ export function RecipeEditor({
   async function publish() {
     await run('publish', async () => {
       if (!(await save(true))) return;
-      const result = await post({ action: 'publish', id: formatId, rights: true });
+      const result = await post({
+        action: 'publish',
+        id: formatId,
+        rights: true,
+        ...(capturedPoster?.dataUrl ? { posterDataUrl: capturedPoster.dataUrl } : {}),
+      });
       if (result && typeof result.slug === 'string') window.location.assign(`/${locale}/t/${result.slug}`);
     });
   }
@@ -985,13 +1005,11 @@ export function RecipeEditor({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCapturedPoster({ dataUrl: reader.result, auto: false });
+    void compressPosterImageDataUrl(file).then((dataUrl) => {
+      if (dataUrl) {
+        setCapturedPoster({ dataUrl, auto: false });
       }
-    };
-    reader.readAsDataURL(file);
+    });
   }
 
   const issueText = (issue: RecipeIssue) => {

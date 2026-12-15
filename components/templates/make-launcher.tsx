@@ -68,6 +68,11 @@ function viewerAccessAttr(access: ViewerAccess | null): 'unknown' | 'error' | 'm
   return access.signedIn ? 'member' : 'visitor';
 }
 
+/** Only show the mobile fixed bottom bar after the reader has scrolled past the launcher CTA. */
+export function shouldShowMakeStickyBar(box: 'in' | 'ahead' | 'passed', sheetOpen: boolean): boolean {
+  return box === 'passed' && !sheetOpen;
+}
+
 export function MakeLauncherView({ credits, price = null, signinHref, labels, children, lead, stickyAfter = false, access }: MakeLauncherProps & { access: ViewerAccess | null }) {
   const boxRef = useRef<HTMLElement>(null);
   const ctaWrapRef = useRef<HTMLDivElement>(null);
@@ -119,7 +124,8 @@ export function MakeLauncherView({ credits, price = null, signinHref, labels, ch
     return () => window.clearTimeout(timer);
   }, [access, signinHref, waitingAccess]);
 
-  const shouldShowSticky = !(box === 'in' || (stickyAfter && box === 'ahead') || sheetOpen);
+  void stickyAfter;
+  const shouldShowSticky = shouldShowMakeStickyBar(box, sheetOpen);
   const boxInView = !shouldShowSticky;
 
   const accessError = access?.error === true;

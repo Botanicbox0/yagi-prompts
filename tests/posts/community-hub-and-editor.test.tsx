@@ -22,7 +22,7 @@ vi.mock('@/lib/db/connect', () => ({
 import { PostAccessProvider } from '@/components/posts/post-access-context';
 import { PostAiDock } from '@/components/posts/post-ai-dock';
 import { PostBlocks } from '@/components/posts/post-blocks';
-import { PostEditor } from '@/components/posts/post-editor';
+import { PostEditor, resolveDefaultVideoWorkForPrompt } from '@/components/posts/post-editor';
 import { promptLabels } from '@/components/prompts/labels';
 import { POST as postCopilot } from '@/app/api/makers/posts/copilot/route';
 import { getDictionary } from '@/lib/i18n/dictionaries';
@@ -58,7 +58,7 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
     expect(html).not.toContain('data-maker-blog-make-cta');
   });
 
-  it('renders PostEditor dropzone, slash trigger, and default-open AI & MCP dock', () => {
+  it('renders Notion/Higgsfield PostEditor canvas with top-bar MCP trigger, prompt code-box, collapsed template builder, and no bottom AI dock', () => {
     const dict = getDictionary('ko');
     const editorHtml = renderToStaticMarkup(
       <PostEditor
@@ -67,7 +67,23 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
         publicProfile
         worksAvailable
         selfPublishEnabled
-        initialPost={null}
+        initialPost={{
+          id: 'post-1',
+          slug: 'first-note',
+          status: 'draft',
+          title: 'First note',
+          summary: 'Clean summary',
+          coverWorkId: null,
+          blocks: [
+            { type: 'media', workId: 'wrk_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' },
+            { type: 'prompt', kind: 'video', title: 'Shot 01', prompt: 'Handheld 35mm portrait in soft window light.', public: true },
+          ],
+          publishedAt: null,
+          hiddenReason: null,
+          blockCount: 2,
+          createdAt: '2026-12-15T00:00:00.000Z',
+          updatedAt: '2026-12-15T00:00:00.000Z',
+        }}
         works={[
           {
             id: 'wrk_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
@@ -79,6 +95,19 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
             caption: null,
             linkUrl: null,
             position: 0,
+            portfolioVisible: true,
+          },
+          {
+            id: 'wrk_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            kind: 'video',
+            mime: 'video/mp4',
+            width: 1920,
+            height: 1080,
+            title: 'Shot 01 video',
+            caption: null,
+            linkUrl: null,
+            position: 1,
+            portfolioVisible: false,
           },
         ]}
         importableTemplates={[]}
@@ -86,6 +115,8 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
         promptLabels={promptLabels(dict)}
         blogCopy={dict.makerBlog}
         recipeCopy={dict.makerRecipe}
+        connectCopy={dict.creatorProgram.connect}
+        mcpEndpoint="https://twings.app/api/mcp"
         backHref="/creators/workspace"
       />,
     );
@@ -97,12 +128,33 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
     expect(editorHtml.indexOf('data-post-attachment')).toBeGreaterThan(editorHtml.indexOf('data-post-block-list'));
     expect(editorHtml.match(/data-variant="magic"/g)).toHaveLength(1);
     expect(editorHtml).toContain('data-post-slash-trigger');
-    expect(editorHtml).toContain('data-post-ai-dock');
-    expect(editorHtml).toContain('data-open="true"');
-    expect(editorHtml).toContain('data-post-ai-dock-toggle');
-    expect(editorHtml).toContain('data-post-ai-tab="chat"');
-    expect(editorHtml).toContain('data-post-ai-tab="mcp"');
+    expect(editorHtml).toContain('data-post-mcp-trigger');
+    expect(editorHtml).not.toContain('data-post-ai-dock');
+    expect(editorHtml).toContain('data-post-prompt-codebox="1"');
+    expect(editorHtml).toContain('data-post-make-builder-toggle="1"');
+    // P1-6: template builder stays collapsed by default rather than repeating expanded 4-column forms.
+    expect(editorHtml).not.toContain('data-post-make-builder="1"');
 
+    // Nearest preceding video work is selected automatically for each prompt block.
+    const demoVideoWorks = [
+      { id: 'wrk_11111111111111111111111111111111', kind: 'video' as const, mime: 'video/mp4' as const, width: 1920, height: 1080, title: null, caption: null, linkUrl: null, position: 0 },
+      { id: 'wrk_22222222222222222222222222222222', kind: 'video' as const, mime: 'video/mp4' as const, width: 1920, height: 1080, title: null, caption: null, linkUrl: null, position: 1 },
+    ];
+    const resolvedWork = resolveDefaultVideoWorkForPrompt(
+      [
+        { type: 'media', workId: 'wrk_11111111111111111111111111111111' },
+        { type: 'prompt', kind: 'video', title: 'First', prompt: 'Shot 1 prompt', public: true },
+        { type: 'media', workId: 'wrk_22222222222222222222222222222222' },
+        { type: 'prompt', kind: 'video', title: 'Second', prompt: 'Shot 2 prompt', public: true },
+      ],
+      3,
+      '',
+      new Map(demoVideoWorks.map((w) => [w.id, w])),
+      demoVideoWorks,
+    );
+    expect(resolvedWork).toBe('wrk_22222222222222222222222222222222');
+
+    // Isolated PostAiDock component still renders cleanly if imported directly.
     const dockHtml = renderToStaticMarkup(
       <PostAiDock
         locale="ko"

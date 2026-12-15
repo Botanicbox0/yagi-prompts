@@ -250,7 +250,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
               <h2 className="text-lg font-semibold tracking-tight text-[#09090B]">{p.works.heading}</h2>
               <p className="mt-1 text-sm leading-relaxed text-[#63636B]">{p.works.lede}</p>
             </div>
-            <WorksManager initial={works.map((work) => ({ id: work.id, kind: work.kind, title: work.title, caption: work.caption, linkUrl: work.linkUrl }))} copy={p.works} />
+            <WorksManager initial={works.map((work) => ({ id: work.id, kind: work.kind, title: work.title, caption: work.caption, linkUrl: work.linkUrl, portfolioVisible: work.portfolioVisible }))} copy={p.works} />
           </section>
         ) : null}
       </>

@@ -1038,6 +1038,7 @@ describe('4. Studio UI v4 Markup, 8-Client Connect Modal, Copy Hygiene & Left Ra
     );
 
     expect(MCP_CLIENT_TABS.map((t) => t.id)).toEqual([
+      'antigravity',
       'claude',
       'claude-code',
       'chatgpt',

@@ -86,6 +86,7 @@ export function shouldHideMobileConciergeLauncher(pathname: string, isOpen: bool
     pathname.includes('/t/') ||
     /^\/renders\/[^/]+/.test(pathname) ||
     pathname.includes('/creators/workspace/posts/') ||
+    /\/makers\/[^/]+\/blog\/[^/]+/.test(pathname) ||
     pathname.startsWith('/identity/selfie')
   );
 }
@@ -111,12 +112,17 @@ export function TwingsAiConcierge({
   const copy = isKo ? supportConciergeKo : supportConciergeEn;
   const pathname = usePathname() ?? `/${resolvedLocale}`;
 
-  // Hide on brand landing/workspace pages so it never overlaps with the B2B brand concierge
+  // Hide on brand landing/workspace pages and full-screen creator editors so it never
+  // overlaps with the B2B concierge or editor publish bars.
   const isBrandSurface =
     pathname === `/${resolvedLocale}/brands` ||
     pathname.startsWith(`/${resolvedLocale}/brands/`) ||
     pathname === '/brand' ||
     pathname.startsWith('/brand/');
+  const isCreatorEditorSurface =
+    pathname.startsWith('/creators/workspace/formats') ||
+    pathname.startsWith('/creators/workspace/posts');
+  const hideCompletely = isBrandSurface || isCreatorEditorSurface;
 
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [showAllFaqs, setShowAllFaqs] = useState(true);
@@ -137,7 +143,7 @@ export function TwingsAiConcierge({
   const titleId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const escalationAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
-  const liveSession = useCreatorSession(!isBrandSurface && initialSignedIn === undefined);
+  const liveSession = useCreatorSession(!hideCompletely && initialSignedIn === undefined);
 
   const signedIn = initialSignedIn ?? liveSession.signedIn;
   const activeUserKey =
@@ -161,7 +167,7 @@ export function TwingsAiConcierge({
 
   // Hydrate consumer threads only when opened OR when THIS user has a remembered escalation in localStorage
   const syncSupportThread = useCallback(async () => {
-    if (!signedIn || isBrandSurface) return;
+    if (!signedIn || hideCompletely) return;
     try {
       const response = await fetch(`/api/support/concierge?locale=${resolvedLocale}`, {
         method: 'GET',
@@ -248,13 +254,13 @@ export function TwingsAiConcierge({
     } catch {
       // Ignore transient polling error
     }
-  }, [signedIn, isBrandSurface, isOpen, resolvedLocale, activeUserKey]);
+  }, [signedIn, hideCompletely, isOpen, resolvedLocale, activeUserKey]);
 
   useEffect(() => {
     if (
       !shouldFetchConciergeOnEffect({
         signedIn,
-        isBrandSurface,
+        isBrandSurface: hideCompletely,
         isOpen,
         userKey: activeUserKey,
       })
@@ -262,16 +268,16 @@ export function TwingsAiConcierge({
       return;
     }
     void syncSupportThread();
-  }, [signedIn, isBrandSurface, isOpen, activeUserKey, syncSupportThread]);
+  }, [signedIn, hideCompletely, isOpen, activeUserKey, syncSupportThread]);
 
   useEffect(() => {
-    if (!signedIn || isBrandSurface || !isOpen) return;
+    if (!signedIn || hideCompletely || !isOpen) return;
     if (!humanModeRequested && !hasOpenEscalation) return;
     const timer = setInterval(() => {
       void syncSupportThread();
     }, 4000);
     return () => clearInterval(timer);
-  }, [signedIn, isBrandSurface, isOpen, humanModeRequested, hasOpenEscalation, syncSupportThread]);
+  }, [signedIn, hideCompletely, isOpen, humanModeRequested, hasOpenEscalation, syncSupportThread]);
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return;
@@ -294,7 +300,7 @@ export function TwingsAiConcierge({
     };
   }, [isOpen]);
 
-  if (isBrandSurface) return null;
+  if (hideCompletely) return null;
 
   function handleSelectFaq(faq: PersonalConciergeFaqItem) {
     const nowIso = new Date().toISOString();

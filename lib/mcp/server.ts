@@ -189,8 +189,12 @@ export const MCP_TOOLS = [
     open_to_brands: { type: 'boolean' }, public_profile: { type: 'boolean' },
   }),
   tool('list_works', 'My works', 'Your representative works on your profile.', {}, [], true),
-  tool('add_work', 'Add a work', `Adds one representative work (image or short film) to your profile. Max ${MAKER_WORKS_MAX} works.`, {
-    ...workMediaSource, title: str, caption: str, link: { type: 'string', description: 'https link to the original post (optional).' },
+  tool('add_work', 'Add a work', `Adds one representative work (image or short film) to your profile, or a blog-only inline asset when portfolio_visible is false. Max ${MAKER_WORKS_MAX} portfolio works.`, {
+    ...workMediaSource,
+    title: str,
+    caption: str,
+    link: { type: 'string', description: 'https link to the original post (optional).' },
+    portfolio_visible: { type: 'boolean', description: 'Set false for blog-only inline media so it stays out of your public Selected work gallery (default true).' },
   }),
   tool('remove_work', 'Remove a work', 'Removes one work (wrk_ id) from your profile.', { id: str }, ['id']),
   tool('get_stats', 'My stats', 'How many signed-in members opened each of your published recipes, in total and in the last 7 days.', {}, [], true),
@@ -588,7 +592,14 @@ async function callTool(deps: McpDeps, name: string, args: Record<string, unknow
       return (await listMakerWorks(deps.sql, deps.userId)).map((work) => ({ ...work, src: `${deps.origin}${makerWorkSrc(work.id, work.mime)}` }));
     case 'add_work': {
       const bytes = await mediaBytes(args);
-      const { work, unchanged } = await storeMakerWork(deps.sql, store, { userId: deps.userId, bytes, title: args.title, caption: args.caption, link: args.link });
+      const { work, unchanged } = await storeMakerWork(deps.sql, store, {
+        userId: deps.userId,
+        bytes,
+        title: args.title,
+        caption: args.caption,
+        link: args.link,
+        ...(typeof args.portfolio_visible === 'boolean' ? { portfolioVisible: args.portfolio_visible } : {}),
+      });
       await refresh(deps);
       return { ...work, unchanged };
     }

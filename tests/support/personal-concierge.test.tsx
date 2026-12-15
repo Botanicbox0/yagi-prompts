@@ -26,6 +26,9 @@ describe('TWINGS Personal AI Concierge & Durable Escalation', () => {
     expect(shouldHideMobileConciergeLauncher('/identity/selfie', true)).toBe(false);
     expect(shouldHideMobileConciergeLauncher('/ko/t/city-fashion-montage', false)).toBe(true);
     expect(shouldHideMobileConciergeLauncher('/renders/abc', false)).toBe(true);
+    expect(shouldHideMobileConciergeLauncher('/ko/makers/yagi/blog/first-post', false)).toBe(true);
+    expect(shouldHideMobileConciergeLauncher('/en/makers/yagi/blog/first-post', false)).toBe(true);
+    expect(shouldHideMobileConciergeLauncher('/ko/makers/yagi/blog/first-post', true)).toBe(false);
     expect(shouldHideMobileConciergeLauncher('/ko', false)).toBe(false);
   });
 

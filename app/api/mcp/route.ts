@@ -47,6 +47,8 @@ const ALLOWED_WEB_MCP_ORIGINS = new Set([
   'https://chat.openai.com',
   'https://gemini.google.com',
   'https://aistudio.google.com',
+  'https://grok.com',
+  'https://x.com',
 ]);
 
 function isAllowedMcpOrigin(originHeader: string | null, selfOrigin: string): boolean {
@@ -127,19 +129,6 @@ function studioUnauthorizedResponse(request: Request): NextResponse {
   );
 }
 
-const creativeUnauthorized = () =>
-  NextResponse.json(
-    {
-      jsonrpc: '2.0',
-      id: null,
-      error: {
-        code: -32001,
-        message: 'A TWINGS creative access token is required (Authorization: Bearer twk_…). Create one in your Creative Studio.',
-      },
-    },
-    { status: 401, headers: { ...CREATIVE_HEADERS, 'WWW-Authenticate': 'Bearer realm="twings-mcp"' } },
-  );
-
 export async function OPTIONS(request?: Request) {
   const base = request ? originOf(request) : 'https://brand.twings.app';
   const originHeader = request?.headers.get('origin') ?? null;
@@ -163,11 +152,20 @@ export function GET(request?: Request): NextResponse | Promise<NextResponse> {
 
 async function handleMcpGet(request: Request): Promise<NextResponse> {
   const { lane, rawToken } = resolveMcpLane(request);
-  if (lane === 'creative') {
-    return new NextResponse(null, { status: 405, headers: { ...CREATIVE_HEADERS, Allow: 'POST' } });
-  }
   const base = originOf(request);
   const originHeader = request.headers.get('origin');
+  if (lane === 'creative') {
+    if (!isAllowedMcpOrigin(originHeader, base)) {
+      return NextResponse.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
+        { status: 403, headers: CREATIVE_HEADERS },
+      );
+    }
+    return new NextResponse(null, {
+      status: 405,
+      headers: mcpCorsHeaders(originHeader, base, { ...CREATIVE_HEADERS, Allow: 'POST, OPTIONS' }),
+    });
+  }
   if (!isAllowedMcpOrigin(originHeader, base)) {
     return NextResponse.json(
       { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
@@ -218,11 +216,20 @@ export function DELETE(request?: Request): NextResponse | Promise<NextResponse> 
 
 async function handleMcpDelete(request: Request): Promise<NextResponse> {
   const { lane, rawToken } = resolveMcpLane(request);
-  if (lane === 'creative') {
-    return new NextResponse(null, { status: 405, headers: { ...CREATIVE_HEADERS, Allow: 'POST' } });
-  }
   const base = originOf(request);
   const originHeader = request.headers.get('origin');
+  if (lane === 'creative') {
+    if (!isAllowedMcpOrigin(originHeader, base)) {
+      return NextResponse.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
+        { status: 403, headers: CREATIVE_HEADERS },
+      );
+    }
+    return new NextResponse(null, {
+      status: 405,
+      headers: mcpCorsHeaders(originHeader, base, { ...CREATIVE_HEADERS, Allow: 'POST, OPTIONS' }),
+    });
+  }
   if (!isAllowedMcpOrigin(originHeader, base)) {
     return NextResponse.json(
       { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
@@ -326,7 +333,7 @@ export async function POST(request: Request) {
     return handleAdminMcpPost(request, rawToken);
   }
   if (lane === 'creative') {
-    return handleCreativeMcpPost(request);
+    return handleCreativeMcpPost(request, rawToken);
   }
 
   const base = originOf(request);
@@ -409,30 +416,45 @@ export async function POST(request: Request) {
   }
 }
 
-async function handleCreativeMcpPost(request: Request): Promise<NextResponse> {
+async function handleCreativeMcpPost(request: Request, rawToken: string | null): Promise<NextResponse> {
   const url = resolveRequestUrl(new URL(request.url), request.headers);
-  const origin = request.headers.get('origin');
-  if (!url || (origin && origin !== url.origin)) {
+  const base = url ? normalizeMcpOrigin(url.origin) : originOf(request);
+  const originHeader = request.headers.get('origin');
+  if (!url || !isAllowedMcpOrigin(originHeader, base)) {
     return NextResponse.json(
       { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Forbidden origin' } },
       { status: 403, headers: CREATIVE_HEADERS },
     );
   }
+  const responseHeaders = mcpCorsHeaders(originHeader, base, CREATIVE_HEADERS);
   try {
     const sql = await getSqlRunner();
     if (!sql) {
       return NextResponse.json(
         { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Unavailable' } },
-        { status: 503, headers: CREATIVE_HEADERS },
+        { status: 503, headers: responseHeaders },
       );
     }
-    const userId = await resolveMakerToken(sql, request.headers.get('authorization'));
-    if (!userId) return creativeUnauthorized();
+    const authHeader = rawToken ? `Bearer ${rawToken}` : request.headers.get('authorization');
+    const userId = await resolveMakerToken(sql, authHeader);
+    if (!userId) {
+      return NextResponse.json(
+        {
+          jsonrpc: '2.0',
+          id: null,
+          error: {
+            code: -32001,
+            message: 'A TWINGS creative access token is required (Authorization: Bearer twk_…). Create one in your Creative Studio.',
+          },
+        },
+        { status: 401, headers: { ...responseHeaders, 'WWW-Authenticate': 'Bearer realm="twings-mcp"' } },
+      );
+    }
     const bytes = await readBoundedBody(request, CREATIVE_MAX_BODY);
     if (!bytes) {
       return NextResponse.json(
         { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large' } },
-        { status: 413, headers: CREATIVE_HEADERS },
+        { status: 413, headers: responseHeaders },
       );
     }
     let body: unknown;
@@ -441,7 +463,7 @@ async function handleCreativeMcpPost(request: Request): Promise<NextResponse> {
     } catch {
       return NextResponse.json(
         { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
-        { status: 400, headers: CREATIVE_HEADERS },
+        { status: 400, headers: responseHeaders },
       );
     }
     const store = await getRenderStore();
@@ -476,12 +498,12 @@ async function handleCreativeMcpPost(request: Request): Promise<NextResponse> {
       },
       body,
     );
-    if (response === null) return new NextResponse(null, { status: 202, headers: CREATIVE_HEADERS });
-    return NextResponse.json(response, { headers: CREATIVE_HEADERS });
+    if (response === null) return new NextResponse(null, { status: 202, headers: responseHeaders });
+    return NextResponse.json(response, { headers: responseHeaders });
   } catch {
     return NextResponse.json(
       { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Internal error' } },
-      { status: 500, headers: CREATIVE_HEADERS },
+      { status: 500, headers: responseHeaders },
     );
   }
 }

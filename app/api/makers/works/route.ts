@@ -77,7 +77,15 @@ export async function POST(request: Request) {
       await refresh(g.sql, g.userId);
       return json({ ok: true, coverVersion: version }, 201);
     }
-    const { work, unchanged } = await storeMakerWork(g.sql, store, { userId: g.userId, bytes, title: query.get('title') ?? undefined, caption: query.get('caption') ?? undefined, link: query.get('link') ?? undefined });
+    const portfolioVisible = query.get('portfolio') !== '0' && query.get('portfolio') !== 'false';
+    const { work, unchanged } = await storeMakerWork(g.sql, store, {
+      userId: g.userId,
+      bytes,
+      title: query.get('title') ?? undefined,
+      caption: query.get('caption') ?? undefined,
+      link: query.get('link') ?? undefined,
+      portfolioVisible,
+    });
     await refresh(g.sql, g.userId);
     return json({ ok: true, work, unchanged }, unchanged ? 200 : 201);
   } catch (error) { return failed(error); }
@@ -89,7 +97,7 @@ export async function PATCH(request: Request) {
   try {
     const bytes = await readBoundedBody(request, 8_000);
     if (!bytes) return json({ code: 'too_large' }, 413);
-    let body: { id?: unknown; title?: unknown; caption?: unknown; link?: unknown; order?: unknown };
+    let body: { id?: unknown; title?: unknown; caption?: unknown; link?: unknown; order?: unknown; portfolioVisible?: unknown };
     try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return json({ code: 'invalid' }, 400); }
     if (Array.isArray(body.order)) {
       const works = await reorderMakerWorks(g.sql, g.userId, body.order);

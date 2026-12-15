@@ -76,13 +76,20 @@ describe('McpConnect 3-step studio panel', () => {
       expect(html).toContain('data-mcp-step="1"');
       expect(html).toContain('data-mcp-step="2"');
       expect(html).toContain('data-mcp-step="3"');
+      expect(html).toContain('data-mcp-client="antigravity"');
+      expect(html).toContain('data-mcp-client="claude-web"');
       expect(html).toContain('data-mcp-client="claude"');
-      expect(html).toContain('data-mcp-client="cursor"');
       expect(html).toContain('data-mcp-client="codex"');
+      expect(html).toContain('data-mcp-client="cursor"');
+      expect(html).toContain('data-mcp-client="cli"');
+      expect(html).toContain('data-mcp-client="other"');
+      expect(html).toContain('mcp_config.json');
       expect(html).toContain('data-mcp-example="1"');
       expect(html).toContain('data-mcp-example="2"');
       expect(html).toContain('data-mcp-example="3"');
+      expect(html).toContain('data-mcp-example="4"');
       expect(html).toContain(dict.creatorProgram.connect.examples.draft);
+      expect(html).toContain(dict.creatorProgram.connect.examples.blogDraft);
       expect(html).not.toMatch(/RECIPE V2|TWINGS_FORMAT_CREATORS|platform_formats|Higgsfield|①/i);
     }
   });

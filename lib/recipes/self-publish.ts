@@ -63,25 +63,65 @@ export interface SelfPublishRow {
 }
 export interface SelfPublished { id: string; templateId: string; slug: string; priceKrw: number }
 
+const POSTER_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
+const MAX_POSTER_DECODED_BYTES = 2_500_000;
+
+/** Validates and decodes an optional client-captured or picked JPEG/PNG/WebP poster data URL. */
+export function parsePosterDataUrl(dataUrl?: string | null): Uint8Array | null {
+  if (typeof dataUrl !== 'string' || !dataUrl) return null;
+  const match = POSTER_DATA_URL_RE.exec(dataUrl.trim());
+  if (!match) return null;
+  const buf = Buffer.from(match[2]!, 'base64');
+  if (buf.byteLength < 1 || buf.byteLength > MAX_POSTER_DECODED_BYTES) return null;
+  return new Uint8Array(buf);
+}
+
 export async function publishExampleAsset(
   store: RenderStore,
   storage: StorageDriver,
   templateId: string,
   example: { storage_key: string; mime: string; kind: 'image' | 'video' },
+  posterDataUrl?: string | null,
 ) {
   const bytes = await store.read(example.storage_key);
   const ext = example.mime === 'image/png' ? 'png' : example.mime === 'image/webp' ? 'webp' : example.mime === 'video/quicktime' ? 'mov' : example.kind === 'video' ? 'mp4' : 'jpg';
   const stagingKey = promptStagingKey(templateId, ext);
   await storage.putStaging(stagingKey, bytes, example.mime);
   let ref;
+  let posterRef: ReturnType<typeof AssetRefSchema.parse> | undefined;
   if (example.kind === 'image') {
     const meta = await sharp(bytes).metadata().catch(() => null);
     ref = AssetRefSchema.parse({ staging_key: stagingKey, sha256: sha256Hex(bytes), mime: example.mime, ...(meta?.width && meta.height ? { w: meta.width, h: meta.height } : {}) });
   } else {
     const seconds = probeVideoDurationSeconds(bytes, example.mime);
     ref = AssetRefSchema.parse({ staging_key: stagingKey, sha256: sha256Hex(bytes), mime: example.mime, ...(seconds ? { duration_s: Math.round(seconds * 100) / 100 } : {}) });
+    const rawPoster = parsePosterDataUrl(posterDataUrl);
+    if (rawPoster) {
+      const sanitized = await sharp(rawPoster)
+        .rotate()
+        .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 90, mozjpeg: true })
+        .toBuffer({ resolveWithObject: true })
+        .catch(() => null);
+      if (sanitized && sanitized.data.byteLength > 0) {
+        const posterStagingKey = promptStagingKey(templateId, 'jpg');
+        const posterBytes = new Uint8Array(sanitized.data);
+        await storage.putStaging(posterStagingKey, posterBytes, 'image/jpeg');
+        posterRef = AssetRefSchema.parse({
+          staging_key: posterStagingKey,
+          sha256: sha256Hex(posterBytes),
+          mime: 'image/jpeg',
+          ...(sanitized.info.width && sanitized.info.height
+            ? { w: sanitized.info.width, h: sanitized.info.height }
+            : {}),
+        });
+      }
+    }
   }
-  return publishPromptMedia(storage, example.kind === 'image' ? { poster: ref } : { video: ref });
+  return publishPromptMedia(
+    storage,
+    example.kind === 'image' ? { poster: ref } : posterRef ? { video: ref, poster: posterRef } : { video: ref },
+  );
 }
 
 /**
@@ -98,6 +138,7 @@ export async function selfPublishFormat(
   options: {
     catalogListed?: boolean;
     example?: { storage_key: string; mime: string; kind: 'image' | 'video' };
+    posterDataUrl?: string | null;
   } = {},
 ): Promise<SelfPublished> {
   await lockUser(tx, userId);
@@ -135,7 +176,7 @@ export async function selfPublishFormat(
 
   // The example file becomes the card's media through the same staging → public copy the studio uses.
   const templateId = randomUUID();
-  const { media } = await publishExampleAsset(deps.store, deps.storage, templateId, example);
+  const { media } = await publishExampleAsset(deps.store, deps.storage, templateId, example, options.posterDataUrl);
 
   const primary = primaryStep(recipe);
   const runtimeSeconds = recipeRuntimeSeconds(recipe);

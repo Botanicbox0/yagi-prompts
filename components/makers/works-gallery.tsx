@@ -10,7 +10,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export interface GalleryWork { id: string; kind: 'image' | 'video'; src: string; width: number | null; height: number | null; title: string | null; caption: string | null; linkUrl: string | null }
 export interface GalleryLabels { viewOriginal: string; close: string; previous: string; next: string; workLabel: string }
 
-function InViewVideo({ src, className, label }: { src: string; className: string; label: string }) {
+function InViewVideo({
+  src,
+  className,
+  label,
+  onDimensions,
+}: {
+  src: string;
+  className: string;
+  label: string;
+  onDimensions?: (w: number, h: number) => void;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const video = ref.current;
@@ -23,8 +33,34 @@ function InViewVideo({ src, className, label }: { src: string; className: string
     observer.observe(video);
     return () => observer.disconnect();
   }, []);
-  return <video ref={ref} src={`${src}#t=0.1`} aria-label={label} muted loop playsInline preload="metadata" className={className} />;
+  return (
+    <video
+      ref={ref}
+      src={`${src}#t=0.1`}
+      aria-label={label}
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      onLoadedMetadata={(event) => {
+        const v = event.currentTarget;
+        if (v.videoWidth > 0 && v.videoHeight > 0) {
+          onDimensions?.(v.videoWidth, v.videoHeight);
+        }
+        if (v.currentTime === 0 && v.duration > 0.2) {
+          try {
+            v.currentTime = 0.1;
+          } catch {
+            /* seeking before full buffer is harmless */
+          }
+        }
+      }}
+      className={className}
+    />
+  );
 }
+
+const INITIAL_VISIBLE_WORKS = 12;
 
 export function WorksGallery({
   works,
@@ -37,8 +73,11 @@ export function WorksGallery({
 }) {
   const dark = theme === 'dark';
   const [open, setOpen] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [videoRatios, setVideoRatios] = useState<Record<string, string>>({});
   const dialog = useRef<HTMLDialogElement>(null);
   const count = works.length;
+  const visibleWorks = expanded || count <= INITIAL_VISIBLE_WORKS ? works : works.slice(0, INITIAL_VISIBLE_WORKS);
   const label = (n: number) => labels.workLabel.replace('{n}', String(n + 1)).replace('{count}', String(count));
 
   const show = useCallback((index: number | null) => {
@@ -63,31 +102,67 @@ export function WorksGallery({
   return (
     <>
       <ul data-creative-works={count} className="columns-2 gap-3 sm:gap-4 lg:columns-3 [&>li]:mb-3 sm:[&>li]:mb-4">
-        {works.map((work, index) => (
-          <li key={work.id} data-creative-work={work.id} className="break-inside-avoid">
-            <button
-              type="button"
-              onClick={() => show(index)}
-              aria-label={work.title ?? label(index)}
-              className={`group relative block w-full overflow-hidden rounded-[1.25rem] text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${
-                dark ? 'bg-[#101013] ring-1 ring-white/[0.06]' : 'bg-black/[0.04]'
-              }`}
-              style={work.width && work.height ? { aspectRatio: `${work.width} / ${work.height}` } : { aspectRatio: '4 / 5' }}
-            >
-              {work.kind === 'image'
-                // eslint-disable-next-line @next/next/no-img-element -- gateway-served creative work
-                ? <img src={work.src} alt={work.title ?? ''} loading={index < 4 ? 'eager' : 'lazy'} decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]" />
-                : <InViewVideo src={work.src} label={work.title ?? label(index)} className="h-full w-full object-cover" />}
-              {(work.title || work.kind === 'video') && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/60 via-black/10 to-transparent p-3.5 pt-10 text-white opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                  <span className="truncate text-sm font-medium">{work.title}</span>
-                  {work.kind === 'video' && <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4 shrink-0" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>}
-                </span>
-              )}
-            </button>
-          </li>
-        ))}
+        {visibleWorks.map((work, index) => {
+          const fallbackRatio = work.kind === 'video' ? '16 / 9' : '4 / 5';
+          const ratio = work.width && work.height ? `${work.width} / ${work.height}` : (videoRatios[work.id] ?? fallbackRatio);
+          return (
+            <li key={work.id} data-creative-work={work.id} className="break-inside-avoid">
+              <button
+                type="button"
+                onClick={() => show(index)}
+                aria-label={work.title ?? label(index)}
+                className={`group relative block w-full overflow-hidden rounded-[1.25rem] text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                  dark ? 'bg-[#101013] ring-1 ring-white/[0.06]' : 'bg-black/[0.04]'
+                }`}
+                style={{ aspectRatio: ratio }}
+              >
+                {work.kind === 'image'
+                  // eslint-disable-next-line @next/next/no-img-element -- gateway-served creative work
+                  ? <img src={work.src} alt={work.title ?? ''} loading={index < 8 ? 'eager' : 'lazy'} decoding="async" className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]" />
+                  : (
+                      <InViewVideo
+                        src={work.src}
+                        label={work.title ?? label(index)}
+                        className="h-full w-full object-cover"
+                        onDimensions={(w, h) =>
+                          setVideoRatios((prev) => (prev[work.id] ? prev : { ...prev, [work.id]: `${w} / ${h}` }))
+                        }
+                      />
+                    )}
+                {work.kind === 'video' ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-2.5 right-2.5 inline-flex size-7 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm"
+                  >
+                    <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+                  </span>
+                ) : null}
+                {(work.title || work.kind === 'video') && (
+                  <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/60 via-black/10 to-transparent p-3.5 pt-10 text-white opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                    <span className="truncate text-sm font-medium">{work.title}</span>
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      {!expanded && count > INITIAL_VISIBLE_WORKS ? (
+        <div className="mt-5 flex justify-center">
+          <button
+            type="button"
+            data-creative-works-more
+            onClick={() => setExpanded(true)}
+            className={`inline-flex min-h-10 items-center rounded-full border px-5 text-xs font-semibold transition-colors ${
+              dark
+                ? 'border-white/[0.14] bg-[#17171C] text-[#EFEFF1] hover:border-white/[0.3]'
+                : 'border-[#09090B]/15 bg-white text-[#09090B] hover:border-[#09090B]'
+            }`}
+          >
+            + {count - INITIAL_VISIBLE_WORKS}
+          </button>
+        </div>
+      ) : null}
 
       <dialog
         ref={dialog}

@@ -35,7 +35,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!sql) return json({ code: 'unavailable' }, 503);
     const [access, openMaker] = await Promise.all([platformAccess(sql), openMakerEnabled(sql)]);
     const { id } = await params;
-    const file = await uploadMakerFile({ sql, store: await getRenderStore() }, viewer, { formatId: id, role, bytes, containsPerson }, { creators: access.creators || openMaker });
+    const draftMeta = {
+      title: url.searchParams.get('title') ?? undefined,
+      titleKo: url.searchParams.get('titleKo') ?? undefined,
+      look: url.searchParams.get('look') ?? undefined,
+      medium: url.searchParams.get('medium') ?? undefined,
+    };
+    const file = await uploadMakerFile(
+      { sql, store: await getRenderStore() },
+      viewer,
+      { formatId: id, role, bytes, containsPerson, draftMeta },
+      { creators: access.creators || openMaker },
+    );
     return json({ ok: true, file }, 201);
   } catch (error) {
     if (error instanceof PlatformError) return json({ code: error.code }, STATUS[error.code] ?? 409);

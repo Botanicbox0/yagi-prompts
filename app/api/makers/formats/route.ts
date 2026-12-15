@@ -49,7 +49,7 @@ export async function POST(request: Request) {
   const viewer = await getViewer();
   if (!viewer.userId) return json({ code: 'sign_in_required' }, 401);
   try {
-    const bytes = await readBoundedBody(request, MAX_RECIPE_BYTES + 8_000);
+    const bytes = await readBoundedBody(request, MAX_RECIPE_BYTES + 3_200_000);
     if (!bytes) return json({ code: 'too_large' }, 413);
     let raw: unknown;
     try { raw = JSON.parse(new TextDecoder().decode(bytes)); } catch { return json({ code: 'invalid' }, 400); }

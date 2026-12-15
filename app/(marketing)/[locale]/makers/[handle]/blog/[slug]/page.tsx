@@ -287,6 +287,9 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
   const authorName = post.author.displayName ?? `@${post.author.handle}`;
   const description = post.summary ?? interpolate(t.listDescription, { handle: post.author.handle });
 
+  const firstBlockMedia = post.blocks[0]?.type === 'media' ? post.works[post.blocks[0].workId] : null;
+  const mergeCoverIntoHeroVideo = post.cover?.kind === 'image' && firstBlockMedia?.kind === 'video';
+
   return (
     <PersonalIdentity>
       <MarketingNav
@@ -352,7 +355,7 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
               ) : null}
             </header>
 
-            {post.cover ? (
+            {post.cover && !mergeCoverIntoHeroVideo ? (
               <figure className="mt-8 overflow-hidden rounded-[20px] bg-[#F4F4F5]">
                 {post.cover.kind === 'image' ? (
                   // eslint-disable-next-line @next/next/no-img-element -- gateway-served creative work
@@ -456,6 +459,7 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
                         blogCopy={t}
                         recipeCopy={dict.makerRecipe}
                         signinHref={signin}
+                        heroPosterSrc={mergeCoverIntoHeroVideo ? post.cover?.src : undefined}
                       />
                     </PostArticleShell>
                   </PostAccessProvider>

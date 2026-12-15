@@ -165,6 +165,12 @@ export const studioWorkflowsEn = {
     revokeAction: 'Revoke',
     revoking: 'Revoking…',
     clients: {
+      antigravity: {
+        subtitle: 'Google Antigravity `mcp_config.json`',
+        step1: 'Generate your personal key above so the Streamable HTTP URL is pre-filled.',
+        step2: 'Open `~/.gemini/config/mcp_config.json` (or Additional Options (...) → MCP Servers) and paste the JSON block below.',
+        step3: 'Reload MCP servers and ask Antigravity to list your TWINGS workflows or run a studio job.',
+      },
       claude: {
         subtitle: 'Claude.ai & Claude Desktop',
         step1: 'Generate your personal key above (or use browser OAuth sign-in).',
@@ -386,6 +392,12 @@ export const studioWorkflowsKo: typeof studioWorkflowsEn = {
     revokeAction: '폐기',
     revoking: '폐기 중…',
     clients: {
+      antigravity: {
+        subtitle: 'Antigravity MCP 설정 (`mcp_config.json`)',
+        step1: '위에서 개인 연결 키를 발급하면 인증 주소가 아래 설정에 자동으로 채워집니다.',
+        step2: '`~/.gemini/config/mcp_config.json` 파일(또는 우측 상단 `...` → MCP Servers)에 아래 JSON을 붙여 넣습니다.',
+        step3: 'MCP 서버를 새로고침한 뒤 Antigravity에서 TWINGS 워크플로우 조회와 에셋 생성을 바로 지시해 보세요.',
+      },
       claude: {
         subtitle: 'Claude 웹 · 데스크톱 앱',
         step1: '위에서 개인 연결 키를 발급하거나 브라우저 OAuth 연결 주소를 준비합니다.',

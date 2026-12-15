@@ -125,13 +125,20 @@ export const MakerUpdatePublishedInput = z.object({
   presentation: z.enum(['make-first', 'story-first']),
   royalty: z.number().int(),
   postProcessSpec: z.unknown().nullable().optional(),
+  posterDataUrl: z.string().max(3_200_000).optional(),
 }).strict();
 
 export const MakerActionInput = z.discriminatedUnion('action', [
   MakerSaveInput,
   MakerUpdatePublishedInput,
   z.object({ action: z.literal('submit'), id: z.uuid(), rights: z.literal(true) }).strict(),
-  z.object({ action: z.literal('publish'), id: z.uuid(), rights: z.literal(true), catalogListed: z.boolean().optional() }).strict(),
+  z.object({
+    action: z.literal('publish'),
+    id: z.uuid(),
+    rights: z.literal(true),
+    catalogListed: z.boolean().optional(),
+    posterDataUrl: z.string().max(3_200_000).optional(),
+  }).strict(),
   z.object({ action: z.literal('test'), id: z.uuid(), selfieId: z.uuid().optional() }).strict(),
   z.object({ action: z.literal('deleteFile'), id: z.uuid(), file: z.string().regex(/^ast_[0-9a-f]{32}$/) }).strict(),
 ]);
@@ -225,11 +232,24 @@ async function ownFormat(sql: SqlRunner, userId: string, id: string, lock = fals
   return row;
 }
 
+export interface UploadDraftMeta {
+  title?: unknown;
+  titleKo?: unknown;
+  look?: unknown;
+  medium?: unknown;
+}
+
 /**
  * Ensures the caller owns a writable (`draft` or `accepted`) format row before storing an upload.
- * Fresh `/formats/new` sessions auto-create a bounded draft row so uploading media never blocks on missing a title.
+ * Fresh `/formats/new` sessions auto-create a bounded draft row so uploading media never blocks on missing a title,
+ * while preserving any title, Korean title, look, or medium already typed in the editor.
  */
-async function ensureWritableFormatForUpload(tx: SqlRunner, userId: string, formatId: string): Promise<DraftRow> {
+async function ensureWritableFormatForUpload(
+  tx: SqlRunner,
+  userId: string,
+  formatId: string,
+  draftMeta?: UploadDraftMeta,
+): Promise<DraftRow> {
   await lockUser(tx, userId);
   const existing = await tx.query<DraftRow>(
     `select ${FORMAT_SELECT} from platform_formats f where f.id=$1 for update`,
@@ -246,11 +266,27 @@ async function ensureWritableFormatForUpload(tx: SqlRunner, userId: string, form
     [userId],
   );
   demand(count.rows[0]!.n < MAKER_DRAFTS_PER_DAY, 'rate_limited');
+  const rawTitle = typeof draftMeta?.title === 'string' ? draftMeta.title.trim().slice(0, 120) : '';
+  const rawTitleKo = typeof draftMeta?.titleKo === 'string' ? draftMeta.titleKo.trim().slice(0, 120) : '';
+  const initialTitle = rawTitle || rawTitleKo || 'Untitled draft';
+  const initialTitleKo = rawTitleKo || null;
+  const initialMedium: 'image' | 'video' = draftMeta?.medium === 'image' ? 'image' : 'video';
+  const initialLook = toTemplateAudience(draftMeta?.look);
+  const studioColsReady = await creatorFormatColumnsReady(tx);
+  if (studioColsReady) {
+    const inserted = await tx.query<DraftRow>(
+      `insert into platform_formats(id,user_id,title,title_ko,recipe,recipe_v2,example_url,medium,status,disclosure,presentation,royalty_krw,look)
+       values($1,$2,$3,$4,'',null,null,$5,'draft','{"prompts":false,"assets":false}'::jsonb,'make-first',0,$6)
+       returning id,user_id,status,title,title_ko,recipe_v2,example_url,disclosure,presentation,royalty_krw,test_renders_used,revision_of,medium,template_id`,
+      [formatId, userId, initialTitle, initialTitleKo, initialMedium, initialLook],
+    );
+    return { ...inserted.rows[0]!, look: initialLook, post_process_spec: null };
+  }
   const inserted = await tx.query<DraftRow>(
     `insert into platform_formats(id,user_id,title,title_ko,recipe,recipe_v2,example_url,medium,status,disclosure,presentation,royalty_krw)
-     values($1,$2,'Untitled draft',null,'',null,null,'video','draft','{"prompts":false,"assets":false}'::jsonb,'make-first',0)
+     values($1,$2,$3,$4,'',null,null,$5,'draft','{"prompts":false,"assets":false}'::jsonb,'make-first',0)
      returning id,user_id,status,title,title_ko,recipe_v2,example_url,disclosure,presentation,royalty_krw,test_renders_used,revision_of,medium,template_id`,
-    [formatId, userId],
+    [formatId, userId, initialTitle, initialTitleKo, initialMedium],
   );
   return { ...inserted.rows[0]!, look: 'any', post_process_spec: null };
 }
@@ -473,6 +509,7 @@ export async function makerAction(
       const { recipe } = await checkedRecipe(tx, row.id, row.recipe_v2);
       return selfPublishFormat(tx, { store: deps.store, storage }, userId, row, recipe, {
         ...(input.catalogListed !== undefined ? { catalogListed: input.catalogListed } : {}),
+        ...(input.posterDataUrl ? { posterDataUrl: input.posterDataUrl } : {}),
       });
     });
   }
@@ -544,9 +581,9 @@ export async function makerAction(
       const existingMedia = existingPrompt.media as { video?: { sha256?: string }; poster?: { sha256?: string } } | null;
       const existingSha = exampleFile.kind === 'video' ? existingMedia?.video?.sha256 : existingMedia?.poster?.sha256;
       const nextMedia =
-        existingSha && existingSha === exampleFile.sha256
+        existingSha && existingSha === exampleFile.sha256 && !input.posterDataUrl
           ? existingPrompt.media
-          : (await publishExampleAsset(deps.store, storage, templateId, exampleFile)).media;
+          : (await publishExampleAsset(deps.store, storage, templateId, exampleFile, input.posterDataUrl)).media;
 
       demand(existingPrompt.recipe !== null && existingPrompt.recipe !== undefined, 'conflict');
       const oldRecipe = existingPrompt.recipe;
@@ -795,13 +832,13 @@ export async function makerAction(
 export async function uploadMakerFile(
   deps: { sql: SqlRunner; store: RenderStore },
   viewer: Viewer,
-  input: { formatId: string; role: MakerAssetRole; bytes: Uint8Array; containsPerson?: boolean },
+  input: { formatId: string; role: MakerAssetRole; bytes: Uint8Array; containsPerson?: boolean; draftMeta?: UploadDraftMeta },
   access: MakerAccess,
 ): Promise<MakerAsset> {
   demand(z.uuid().safeParse(input.formatId).success, 'not_found');
   const userId = await makerGate(deps.sql, viewer, access);
   return deps.sql.transaction(async (tx) => {
-    const row = await ensureWritableFormatForUpload(tx, userId, input.formatId);
+    const row = await ensureWritableFormatForUpload(tx, userId, input.formatId, input.draftMeta);
     const stored = await storeMakerFile(tx, deps.store, {
       formatId: row.id,
       userId,
@@ -822,7 +859,7 @@ export type PresignMakerFormatUploadResult =
 export async function presignMakerFormatUpload(
   deps: { sql: SqlRunner; store: RenderStore },
   viewer: Viewer,
-  input: { formatId: string; role: MakerAssetRole; mime: unknown; bytes: unknown },
+  input: { formatId: string; role: MakerAssetRole; mime: unknown; bytes: unknown; draftMeta?: UploadDraftMeta },
   access: MakerAccess,
 ): Promise<PresignMakerFormatUploadResult> {
   demand(z.uuid().safeParse(input.formatId).success, 'not_found');
@@ -845,7 +882,7 @@ export async function presignMakerFormatUpload(
 
   try {
     await deps.sql.transaction(async (tx) => {
-      const row = await ensureWritableFormatForUpload(tx, userId, input.formatId);
+      const row = await ensureWritableFormatForUpload(tx, userId, input.formatId, input.draftMeta);
       const [totalsRes, leaseStatsRes] = await Promise.all([
         tx.query<{ n: number; total: string }>(
           `select count(*) filter (where role='reference')::int n, coalesce(sum(bytes),0)::text total

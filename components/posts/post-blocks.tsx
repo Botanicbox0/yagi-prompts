@@ -29,6 +29,7 @@ export function PostBlocks({
   signinHref,
   theme = 'light',
   idPrefix,
+  heroPosterSrc,
 }: {
   blocks: readonly PublicPostBlock[];
   works: Readonly<Record<string, PublicPostMedia>>;
@@ -42,6 +43,7 @@ export function PostBlocks({
   signinHref: string;
   theme?: 'light' | 'dark';
   idPrefix?: string;
+  heroPosterSrc?: string;
 }) {
   const dark = theme === 'dark';
   let headingNumber = 0;
@@ -128,6 +130,7 @@ export function PostBlocks({
                 ) : (
                   <video
                     src={`${media.src}#t=0.1`}
+                    poster={index === 0 && heroPosterSrc ? heroPosterSrc : undefined}
                     controls
                     preload="metadata"
                     playsInline

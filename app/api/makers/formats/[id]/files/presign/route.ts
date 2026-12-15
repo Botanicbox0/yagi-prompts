@@ -33,9 +33,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const bytes = await readBoundedBody(request, 4_000);
   if (!bytes) return json({ code: 'too_large' }, 413);
 
-  let body: { role?: unknown; mime?: unknown; bytes?: unknown };
+  let body: { role?: unknown; mime?: unknown; bytes?: unknown; title?: unknown; titleKo?: unknown; look?: unknown; medium?: unknown };
   try {
-    body = JSON.parse(new TextDecoder().decode(bytes)) as { role?: unknown; mime?: unknown; bytes?: unknown };
+    body = JSON.parse(new TextDecoder().decode(bytes)) as {
+      role?: unknown;
+      mime?: unknown;
+      bytes?: unknown;
+      title?: unknown;
+      titleKo?: unknown;
+      look?: unknown;
+      medium?: unknown;
+    };
   } catch {
     return json({ code: 'invalid' }, 400);
   }
@@ -54,7 +62,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const result = await presignMakerFormatUpload(
       { sql, store },
       viewer,
-      { formatId: id, role, mime: body.mime, bytes: body.bytes },
+      {
+        formatId: id,
+        role,
+        mime: body.mime,
+        bytes: body.bytes,
+        draftMeta: {
+          title: body.title,
+          titleKo: body.titleKo,
+          look: body.look,
+          medium: body.medium,
+        },
+      },
       { creators: access.creators || openMaker },
     );
     return json({ ok: true, ...result });
