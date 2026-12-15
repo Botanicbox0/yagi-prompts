@@ -1,6 +1,7 @@
 import { safeReturnPath } from '@/lib/auth/return-path';
 import { BRAND_LANDING_PATH } from '@/lib/brands/workspace/home';
 import { DESIGN_SYSTEM_MEDIA_FILES } from '@/lib/design/media-allowlist';
+import { isLoomPath } from '@/lib/loom/access';
 
 export type Surface = 'consumer' | 'admin' | 'brand' | 'brands' | 'unknown';
 export const SURFACE_HEADER = 'x-twings-surface';
@@ -412,6 +413,8 @@ export function bypassConsumerLocale(pathname: string): boolean {
   ) return true;
   // A share link's page is not a locale page and needs no session (docs/BRAND-ROOMS.md §6).
   if (isSharePath(pathname)) return true;
+  // TWINGS LOOM (`/loom`) is a local/preview-only 4-variant sketch lab (hard-404 on production).
+  if (isLoomPath(pathname)) return true;
   return /^\/(?:_next\/static|_next\/image|favicon\.ico|sitemap\.xml|robots\.txt|sw\.js|offline\.html|manifest\.webmanifest|fonts\/|\.storage\/|api\/|auth\/|r\/)/.test(pathname)
     || /\.(?:svg|png|jpg|jpeg|gif|webp|mp4|webm|woff2?)$/.test(pathname);
 }

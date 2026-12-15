@@ -5,10 +5,10 @@
 
 ## Summary
 
-- **Total screens**: 143
-- **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 48
-- **By status**: `live` 91 · `flag_off` 44 · `legacy` 8
-- **Captured WebP shots**: 286 (captured 2026-12-14 12:33)
+- **Total screens**: 146
+- **By surface**: `consumer-public` 23 · `consumer-app` 37 · `brand` 34 · `shared` 1 · `admin` 51
+- **By status**: `live` 91 · `flag_off` 47 · `legacy` 8
+- **Captured WebP shots**: 244 (captured 2026-12-15 06:58)
 
 ## 1. 진입 · 포맷 탐색 (`consumer-public`, 6)
 
@@ -215,7 +215,7 @@ brand.twings.app 진입 후 브랜드 DNA, 에셋 보관함, 알림함, 멤버, 
 | 4 | `admin-renders` | `/admin/renders` | 렌더 작업 보드 | `live` | 최근 7일 렌더량, 실패율, 제공사 원가, 대기·실패 작업을 검색하고 상세를 점검한다. | 렌더 상세 열기 / 필터 검색 | `app/(admin)/admin/renders/page.tsx` | `admin`, `renders` |
 | 5 | `admin-render-detail` | `/admin/renders/[id]` | 렌더 작업 상세 · 재시도 | `live` | 단일 렌더 타임라인, 원가 실측, 결제 연동, 실패 사유를 확인하고 일시 오류 재시도·알림 재발송을 실행한다. | 일시 오류 재시도 / 알림 재발송 | `app/(admin)/admin/renders/[id]/page.tsx` | `admin`, `billing`, `template-director`, `renders` |
 
-## 16. 템플릿 · QC · 디자인/화면 지도 (`admin`, 10)
+## 16. 템플릿 · QC · 디자인/화면 지도 (`admin`, 13)
 
 템플릿 카탈로그 등록·상세 검수·자동 QC·랜딩 미디어 교체 및 디자인·화면 거버넌스
 
@@ -231,6 +231,9 @@ brand.twings.app 진입 후 브랜드 DNA, 에셋 보관함, 알림함, 멤버, 
 | 8 | `admin-design-system` | `/admin/design-system` | 디자인 시스템 QA 보드 | `live` | TWINGS v2.1/v2.2 토큰(tokens.json)과 10종 UI 프리미티브·미디어 비율을 Light/Dark/Split으로 검수한다. | 테마·뷰포트 전환 및 토큰 복사 | `app/(admin)/admin/design-system/page.tsx` | `design`, `admin` |
 | 9 | `admin-screen-atlas` | `/admin/screen-atlas` | 전체 웹 화면 지도 (Screen Atlas) | `live` | 개인·브랜드·어드민 전 웹 화면의 실제 캡처, 기획 의도, 운영 상태, 코드 경로를 한눈에 검수하고 리뷰한다. | 화면 검수 판정 · AI 작업 지시서 복사 | `app/(admin)/admin/screen-atlas/page.tsx` | `design`, `admin` |
 | 10 | `admin-pricing` | `/admin/pricing` | 모델 단가 · FX 1,380원 시뮬레이션 | `live` | 제공사별 영상·이미지 원가 단일 소스와 실시간 환율을 대조하고, FX 1,400→1,380원 적정가 시뮬레이션 리포트를 읽기 전용으로 검토한다. | 환율·수수료 조건 전환 및 CSV/MD 내보내기 | `app/(admin)/admin/pricing/page.tsx` | `twings`, `prompts`, `admin` |
+| 11 | `admin-loom-index` | `/loom` | TWINGS LOOM · 프론트 시제품 실험실 목록 | `flag_off` (`TWINGS_LOOM`) | 진행 중인 4시안(A/B/C + D GPT Astra 6.3) 프론트 실험 목록과 CLI 생성 명령을 한눈에 관리한다(운영 404). | 시안 비교 스터디 열기 | `app/loom/page.tsx` | `loom`, `design` |
+| 12 | `admin-loom-study` | `/loom/[slug]` | TWINGS LOOM · 4시안 라이브 비교 워크벤치 | `flag_off` (`TWINGS_LOOM`) | 현재 라이브 화면(0)과 4개 시안(A/B/C/D)을 2×2 한눈에·2시안 비교·1:1 단독·Desktop/Mobile·상태 전환으로 클릭하며 고른다. | 선택 시안 확정 지시 복사 | `app/loom/[slug]/page.tsx` | `loom`, `design` |
+| 13 | `admin-loom-frame` | `/loom/[slug]/frame/[variant]` | TWINGS LOOM · 개별 시안 격리 프레임 | `flag_off` (`TWINGS_LOOM`) | 각 시안(A/B/C/D)을 실제 1440px/390px 뷰포트 크기의 격리 iframe으로 렌더링해 반응형 브레이크포인트와 인터랙션을 검증한다. | 시안 인터랙션·상태 직접 체험 | `app/loom/[slug]/frame/[variant]/page.tsx` | `loom`, `design` |
 
 ## 17. 브랜드 · 스튜디오 · 프로젝트 룸 · 과금 (`admin`, 20)
 
