@@ -11,7 +11,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '템플릿을 원클릭 그대로 만들거나, 의상 사진 교체(타인 얼굴 자동 회색 마스킹)·오디오 첨부·자연어 체형 요청("키 170cm 글래머러스하게")·기자 호명 이름 입력을 자연스럽게 얹는 4가지 만들기 UI 비교.',
   createdAt: '2026-12-15T12:04:00Z',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'B',
+  selectedDesktopVariant: 'B',
+  selectedMobileVariant: 'A',
+  selectionNote: "체형",
   states: [
     { id: 'as-is', label: '기본 원클릭' },
     { id: 'custom-outfit', label: '의상 교체(회색 마스킹)' },

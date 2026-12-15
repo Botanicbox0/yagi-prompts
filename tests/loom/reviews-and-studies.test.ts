@@ -63,7 +63,7 @@ describe('TWINGS LOOM studies registry & hygiene', () => {
   it('renders EngineArchitectureMap and SystemEfficiencyPanel without forbidden tokens', () => {
     const engineHtml = renderToStaticMarkup(createElement(EngineArchitectureMap));
     expect(engineHtml).toContain('HappyWan');
-    expect(engineHtml).toContain('applyFashionHeadMask');
+    expect(engineHtml).toContain('autoMaskOutfitReference');
     expect(engineHtml).toContain('data-loom-engine-map');
     expect(engineHtml).not.toMatch(FORBIDDEN_PATTERN);
 

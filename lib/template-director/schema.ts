@@ -578,6 +578,19 @@ export const personalDirectorSpecSchema = z.object({
    * undefined and the rest of the spec stands; an absent key stays absent. Ignored on a template without the block.
    */
   own: z.array(z.enum(PERSONAL_OWN_STYLE_PARTS)).max(2).optional().catch(undefined),
+  /**
+   * Server-populated private storage pointer for an uploaded `slot_audio_ref` custom audio file.
+   * Always stripped from untrusted client payloads by `parseDirectorSpecInput`; only populated on
+   * the server after `cleanCustomAudio` validation and private bucket storage.
+   */
+  customAudioRef: z
+    .object({
+      key: z.string().min(1).max(200),
+      mime: z.enum(['audio/mpeg', 'audio/wav', 'audio/mp4']),
+      byteLength: z.number().int().positive().max(15 * 1024 * 1024),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 export type PersonalDirectorSpec = z.infer<typeof personalDirectorSpecSchema>;
@@ -1384,5 +1397,8 @@ export function parseDirectorSpecInput(raw: unknown): PersonalDirectorSpec | nul
     }
   }
   const parsed = personalDirectorSpecSchema.safeParse(candidate);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  // Never trust a client-supplied storage key: `customAudioRef` may only be attached server-side after audio upload.
+  const { customAudioRef: _ignored, ...safeSpec } = parsed.data;
+  return safeSpec;
 }

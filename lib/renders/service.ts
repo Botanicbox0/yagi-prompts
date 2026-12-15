@@ -52,6 +52,10 @@ import { recipeAtExecutionResolution } from '@/lib/recipes/resolution';
 import { primaryStep, recipeNeedsIdentity, recipeOutputAudioSlot, recipeRequiresVideoAssembly, type Recipe, type VideoRecipeStep } from '@/lib/recipes/schema';
 import { compileDirectorPrompt } from '@/lib/template-director/flash-director';
 import { parseDirectorSpecInput, type PersonalDirectorSpec } from '@/lib/template-director/schema';
+import { guardSheetText } from '@/lib/template-director/sheet';
+import { specEditRefusal } from '@/lib/prompts/edits-closed';
+import { autoMaskOutfitReference, type OutfitMaskFn } from './outfit-mask';
+import { cleanCustomAudio, customAudioKey, type CustomAudioInput } from './custom-audio';
 import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/lib/twings/selective-frames';
 import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { orderBreakEvenKrw } from '@/lib/twings/auto-price';
@@ -197,6 +201,8 @@ export interface RenderServiceDeps {
   petCheck?: (photo: SlotPhoto) => Promise<PetPhotoVerdict>;
   /** docs/PERSONAL-STUDIO.md §6.2 — the partner photo check (switch on only); tests inject it, production calls Gemini. */
   partnerCheck?: PartnerPhotoCheck;
+  /** Automatic `#808080` gray face masking for `slot_look_ref` outfit reference photos; tests inject it. */
+  outfitMask?: OutfitMaskFn;
 }
 
 export interface CreateCampaignRenderInput {
@@ -262,6 +268,8 @@ export type CreateRenderFailure =
   | 'slot_missing'
   /** The pet or partner photo is not a usable image. */
   | 'bad_slot_photo'
+  /** Customer-uploaded custom audio (`slot_audio_ref`) failed magic-byte or 15 MB validation. */
+  | 'bad_custom_audio'
   /** A couple template: the uploader did not confirm the partner agreed. */
   | 'partner_consent_required'
   /** The pet photo shows a person, or no animal (lib/renders/pet-photo-check.ts). */
@@ -306,6 +314,8 @@ export interface CreateRenderInput {
   selectedFrames?: number[] | null;
   /** Hydrogen customization spec + Seedance native audio mode (`ambient` | `bgm`). */
   directorSpec?: PersonalDirectorSpec | null;
+  /** Optional customer-uploaded audio track (`slot_audio_ref`) overriding template audio. */
+  customAudio?: CustomAudioInput | null;
   /** Per-template custom text input values (0236), validated against `template.textInputs`. */
   customTextInputs?: CustomTextInputValues | null;
 }
@@ -374,9 +384,15 @@ export interface CreateSubscriptionRenderInput {
   expectedCredits?: number;
   /** Per-template custom text input values (0236), validated against `template.textInputs`. */
   customTextInputs?: CustomTextInputValues | null;
+  /** Optional natural-language/sheet customization spec (works on both single-step & Recipe v2 templates). */
+  directorSpec?: PersonalDirectorSpec | null;
+  /** Optional custom reference images (`look_ref`, `prop_ref`, `scene_ref`); `look_ref` is auto-gray-masked. */
+  slots?: Partial<Record<RenderSlot, SlotPhoto>>;
+  /** Optional customer-uploaded audio file (`slot_audio_ref`) overriding template audio. */
+  customAudio?: CustomAudioInput | null;
 }
-export type CreateSubscriptionRenderOutcome = { ok: true; id: string; held: boolean } | { ok: false; code: CreateRenderFailure | EditValidationCode | 'consent_required' | 'bad_request' | 'unsupported_template' | 'subscription_required' | 'video_plan_required' | 'premium_required' | 'usage_exhausted' | 'conflict' | 'not_open' | 'edit_unavailable' | 'edit_request_limit' | 'price_changed' };
-class SubscriptionEnqueueAbort extends Error { constructor(readonly code: CreateRenderFailure | 'edit_unavailable' | 'edit_request_limit') { super(code); } }
+export type CreateSubscriptionRenderOutcome = { ok: true; id: string; held: boolean } | { ok: false; code: CreateRenderFailure | EditValidationCode | 'consent_required' | 'bad_request' | 'unsupported_template' | 'subscription_required' | 'video_plan_required' | 'premium_required' | 'usage_exhausted' | 'conflict' | 'not_open' | 'edit_unavailable' | 'edit_request_limit' | 'price_changed' | 'edits_closed' | 'edit_too_long' | 'edit_refused' };
+class SubscriptionEnqueueAbort extends Error { constructor(readonly code: CreateRenderFailure | 'edit_unavailable' | 'edit_request_limit' | 'edits_closed' | 'edit_too_long' | 'edit_refused') { super(code); } }
 const SUBSCRIPTION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Paid monthly usage is an independent authorization path across image, 480p/720p/1080p video,
@@ -391,7 +407,7 @@ const SUBSCRIPTION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a
 export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { environment: BillingEnvironment }, viewer: Viewer, input: CreateSubscriptionRenderInput): Promise<CreateSubscriptionRenderOutcome> {
   if (!viewer.userId) return { ok: false, code: 'sign_in_required' };
   if (input.ownFaceConsent !== true) return { ok: false, code: 'consent_required' };
-  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits', 'customTextInputs'];
+  const allowedKeys = ['requestId', 'templateSlug', 'ownFaceConsent', 'selfieId', 'photo', 'locale', 'editText', 'references', 'referencesConsent', 'resolution', 'aspect', 'selectedFrames', 'expectedCredits', 'customTextInputs', 'directorSpec', 'slots', 'customAudio'];
   if (input.expectedCredits !== undefined && (!Number.isSafeInteger(input.expectedCredits) || input.expectedCredits <= 0)) return { ok: false, code: 'bad_request' };
   if (input.resolution !== undefined && input.resolution !== '' && !isSubscriptionVideoResolution(input.resolution)) return { ok: false, code: 'bad_request' };
   const requestedResolution: string | undefined = isSubscriptionVideoResolution(input.resolution) ? input.resolution : undefined;
@@ -403,7 +419,22 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
   const text = wantsEdit ? validateEditRequest(input.editText, references.length) : null;
   if (text && !text.ok) return text;
   if (references.length && !input.referencesConsent) return { ok: false, code: 'reference_consent_required' };
-  const totalBytes = (input.photo?.bytes.length ?? 0) + references.reduce((sum, reference) => sum + reference.bytes.length, 0) + Buffer.byteLength(input.editText ?? '', 'utf8');
+  const parsedDirectorSpec = parseDirectorSpecInput(input.directorSpec);
+  if (parsedDirectorSpec?.userMessage && guardSheetText(parsedDirectorSpec.userMessage) !== 'ok') {
+    return { ok: false, code: 'edit_refused' };
+  }
+  const customSlotsOnly: Partial<Record<RenderSlot, SlotPhoto>> = {};
+  for (const slot of CUSTOM_REF_SLOTS) {
+    const file = input.slots?.[slot];
+    if (file) customSlotsOnly[slot] = file;
+  }
+  const hasCustomSlots = Object.keys(customSlotsOnly).length > 0;
+  let validatedCustomAudio: ReturnType<typeof cleanCustomAudio> | null = null;
+  if (input.customAudio) {
+    try { validatedCustomAudio = cleanCustomAudio(input.customAudio); } catch { return { ok: false, code: 'bad_custom_audio' }; }
+  }
+  const customSlotsBytes = Object.values(customSlotsOnly).reduce((sum, f) => sum + (f?.bytes.length ?? 0), 0);
+  const totalBytes = (input.photo?.bytes.length ?? 0) + references.reduce((sum, reference) => sum + reference.bytes.length, 0) + customSlotsBytes + (validatedCustomAudio?.bytes.length ?? 0) + Buffer.byteLength(input.editText ?? '', 'utf8');
   if (totalBytes >= MAX_SUBSCRIPTION_BODY_BYTES) return { ok: false, code: 'references_too_large' };
   const cleaned = await cleanEditReferences(references);
   if (!cleaned.ok) return cleaned;
@@ -417,6 +448,9 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
     ...(requestedAspect ? [requestedAspect] : []),
     ...(selectedFrames ? [selectedFrames] : []),
     ...(cleanedCustomTextInputs ? [Object.entries(cleanedCustomTextInputs).sort(([a], [b]) => a.localeCompare(b))] : []),
+    ...(parsedDirectorSpec ? [parsedDirectorSpec] : []),
+    ...(hasCustomSlots ? [Object.entries(customSlotsOnly).sort(([a], [b]) => a.localeCompare(b)).map(([k, f]) => [k, createHash('sha256').update(f!.bytes).digest('hex')])] : []),
+    ...(validatedCustomAudio ? [createHash('sha256').update(validatedCustomAudio.bytes).digest('hex')] : []),
   ])).digest('hex');
   const now = deps.now ?? new Date();
   const writtenKeys: string[] = [];
@@ -453,6 +487,14 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
       if (wantsEdit && (!eligibility.supportsEditing || templateRecipe)) {
         return { ok: false, code: 'edit_unavailable' };
       }
+      if (parsedDirectorSpec || hasCustomSlots) {
+        const directorRefusal = await specEditRefusal(sql, template.slug, parsedDirectorSpec, {
+          hasOutfitRef: Boolean(customSlotsOnly.look_ref),
+          hasPropRef: Boolean(customSlotsOnly.prop_ref),
+          hasSceneRef: Boolean(customSlotsOnly.scene_ref),
+        });
+        if (directorRefusal) return { ok: false, code: directorRefusal };
+      }
       const { quote, scopes, resolution: resolvedResolution } = eligibility;
       const photo = input.selfieId ? await savedSelfiePhoto(sql, deps.store, viewer.userId!, input.selfieId) : input.photo ?? null;
       if (input.selfieId && !photo) return { ok: false, code: 'identity_required' };
@@ -485,6 +527,7 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         if (!budget.remaining) throw new SubscriptionEnqueueAbort('edit_request_limit');
       }
       if (photo) writtenKeys.push(`${id}/input.${extensionFor(photo.mime)}`);
+      if (validatedCustomAudio) writtenKeys.push(customAudioKey(id, validatedCustomAudio.ext));
       const result = await createAuthorizedRender({ ...deps, sql }, viewer, {
         templateSlug: template.slug,
         aspect: resolvedAspect,
@@ -494,6 +537,9 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
         resolution: resolvedResolution,
         selectedFrames: template.medium === 'image' ? eligibility.selectedFrames : null,
         customTextInputs: textChecked.values,
+        ...(parsedDirectorSpec ? { directorSpec: parsedDirectorSpec } : {}),
+        ...(hasCustomSlots ? { slots: customSlotsOnly } : {}),
+        ...(validatedCustomAudio ? { customAudio: { bytes: validatedCustomAudio.bytes, mime: validatedCustomAudio.mime } } : {}),
         holdForIdentity: true,
       }, id);
       if (!result.ok) throw new SubscriptionEnqueueAbort(result.code);
@@ -590,12 +636,25 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
       if (refused) return { ok: false, code: refused };
     }
   }
+  const outfitMask = deps.outfitMask ?? autoMaskOutfitReference;
   const slotPhotos: Partial<Record<RenderSlot, SlotPhoto>> = {};
   for (const customSlot of CUSTOM_REF_SLOTS) {
     const given = input.slots?.[customSlot];
     if (given) {
-      try { slotPhotos[customSlot] = await cleanSlotPhoto(given); } catch { return { ok: false, code: 'bad_slot_photo' }; }
+      try {
+        const cleanedSlot = await cleanSlotPhoto(given);
+        if (customSlot === 'look_ref') {
+          const masked = await outfitMask(cleanedSlot);
+          slotPhotos[customSlot] = { bytes: masked.bytes, mime: masked.mime };
+        } else {
+          slotPhotos[customSlot] = cleanedSlot;
+        }
+      } catch { return { ok: false, code: 'bad_slot_photo' }; }
     }
+  }
+  let cleanedCustomAudio: ReturnType<typeof cleanCustomAudio> | null = null;
+  if (input.customAudio) {
+    try { cleanedCustomAudio = cleanCustomAudio(input.customAudio); } catch { return { ok: false, code: 'bad_custom_audio' }; }
   }
   const needed = extraSlots(makeInputs);
   let partnerCheck: PartnerCheckStamp | undefined;
@@ -665,7 +724,20 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     template.medium === 'image'
       ? selectiveOrderKrw(template, recipe, input.selectedFrames, resolution.resolution).normalizedFrames
       : null;
-  const directorSpec = parseDirectorSpecInput(input.directorSpec);
+  const parsedDirectorSpec = parseDirectorSpecInput(input.directorSpec);
+  let storedDirectorSpec = parsedDirectorSpec;
+  if (cleanedCustomAudio) {
+    const audioKey = customAudioKey(id, cleanedCustomAudio.ext);
+    await deps.store.put(audioKey, cleanedCustomAudio.bytes, cleanedCustomAudio.mime);
+    storedDirectorSpec = {
+      ...(parsedDirectorSpec ?? { audioMode: 'ambient' as const }),
+      customAudioRef: {
+        key: audioKey,
+        mime: cleanedCustomAudio.mime,
+        byteLength: cleanedCustomAudio.bytes.byteLength,
+      },
+    };
+  }
   await insertRenderJob(deps.sql, {
     id,
     userId: viewer.userId!,
@@ -680,7 +752,7 @@ async function createAuthorizedRender(deps: RenderServiceDeps, viewer: Viewer, i
     inputMime: primary.mime,
     status: held ? 'held' : 'queued',
     selectedFrames: normalizedFrames,
-    directorSpec,
+    directorSpec: storedDirectorSpec,
     customTextInputs: textChecked.values,
     provider: useSunraStaff ? 'sunra' : null,
     isInternalTest,
@@ -994,6 +1066,7 @@ async function renderNow(
     ? await compileDirectorPrompt({
         basePrompt: prompt.text,
         medium: job.medium,
+        engine: job.engine,
         cast: template.cast,
         hasPersonSlot: photo !== null || assetId !== null,
         hasOutfitRef: Boolean(slotFiles.look_ref),
@@ -1109,10 +1182,15 @@ async function renderNow(
       ...customVideoUrls,
     ];
   }
-  const mediaAudioUrl = resolveTemplateMediaAudioUrl(template, job.engine, deps.publicUrl ?? publicContentUrl);
+  const customAudioUrl = job.directorSpec?.customAudioRef
+    ? await deps.store.url(job.directorSpec.customAudioRef.key, 30 * 60)
+    : null;
+  const mediaAudioUrl = customAudioUrl ?? resolveTemplateMediaAudioUrl(template, job.engine, deps.publicUrl ?? publicContentUrl);
   if (mediaAudioUrl) {
     if (fixedVideoRefs) {
-      if (!fixedVideoRefs.some((ref) => ref.type === 'audio')) {
+      if (customAudioUrl) {
+        fixedVideoRefs = [...fixedVideoRefs.filter((ref) => ref.type !== 'audio'), { type: 'audio', url: customAudioUrl }];
+      } else if (!fixedVideoRefs.some((ref) => ref.type === 'audio')) {
         fixedVideoRefs.push({ type: 'audio', url: mediaAudioUrl });
       }
     } else {
@@ -1613,6 +1691,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
     selfie: photo && job.inputKey ? { ...photo, key: job.inputKey } : null,
     // docs/CAST-CATEGORIES.md §3 — the pet or partner photo (a pet-only job's pet is its input photo).
     userSlots,
+    customAudio: job.directorSpec?.customAudioRef ?? null,
     ...(useSunra ? { videoLane: 'sunra' as const, staffTest: job.isInternalTest === true } : {}),
     audioMode: job.directorSpec?.audioMode,
     textInputs: template.textInputs,
@@ -1642,6 +1721,7 @@ async function renderRecipe(deps: RenderPassDeps, job: RenderJob, template: Prom
           return compileDirectorPrompt({
             basePrompt: prompt,
             medium: step.kind,
+            engine: step.engine,
             hasPersonSlot: step.inputs.includes('selfie'),
             hasOutfitRef: Boolean(userSlots.look_ref),
             hasPropRef: Boolean(userSlots.prop_ref),
@@ -1723,7 +1803,12 @@ async function assembleStitchedRecipeVideo(
 
   const audioSlotName = recipeOutputAudioSlot(recipe);
   let audioUrl: string | null = null;
-  if (audioSlotName) {
+  if (job.directorSpec?.customAudioRef) {
+    audioUrl = await deps.store.url(job.directorSpec.customAudioRef.key, 30 * 60);
+    if (!audioUrl) {
+      throw new RenderFailure('engine_error', 'custom audio override requires a fetchable storage URL', false);
+    }
+  } else if (audioSlotName) {
     const audioSlot = recipe.slots[audioSlotName];
     if (!audioSlot || audioSlot.source !== 'creator' || audioSlot.kind !== 'audio') {
       throw new RenderFailure('engine_error', `invalid audio slot ${audioSlotName} for video assembly`, false);
@@ -1844,6 +1929,13 @@ async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: Recip
     await insertJobOutputs(sql, job.id, effectiveResults.map((result, index) => ({ stepId: result.step, key: keys[index]!, mime: result.mime, bytes: result.bytes })));
     if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'completed');
   });
+  await cleanupCustomAudio(deps.store, job);
+}
+
+async function cleanupCustomAudio(store: RenderStore, job: RenderJob): Promise<void> {
+  const key = job.directorSpec?.customAudioRef?.key;
+  if (!key || !store.delete) return;
+  try { await store.delete(key); } catch { /* Best-effort private bucket cleanup. */ }
 }
 
 async function applyTemplatePostProcess(
@@ -1969,6 +2061,7 @@ async function finish(deps: RenderPassDeps, job: RenderJob, output: EngineOutput
     if (deps.subscriptionSchemaReady || await platformReady(sql)) await sql.query('update render_jobs set provider_completion_tokens=$2,cost_source=$3 where id=$1', [job.id, output.completionTokens ?? null, output.costSource ?? (output.costUsd === null ? null : 'estimate')]);
     if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'completed');
   });
+  await cleanupCustomAudio(deps.store, job);
 }
 
 /**
@@ -2012,7 +2105,10 @@ async function settleFailure(deps: RenderPassDeps, job: RenderJob, error: unknow
     if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'failed');
     return true;
   });
-  if (failed) report.failed += 1;
+  if (failed) {
+    report.failed += 1;
+    await cleanupCustomAudio(deps.store, job);
+  }
 }
 
 /** Handles jobs failed by stale recovery, plus a worker that died after its terminal row write. */

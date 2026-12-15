@@ -1,6 +1,7 @@
 import 'server-only';
 import sharp from 'sharp';
 import type { FreestyleAssetRole } from './contracts';
+export { autoMaskOutfitReference, type OutfitMaskMode, type OutfitMaskResult } from '@/lib/renders/outfit-mask';
 
 export type FashionMaskMode = 'crop' | 'blur' | 'grey_mask';
 

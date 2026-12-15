@@ -49,6 +49,7 @@ const STATUS: Record<CreateRenderFailure, number> = {
   identity_required: 403,
   slot_missing: 400,
   bad_slot_photo: 400,
+  bad_custom_audio: 400,
   partner_consent_required: 400,
   not_a_pet: 400,
   pet_check_unavailable: 503,

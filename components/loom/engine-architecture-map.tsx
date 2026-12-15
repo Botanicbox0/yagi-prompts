@@ -40,19 +40,20 @@ const PIPELINE_STAGES: PipelineStage[] = [
     badge: 'USER CUSTOM · SAFETY',
     title: '템플릿 커스텀 변형 · 자동 얼굴 회색 마스킹',
     subtitle: '의상 교체(얼굴 자동 마스킹) · 오디오 · 체형/무드 요청 · 호명 이름',
-    status: 'blueprint',
+    status: 'live',
     modules: [
-      'lib/freestyle/fashion-mask.ts (grey_mask)',
-      'lib/prompts/text-inputs.ts ([CUSTOM_NAME])',
-      'lib/renders/service.ts (compileDirectorPrompt)',
+      'lib/renders/outfit-mask.ts (autoMaskOutfitReference)',
+      'lib/renders/custom-audio.ts (slot_audio_ref)',
+      'app/api/renders/outfit-mask/route.ts',
+      'lib/recipes/execute.ts (outfit/audio in-place override)',
     ],
     summary:
-      '템플릿을 그대로 쓰는 원클릭 경로 외에, 유저가 내 의상 사진·오디오·텍스트 요청("키 170cm 글래머러스한 비율로")을 얹어 나만의 변형 영상을 만듭니다. 의상 사진에 모델 얼굴이 있으면 자동으로 회색 마스킹을 씌워 타인 얼굴 혼입을 차단합니다.',
+      '템플릿을 그대로 쓰는 원클릭 경로 외에, 구독자·일반 유저가 의상 사진·오디오·자연어 요청("키 170cm 글래머러스하게")을 얹어 멀티컷 템플릿(사쿠란보·패션쇼)까지 변형 생성할 수 있는 엔진 파이프라인이 완성되었습니다. 의상 사진에 타인 얼굴이 있으면 자동으로 #808080 회색 마스킹을 씌웁니다.',
     details: [
-      { label: '의상 사진 얼굴 마스킹', value: 'applyFashionHeadMask(mode: "grey_mask") — 상단 얼굴 영역 #808080 솔리드 마스킹' },
-      { label: '의상 앞·뒤 레퍼런스 생성', value: 'Nano Banana 3 기본 엔진으로 3D 일관성 의상 시트 자동 생성' },
+      { label: '의상 사진 얼굴 마스킹 (Live)', value: 'autoMaskOutfitReference — 얼굴 박스 감지 시 #808080 마스킹 · 미감지 플랫레이 보존 · API 장애 시 상단 밴드 Fail-safe' },
+      { label: '멀티컷 슬롯 직교체 (Live)', value: '사쿠란보/패션쇼의 creator outfit·master_audio를 유저 업로드 의상·오디오로 제자리 교체' },
       { label: '호명 이름 슬롯 (Live)', value: 'fashion-show-arrival 기자 음성 호출: "Hey [영문 이름], look at the camera please!"' },
-      { label: '자연어 체형·무드 변형', value: '프롬프트 인젝션 방어(guardRequest) 통과 후 스타일링 블록에 안전 반영' },
+      { label: '구독자 자연어 체형·무드 변형 (Live)', value: '/api/creator-subscriptions/renders + guardSheetText + editFit 통과 후 영상 스텝에 컴파일' },
     ],
   },
   {
