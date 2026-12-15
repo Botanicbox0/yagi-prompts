@@ -117,7 +117,9 @@ function findCardNodeIdInFig(figPath: string, screenId: string, liveDocId: strin
     if (
       pk === 'sandbox' ||
       pk === 'design-system' ||
-      (typeof page.name === 'string' && (page.name.startsWith('✏️ 05 ·') || page.name.startsWith('🎨 00 ·')))
+      pk === 'loom-lab' ||
+      (typeof page.name === 'string' &&
+        (page.name.startsWith('✏️ 05 ·') || page.name.startsWith('🎨 00 ·') || page.name.startsWith('🧪 07 ·')))
     ) continue;
     if (typeof figma.setCurrentPageAsync === 'function') {
       await figma.setCurrentPageAsync(page);
@@ -210,7 +212,9 @@ function batchAddCommentsInFig(
     if (
       pk === 'sandbox' ||
       pk === 'design-system' ||
-      (typeof page.name === 'string' && (page.name.startsWith('✏️ 05 ·') || page.name.startsWith('🎨 00 ·')))
+      pk === 'loom-lab' ||
+      (typeof page.name === 'string' &&
+        (page.name.startsWith('✏️ 05 ·') || page.name.startsWith('🎨 00 ·') || page.name.startsWith('🧪 07 ·')))
     ) continue;
     if (typeof figma.setCurrentPageAsync === 'function') {
       await figma.setCurrentPageAsync(page);

@@ -1,0 +1,278 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { NextResponse, type NextRequest } from 'next/server';
+import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
+import { isLoomLocalStudioAllowed } from '@/lib/loom/access';
+import { LOOM_VARIANT_IDS, type LoomVariantId } from '@/lib/loom/types';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const PRIVATE_HEADERS = {
+  'Cache-Control': 'private, no-store',
+  'X-Robots-Tag': 'noindex, nofollow',
+};
+
+const LOOPBACK_ORIGINS = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+
+function forbidden404() {
+  return new NextResponse(null, { status: 404, headers: PRIVATE_HEADERS });
+}
+
+function isSameLoopbackOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  if (!LOOPBACK_ORIGINS.test(origin)) return false;
+  const host = request.headers.get('host')?.toLowerCase();
+  if (!host) return true;
+  try {
+    return new URL(origin).host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+function resolveTsxCommand(scriptArgs: string[]): { bin: string; args: string[]; shell: boolean } {
+  const localTsx = resolve(process.cwd(), 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
+  if (existsSync(localTsx)) {
+    return { bin: localTsx, args: scriptArgs, shell: process.platform === 'win32' };
+  }
+  return { bin: 'npx', args: ['tsx', ...scriptArgs], shell: process.platform === 'win32' };
+}
+
+function runScript(scriptArgs: string[], timeoutMs = 180_000): Promise<{ status: number; stdout: string; stderr: string }> {
+  return new Promise((resolveRun) => {
+    const { bin, args, shell } = resolveTsxCommand(scriptArgs);
+    const child = spawn(bin, args, {
+      cwd: process.cwd(),
+      env: { ...process.env, PLAYBOOK_MODE: 'local', TWINGS_LOOM: 'on' },
+      shell,
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      resolveRun({ status: 124, stdout, stderr: `${stderr}\nCommand timed out after ${Math.round(timeoutMs / 1000)}s.` });
+    }, timeoutMs);
+
+    child.stdout?.on('data', (chunk) => {
+      stdout += String(chunk);
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolveRun({ status: 1, stdout, stderr: err.message });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolveRun({ status: code ?? 1, stdout, stderr });
+    });
+  });
+}
+
+interface FounderCommentSuggestion {
+  id: string;
+  screenId: string;
+  screenTitleKo: string;
+  routePattern: string;
+  author: string;
+  text: string;
+}
+
+async function readFounderOpenPencilComments(): Promise<FounderCommentSuggestion[]> {
+  const figPath = resolve(process.cwd(), 'docs/design/atlas-share/twings-atlas.fig');
+  if (!existsSync(figPath)) return [];
+
+  const res = await runScript(['scripts/screen-atlas-comments.ts', '--founder', '--json'], 12_000);
+  if (res.status !== 0 || !res.stdout.trim()) return [];
+  try {
+    const parsed = JSON.parse(res.stdout) as {
+      matched?: Array<{
+        comment?: { id?: string; author?: string; text?: string; resolved?: boolean };
+        screen?: { id?: string; title?: { ko?: string }; routePattern?: string };
+      }>;
+    };
+    const items = Array.isArray(parsed.matched) ? parsed.matched : [];
+    return items
+      .filter((item) => item.screen?.id && item.comment?.text && !item.comment.resolved)
+      .slice(0, 12)
+      .map((item) => ({
+        id: item.comment?.id ?? `${item.screen!.id}`,
+        screenId: item.screen!.id!,
+        screenTitleKo: item.screen!.title?.ko ?? item.screen!.id!,
+        routePattern: item.screen!.routePattern ?? '/',
+        author: item.comment?.author ?? 'Founder',
+        text: item.comment!.text!.trim(),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function GET(request: NextRequest) {
+  if (!isLoomLocalStudioAllowed(process.env, request.headers.get('host'))) {
+    return forbidden404();
+  }
+
+  const includeComments = request.nextUrl.searchParams.get('comments') === '1';
+  const founderComments = includeComments ? await readFounderOpenPencilComments() : [];
+
+  return NextResponse.json(
+    {
+      ok: true,
+      localStudio: true,
+      screens: SCREEN_ATLAS.filter((s) => s.status !== 'legacy' && !s.id.startsWith('admin-loom-')).map((s) => ({
+        id: s.id,
+        titleKo: s.title.ko,
+        routePattern: s.routePattern,
+        samplePath: s.samplePath,
+        surface: s.surface,
+      })),
+      founderComments,
+    },
+    { headers: PRIVATE_HEADERS },
+  );
+}
+
+function sanitizeSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+}
+
+export async function POST(request: NextRequest) {
+  if (!isLoomLocalStudioAllowed(process.env, request.headers.get('host')) || !isSameLoopbackOrigin(request)) {
+    return forbidden404();
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400, headers: PRIVATE_HEADERS });
+  }
+
+  const action = typeof body.action === 'string' ? body.action : '';
+  const host = request.headers.get('host') || '127.0.0.1:3300';
+  const baseUrl = `http://${host}`;
+
+  if (action === 'create') {
+    const screenId = typeof body.screenId === 'string' ? body.screenId.trim() : '';
+    const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const runAstra = body.runAstra !== false;
+    const rawSlug = typeof body.slug === 'string' && body.slug.trim()
+      ? body.slug
+      : `${screenId.replace(/^(?:consumer|app|brand|admin)-/, '')}-${Date.now().toString(36).slice(-4)}`;
+    const slug = sanitizeSlug(rawSlug);
+
+    if (!slug || !screenId || !brief) {
+      return NextResponse.json(
+        { ok: false, error: '화면 선택과 수정 의도를 입력해 주세요.' },
+        { status: 400, headers: PRIVATE_HEADERS },
+      );
+    }
+
+    const args = ['scripts/loom.ts', 'new', slug, '--screen', screenId, '--brief', brief];
+    if (title) args.push('--title', title);
+    if (runAstra) args.push('--astra');
+
+    const res = await runScript(args, runAstra ? 300_000 : 30_000);
+    if (res.status !== 0) {
+      return NextResponse.json(
+        { ok: false, error: (res.stderr || res.stdout || 'Study creation failed').trim().slice(-600) },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+    return NextResponse.json(
+      { ok: true, slug, href: `/loom/${slug}`, output: res.stdout.trim() },
+      { headers: PRIVATE_HEADERS },
+    );
+  }
+
+  if (action === 'astra') {
+    const slug = sanitizeSlug(typeof body.slug === 'string' ? body.slug : '');
+    if (!slug) {
+      return NextResponse.json({ ok: false, error: 'Invalid study slug.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    const res = await runScript(['scripts/loom.ts', 'astra', slug], 300_000);
+    if (res.status !== 0) {
+      return NextResponse.json(
+        { ok: false, error: (res.stderr || res.stdout || 'Astra 6.3 generation failed').trim().slice(-600) },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+    return NextResponse.json({ ok: true, slug }, { headers: PRIVATE_HEADERS });
+  }
+
+  if (action === 'pick') {
+    const slug = sanitizeSlug(typeof body.slug === 'string' ? body.slug : '');
+    const variant = typeof body.variant === 'string' ? (body.variant.toUpperCase() as LoomVariantId) : null;
+    const why = typeof body.why === 'string' ? body.why.trim() : '';
+    if (!slug || !variant || !LOOM_VARIANT_IDS.includes(variant)) {
+      return NextResponse.json({ ok: false, error: '확정할 시안(A~D)을 선택해 주세요.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    const args = ['scripts/loom.ts', 'pick', slug, variant];
+    if (why) args.push('--why', why);
+    const res = await runScript(args, 30_000);
+    if (res.status !== 0) {
+      return NextResponse.json(
+        { ok: false, error: (res.stderr || res.stdout || 'Pick failed').trim().slice(-600) },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+    return NextResponse.json({ ok: true, slug, variant }, { headers: PRIVATE_HEADERS });
+  }
+
+  if (action === 'export-html') {
+    const open = body.open !== false;
+    const force = body.force === true;
+    const args = ['scripts/loom-export.ts', '--base-url', baseUrl];
+    if (force) args.push('--force');
+    if (open) args.push('--open');
+    const res = await runScript(args, 180_000);
+    if (res.status !== 0) {
+      return NextResponse.json(
+        { ok: false, error: (res.stderr || res.stdout || 'HTML export failed').trim().slice(-600) },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+    return NextResponse.json(
+      { ok: true, htmlPath: 'docs/design/loom-share/twings-loom.html' },
+      { headers: PRIVATE_HEADERS },
+    );
+  }
+
+  if (action === 'sync-fig') {
+    const slug = typeof body.slug === 'string' && body.slug.trim() ? sanitizeSlug(body.slug) : '';
+    const open = body.open !== false;
+    const args = ['scripts/loom-fig.ts', '--base-url', baseUrl];
+    if (slug) args.push('--slug', slug);
+    if (open) args.push('--open');
+    const res = await runScript(args, 180_000);
+    if (res.status !== 0) {
+      return NextResponse.json(
+        { ok: false, error: (res.stderr || res.stdout || 'OpenPencil sync failed').trim().slice(-600) },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+    return NextResponse.json(
+      { ok: true, figPath: 'docs/design/atlas-share/twings-atlas.fig' },
+      { headers: PRIVATE_HEADERS },
+    );
+  }
+
+  return NextResponse.json({ ok: false, error: `Unknown action "${action}".` }, { status: 400, headers: PRIVATE_HEADERS });
+}

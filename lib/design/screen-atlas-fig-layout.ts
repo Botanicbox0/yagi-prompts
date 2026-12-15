@@ -53,6 +53,12 @@ export const ATLAS_FIG_SANDBOX_PAGE = {
   labelKo: '✏️ 05 · 내 수정 보드 (자유 작업)',
 } as const;
 
+export const ATLAS_FIG_LOOM_PAGE = {
+  pageKey: 'loom-lab',
+  prefix: '🧪 07 ·',
+  labelKo: '🧪 07 · LOOM 4시안 비교',
+} as const;
+
 export const ATLAS_FIG_PAGE_SPECS: readonly AtlasFigPageSpec[] = [
   {
     pageKey: 'consumer-public',

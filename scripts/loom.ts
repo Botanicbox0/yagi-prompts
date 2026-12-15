@@ -383,14 +383,82 @@ function pickStudyVariant(argv: string[]) {
   console.log(`[loom:pick] Marked "${slug}" -> Variant ${variant} selected. Ready to promote to ${targetFile}`);
 }
 
+function runChildTsx(scriptRel: string, args: string[]) {
+  const localTsx = resolve(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'tsx.cmd' : 'tsx');
+  const bin = existsSync(localTsx) ? localTsx : 'npx';
+  const fullArgs = existsSync(localTsx) ? [scriptRel, ...args] : ['tsx', scriptRel, ...args];
+  const res = spawnSync(bin, fullArgs, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  if (res.status !== 0) {
+    throw new Error(`${scriptRel} exited with status ${res.status ?? 1}.`);
+  }
+}
+
+function installDesktopApp() {
+  if (process.platform !== 'win32') {
+    console.log('[loom:install-app] Desktop shortcut installer is Windows-specific. Open http://127.0.0.1:3300/loom locally.');
+    return;
+  }
+  runChildTsx('scripts/launcher/make-loom-icon.ts', []);
+  const vbsPath = resolve(ROOT, 'scripts/launcher/twings-loom.vbs');
+  const icoPath = resolve(ROOT, 'scripts/launcher/twings-loom.ico');
+  const desktop = join(os.homedir(), 'Desktop');
+  const lnkPath = join(desktop, 'TWINGS LOOM.lnk');
+
+  const psLit = (val: string) => `'${val.replace(/'/g, "''")}'`;
+  const psScript = [
+    '$sh = New-Object -ComObject WScript.Shell',
+    `$sc = $sh.CreateShortcut(${psLit(lnkPath)})`,
+    "$sc.TargetPath = 'wscript.exe'",
+    `$sc.Arguments = ${psLit(`"${vbsPath}"`)}`,
+    `$sc.WorkingDirectory = ${psLit(ROOT)}`,
+    `$sc.IconLocation = ${psLit(`${icoPath},0`)}`,
+    "$sc.Description = 'TWINGS LOOM — 4-Variant Local Prototyping Studio'",
+    '$sc.Save()',
+    `Write-Host ('[loom:install-app] Installed Desktop App shortcut -> ' + ${psLit(lnkPath)})`,
+  ].join('\n');
+  const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
+  const res = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded], {
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (res.status !== 0) {
+    throw new Error(`Desktop shortcut installation failed (exit ${res.status ?? 1}).`);
+  }
+}
+
+function openDesktopApp() {
+  if (process.platform !== 'win32') {
+    throw new Error('`npm run loom -- open` is supported on Windows. Start `npm run dev` and open /loom.');
+  }
+  const vbsPath = resolve(ROOT, 'scripts/launcher/twings-loom.vbs');
+  if (!existsSync(vbsPath)) {
+    throw new Error(`Launcher script not found at ${vbsPath}`);
+  }
+  const res = spawnSync('wscript.exe', [vbsPath], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+  if (res.status !== 0) {
+    throw new Error(`Failed to launch TWINGS LOOM Desktop App (exit ${res.status ?? 1}).`);
+  }
+  console.log('[loom:open] Launched TWINGS LOOM Desktop App window.');
+}
+
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === 'list') listStudies();
   else if (cmd === 'new') createStudy(rest);
   else if (cmd === 'astra') runAstraSlot(rest[0] ?? '');
   else if (cmd === 'pick') pickStudyVariant(rest);
+  else if (cmd === 'export') runChildTsx('scripts/loom-export.ts', rest);
+  else if (cmd === 'fig') runChildTsx('scripts/loom-fig.ts', rest);
+  else if (cmd === 'install-app') installDesktopApp();
+  else if (cmd === 'open') openDesktopApp();
   else {
-    console.log('Usage: npm run loom -- <list | new <slug> --screen <id> --brief "..." [--astra] | astra <slug> | pick <slug> <A|B|C|D> --why "...">');
+    console.log(
+      'Usage: npm run loom -- <list | new <slug> --screen <id> --brief "..." [--astra] | astra <slug> | pick <slug> <A|B|C|D> --why "..." | export [--open] | fig [--open] | install-app | open>',
+    );
   }
 }
 

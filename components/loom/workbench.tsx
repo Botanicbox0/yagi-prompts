@@ -87,7 +87,13 @@ function ScaledLiveFrame({
   );
 }
 
-export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
+export function LoomWorkbench({
+  meta,
+  localStudio = false,
+}: {
+  meta: LoomStudyMeta;
+  localStudio?: boolean;
+}) {
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [viewport, setViewport] = useState<ViewportMode>('desktop');
   const [activeState, setActiveState] = useState<string>(meta.states[0]?.id ?? 'default');
@@ -97,6 +103,9 @@ export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
   const [picked, setPicked] = useState<LoomVariantId | null>(meta.selectedVariant ?? null);
   const [note, setNote] = useState<string>(meta.selectionNote ?? '');
   const [copied, setCopied] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const variantById = new Map<LoomVariantId, LoomVariantSpec>(meta.variants.map((v) => [v.id, v]));
 
@@ -140,9 +149,50 @@ export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
     try {
       await navigator.clipboard.writeText(decisionText);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 2200);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const runLocalAction = async (
+    payload: Record<string, unknown>,
+    busyLabel: string,
+    doneLabel: string,
+    onSuccess?: () => void,
+  ) => {
+    setBusyAction(busyLabel);
+    setStatusToast(null);
+    try {
+      const res = await fetch('/api/loom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setStatusToast(`오류: ${data.error || '요청을 완료하지 못했습니다.'}`);
+      } else {
+        setStatusToast(doneLabel);
+        onSuccess?.();
+        setTimeout(() => setStatusToast(null), 4500);
+      }
+    } catch (err) {
+      setStatusToast(`오류: ${err instanceof Error ? err.message : '요청 실패'}`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const confirmAndCopy = async () => {
+    if (!picked) return;
+    await copyDecision();
+    if (localStudio) {
+      await runLocalAction(
+        { action: 'pick', slug: meta.slug, variant: picked, why: note.trim() || `${picked}안 확정` },
+        'TASTE.md 기록 중...',
+        `${picked}안 확정 · TASTE.md 기록 & 복사 완료 ✓`,
+      );
     }
   };
 
@@ -249,9 +299,50 @@ export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
                 ))}
               </div>
             ) : null}
+
+            {localStudio ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-loom-workbench-fig
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    void runLocalAction(
+                      { action: 'sync-fig', slug: meta.slug, open: true },
+                      'OpenPencil 동기화 중...',
+                      'OpenPencil `🧪 07 · LOOM 4시안 비교`로 전송 완료 ✓',
+                    )
+                  }
+                  className="min-h-8 rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-white hover:border-[#FF58AE]/60 disabled:opacity-40"
+                >
+                  OpenPencil
+                </button>
+                <button
+                  type="button"
+                  data-loom-workbench-html
+                  disabled={Boolean(busyAction)}
+                  onClick={() =>
+                    void runLocalAction(
+                      { action: 'export-html', open: true },
+                      'HTML 내보내는 중...',
+                      '단독 HTML(`twings-loom.html`) 저장 & 열기 완료 ✓',
+                    )
+                  }
+                  className="min-h-8 rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-semibold text-[#D4D4D8] hover:border-white/35 disabled:opacity-40"
+                >
+                  HTML 열기
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       </header>
+
+      {busyAction || statusToast ? (
+        <div className="border-b border-[#FF58AE]/25 bg-[#FF58AE]/10 px-4 py-2 text-center text-xs font-medium text-[#FFD4EB]">
+          {busyAction ? `⏳ ${busyAction}` : statusToast}
+        </div>
+      ) : null}
 
       {/* Brief & Single/Split Sub-bar */}
       <div className="border-b border-white/[0.06] bg-[#101013]">
@@ -292,6 +383,24 @@ export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
                       <p className="mt-1 line-clamp-1 text-xs text-[#A1A1AA]">{spec.thesis}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
+                      {localStudio && spec.engine === 'astra-6.3' ? (
+                        <button
+                          type="button"
+                          data-loom-reroll-astra
+                          disabled={Boolean(busyAction)}
+                          onClick={() =>
+                            void runLocalAction(
+                              { action: 'astra', slug: meta.slug },
+                              'GPT Astra 6.3(D안) 재생성 중...',
+                              'D안(GPT Astra 6.3)이 새로 생성되었습니다 ✓',
+                              () => setReloadNonce((n) => n + 1),
+                            )
+                          }
+                          className="min-h-8 rounded-full border border-[#FF58AE]/45 px-3 text-xs font-semibold text-[#FFD4EB] hover:bg-[#FF58AE]/15 disabled:opacity-40"
+                        >
+                          다시 뽑기
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => {
@@ -317,6 +426,7 @@ export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
                     </div>
                   </div>
                   <ScaledLiveFrame
+                    key={`${spec.id}-${spec.engine === 'astra-6.3' ? reloadNonce : 0}`}
                     src={paneSrc(meta, spec.id, activeState)}
                     title={`${spec.id} · ${spec.label}`}
                     viewport={viewport}
@@ -494,11 +604,17 @@ export function LoomWorkbench({ meta }: { meta: LoomStudyMeta }) {
             <button
               type="button"
               data-loom-copy-decision
-              disabled={!picked}
-              onClick={copyDecision}
+              disabled={!picked || Boolean(busyAction)}
+              onClick={() => void confirmAndCopy()}
               className="inline-flex min-h-9 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {copied ? '확정 지시 복사됨 ✓ (채팅에 붙여넣기)' : '확정 지시 복사'}
+              {copied
+                ? localStudio
+                  ? 'TASTE 기록 & 복사됨 ✓'
+                  : '확정 지시 복사됨 ✓ (채팅에 붙여넣기)'
+                : localStudio
+                  ? '이 시안 확정 (TASTE 기록 + 복사)'
+                  : '확정 지시 복사'}
             </button>
           </div>
         </div>

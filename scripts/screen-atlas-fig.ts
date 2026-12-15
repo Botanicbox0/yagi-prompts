@@ -6,6 +6,7 @@ import { ALL_ATLAS_CAPTURE_SCREENS, type ScreenAtlasEntry } from '@/lib/design/s
 import {
   ATLAS_FIG_DESIGN_SYSTEM_PAGE,
   ATLAS_FIG_GEOMETRY,
+  ATLAS_FIG_LOOM_PAGE,
   ATLAS_FIG_SANDBOX_PAGE,
   computeAtlasFigPageLayout,
   formatAtlasCardFrameName,
@@ -1222,6 +1223,7 @@ function buildPageOrderEvalScript(): string {
     { key: 'admin', prefix: '🔒 04' },
     { key: SANDBOX_PAGE_KEY, prefix: '✏️ 05' },
     { key: 'legacy', prefix: '🗄️ 06' },
+    { key: ATLAS_FIG_LOOM_PAGE.pageKey, prefix: '🧪 07' },
   ];
   return `return (async () => {
   if (typeof figma.loadAllPagesAsync === 'function') {

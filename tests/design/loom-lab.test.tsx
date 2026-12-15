@@ -1,6 +1,10 @@
+import { NextRequest } from 'next/server';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { isLoomLabOpen, isLoomPath } from '@/lib/loom/access';
+import { GET as getLoomApi, POST as postLoomApi } from '@/app/api/loom/route';
+import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
+import { ATLAS_FIG_LOOM_PAGE, getAtlasFigPages } from '@/lib/design/screen-atlas-fig-layout';
+import { isLoomApiPath, isLoomLabOpen, isLoomLocalStudioAllowed, isLoomPath } from '@/lib/loom/access';
 import { buildLoomAstraPrompt, buildLoomSsotPacket, extractRecentTasteRulings, LOOM_BANNED_CUSTOMER_TERMS } from '@/lib/loom/ssot';
 import { bypassConsumerLocale } from '@/lib/routing/surfaces';
 import { getLoomStudy, listLoomStudies } from '@/components/loom/registry';
@@ -14,8 +18,13 @@ describe('TWINGS LOOM access & routing fence', () => {
     expect(isLoomPath('/ko/loom')).toBe(false);
     expect(isLoomPath('/looms')).toBe(false);
 
+    expect(isLoomApiPath('/api/loom')).toBe(true);
+    expect(isLoomApiPath('/api/loom/health')).toBe(true);
+    expect(isLoomApiPath('/api/looms')).toBe(false);
+
     expect(bypassConsumerLocale('/loom')).toBe(true);
     expect(bypassConsumerLocale('/loom/video-discovery-bar/frame/A')).toBe(true);
+    expect(bypassConsumerLocale('/api/loom')).toBe(true);
   });
 
   it('hard-closes in Vercel production and opens in local dev or Vercel preview', () => {
@@ -27,6 +36,39 @@ describe('TWINGS LOOM access & routing fence', () => {
     expect(isLoomLabOpen({ NODE_ENV: 'production', PLAYBOOK_MODE: 'local' })).toBe(true);
     expect(isLoomLabOpen({ NODE_ENV: 'production', VERCEL_ENV: 'preview', PLAYBOOK_MODE: 'cloud' })).toBe(true);
     expect(isLoomLabOpen({ NODE_ENV: 'production', VERCEL_ENV: 'production', TWINGS_LOOM: 'on' })).toBe(true);
+  });
+
+  it('restricts local desktop studio actions strictly to local loopback (never Vercel production or preview)', async () => {
+    expect(isLoomLocalStudioAllowed({ NODE_ENV: 'development' }, '127.0.0.1:3300')).toBe(true);
+    expect(isLoomLocalStudioAllowed({ NODE_ENV: 'development' }, 'localhost:3000')).toBe(true);
+    expect(isLoomLocalStudioAllowed({ NODE_ENV: 'development' }, 'twings.app')).toBe(false);
+    expect(isLoomLocalStudioAllowed({ NODE_ENV: 'production', VERCEL_ENV: 'preview' }, 'localhost:3000')).toBe(false);
+    expect(isLoomLocalStudioAllowed({ NODE_ENV: 'production', VERCEL_ENV: 'production' }, 'localhost:3000')).toBe(false);
+    expect(isLoomLocalStudioAllowed({ NODE_ENV: 'development', VERCEL: '1' }, 'localhost:3000')).toBe(false);
+
+    const remoteGet = await getLoomApi(
+      new NextRequest('https://twings.app/api/loom', { headers: { host: 'twings.app' } }),
+    );
+    expect(remoteGet.status).toBe(404);
+    expect(remoteGet.headers.get('cache-control')).toBe('private, no-store');
+
+    const remotePost = await postLoomApi(
+      new NextRequest('https://twings.app/api/loom', {
+        method: 'POST',
+        headers: { host: 'twings.app', origin: 'https://twings.app' },
+        body: JSON.stringify({ action: 'export-html' }),
+      }),
+    );
+    expect(remotePost.status).toBe(404);
+
+    const localGet = await getLoomApi(
+      new NextRequest('http://127.0.0.1:3300/api/loom', { headers: { host: '127.0.0.1:3300' } }),
+    );
+    expect(localGet.status).toBe(200);
+    const json = (await localGet.json()) as { ok?: boolean; localStudio?: boolean; screens?: unknown[] };
+    expect(json.ok).toBe(true);
+    expect(json.localStudio).toBe(true);
+    expect(Array.isArray(json.screens) && json.screens.length).toBeGreaterThan(50);
   });
 });
 
@@ -72,7 +114,7 @@ describe('TWINGS LOOM workbench & starter study', () => {
 
     const study = getLoomStudy('video-discovery-bar');
     expect(study).not.toBeNull();
-    const html = renderToStaticMarkup(<LoomWorkbench meta={study!.meta} />);
+    const html = renderToStaticMarkup(<LoomWorkbench meta={study!.meta} localStudio />);
 
     expect(html).toContain('data-loom-workbench="video-discovery-bar"');
     expect(html).toContain('data-loom-mode="grid"');
@@ -86,7 +128,14 @@ describe('TWINGS LOOM workbench & starter study', () => {
     expect(html).toContain('data-loom-variant-card="D"');
     expect(html).toContain('GPT Astra 6.3');
     expect(html).toContain('data-loom-copy-decision');
+    expect(html).toContain('data-loom-workbench-fig');
+    expect(html).toContain('data-loom-workbench-html');
+    expect(html).toContain('data-loom-reroll-astra');
     expect(html).toContain('/loom/video-discovery-bar/frame/D?state=default');
+
+    expect(ATLAS_FIG_LOOM_PAGE.pageKey).toBe('loom-lab');
+    expect(ATLAS_FIG_LOOM_PAGE.prefix).toBe('🧪 07 ·');
+    expect(getAtlasFigPages(SCREEN_ATLAS)).toHaveLength(5);
 
     // Every starter variant renders cleanly in SSR with default and empty states
     for (const id of ['A', 'B', 'C', 'D'] as const) {

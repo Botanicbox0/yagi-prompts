@@ -1,5 +1,6 @@
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { isLoomLabOpen } from '@/lib/loom/access';
+import { isLoomLabOpen, isLoomLocalStudioAllowed } from '@/lib/loom/access';
 import { getLoomStudy } from '@/components/loom/registry';
 import { LoomWorkbench } from '@/components/loom/workbench';
 
@@ -15,5 +16,8 @@ export default async function LoomStudyPage({
   const study = getLoomStudy(slug);
   if (!study) notFound();
 
-  return <LoomWorkbench meta={study.meta} />;
+  const host = (await headers()).get('host');
+  const localStudio = isLoomLocalStudioAllowed(process.env, host);
+
+  return <LoomWorkbench meta={study.meta} localStudio={localStudio} />;
 }
