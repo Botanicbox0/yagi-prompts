@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { IMAGE_ASPECTS, IMAGE_ENGINES, VIDEO_ASPECTS, engineProvider, isEngineId, isImageEngine, isVideoEngine, normalizeLegacyEngineId, type EngineId } from '@/lib/images/engines';
 import { videoEngineSpec } from '@/lib/video/models';
 import { MAX_ENGINE_PROMPT_CHARS, promptCharLimit, verifiedPromptCharLimit } from '@/lib/engines/prompt-limits';
+import {
+  BUILTIN_DIALOGUE_TOKEN_SET,
+  DIALOGUE_LANGUAGES,
+  compileRecipeStepDialogue,
+  type DialogueLanguage,
+} from './dialogue-compiler';
 
 /**
  * Recipe v2 — a maker template as steps and slots (docs/PLATFORM-2.0.md §7.3).
@@ -18,6 +24,7 @@ import { MAX_ENGINE_PROMPT_CHARS, promptCharLimit, verifiedPromptCharLimit } fro
  */
 
 export const RECIPE_VERSION = 2;
+export const RECIPE_V3_VERSION = 3;
 /** Ten since 2026-11-02 (founder): render_job_outputs must accept it first (0072). */
 export const MAX_RECIPE_STEPS = 10;
 export const MAX_VIDEO_SEGMENTS = 10;
@@ -34,6 +41,7 @@ export const MIN_STEP_PROMPT_CHARS = 10;
 export const SELFIE_SLOT = 'selfie';
 
 const NAME = /^[a-z][a-z0-9_]{0,23}$/;
+const DIALOGUE_KEY_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 export const ASSET_HANDLE = /^ast_[0-9a-f]{32}$/;
 const TOKEN = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
@@ -145,19 +153,58 @@ const StitchedVideoOutput = z.object({
   segments: z.array(VideoSegment).min(1).max(MAX_VIDEO_SEGMENTS),
   audio: Name.optional(),
   audioStartSeconds: z.number().min(0).max(600).optional(),
+  lutAsset: z.string().regex(ASSET_HANDLE).optional(),
+  lutPreset: z.enum(['vintage_35mm_warm', 'kodak_2383_soft', 'neutral_film']).optional(),
 }).strict();
 const Output = z.union([
   z.object({ from: Name }).strict(),
   z.object({ frames: z.array(Name).min(1).max(MAX_RECIPE_STEPS) }).strict(),
   StitchedVideoOutput,
 ]);
+const DialogueLanguageEnum = z.enum(DIALOGUE_LANGUAGES);
+const RecipeLanguageOptionSchema = z.object({
+  defaultStrategy: z.enum(['subscriber_region', 'fixed']).optional(),
+  defaultLanguage: DialogueLanguageEnum.optional(),
+  choices: z.array(DialogueLanguageEnum).min(1).max(4),
+}).strict();
+const RecipeWardrobeChoiceSchema = z.object({
+  id: Name,
+  labelKo: z.string().trim().min(1).max(80),
+  labelEn: z.string().trim().min(1).max(80),
+  asset: z.string().regex(ASSET_HANDLE).optional(),
+  description: z.string().trim().max(600).optional(),
+}).strict();
+const RecipeWardrobeOptionSchema = z.object({
+  slot: Name.optional(),
+  neckDownGuard: z.boolean().optional(),
+  defaultId: Name.optional(),
+  choices: z.array(RecipeWardrobeChoiceSchema).min(1).max(12),
+}).strict();
+const RecipeOptionsSchema = z.object({
+  language: RecipeLanguageOptionSchema.optional(),
+  wardrobe: RecipeWardrobeOptionSchema.optional(),
+}).strict();
+const DialogueLineMap = z.record(z.string().regex(DIALOGUE_KEY_NAME), z.string().max(1200));
+const DialogueByGenderSchema = z.object({
+  male: DialogueLineMap,
+  female: DialogueLineMap,
+}).strict();
+const RecipeDialogueMatrixSchema = z.object({
+  ko: DialogueByGenderSchema.optional(),
+  en: DialogueByGenderSchema.optional(),
+  ja: DialogueByGenderSchema.optional(),
+  fr: DialogueByGenderSchema.optional(),
+}).strict();
 const RecipeShape = z.object({
-  version: z.literal(RECIPE_VERSION),
+  version: z.union([z.literal(RECIPE_VERSION), z.literal(RECIPE_V3_VERSION)]),
   slots: z.record(Name, Slot),
   steps: z.array(Step).min(1).max(MAX_RECIPE_STEPS),
   output: Output,
   notes: Notes.optional(),
   guide: z.array(GuideStep).min(1).max(16).optional(),
+  hasDialogue: z.boolean().optional(),
+  options: RecipeOptionsSchema.optional(),
+  dialogue: RecipeDialogueMatrixSchema.optional(),
 }).strict();
 
 export type RecipeSlot = z.infer<typeof Slot>;
@@ -166,6 +213,11 @@ export type RecipeGuideStep = z.infer<typeof GuideStep>;
 export type RecipeVideoSegment = z.infer<typeof VideoSegment>;
 export type ImageRecipeStep = z.infer<typeof ImageStep>;
 export type VideoRecipeStep = z.infer<typeof VideoStep>;
+export type RecipeLanguageOption = z.infer<typeof RecipeLanguageOptionSchema>;
+export type RecipeWardrobeChoice = z.infer<typeof RecipeWardrobeChoiceSchema>;
+export type RecipeWardrobeOption = z.infer<typeof RecipeWardrobeOptionSchema>;
+export type RecipeOptions = z.infer<typeof RecipeOptionsSchema>;
+export type RecipeDialogueMatrix = z.infer<typeof RecipeDialogueMatrixSchema>;
 export type Recipe = z.infer<typeof RecipeShape>;
 export type RecipeMedium = 'image' | 'video' | 'carousel';
 
@@ -181,15 +233,33 @@ export interface RecipeIssue { code: RecipeIssueCode; step?: string; slot?: stri
 export type RecipeCheck = { ok: true; recipe: Recipe; medium: RecipeMedium } | { ok: false; issues: RecipeIssue[] };
 
 /** `{{name}}` occurrences in a prompt, in order; null when a brace pair is not a valid name. */
-export function promptTokens(prompt: string): string[] | null {
+export function promptTokens(prompt: string, allowExtendedDialogueNames = false): string[] | null {
   const names: string[] = [];
+  const pattern = allowExtendedDialogueNames ? DIALOGUE_KEY_NAME : NAME;
   for (const match of prompt.matchAll(TOKEN)) {
-    if (!NAME.test(match[1]!)) return null;
+    if (!pattern.test(match[1]!)) return null;
     names.push(match[1]!);
   }
   // A lone `{{` or `}}` left after removing the valid pairs is a typo, not text.
   if (/\{\{|\}\}/.test(prompt.replace(TOKEN, ''))) return null;
   return names;
+}
+
+/** Allowed non-slot compile tokens declared by a Recipe v3 dialogue/options block. */
+export function recipeCompileTokens(recipe: Pick<Recipe, 'hasDialogue' | 'options' | 'dialogue' | 'slots'>): Set<string> {
+  const allowed = new Set<string>();
+  const usesDialogueOrOptions = Boolean(recipe.hasDialogue || recipe.dialogue || recipe.options);
+  if (!usesDialogueOrOptions) return allowed;
+  for (const token of BUILTIN_DIALOGUE_TOKEN_SET) allowed.add(token);
+  if (recipe.dialogue) {
+    for (const lang of DIALOGUE_LANGUAGES) {
+      const entry = recipe.dialogue[lang];
+      if (!entry) continue;
+      for (const key of Object.keys(entry.male)) allowed.add(key);
+      for (const key of Object.keys(entry.female)) allowed.add(key);
+    }
+  }
+  return allowed;
 }
 
 export function outputSteps(recipe: Recipe): string[] {
@@ -396,6 +466,8 @@ export function parseRecipe(raw: unknown, options: ParseRecipeOptions = {}): Rec
 
   const seen = new Map<string, RecipeStep>();
   const used = new Set<string>();
+  const compileTokens = recipeCompileTokens(recipe);
+  const allowDialogueTokens = compileTokens.size > 0;
   recipe.steps.forEach((step, index) => {
     if (recipe.slots[step.id]) issues.push({ code: 'name_clash', step: step.id });
     if (seen.has(step.id)) issues.push({ code: 'duplicate_step', step: step.id });
@@ -421,11 +493,11 @@ export function parseRecipe(raw: unknown, options: ParseRecipeOptions = {}): Rec
     }
     if (isEngineId(step.engine) && images > maxImageInputs(step.engine)) issues.push({ code: 'too_many_inputs', step: step.id });
 
-    // Tokens: only the step's own inputs, each at least once; never an engine's own handle syntax.
-    const tokens = promptTokens(step.prompt);
+    // Tokens: only the step's own inputs (or declared v3 dialogue/pet compile tokens), each input at least once; never an engine's own handle syntax.
+    const tokens = promptTokens(step.prompt, allowDialogueTokens);
     if (tokens === null) issues.push({ code: 'bad_token', step: step.id });
     else {
-      if (tokens.some((token) => !step.inputs.includes(token))) issues.push({ code: 'unknown_token', step: step.id });
+      if (tokens.some((token) => !step.inputs.includes(token) && !compileTokens.has(token))) issues.push({ code: 'unknown_token', step: step.id });
       if (step.inputs.some((input) => !tokens.includes(input))) issues.push({ code: 'unused_input', step: step.id });
     }
     if (/@(image|video|audio)\s*\d/i.test(step.prompt)) issues.push({ code: 'raw_handle', step: step.id });
@@ -444,7 +516,40 @@ export function parseRecipe(raw: unknown, options: ParseRecipeOptions = {}): Rec
   for (const step of recipe.steps) {
     const limit = verifiedPromptCharLimit(step.engine);
     const flagged = issues.some((issue) => issue.code === 'shape' && issue.step === step.id);
-    if (limit !== null && !flagged && engineStepPrompt(recipe, step).length > limit) issues.push({ code: 'shape', step: step.id });
+    if (limit !== null && !flagged) {
+      const baseEnginePrompt = engineStepPrompt(recipe, step);
+      let worstLength = baseEnginePrompt.length;
+      if (allowDialogueTokens) {
+        const langs: DialogueLanguage[] = recipe.options?.language?.choices?.length
+          ? recipe.options.language.choices
+          : recipe.dialogue
+            ? DIALOGUE_LANGUAGES.filter((l) => Boolean(recipe.dialogue?.[l]))
+            : ['ko'];
+        const wardrobeIds = recipe.options?.wardrobe?.choices?.length
+          ? recipe.options.wardrobe.choices.map((c) => c.id)
+          : [undefined];
+        const maxPetName = '가'.repeat(30);
+        for (const lang of langs.length ? langs : (['ko'] as DialogueLanguage[])) {
+          for (const petGender of ['female', 'male'] as const) {
+            for (const wardrobeId of wardrobeIds) {
+              const compiled = compileRecipeStepDialogue({
+                prompt: baseEnginePrompt,
+                hasDialogue: recipe.hasDialogue,
+                isVideoStep: step.kind === 'video',
+                language: lang,
+                petName: maxPetName,
+                petGender,
+                wardrobeId,
+                options: recipe.options,
+                dialogue: recipe.dialogue,
+              });
+              if (compiled.length > worstLength) worstLength = compiled.length;
+            }
+          }
+        }
+      }
+      if (worstLength > limit) issues.push({ code: 'shape', step: step.id });
+    }
   }
   if ('segments' in recipe.output && recipe.output.audio) {
     const audioSlot = recipe.slots[recipe.output.audio];
@@ -502,16 +607,36 @@ export function parseRecipe(raw: unknown, options: ParseRecipeOptions = {}): Rec
 
   // Whenever a person slot is present (or in consumer mode), every result must feature the person —
   // except a pet-only recipe, whose results feature the pet (checked below).
+  // For a single stitched video (`segments`), the assembled film as a whole must include the required
+  // cast (at least one segment carries each cast member), allowing pet-only Act 1 clips without
+  // leaking the owner's face onto bystanders before the owner+pet finale Act.
   const person = personInputs(recipe);
+  const outIds = outputSteps(recipe);
+  const isStitchedFilm = 'segments' in recipe.output;
   if (personSlotSet.size > 0 || (!options.allowFaceless && !hasPet)) {
-    for (const id of outputSteps(recipe)) if (seen.has(id) && !person.has(id)) issues.push({ code: 'no_identity', step: id });
+    if (isStitchedFilm) {
+      const validOut = outIds.filter((id) => seen.has(id));
+      if (validOut.length > 0 && !validOut.some((id) => person.has(id))) {
+        issues.push({ code: 'no_identity', step: validOut[validOut.length - 1] });
+      }
+    } else {
+      for (const id of outIds) if (seen.has(id) && !person.has(id)) issues.push({ code: 'no_identity', step: id });
+    }
   }
   // The cast is in every result: a pet template's frames all show the pet, a couple's both people.
   const pets = petInputs(recipe), partners = partnerInputs(recipe);
-  for (const id of outputSteps(recipe)) {
-    if (!seen.has(id)) continue;
-    if (hasPet && !pets.has(id)) issues.push({ code: 'no_pet', step: id });
-    if (hasPartner && !partners.has(id)) issues.push({ code: 'no_partner', step: id });
+  if (isStitchedFilm) {
+    const validOut = outIds.filter((id) => seen.has(id));
+    if (validOut.length > 0) {
+      if (hasPet && !validOut.some((id) => pets.has(id))) issues.push({ code: 'no_pet', step: validOut[0] });
+      if (hasPartner && !validOut.some((id) => partners.has(id))) issues.push({ code: 'no_partner', step: validOut[0] });
+    }
+  } else {
+    for (const id of outIds) {
+      if (!seen.has(id)) continue;
+      if (hasPet && !pets.has(id)) issues.push({ code: 'no_pet', step: id });
+      if (hasPartner && !partners.has(id)) issues.push({ code: 'no_partner', step: id });
+    }
   }
   // The verified library holds the account's own face and nothing else: no step may send the partner
   // (or anything made from the partner) to an engine that registers faces there.
@@ -613,7 +738,17 @@ export function parsePersonalCustomizableRecipe(raw: unknown): RecipeCheck {
 
 /** Creator asset handles a recipe points at (the submission checks each belongs to the format). */
 export function recipeAssets(recipe: Recipe): string[] {
-  return Object.values(recipe.slots).flatMap((slot) => (slot.source === 'creator' ? [slot.asset] : []));
+  const handles = new Set<string>();
+  for (const slot of Object.values(recipe.slots)) {
+    if (slot.source === 'creator') handles.add(slot.asset);
+  }
+  for (const choice of recipe.options?.wardrobe?.choices ?? []) {
+    if (choice.asset) handles.add(choice.asset);
+  }
+  if ('segments' in recipe.output && recipe.output.lutAsset) {
+    handles.add(recipe.output.lutAsset);
+  }
+  return [...handles];
 }
 
 /** The creator slots in declaration order — `[참조 1]`, `[참조 2]`, … on screen. */
@@ -637,7 +772,10 @@ export function engineStepPrompt(recipe: Recipe, step: RecipeStep): string {
       kind === 'video' ? `Video ${++videos}` : kind === 'audio' ? `Audio ${++audios}` : `Image ${++images}`,
     );
   }
-  const text = step.prompt.replace(TOKEN, (_match, name: string) => position.get(name.trim()) ?? '');
+  const text = step.prompt.replace(TOKEN, (match, name: string) => {
+    const trimmed = name.trim();
+    return position.get(trimmed) ?? match;
+  });
   const lines: string[] = [];
   const faces = step.inputs.filter((input) => person.has(input));
   if (faces.length) {
@@ -661,6 +799,8 @@ export function engineStepPrompt(recipe: Recipe, step: RecipeStep): string {
 /** The same prompt for a person to read: slots become `[내 사진]`, `[참조 1]`, steps `[1단계 결과]`. */
 export function displayStepPrompt(recipe: Recipe, step: { prompt: string }, labels: { selfie: string; reference: string; step: string; pet?: string; partner?: string }): string {
   const creators = creatorSlotNames(recipe);
+  const compileTokens = recipeCompileTokens(recipe);
+  const petBaseLabel = labels.pet ?? '반려동물';
   return step.prompt.replace(TOKEN, (_match, raw: string) => {
     const name = raw.trim();
     if (name === SELFIE_SLOT) return `[${labels.selfie}]`;
@@ -670,17 +810,49 @@ export function displayStepPrompt(recipe: Recipe, step: { prompt: string }, labe
     const creator = creators.indexOf(name);
     if (creator >= 0) return `[${labels.reference.replace('{n}', String(creator + 1))}]`;
     const at = recipe.steps.findIndex((other) => other.id === name);
-    return `[${labels.step.replace('{n}', String(at + 1))}]`;
+    if (at >= 0) return `[${labels.step.replace('{n}', String(at + 1))}]`;
+    if (compileTokens.has(name)) {
+      if (name.startsWith('pet_name')) return `[${petBaseLabel} 이름]`;
+      if (name === 'pet_gender') return `[${petBaseLabel} 성별]`;
+      if (name === 'wardrobe_description') return '[선택 의상]';
+      return '[맞춤 대사]';
+    }
+    return '';
   });
 }
 
 /** A recipe the way an import/export file holds it: the schema, nothing else, stable key order. */
 export function exportRecipe(recipe: Recipe): string {
-  return JSON.stringify({ version: recipe.version, slots: recipe.slots, steps: recipe.steps, output: recipe.output, ...(recipe.notes ? { notes: recipe.notes } : {}), ...(recipe.guide ? { guide: recipe.guide } : {}) }, null, 2);
+  return JSON.stringify(
+    {
+      version: recipe.version,
+      slots: recipe.slots,
+      steps: recipe.steps,
+      output: recipe.output,
+      ...(recipe.notes ? { notes: recipe.notes } : {}),
+      ...(recipe.guide ? { guide: recipe.guide } : {}),
+      ...(recipe.hasDialogue ? { hasDialogue: recipe.hasDialogue } : {}),
+      ...(recipe.options ? { options: recipe.options } : {}),
+      ...(recipe.dialogue ? { dialogue: recipe.dialogue } : {}),
+    },
+    null,
+    2,
+  );
 }
 
 /** The single-prompt fallback stored in prompt_text (legacy readers), in the catalogue's `@imageN` dialect. */
 export function legacyPromptText(recipe: Recipe): string {
   const step = primaryStep(recipe);
-  return engineStepPrompt(recipe, step).replace(/\bImage (\d+)\b/g, '@image$1').replace(/\bVideo (\d+)\b/g, '@video$1').replace(/\bAudio (\d+)\b/g, '@audio$1');
+  const rawEnginePrompt = engineStepPrompt(recipe, step);
+  const compiled =
+    recipe.hasDialogue || recipe.dialogue || recipe.options
+      ? compileRecipeStepDialogue({
+          prompt: rawEnginePrompt,
+          hasDialogue: recipe.hasDialogue,
+          isVideoStep: step.kind === 'video',
+          options: recipe.options,
+          dialogue: recipe.dialogue,
+        })
+      : rawEnginePrompt;
+  return compiled.replace(/\bImage (\d+)\b/g, '@image$1').replace(/\bVideo (\d+)\b/g, '@video$1').replace(/\bAudio (\d+)\b/g, '@audio$1');
 }

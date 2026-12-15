@@ -81,6 +81,10 @@ export interface TossOrder {
   identity_portrait_id: string | null;
   /** 0050: the saved photo this order copied its input from (docs/IDENTITY-SELFIE.md §4). */
   identity_selfie_id: string | null;
+  /** 0249: immutable snapshot of the pet profile used for this order. */
+  identity_pet_id?: string | null;
+  pet_name?: string | null;
+  pet_gender?: 'male' | 'female' | null;
   /** 0052: the order's own photo copy is gone (it never became a render). */
   input_deleted_at: string | Date | null;
   /** 0052: the order 다시 결제하기 made from this one. */
@@ -124,6 +128,24 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAYMENT_KEY = /^[A-Za-z0-9_-]{1,200}$/;
 const clock = (d: { now?: Date }) => d.now ?? new Date();
 const billingCustomTextColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+const billingPetSnapshotColCache = new WeakMap<SqlRunner, Promise<boolean>>();
+
+function hasBillingPetSnapshotColumns(sql: SqlRunner): Promise<boolean> {
+  let cached = billingPetSnapshotColCache.get(sql);
+  if (!cached) {
+    cached = sql
+      .query<{ exists: boolean }>(
+        `select exists (
+           select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'billing_payments' and column_name = 'pet_gender'
+         ) as exists`,
+      )
+      .then((res) => res.rows[0]?.exists === true)
+      .catch(() => false);
+    billingPetSnapshotColCache.set(sql, cached);
+  }
+  return cached;
+}
 
 function hasBillingCustomTextInputsColumn(sql: SqlRunner): Promise<boolean> {
   let cached = billingCustomTextColCache.get(sql);
@@ -320,6 +342,12 @@ export async function createTossOrder(
       ],
     );
   }
+  if ((input.petId || input.petName || input.petGender) && (await hasBillingPetSnapshotColumns(deps.sql))) {
+    await deps.sql.query(
+      'update billing_payments set identity_pet_id = $2, pet_name = $3, pet_gender = $4 where id = $1',
+      [id, input.petId ?? null, input.petName ?? null, input.petGender ?? null],
+    );
+  }
   return { ok: true, order: { id, amountKrw, name, resolution: choice.resolution } };
 }
 
@@ -361,6 +389,9 @@ export async function retryTossOrder(
         resolution: o.resolution ?? '',
         locale: o.locale,
         selfieId: o.identity_selfie_id ?? undefined,
+        ...(o.identity_pet_id ? { petId: o.identity_pet_id } : {}),
+        ...(o.pet_name ? { petName: o.pet_name } : {}),
+        ...(o.pet_gender ? { petGender: o.pet_gender } : {}),
         photo: { bytes, mime: o.input_mime },
         selectedFrames: parseSelectedFrames(o.selected_frames),
         directorSpec: parseDirectorSpecInput(o.director_spec),

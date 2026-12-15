@@ -89,6 +89,7 @@ async function main(): Promise<void> {
   const castSeeded = await seedPrompts(options, CAST_PROMPT_FIXTURES);
   for (const fixture of CAST_PROMPT_FIXTURES) {
     if (fixture.recipe) await sql.query('update prompt_items set recipe = $2::jsonb where id = $1', [fixture.id, JSON.stringify(fixture.recipe)]);
+    if (fixture.textInputs?.length) await sql.query('update prompt_items set text_inputs = $2::jsonb where id = $1', [fixture.id, JSON.stringify(fixture.textInputs)]);
   }
   // docs/PERSONAL-STUDIO.md §3.4.4 (T1a): one film that declares fixed parts, with marks, local only.
   await seedPrompts(options, FIXED_PARTS_PROMPT_FIXTURES);

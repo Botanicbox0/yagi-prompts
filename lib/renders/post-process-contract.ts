@@ -50,6 +50,9 @@ export type PostProcessAudioMode = (typeof POST_PROCESS_AUDIO_MODES)[number];
 export const POST_PROCESS_RENDERERS = ['ffmpeg', 'hyperframes'] as const;
 export type PostProcessRenderer = (typeof POST_PROCESS_RENDERERS)[number];
 
+export const POST_PROCESS_LUT_PRESETS = ['vintage_35mm_warm', 'kodak_2383_soft', 'neutral_film'] as const;
+export type PostProcessLutPreset = (typeof POST_PROCESS_LUT_PRESETS)[number];
+
 export const POST_PROCESS_MAX_SUBTITLES = 20;
 export const POST_PROCESS_MAX_HTML_CHARS = 32_768;
 
@@ -122,6 +125,7 @@ export const PostProcessSpecSchema = z.object({
   audio: PostProcessAudioOverlaySchema.nullable().optional(),
   subtitles: z.array(PostProcessSubtitleItemSchema).max(POST_PROCESS_MAX_SUBTITLES).default([]),
   motionTemplateHtml: z.string().max(POST_PROCESS_MAX_HTML_CHARS).nullable().optional(),
+  lutPreset: z.enum(POST_PROCESS_LUT_PRESETS).nullable().optional(),
 });
 export type PostProcessSpec = z.infer<typeof PostProcessSpecSchema>;
 
@@ -136,6 +140,7 @@ export function emptyPostProcessSpec(): PostProcessSpec {
     audio: null,
     subtitles: [],
     motionTemplateHtml: null,
+    lutPreset: null,
   };
 }
 
@@ -146,6 +151,7 @@ export function hasActivePostProcess(spec: PostProcessSpec | null | undefined): 
       (spec.audio !== null && spec.audio !== undefined) ||
       spec.subtitles.length > 0 ||
       spec.audioLoudness !== 'keep' ||
+      (spec.lutPreset !== null && spec.lutPreset !== undefined) ||
       (spec.motionTemplateHtml && spec.motionTemplateHtml.trim().length > 0),
   );
 }

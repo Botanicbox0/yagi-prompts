@@ -7,6 +7,7 @@ import {
   buildGarmentStrategyBlock,
   summarizePatchForInteractiveCard,
 } from '@/lib/a2ui/creator-format-catalog';
+import { buildStationaryPropsScenePlatePrompt } from '@/lib/recipes/scene-plate-helper';
 import { interpolate } from '@/lib/i18n/format';
 import {
   MAKER_AI_MAX_AV_BYTES,
@@ -975,6 +976,22 @@ export function FormatCopilotPanel({
                 <option value="female">{chatCopy.lookFemale}</option>
                 <option value="male">{chatCopy.lookMale}</option>
               </select>
+
+              <button
+                type="button"
+                data-scene-plate-helper
+                disabled={disabled || sending}
+                onClick={() => {
+                  const helperText = buildStationaryPropsScenePlatePrompt({
+                    roomDescription: currentState.titleKo || currentState.title || 'warm retro studio set',
+                    stationaryProps: [],
+                  });
+                  setDraftInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${helperText}` : helperText));
+                }}
+                className="min-h-8 rounded-full border border-[#E4E4E7] bg-white px-2.5 text-[11px] font-medium text-[#52525B] transition-colors hover:border-[#09090B] hover:text-[#09090B] disabled:opacity-40"
+              >
+                {locale === 'ko' ? '세트장 플레이트 (소품 고정)' : 'Set plate (props baked)'}
+              </button>
 
               <button
                 type="button"

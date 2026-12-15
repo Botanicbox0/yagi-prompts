@@ -477,6 +477,7 @@ function buildFallbackTextInputs(specs: readonly TemplateTextInputSpec[] | undef
     if (!spec.required && !spec.defaultValue) continue;
     const raw =
       spec.defaultValue?.trim() ||
+      spec.options?.[0]?.value ||
       (spec.pattern === 'latin_name' ? 'SOPHIA' : 'TWINGS');
     values[spec.key] = raw.slice(0, spec.maxLength);
   }

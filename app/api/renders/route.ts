@@ -12,6 +12,8 @@ import { castFormPhotos } from '@/lib/renders/cast-form';
 import { extractFormCustomAudio } from '@/lib/renders/custom-audio';
 import { recordAdultAnswerFromForm } from '@/lib/account/adult-confirmation';
 import { parseDirectorSpecInput } from '@/lib/template-director/schema';
+import { isDialogueLanguage } from '@/lib/recipes/dialogue-compiler';
+import { readSavedPet } from '@/lib/identity/pet-service';
 import { ORDER_EDIT_REFUSAL_STATUS, orderEditRefusal } from '@/lib/prompts/edits-closed';
 import { parseCustomTextInputsPayload } from '@/lib/prompts/text-inputs';
 import { parseSelectedFrames } from '@/lib/twings/selective-frames';
@@ -54,6 +56,7 @@ const STATUS: Record<CreateRenderFailure, number> = {
   partner_consent_required: 400,
   not_a_pet: 400,
   pet_check_unavailable: 503,
+  pet_file_missing: 409,
   text_input_required: 400,
   text_input_invalid: 400,
   // docs/PERSONAL-STUDIO.md §6.1–6.2 — only while the Sunra face switch is on.
@@ -85,7 +88,22 @@ export async function POST(request: Request): Promise<NextResponse> {
     return json({ ok: false, code: 'bad_request' }, 400);
   }
   // Founder 2026-11-25 — an edit the template cannot take (no room at all, or this one too long) is refused before anything is read or made.
-  const directorSpec = parseDirectorSpecInput(form.get('directorSpec'));
+  const rawDirectorSpec = parseDirectorSpecInput(form.get('directorSpec'));
+  const rawRecipeLang = form.get('recipeLanguage');
+  const rawRecipeWardrobe = form.get('recipeWardrobe');
+  const recipeLanguage = isDialogueLanguage(rawRecipeLang) ? rawRecipeLang : undefined;
+  const recipeWardrobeId =
+    typeof rawRecipeWardrobe === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(rawRecipeWardrobe.trim())
+      ? rawRecipeWardrobe.trim()
+      : undefined;
+  const directorSpec =
+    rawDirectorSpec || recipeLanguage || recipeWardrobeId
+      ? {
+          ...(rawDirectorSpec ?? { audioMode: 'ambient' as const }),
+          ...(recipeLanguage ? { recipeLanguage } : {}),
+          ...(recipeWardrobeId ? { recipeWardrobeId } : {}),
+        }
+      : null;
   const editRefusal = await orderEditRefusal(sql, form, directorSpec);
   if (editRefusal) return json({ ok: false, code: editRefusal }, ORDER_EDIT_REFUSAL_STATUS[editRefusal]);
   const photo = form.get('photo');
@@ -100,7 +118,27 @@ export async function POST(request: Request): Promise<NextResponse> {
   // is the one photo. The service checks the template's cast (couples 404 while their flag is off).
   const cast = await castFormPhotos(form);
   const customAudio = await extractFormCustomAudio(form);
-  const primary = saved ?? (photo instanceof File ? { bytes: new Uint8Array(await photo.arrayBuffer()), mime: photo.type } : null) ?? (selfieId ? null : cast.slots.pet ?? null);
+  let savedPetPhoto: { bytes: Uint8Array; mime: string } | null = null;
+  let resolvedPetId: string | undefined;
+  let resolvedPetName = cast.petName;
+  let resolvedPetGender = cast.petGender;
+  let petVerified = false;
+  if (cast.petId && !cast.slots.pet) {
+    const petRead = await readSavedPet(sql, store, viewer.userId, cast.petId);
+    if (!petRead.ok) {
+      return json({ ok: false, code: petRead.code }, petRead.code === 'pet_file_missing' ? 409 : 400);
+    }
+    savedPetPhoto = petRead.photo;
+    resolvedPetId = petRead.pet.id;
+    resolvedPetName = petRead.pet.name;
+    resolvedPetGender = petRead.pet.gender;
+    petVerified = true;
+    cast.slots.pet = petRead.photo;
+  }
+  const primary =
+    saved ??
+    (photo instanceof File ? { bytes: new Uint8Array(await photo.arrayBuffer()), mime: photo.type } : null) ??
+    (selfieId ? null : (cast.slots.pet ?? savedPetPhoto ?? null));
   // docs/PERSONAL-STUDIO.md §6.1 — switch on only: the 19+ answer is stored once, here; the service reads it.
   await recordAdultAnswerFromForm(sql, viewer.userId, form);
 
@@ -109,6 +147,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     aspect: String(form.get('aspect') ?? ''),
     photo: primary,
     selfieId: saved ? selfieId : undefined,
+    petId: resolvedPetId,
+    petName: resolvedPetName,
+    petGender: resolvedPetGender,
+    petVerified,
     slots: cast.slots,
     partnerConsent: cast.partnerConsent,
     locale: typeof rawLocale === 'string' && isLocale(rawLocale) ? rawLocale : null,

@@ -3,6 +3,7 @@ import { engineLabel, isEngineId } from '@/lib/images/engines';
 import { publicPromptText } from '@/lib/template-director/public-text';
 import { parseDisclosure, parsePresentation, recipeSchemaReady, type Presentation } from './repo';
 import { SELFIE_SLOT, creatorSlotNames, displayStepPrompt, parseRecipe, type Recipe } from './schema';
+import type { DialogueLanguage } from './dialogue-compiler';
 
 /**
  * What a template's page may show of its recipe (docs/PLATFORM-2.0.md §7.3·§20.3), in two layers:
@@ -39,6 +40,24 @@ export interface PublicRecipeFile {
   download: string | null;
   containsPerson?: boolean;
 }
+export interface PublicRecipeWardrobeChoice {
+  id: string;
+  labelKo: string;
+  labelEn: string;
+  imageUrl?: string;
+}
+export interface PublicRecipeSelectableOptions {
+  language?: {
+    choices: DialogueLanguage[];
+    defaultLanguage?: DialogueLanguage;
+    defaultStrategy?: 'subscriber_region' | 'fixed';
+  };
+  wardrobe?: {
+    neckDownGuard: boolean;
+    defaultId?: string;
+    choices: PublicRecipeWardrobeChoice[];
+  };
+}
 export interface PublicRecipe {
   presentation: Presentation;
   intro: string | null;
@@ -47,6 +66,8 @@ export interface PublicRecipe {
   guide?: PublicRecipeGuideStep[] | null;
   guideOutline?: PublicRecipeGuideOutline[];
   files: PublicRecipeFile[] | null;
+  hasDialogue?: boolean;
+  selectableOptions?: PublicRecipeSelectableOptions;
 }
 export interface PublicRecipeLabels { selfie: string; reference: string; step: string; pet?: string; partner?: string }
 
@@ -99,6 +120,34 @@ export async function loadPublicRecipe(sql: SqlRunner, templateId: string, label
         : { n: i + 1, kind, href: `/api/makers/files/${handle}`, download: `/api/makers/files/${handle}?download=1` };
     });
   }
+  const selectableOptions: PublicRecipeSelectableOptions | undefined =
+    recipe.options && (recipe.options.language || recipe.options.wardrobe)
+      ? {
+          ...(recipe.options.language
+            ? {
+                language: {
+                  choices: [...recipe.options.language.choices],
+                  ...(recipe.options.language.defaultLanguage ? { defaultLanguage: recipe.options.language.defaultLanguage } : {}),
+                  ...(recipe.options.language.defaultStrategy ? { defaultStrategy: recipe.options.language.defaultStrategy } : {}),
+                },
+              }
+            : {}),
+          ...(recipe.options.wardrobe
+            ? {
+                wardrobe: {
+                  neckDownGuard: recipe.options.wardrobe.neckDownGuard === true,
+                  ...(recipe.options.wardrobe.defaultId ? { defaultId: recipe.options.wardrobe.defaultId } : {}),
+                  choices: recipe.options.wardrobe.choices.map((choice) => ({
+                    id: choice.id,
+                    labelKo: choice.labelKo,
+                    labelEn: choice.labelEn,
+                    ...(choice.asset && row.maker ? { imageUrl: `/api/makers/files/${choice.asset}` } : {}),
+                  })),
+                },
+              }
+            : {}),
+        }
+      : undefined;
   return {
     presentation: parsePresentation(row.presentation),
     intro: disclosure.prompts ? text(recipe.notes?.intro) : null,
@@ -118,6 +167,8 @@ export async function loadPublicRecipe(sql: SqlRunner, templateId: string, label
       })),
     } : {}),
     files,
+    ...(recipe.hasDialogue ? { hasDialogue: true } : {}),
+    ...(selectableOptions ? { selectableOptions } : {}),
   };
 }
 
@@ -146,6 +197,8 @@ export function recipeTeaser(recipe: PublicRecipe): PublicRecipe | null {
       prompt: teaserPrompt(first.prompt), note: null,
     }] : null,
     ...(guideOutline ? { guideOutline } : {}),
+    ...(recipe.hasDialogue ? { hasDialogue: true } : {}),
+    ...(recipe.selectableOptions ? { selectableOptions: recipe.selectableOptions } : {}),
     files: null,
   };
 }

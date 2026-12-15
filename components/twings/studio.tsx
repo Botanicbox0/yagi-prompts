@@ -8,6 +8,12 @@ import { KRW_PER_USD } from '@/lib/twings/products';
 import { SelfieUploader } from '@/components/identity/selfie-uploader';
 import { SelfieSheet, type SheetChoice } from '@/components/identity/selfie-sheet';
 import type { SelfieLibrary, SelfieView } from '@/lib/identity/selfie-service';
+import type { PetView } from '@/lib/identity/pet-service';
+import {
+  DIALOGUE_LANGUAGE_LABELS,
+  resolveDefaultDialogueLanguage,
+  type DialogueLanguage,
+} from '@/lib/recipes/dialogue-compiler';
 import { PremiumEditor } from './premium-editor';
 import { TemplateDirectorPanel, type DirectorImageSetSpec } from './template-director-panel';
 import type { PublicRecipe } from '@/lib/recipes/public';
@@ -242,6 +248,10 @@ export function buildSubscriptionRenderForm(input: {
   slotFiles?: Partial<Record<CustomDirectorRefSlot, Blob>>;
   /** Optional custom audio reference file (`slot_audio_ref`). */
   customAudioFile?: Blob | null;
+  /** Optional saved pet profile id (0249) + Recipe v3 language/wardrobe choices. */
+  petId?: string | null;
+  recipeLanguage?: DialogueLanguage | null;
+  recipeWardrobe?: string | null;
 }) {
   const form = new FormData();
   form.set('requestId', input.requestId);
@@ -272,6 +282,9 @@ export function buildSubscriptionRenderForm(input: {
     const audioName = input.customAudioFile instanceof File ? input.customAudioFile.name : 'custom-audio.mp3';
     form.set('slot_audio_ref', input.customAudioFile, audioName);
   }
+  if (input.petId) form.set('petId', input.petId);
+  if (input.recipeLanguage) form.set('recipeLanguage', input.recipeLanguage);
+  if (input.recipeWardrobe) form.set('recipeWardrobe', input.recipeWardrobe);
   form.set('locale', input.locale);
   form.set('ownFaceConsent', '1');
   if (input.selfieId) form.set('selfieId', input.selfieId);
@@ -516,14 +529,34 @@ export function TwingsStudio({
   const needs = chosen?.castInputs ?? { selfie: true, pet: false, partner: false };
   const needsCast = needs.pet || needs.partner;
   const [castPhotos, setCastPhotos] = useState<CastPhotoState>(EMPTY_CAST_PHOTOS);
+  const [savedPets, setSavedPets] = useState<PetView[]>([]);
+  const [recipeLanguage, setRecipeLanguage] = useState<DialogueLanguage | null>(null);
+  const [recipeWardrobeId, setRecipeWardrobeId] = useState<string | null>(null);
   const textInputSpecs = chosen?.textInputs ?? [];
   const [customTextValues, setCustomTextValues] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const spec of styles.find((item) => item.id === (initialStyleId ?? styles[0]?.id))?.textInputs ?? []) {
       if (spec.defaultValue !== undefined) initial[spec.key] = spec.defaultValue;
+      else if (spec.options?.length && spec.required) initial[spec.key] = spec.options[0]!.value;
     }
     return initial;
   });
+  useEffect(() => {
+    if (!textInputSpecs.length) return;
+    setCustomTextValues((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const spec of textInputSpecs) {
+        if (next[spec.key] !== undefined) continue;
+        const fallback = spec.defaultValue ?? (spec.options?.length && spec.required ? spec.options[0]!.value : undefined);
+        if (fallback !== undefined) {
+          next[spec.key] = fallback;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [styleId, textInputSpecs]);
   const [touchedTextKeys, setTouchedTextKeys] = useState<Record<string, boolean>>({});
   const textInputCheck = sanitizeCustomTextInputs(textInputSpecs, customTextValues);
   const textInputsReady = textInputSpecs.length === 0 || textInputCheck.ok;
@@ -619,11 +652,41 @@ export function TwingsStudio({
         if (!response.ok) throw new Error('access');
         return response.json();
       })
-      .then((json: { open?: boolean; singlePurchaseOpen?: boolean; subscriptionOpen?: boolean; live?: boolean; charge?: boolean; identityRequired?: boolean; identity?: string; signedIn?: boolean; interest?: boolean; selfie?: SelfieView | null; subscription?: typeof subscription; subscriptionEligible?: boolean; subscriptionVideoBlocked?: boolean; subscriptionRequiresVideo?: boolean; subscriptionCreditsRequired?: number | null; subscriptionCreditsByResolution?: Record<string, number> | null; editing?: boolean; subscriptionUsePercent?: number | null; subscriptionUseByResolution?: Record<string, number> | null; editFields?: string[]; premiumEditBudget?: unknown; recipe?: PublicRecipe | null; adultConfirmed?: boolean }) => {
+      .then((json: { open?: boolean; singlePurchaseOpen?: boolean; subscriptionOpen?: boolean; live?: boolean; charge?: boolean; identityRequired?: boolean; identity?: string; signedIn?: boolean; interest?: boolean; selfie?: SelfieView | null; pet?: PetView | null; pets?: PetView[]; subscription?: typeof subscription; subscriptionEligible?: boolean; subscriptionVideoBlocked?: boolean; subscriptionRequiresVideo?: boolean; subscriptionCreditsRequired?: number | null; subscriptionCreditsByResolution?: Record<string, number> | null; editing?: boolean; subscriptionUsePercent?: number | null; subscriptionUseByResolution?: Record<string, number> | null; editFields?: string[]; premiumEditBudget?: unknown; recipe?: PublicRecipe | null; adultConfirmed?: boolean }) => {
         if (cancelled || request !== latest) return;
         setAccessError(false);
         setAccessKnown(true);
         setAdultConfirmed(typeof json.adultConfirmed === 'boolean' ? json.adultConfirmed : null);
+        if (Array.isArray(json.pets)) {
+          setSavedPets(json.pets);
+          const defaultPet = json.pets.find((p) => p.isDefault) ?? json.pets[0] ?? null;
+          if (defaultPet) {
+            setCastPhotos((prev) =>
+              prev.petId || prev.pet
+                ? prev
+                : { ...prev, petId: defaultPet.id, petName: defaultPet.name, petGender: defaultPet.gender },
+            );
+          }
+        }
+        const selectable = json.recipe?.selectableOptions;
+        if (selectable?.language?.choices?.length) {
+          setRecipeLanguage((prev) =>
+            prev && selectable.language!.choices.includes(prev)
+              ? prev
+              : resolveDefaultDialogueLanguage({
+                  locale: live?.locale,
+                  choices: selectable.language!.choices,
+                  fallback: selectable.language!.defaultLanguage ?? null,
+                }),
+          );
+        }
+        if (selectable?.wardrobe?.choices?.length) {
+          setRecipeWardrobeId((prev) =>
+            prev && selectable.wardrobe!.choices.some((c) => c.id === prev)
+              ? prev
+              : (selectable.wardrobe!.defaultId ?? selectable.wardrobe!.choices[0]?.id ?? null),
+          );
+        }
         setLiveMode(json.live === true);
         setShopOpen(json.open === true);
         setSinglePurchaseAvailable(json.singlePurchaseOpen === true);
@@ -832,6 +895,9 @@ export function TwingsStudio({
           ...(orderSpec !== null ? { directorSpec: orderSpec } : {}),
           ...(Object.keys(shrunkSlotFiles).length > 0 ? { slotFiles: shrunkSlotFiles } : {}),
           ...(directorDraft.customAudioFile ? { customAudioFile: directorDraft.customAudioFile } : {}),
+          ...(needs.pet && castPhotos.petId ? { petId: castPhotos.petId } : {}),
+          ...(recipeLanguage ? { recipeLanguage } : {}),
+          ...(recipeWardrobeId ? { recipeWardrobe: recipeWardrobeId } : {}),
         });
       } else {
         form = new FormData();
@@ -860,9 +926,17 @@ export function TwingsStudio({
           form.set('slot_audio_ref', directorDraft.customAudioFile, directorDraft.customAudioFile.name);
         }
         form.set('locale', live.locale);
+        if (recipeLanguage) form.set('recipeLanguage', recipeLanguage);
+        if (recipeWardrobeId) form.set('recipeWardrobe', recipeWardrobeId);
         if (needs.selfie && chosenSelfie) form.set('selfieId', chosenSelfie.id);
         // The pet and partner photos travel with this request (a pet-only order's one photo is the pet).
-        if (needs.pet && castPhotos.pet) form.set('slot_pet', await shrinkPhoto(castPhotos.pet, 1_400_000));
+        if (needs.pet && castPhotos.petId && !castPhotos.pet) {
+          form.set('petId', castPhotos.petId);
+        } else if (needs.pet && castPhotos.pet) {
+          form.set('slot_pet', await shrinkPhoto(castPhotos.pet, 1_400_000));
+          if (castPhotos.petName?.trim()) form.set('petName', castPhotos.petName.trim());
+          if (castPhotos.petGender) form.set('petGender', castPhotos.petGender);
+        }
         if (needs.partner && castPhotos.partner) {
           form.set('slot_partner', await shrinkPhoto(castPhotos.partner, 1_400_000));
           if (castPhotos.partnerConsent) form.set('partnerConsent', 'yes');
@@ -1260,8 +1334,81 @@ export function TwingsStudio({
             copy={live.cast}
             disabled={submitting}
             adult={askAdult}
+            savedPets={savedPets}
+            enablePetVault={signedIn}
+            onPetsUpdated={setSavedPets}
           />
         )}
+        {disclosedRecipe?.selectableOptions?.language?.choices?.length && live.cast ? (
+          <div data-recipe-language-picker className="space-y-2">
+            <p className="text-xs font-semibold text-[#09090B]">{live.cast.recipeLanguageLabel}</p>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={live.cast.recipeLanguageLabel}>
+              {disclosedRecipe.selectableOptions.language.choices.map((lang) => {
+                const active = recipeLanguage === lang;
+                return (
+                  <button
+                    key={lang}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-recipe-language-option={lang}
+                    disabled={submitting}
+                    onClick={() => {
+                      subscriptionRequestId.current = null;
+                      setRecipeLanguage(lang);
+                    }}
+                    className={`min-h-9 rounded-full border px-3.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#09090B] bg-[#09090B] text-white'
+                        : 'border-black/15 bg-white text-[#09090B] hover:border-black/40'
+                    }`}
+                  >
+                    {DIALOGUE_LANGUAGE_LABELS[lang].native}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+        {disclosedRecipe?.selectableOptions?.wardrobe?.choices?.length && live.cast ? (
+          <div data-recipe-wardrobe-picker className="space-y-2">
+            <p className="text-xs font-semibold text-[#09090B]">{live.cast.recipeWardrobeLabel}</p>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={live.cast.recipeWardrobeLabel}>
+              {disclosedRecipe.selectableOptions.wardrobe.choices.map((choice) => {
+                const active = recipeWardrobeId === choice.id;
+                const label = live.locale === 'en' ? choice.labelEn : choice.labelKo;
+                return (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-recipe-wardrobe-option={choice.id}
+                    disabled={submitting}
+                    onClick={() => {
+                      subscriptionRequestId.current = null;
+                      setRecipeWardrobeId(choice.id);
+                    }}
+                    className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#09090B] bg-[#09090B] text-white'
+                        : 'border-black/15 bg-white text-[#09090B] hover:border-black/40'
+                    }`}
+                  >
+                    {choice.imageUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element -- authenticated maker asset preview */
+                      <img src={choice.imageUrl} alt="" className="h-6 w-6 rounded-md object-cover" />
+                    ) : null}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {disclosedRecipe.selectableOptions.wardrobe.neckDownGuard ? (
+              <p className="text-[11px] text-black/55">{live.cast.recipeWardrobeNeckDownHint}</p>
+            ) : null}
+          </div>
+        ) : null}
         {textInputSpecs.length > 0 && (
           <div data-template-text-inputs className="space-y-4">
             {textInputSpecs.map((spec, index) => {
@@ -1279,6 +1426,55 @@ export function TwingsStudio({
                       ? (labels.textInputs?.invalidLatin ?? live.labels.errors.text_input_invalid)
                       : (labels.textInputs?.unsafe ?? live.labels.errors.text_input_invalid)
                 : undefined;
+              if (spec.options && spec.options.length > 0) {
+                const labelText = isKo ? spec.labelKo : spec.labelEn;
+                const activeValue = value || spec.defaultValue || spec.options[0]!.value;
+                return (
+                  <div key={spec.key} className="space-y-2">
+                    <p className="text-[13px] font-medium text-[#09090B]">
+                      {labelText}
+                    </p>
+                    <div
+                      role="radiogroup"
+                      aria-label={labelText}
+                      className="flex flex-wrap gap-2"
+                    >
+                      {spec.options.map((opt) => {
+                        const isSelected = activeValue === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            disabled={submitting}
+                            data-text-input-index={index}
+                            data-text-input-choice={opt.value}
+                            onClick={() => {
+                              subscriptionRequestId.current = null;
+                              setLiveError(null);
+                              setTouchedTextKeys((prev) => ({ ...prev, [spec.key]: true }));
+                              setCustomTextValues((prev) => ({ ...prev, [spec.key]: opt.value }));
+                            }}
+                            className={
+                              isSelected
+                                ? 'min-h-11 rounded-full border border-[#09090B] bg-[#09090B] px-3.5 py-2 text-[13px] font-medium text-white transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3875C5] disabled:opacity-40'
+                                : 'min-h-11 rounded-full border border-black/15 bg-white px-3.5 py-2 text-[13px] font-medium text-[#09090B]/80 transition-colors hover:border-black/35 hover:text-[#09090B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3875C5] disabled:opacity-40'
+                            }
+                          >
+                            {isKo ? opt.labelKo : opt.labelEn}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {errorText ? (
+                      <p role="alert" className="text-xs text-[#DC2626]">
+                        {errorText}
+                      </p>
+                    ) : null}
+                  </div>
+                );
+              }
               const helperText =
                 spec.pattern === 'latin_name'
                   ? labels.textInputs?.latinHint

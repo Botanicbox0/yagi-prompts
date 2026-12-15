@@ -226,6 +226,7 @@ describe('Admin prompt text_inputs persistence, validation, and SSR UI', () => {
     ).text();
     expect(newHtml).toContain('data-template-text-inputs-editor');
     expect(newHtml).toContain('data-add-text-input-preset="latin_name"');
+    expect(newHtml).toContain('data-add-text-input-preset="ambient_language"');
     expect(newHtml).not.toContain('#FF58AE');
 
     const inspectHtml = await new Response(
