@@ -47,8 +47,8 @@ describe('Sakuranbo V2 manifest & privacy/revenue contract', () => {
     expect(film.slug).toBe('sakuranbo-pixel-cherry-cube');
     expect(film.handle).toBe('yunseolfromseoul');
     expect(film.look).toBe('female');
-    expect(film.price_krw).toBe(11400);
-    expect(film.price_1080_krw).toBe(27900);
+    expect(film.price_krw).toBe(11600);
+    expect(film.price_1080_krw).toBe(28500);
     expect(film.royalty_krw).toBe(0);
     expect(film.disclosure).toEqual({ prompts: false, assets: false });
     expect(film.assets.guide1?.source_path).toContain('motion_guide_10s_hybrid_detail_fusion.mp4');
@@ -148,8 +148,8 @@ describe('Sakuranbo V2 manifest & privacy/revenue contract', () => {
       expect(row.authorId).toBe(companyCreator);
       expect(row.authorHandle).toBe('yunseolfromseoul');
       expect(row.textVisibility).toBe('hidden');
-      expect(row.priceKrw).toBe(11400);
-      expect(row.price1080Krw).toBe(27900);
+      expect(row.priceKrw).toBe(11600);
+      expect(row.price1080Krw).toBe(28500);
       expect(row.runtimeSeconds).toBe(22);
       expect(await loadPromptLook(harness.sql, row.id)).toBe('female');
 

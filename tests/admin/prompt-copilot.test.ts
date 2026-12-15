@@ -256,10 +256,10 @@ describe('Admin Template Copilot contract & endpoint', () => {
       const data = await res.json();
       expect(data.ok).toBe(true);
       expect(data.reply.draft).toMatchObject({
-        suggestedPriceKrw: 7900,
-        suggestedPriceCents: 565,
-        suggestedPrice1080Krw: 19400,
-        suggestedPrice1080Cents: 1386,
+        suggestedPriceKrw: 8100,
+        suggestedPriceCents: 579,
+        suggestedPrice1080Krw: 19800,
+        suggestedPrice1080Cents: 1415,
       });
     } finally {
       fetchSpy.mockRestore();

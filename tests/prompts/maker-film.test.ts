@@ -50,9 +50,9 @@ describe('a maker film', () => {
     expect(buildMakerFilm({ ...FILE, price_krw: 3900 }, PROMPT)).toMatchObject({ ok: false });
     // What the film was written at no longer sets the price: the order names the resolution it renders at.
     expect(buildMakerFilm({ ...FILE, resolution: '1080p' }, PROMPT)).toMatchObject({ ok: true });
-    // 10 s 4:3 at 1080p costs 7,972원 to make; its floor is 9,800원.
-    expect(buildMakerFilm({ ...FILE, price_1080_krw: 9700 }, PROMPT)).toMatchObject({ ok: false });
-    expect(buildMakerFilm({ ...FILE, price_1080_krw: 9800 }, PROMPT)).toMatchObject({ ok: true });
+    // 10 s 4:3 at 1080p costs 7,972원 to make; at 8% target margin its floor is 10,000원.
+    expect(buildMakerFilm({ ...FILE, price_1080_krw: 9900 }, PROMPT)).toMatchObject({ ok: false });
+    expect(buildMakerFilm({ ...FILE, price_1080_krw: 10000 }, PROMPT)).toMatchObject({ ok: true });
   });
 
   it('returns a typed refusal instead of throwing when pricing fails', () => {

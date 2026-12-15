@@ -14,14 +14,31 @@ export const SUBSCRIPTION_PLAN_IDS = ['starter', 'creator', 'pro', 'ultra'] as c
  * subscription-plan.ts `appStoreEconomics`). Whether each is a price point the store offers is confirmed
  * in the store's console before a product is created. Nothing else may restate these numbers.
  */
+export type StoreFeeTier = 'small_business_15' | 'standard_30';
+
+export function resolveAppleStoreFeeTier(
+  env: Record<string, string | undefined> = process.env,
+): StoreFeeTier {
+  return env.APPLE_STORE_FEE_TIER === 'standard_30' ? 'standard_30' : 'small_business_15';
+}
+
 export const SUBSCRIPTION_PLANS: Record<
   SubscriptionPlanId,
   {
     amountKrw: number;
     appStoreAmountKrw: number;
     appStoreAmountUsd: number;
-    /** The auto-renewable product of this plan in the store's subscription group. */
+    /** Standard 30% Apple commission storefront price (used before Small Business 15% approval or above $1M/yr). */
+    appStoreStandard30AmountKrw: number;
+    appStoreStandard30AmountUsd: number;
+    /** The auto-renewable product of this plan in the store's subscription group (15% Small Business). */
     appStoreProductId: `app.twings.sub.${SubscriptionPlanId}.monthly`;
+    /** Alternate 30%-commission App Store product SKU so switching tiers never breaks existing subscriptions. */
+    appStoreStandard30ProductId: `app.twings.sub.${SubscriptionPlanId}.monthly.std`;
+    /** Google Play Billing subscription SKU & storefront prices (Google Play charges 15% on subscriptions from Day 1). */
+    googlePlayProductId: `play.twings.sub.${SubscriptionPlanId}.monthly`;
+    googlePlayAmountKrw: number;
+    googlePlayAmountUsd: number;
     monthlyUnits: number;
     allowsVideo: boolean;
     allowsPromptEditing: boolean;
@@ -32,7 +49,13 @@ export const SUBSCRIPTION_PLANS: Record<
     amountKrw: 4900,
     appStoreAmountKrw: 5700,
     appStoreAmountUsd: 3.69,
+    appStoreStandard30AmountKrw: 6900,
+    appStoreStandard30AmountUsd: 4.49,
     appStoreProductId: 'app.twings.sub.starter.monthly',
+    appStoreStandard30ProductId: 'app.twings.sub.starter.monthly.std',
+    googlePlayProductId: 'play.twings.sub.starter.monthly',
+    googlePlayAmountKrw: 5700,
+    googlePlayAmountUsd: 3.69,
     monthlyUnits: 430,
     allowsVideo: false,
     allowsPromptEditing: false,
@@ -42,7 +65,13 @@ export const SUBSCRIPTION_PLANS: Record<
     amountKrw: 24900,
     appStoreAmountKrw: 29000,
     appStoreAmountUsd: 18.99,
+    appStoreStandard30AmountKrw: 34900,
+    appStoreStandard30AmountUsd: 22.99,
     appStoreProductId: 'app.twings.sub.creator.monthly',
+    appStoreStandard30ProductId: 'app.twings.sub.creator.monthly.std',
+    googlePlayProductId: 'play.twings.sub.creator.monthly',
+    googlePlayAmountKrw: 29000,
+    googlePlayAmountUsd: 18.99,
     monthlyUnits: 2180,
     allowsVideo: true,
     allowsPromptEditing: false,
@@ -52,7 +81,13 @@ export const SUBSCRIPTION_PLANS: Record<
     amountKrw: 49000,
     appStoreAmountKrw: 57000,
     appStoreAmountUsd: 36.99,
+    appStoreStandard30AmountKrw: 69000,
+    appStoreStandard30AmountUsd: 44.99,
     appStoreProductId: 'app.twings.sub.pro.monthly',
+    appStoreStandard30ProductId: 'app.twings.sub.pro.monthly.std',
+    googlePlayProductId: 'play.twings.sub.pro.monthly',
+    googlePlayAmountKrw: 57000,
+    googlePlayAmountUsd: 36.99,
     monthlyUnits: 4300,
     allowsVideo: true,
     allowsPromptEditing: true,
@@ -62,7 +97,13 @@ export const SUBSCRIPTION_PLANS: Record<
     amountKrw: 99000,
     appStoreAmountKrw: 115000,
     appStoreAmountUsd: 74.99,
+    appStoreStandard30AmountKrw: 139000,
+    appStoreStandard30AmountUsd: 89.99,
     appStoreProductId: 'app.twings.sub.ultra.monthly',
+    appStoreStandard30ProductId: 'app.twings.sub.ultra.monthly.std',
+    googlePlayProductId: 'play.twings.sub.ultra.monthly',
+    googlePlayAmountKrw: 115000,
+    googlePlayAmountUsd: 74.99,
     monthlyUnits: 8700,
     allowsVideo: true,
     allowsPromptEditing: true,

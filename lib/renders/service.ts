@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { reserveRewardImage, reconcileRewards } from '@/lib/creator-platform/rewards';
 import { demand } from '@/lib/creator-platform/contract';
 import { platformReady } from '@/lib/creator-platform/service';
+import { loadTemplateMakerRoyaltyMeta, recordCreditRenderRoyalty } from '@/lib/creator-platform/payouts-service';
 import { reserveCampaignProduction, type CampaignProductionCode } from '@/lib/campaigns/production';
 import { campaignProductReferences, campaignRenderReferenceUrls } from '@/lib/campaigns/production-references';
 import { claimCampaignDispatch, acknowledgeCampaignTask, resumeCampaignDispatch, CAMPAIGN_DISPATCH_PREFIX } from '@/lib/campaigns/production-dispatch';
@@ -492,7 +493,13 @@ export async function createSubscriptionRenderJob(deps: RenderServiceDeps & { en
       const fixedReferenceVideoSeconds = !templateRecipe && template.medium === 'video'
         ? totalReferenceVideoSeconds(await listPromptReferences(sql, template.id))
         : 0;
-      const eligibility = subscriptionTemplateEligibility(template, requestedResolution, { selectedFrames, recipe: templateRecipe, fixedReferenceVideoSeconds });
+      const makerMeta = await loadTemplateMakerRoyaltyMeta(sql, template.id);
+      const eligibility = subscriptionTemplateEligibility(template, requestedResolution, {
+        selectedFrames,
+        recipe: templateRecipe,
+        fixedReferenceVideoSeconds,
+        royaltyKrw: makerMeta?.royaltyKrw ?? 0,
+      });
       if (!eligibility) return { ok: false, code: 'unsupported_template' };
       // Not part of the fingerprint: the same request retried after a price change still finds its first job above.
       if (input.expectedCredits !== undefined && input.expectedCredits !== eligibility.quote.units) return { ok: false, code: 'price_changed' };
@@ -2004,9 +2011,51 @@ async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: Recip
     // Several steps are several provider calls: the sum stays an estimate until each has an invoice line.
     await sql.query('update render_jobs set provider_completion_tokens=$2,cost_source=$3 where id=$1', [job.id, effectiveResults.length === 1 && first.completionTokens ? first.completionTokens : null, usd === null ? null : 'estimate']);
     await insertJobOutputs(sql, job.id, effectiveResults.map((result, index) => ({ stepId: result.step, key: keys[index]!, mime: result.mime, bytes: result.bytes })));
-    if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'completed');
+    if (deps.subscriptionSchemaReady) {
+      await settleSubscriptionUsage(sql, job.id, 'completed');
+      await accrueSubscriptionMakerRoyalty(sql, job, usd).catch(() => undefined);
+    }
   });
   await cleanupCustomAudio(deps.store, job);
+}
+
+async function accrueSubscriptionMakerRoyalty(
+  sql: SqlRunner,
+  job: RenderJob,
+  recordedProviderUsd: number | null,
+): Promise<void> {
+  if (job.isInternalTest || !job.templateId) return;
+  const subRow = (await sql.query<{
+    quoted_credits: number | null;
+    quoted_provider_usd: string | number | null;
+  }>(
+    `select quoted_credits, quoted_provider_usd from creator_subscription_renders where render_ref = $1 limit 1`,
+    [job.id],
+  ).catch(() => ({ rows: [] }))).rows[0];
+  if (!subRow) return;
+  const creditsCharged = Number(subRow.quoted_credits ?? 0);
+  if (!Number.isSafeInteger(creditsCharged) || creditsCharged <= 0) return;
+  const makerMeta = await loadTemplateMakerRoyaltyMeta(sql, job.templateId);
+  if (!makerMeta || makerMeta.isCompany) return;
+  // Never credit a maker for rendering their own template.
+  if (job.userId && job.userId === makerMeta.creatorId) return;
+  const providerUsd =
+    recordedProviderUsd !== null && Number.isFinite(recordedProviderUsd) && recordedProviderUsd >= 0
+      ? recordedProviderUsd
+      : Math.max(0, Number(subRow.quoted_provider_usd ?? 0));
+  const raiseCredits = makerMeta.royaltyKrw > 0 ? Math.min(creditsCharged, Math.ceil((makerMeta.royaltyKrw * 0.966) / 10 - 1e-9)) : 0;
+  const baseCredits = Math.max(0, creditsCharged - raiseCredits);
+  await recordCreditRenderRoyalty(sql, {
+    renderId: job.id,
+    creatorId: makerMeta.creatorId,
+    formatId: makerMeta.formatId,
+    promptId: job.templateId,
+    sourceChannel: 'subscription',
+    creditsCharged,
+    baseCredits,
+    raiseCredits,
+    providerUsd,
+  });
 }
 
 async function cleanupCustomAudio(store: RenderStore, job: RenderJob): Promise<void> {
@@ -2136,7 +2185,10 @@ async function finish(deps: RenderPassDeps, job: RenderJob, output: EngineOutput
     }, { onlyRunning: true });
     if (!ended) return; // another pass already ended this job
     if (deps.subscriptionSchemaReady || await platformReady(sql)) await sql.query('update render_jobs set provider_completion_tokens=$2,cost_source=$3 where id=$1', [job.id, output.completionTokens ?? null, output.costSource ?? (output.costUsd === null ? null : 'estimate')]);
-    if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'completed');
+    if (deps.subscriptionSchemaReady) {
+      await settleSubscriptionUsage(sql, job.id, 'completed');
+      await accrueSubscriptionMakerRoyalty(sql, job, finalOutput.costUsd).catch(() => undefined);
+    }
   });
   await cleanupCustomAudio(deps.store, job);
 }

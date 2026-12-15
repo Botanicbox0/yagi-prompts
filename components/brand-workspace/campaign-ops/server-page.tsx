@@ -8,6 +8,7 @@ import { roomUnreadCounts } from '@/lib/brand-rooms/overview';
 import { featureDenied } from '@/lib/brands/features';
 import { campaignOpsOpenForViewer } from '@/lib/brands/workspace/campaign-ops';
 import { loadBrandWorkspace } from '@/lib/brands/workspace/service';
+import { listBrandProjectCampaigns } from '@/lib/campaigns/brand-launch';
 import { brandRoomsOpen, brandStudioV2Open } from '@/lib/flags';
 import { splitProjectsByKind, type CampaignOpsKind } from './model';
 import { CampaignOpsPageView } from './page-view';
@@ -47,14 +48,22 @@ export async function renderCampaignOpsPage(
   const workspace = await loadBrandWorkspace({ sql, verifiedEmail }, viewer, { organizationId: choice.id });
   const access = selectedAccess(choice, workspace.projects);
   const items = splitProjectsByKind(workspace.projects, kind);
-  const unread =
+  const [unread, linkedCampaignsMap] = await Promise.all([
     items.length > 0
-      ? await roomUnreadCounts(sql, {
+      ? roomUnreadCounts(sql, {
           organizationId: choice.id,
           userId: viewer.userId ?? '',
           projectIds: items.map((p) => p.id),
         })
-      : {};
+      : Promise.resolve({}),
+    kind === 'campaigns' && items.length > 0
+      ? listBrandProjectCampaigns(
+          sql,
+          items.map((p) => p.id),
+        ).catch(() => new Map())
+      : Promise.resolve(new Map()),
+  ]);
+  const linkedCampaigns = Array.from(linkedCampaignsMap.values());
   const rooms: CampaignListRooms = {
     organizationId: choice.id,
     unread,
@@ -75,6 +84,7 @@ export async function renderCampaignOpsPage(
       trackLabels={dict.roomsShell.room.tracks}
       selfStudioClosed={featureDenied(choice.denied, 'self_studio')}
       opsCopy={dict.campaignOpsV2.ops}
+      linkedCampaigns={linkedCampaigns}
     />
   );
 }

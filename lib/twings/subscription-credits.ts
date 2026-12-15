@@ -11,7 +11,7 @@ import {
   type SubscriptionVideoResolution,
 } from './resolution';
 import { parseSelectedFrames, templateImageSetInfo } from './selective-frames';
-import { baseCredits, quoteSelectiveImageSet } from './template-price';
+import { baseCredits, CREDIT_NET_KRW, isRaise, NET_SHARE, quoteSelectiveImageSet } from './template-price';
 
 /**
  * What one make of a template costs a member, in credits — the ONE function behind both the number a
@@ -31,6 +31,10 @@ export type SubscriptionQuoteBasis = 'recipe' | 'template';
 
 export interface SubscriptionCreditQuote {
   credits: number;
+  /** Base platform credits covering provider cost + 8% margin before any maker raise. */
+  baseCredits?: number;
+  /** Extra credits added by the template maker's optional `royaltyKrw` raise (0 when unset). */
+  raiseCredits?: number;
   providerUsd: number;
   basis: SubscriptionQuoteBasis;
   medium: 'image' | 'video';
@@ -42,6 +46,8 @@ export interface SubscriptionCreditQuote {
 export type SubscriptionQuoteTemplate = Pick<PromptRow, 'medium' | 'engine' | 'runtimeSeconds' | 'aspectDefault' | 'priceKrw'> & {
   media?: unknown;
   gallery?: ReadonlyArray<unknown> | null;
+  /** Optional maker-set raise in KRW (0..5,000원, 100원 steps) honored on credit renders too. */
+  royaltyKrw?: number | null;
 };
 
 /** Whether a make of this template runs a film step (the row's medium, or any film step of its recipe). */
@@ -77,12 +83,20 @@ export function subscriptionCreditQuote(input: {
   selectedFrames?: readonly number[] | null;
   /** Seconds of fixed reference video the provider bills with the film. Read only for a film template without a recipe. */
   fixedReferenceVideoSeconds?: number;
+  /** Optional maker raise override (defaults to `template.royaltyKrw` when present). */
+  royaltyKrw?: number | null;
 }): SubscriptionCreditQuote | null {
   const { template, recipe } = input;
   const requiresVideo = subscriptionRequiresVideo(template, recipe);
   const rawResolution = input.resolution == null ? '' : String(input.resolution).trim();
+  const rawRoyalty = input.royaltyKrw !== undefined ? input.royaltyKrw : template.royaltyKrw;
+  const royaltyKrw = isRaise(rawRoyalty) ? rawRoyalty : 0;
+  const raiseCreditsFor = (krw: number) =>
+    krw > 0 ? Math.ceil((krw * NET_SHARE) / CREDIT_NET_KRW - 1e-9) : 0;
 
-  const finish = (quote: Omit<SubscriptionCreditQuote, 'requiresVideo' | 'providerUsd'> & { providerUsd: number }): SubscriptionCreditQuote | null => {
+  const finish = (
+    quote: Omit<SubscriptionCreditQuote, 'requiresVideo' | 'providerUsd'> & { providerUsd: number },
+  ): SubscriptionCreditQuote | null => {
     if (!Number.isSafeInteger(quote.credits) || quote.credits <= 0) return null;
     if (!Number.isFinite(quote.providerUsd) || quote.providerUsd < 0) return null;
     return { ...quote, providerUsd: roundUsd(quote.providerUsd), requiresVideo };
@@ -98,14 +112,37 @@ export function subscriptionCreditQuote(input: {
         const supported = recipeSubscriptionResolutions(recipe);
         const resolved = rawResolution === '' ? defaultRecipeResolution(recipe) : supported.find((option) => option === rawResolution) ?? null;
         if (resolved === null || !supported.includes(resolved)) return null;
-        const quote = quoteRecipe(recipe, 0, resolved);
-        return finish({ credits: quote.baseCredits, providerUsd: quote.providerUsd, basis: 'recipe', medium: 'video', resolution: resolved, selectedFrames: null });
+        const quote = quoteRecipe(recipe, royaltyKrw, resolved);
+        const raiseCr = raiseCreditsFor(royaltyKrw);
+        return finish({
+          credits: quote.baseCredits + raiseCr,
+          baseCredits: quote.baseCredits,
+          raiseCredits: raiseCr,
+          providerUsd: quote.providerUsd,
+          basis: 'recipe',
+          medium: 'video',
+          resolution: resolved,
+          selectedFrames: null,
+        });
       }
       if (template.medium !== 'image' || rawResolution !== '') return null;
       const totalFrames = 'frames' in recipe.output ? recipe.output.frames.length : 1;
       const normalized = parseSelectedFrames(input.selectedFrames ?? [], totalFrames);
-      const quote = normalized ? quoteSelectiveRecipe(recipe, normalized, 0) : quoteRecipe(recipe, 0);
-      return finish({ credits: quote.baseCredits, providerUsd: quote.providerUsd, basis: 'recipe', medium: 'image', resolution: null, selectedFrames: normalized });
+      const quote = normalized ? quoteSelectiveRecipe(recipe, normalized, royaltyKrw) : quoteRecipe(recipe, royaltyKrw);
+      const raiseCr =
+        'raiseCredits' in quote && typeof quote.raiseCredits === 'number'
+          ? quote.raiseCredits
+          : raiseCreditsFor(royaltyKrw);
+      return finish({
+        credits: quote.baseCredits + raiseCr,
+        baseCredits: quote.baseCredits,
+        raiseCredits: raiseCr,
+        providerUsd: quote.providerUsd,
+        basis: 'recipe',
+        medium: 'image',
+        resolution: null,
+        selectedFrames: normalized,
+      });
     }
 
     const engine = resolveEngine(template.engine, template.medium);
@@ -118,11 +155,32 @@ export function subscriptionCreditQuote(input: {
           perFrameProviderUsd: meta.perFrameProviderUsd,
           totalFrames: meta.totalFrames,
           selectedFrameIndices: normalized,
+          royaltyKrw,
         });
-        return finish({ credits: partial.baseCredits, providerUsd: partial.providerUsd, basis: 'template', medium: 'image', resolution: null, selectedFrames: normalized });
+        return finish({
+          credits: partial.totalCredits,
+          baseCredits: partial.baseCredits,
+          raiseCredits: partial.raiseCredits,
+          providerUsd: partial.providerUsd,
+          basis: 'template',
+          medium: 'image',
+          resolution: null,
+          selectedFrames: normalized,
+        });
       }
       const providerUsd = roundUsd(meta.perFrameProviderUsd * meta.totalFrames);
-      return finish({ credits: baseCredits({ medium: 'image', providerUsd }), providerUsd, basis: 'template', medium: 'image', resolution: null, selectedFrames: normalized });
+      const baseCr = baseCredits({ medium: 'image', providerUsd });
+      const raiseCr = raiseCreditsFor(royaltyKrw);
+      return finish({
+        credits: baseCr + raiseCr,
+        baseCredits: baseCr,
+        raiseCredits: raiseCr,
+        providerUsd,
+        basis: 'template',
+        medium: 'image',
+        resolution: null,
+        selectedFrames: normalized,
+      });
     }
 
     if (!isVideoEngine(engine) || !template.runtimeSeconds || template.runtimeSeconds <= 0) return null;
@@ -140,7 +198,18 @@ export function subscriptionCreditQuote(input: {
       ...(typeof referenceVideoSeconds === 'number' && Number.isFinite(referenceVideoSeconds) && referenceVideoSeconds > 0 ? { referenceVideoSeconds } : {}),
     });
     if (quote === null) return null;
-    return finish({ credits: baseCredits({ medium: 'video', providerUsd: quote.providerUsd }), providerUsd: quote.providerUsd, basis: 'template', medium: 'video', resolution: resolved, selectedFrames: null });
+    const baseCr = baseCredits({ medium: 'video', providerUsd: quote.providerUsd });
+    const raiseCr = raiseCreditsFor(royaltyKrw);
+    return finish({
+      credits: baseCr + raiseCr,
+      baseCredits: baseCr,
+      raiseCredits: raiseCr,
+      providerUsd: quote.providerUsd,
+      basis: 'template',
+      medium: 'video',
+      resolution: resolved,
+      selectedFrames: null,
+    });
   } catch (error) {
     if (isQuoteRefusal(error)) return null;
     throw error;

@@ -584,8 +584,27 @@ export function MediaDrop({
             playsInline
             preload="auto"
             className="max-h-64 w-full bg-black object-contain"
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-            onLoadedData={() => setFrameState('ready')}
+            onLoadedMetadata={(e) => {
+              const dur = e.currentTarget.duration || 0;
+              setDuration(dur);
+              // Auto-seek to 0.15s on a freshly dropped clip when no poster exists yet so the first
+              // non-black frame becomes the poster automatically with zero extra clicks.
+              if (videoUrl && !posterUrl && !existingPosterSrc && !receipts.poster && dur > 0.2) {
+                try {
+                  e.currentTarget.currentTime = Math.min(0.15, dur * 0.1);
+                } catch {
+                  /* ignore seek refusal */
+                }
+              }
+            }}
+            onLoadedData={() => {
+              setFrameState('ready');
+              if (videoUrl && !posterUrl && !existingPosterSrc && !receipts.poster) {
+                window.setTimeout(() => {
+                  if (!posterInputRef.current?.files?.length) captureFrame();
+                }, 120);
+              }
+            }}
             // A codec this browser cannot decode (HEVC .mov on Windows) has no frame to pick.
             onError={() => setFrameState('unavailable')}
           />

@@ -310,6 +310,8 @@ export function brandRouteAllowed(pathname: string, method: string): boolean {
   if (pathname === '/api/brand-workspace') return read || method === 'POST';
   // Campaign Ops A2UI v0.9 brief director (POST only; same-origin + org auth checked in handler).
   if (pathname === '/api/brand-workspace/campaign-director') return method === 'POST';
+  // Brand Project -> Consumer Multi-Creator Campaign Launch Bridge (0251/0252).
+  if (pathname === '/api/brand/campaigns/launch') return method === 'POST';
   // The studio's campaign preparation (docs/BRAND-STAFF-ACCESS.md): the handler is admin-only and allowlisted.
   if (pathname === '/api/brand-workspace/studio') return method === 'POST';
   // Secondary-usage payment (docs/SECONDARY-USAGE.md): create/confirm by POST, status by GET.

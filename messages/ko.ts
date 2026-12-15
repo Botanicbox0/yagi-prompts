@@ -6659,7 +6659,7 @@ export const ko: Dictionary = {
     authorStep2Body: '결과물 종류, 모델, 엔진·화면비, 가격, 공개 범위',
     authorStep3Title: '예시 미디어',
     authorStep3Body: '포스터 이미지는 필수, 결과 영상·오디오는 선택',
-    authorPublishNotice: '「템플릿 게시」를 누르면 바로 공개 템플릿 목록에 올라갑니다. 임시 저장 단계는 없습니다.',
+    authorPublishNotice: '「워크플로우 확정 · 초안 저장」으로 QC 검수 대기(미공개) 상태로 먼저 저장하거나, 「템플릿 게시」로 공개 목록에 바로 올릴 수 있습니다.',
     setLink: '이미지 세트 등록',
     setLinkHint: '한 번 주문에 여러 장이 나오는 템플릿이라면 이미지 세트로 등록하세요.',
     setHeading: '새 이미지 세트 등록',

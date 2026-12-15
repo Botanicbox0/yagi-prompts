@@ -311,7 +311,21 @@ export function PromptCreateFeedback({ children, labels }: { children: ReactNode
       }
       if (result.ok === false) {
         const refusal = refusalMessage(result, labels);
-        showError(refusal.message, refusal.lock, refusal.example ?? null);
+        const detailText =
+          !refusal.lock &&
+          !refusal.example &&
+          (result.code === 'invalid' || result.code === 'upload') &&
+          result.field !== 'useCase' &&
+          result.field !== 'poster' &&
+          typeof result.detail === 'string' &&
+          result.detail.trim().length > 0
+            ? result.detail.trim()
+            : null;
+        showError(
+          detailText ? `${refusal.message} (${detailText})` : refusal.message,
+          refusal.lock,
+          refusal.example ?? null,
+        );
       } else {
         showError(labels.uncertain);
       }

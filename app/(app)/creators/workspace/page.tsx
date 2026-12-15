@@ -21,7 +21,9 @@ import { WorkspaceTabs, type WorkspaceTabId } from '@/components/creators/worksp
 import { recipeSchemaReady } from '@/lib/recipes/repo';
 import { BUTTON, BUTTON_OUTLINE, PANEL } from '@/components/creators/styles';
 import { MakerProfilePanel } from '@/components/creators/maker-profile';
+import { MakerPayoutHub } from '@/components/creators/payout-hub';
 import { McpConnect, WorksManager } from '@/components/creators/creative-studio';
+import { loadMakerPayoutSummary } from '@/lib/creator-platform/payouts-service';
 import { loadMakerSettings } from '@/lib/makers/profile';
 import { listMakerWorks } from '@/lib/makers/works';
 import { listMakerTokens } from '@/lib/makers/tokens';
@@ -87,11 +89,12 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
     // docs/PLATFORM-2.0.md §20: works, agent tokens and recipe opens exist once 0065 is applied.
     const extended = !!sql && !!makerSettings?.extended;
     const blogEnabled = makerBlogOpen();
-    const [works, tokens, stats, posts] = await Promise.all([
+    const [works, tokens, stats, posts, payoutSummary] = await Promise.all([
       extended && sql ? listMakerWorks(sql, viewer.userId) : Promise.resolve([]),
       extended && sql ? listMakerTokens(sql, viewer.userId) : Promise.resolve([]),
       extended && sql ? makerStats(sql, viewer.userId) : Promise.resolve([]),
       blogEnabled && sql ? listMakerPostsForWorkspace(sql, viewer.userId) : Promise.resolve([]),
+      sql ? loadMakerPayoutSummary(sql, viewer.userId).catch(() => null) : Promise.resolve(null),
     ]);
     // The agent setup shows this host's address (a preview deploy shows its own); outside a request, the site's.
     const origin = extended ? (await requestSurface().then((surface) => surface.origin).catch(() => null)) ?? siteUrl() : siteUrl();
@@ -258,6 +261,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
 
     const earningsPanel = (
       <>
+        {payoutSummary ? <MakerPayoutHub initial={payoutSummary} locale={locale} /> : null}
         <div className="rounded-2xl border border-[#09090B]/[0.08] bg-white p-6 sm:p-7 [&>section]:border-t-0 [&>section]:pt-0">
           <EarningsTable earnings={data.earnings} dict={dict} locale={locale} />
         </div>

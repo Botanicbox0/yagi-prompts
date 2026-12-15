@@ -157,12 +157,12 @@ describe('multipart stitched video recipe schema, pricing, and Cloud Run pipelin
     expect(recipeRequiresVideoAssembly(checked.recipe)).toBe(true);
     expect(recipeRuntimeSeconds(checked.recipe)).toBe(22);
 
-    // Exact §19.2 pricing floors including 10s + 14.125s reference videos on Seedance 2.5 16:9:
+    // Exact §19.2 pricing floors including 10s + 14.125s reference videos on Seedance 2.5 16:9 (8% target margin):
     const baseQuote = quoteRecipeBase(checked.recipe, 0);
-    expect(baseQuote.floorKrw).toBe(11400);
+    expect(baseQuote.floorKrw).toBe(11600);
     const hdQuote = quoteRecipe(checked.recipe, 0, '1080p');
-    expect(hdQuote.floorKrw).toBe(27900);
-    expect(price1080KrwFor(checked.recipe, 11400)).toBe(27900);
+    expect(hdQuote.floorKrw).toBe(28500);
+    expect(price1080KrwFor(checked.recipe, 11600)).toBe(28500);
 
     // Refuses out-of-range segment trim bounds
     const badTrim = structuredClone(raw) as { output: { segments: Array<{ from: string; startSeconds?: number; endSeconds?: number }> } };

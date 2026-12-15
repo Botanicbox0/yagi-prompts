@@ -358,10 +358,10 @@ describe('Template cost-floor hard guard & live backfill verification', () => {
     );
     expect((await loadPromptById(sql, row.id))!).toMatchObject({
       runtimeSeconds: 30,
-      priceKrw: 11900,
-      priceCents: 850,
-      price1080Krw: 29100,
-      price1080Cents: 2079,
+      priceKrw: 12100,
+      priceCents: 865,
+      price1080Krw: 29700,
+      price1080Cents: 2122,
     });
 
     // 3. Attached 10s video reference must still be included in floor check when fixedReferencesJson is omitted
@@ -565,7 +565,7 @@ describe('Template cost-floor hard guard & live backfill verification', () => {
         ? JSON.parse((badLenOnPublished.payload.result as { content: Array<{ text: string }> }).content[0]!.text)
         : null;
     expect(badLenPayload).toMatchObject({ ok: false, code: 'invalid' });
-    expect(String(badLenPayload.message)).toContain('4000 < 11700');
+    expect(String(badLenPayload.message)).toContain('4100 < 11700');
 
     // Sending suggestedPriceKrw on published row still returns price_locked
     const lockedRes = await dispatchAdminMcpJsonRpc(ctx, {
@@ -655,12 +655,12 @@ describe('Template cost-floor hard guard & live backfill verification', () => {
 
   it('pins all backfill target figures and renders data-price-below-floor in AdminTemplateStudio SSR', async () => {
     const cases: Array<[string, Parameters<typeof computeAutoTemplatePrices>[0], Record<string, number>]> = [
-      ['15s 9:16', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '9:16' }, { priceKrw: 6000, priceCents: 429, price1080Krw: 14600, price1080Cents: 1043 }],
-      ['15s 4:3', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '4:3' }, { priceKrw: 6000, priceCents: 429, price1080Krw: 14600, price1080Cents: 1043 }],
-      ['20s 9:16', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 20, aspectDefault: '9:16' }, { priceKrw: 7900, priceCents: 565, price1080Krw: 19400, price1080Cents: 1386 }],
-      ['20s 16:9', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 20, aspectDefault: '16:9' }, { priceKrw: 7900, priceCents: 565, price1080Krw: 19400, price1080Cents: 1386 }],
-      ['25s 4:3', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 25, aspectDefault: '4:3' }, { priceKrw: 9900, priceCents: 708, price1080Krw: 24300, price1080Cents: 1736 }],
-      ['30s 4:3', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 30, aspectDefault: '4:3' }, { priceKrw: 11900, priceCents: 850, price1080Krw: 29100, price1080Cents: 2079 }],
+      ['15s 9:16', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '9:16' }, { priceKrw: 6100, priceCents: 436, price1080Krw: 14900, price1080Cents: 1065 }],
+      ['15s 4:3', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 15, aspectDefault: '4:3' }, { priceKrw: 6100, priceCents: 436, price1080Krw: 14900, price1080Cents: 1065 }],
+      ['20s 9:16', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 20, aspectDefault: '9:16' }, { priceKrw: 8100, priceCents: 579, price1080Krw: 19800, price1080Cents: 1415 }],
+      ['20s 16:9', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 20, aspectDefault: '16:9' }, { priceKrw: 8100, priceCents: 579, price1080Krw: 19800, price1080Cents: 1415 }],
+      ['25s 4:3', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 25, aspectDefault: '4:3' }, { priceKrw: 10200, priceCents: 729, price1080Krw: 24800, price1080Cents: 1772 }],
+      ['30s 4:3', { medium: 'video', engine: 'seedance-2.5', runtimeSeconds: 30, aspectDefault: '4:3' }, { priceKrw: 12200, priceCents: 872, price1080Krw: 29800, price1080Cents: 2129 }],
       ['nano-banana-pro 5-image', { medium: 'image', engine: 'nano-banana-pro', runtimeSeconds: null, aspectDefault: '3:4', imageFrames: 5 }, { priceKrw: 1200, priceCents: 86, price1080Krw: 0, price1080Cents: 0 }],
     ];
     for (const [label, input, expected] of cases) {

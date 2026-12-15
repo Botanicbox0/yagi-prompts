@@ -23,6 +23,7 @@ import {
   isAppPath,
   isLocale,
   isPlaybookDetailPath,
+  isTemplatePassAppPath,
   localizedPath,
   resolveLocale,
   splitLocale,
@@ -52,9 +53,22 @@ const NO_STORE = 'private, no-store';
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const requestUrl = resolveRequestUrl(new URL(request.url), request.headers);
-  const surface = resolveSurface(new URL(request.url), request.headers);
+  let surface = resolveSurface(new URL(request.url), request.headers);
   const privateHeaders = { 'Cache-Control': NO_STORE, 'X-Robots-Tag': 'noindex, nofollow' };
   if (surface === 'unknown' || requestUrl === null) return new NextResponse(null, { status: 404, headers: privateHeaders });
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.PLAYBOOK_MODE === 'local' &&
+    isLoomLabOpen() &&
+    !isLoomPath(pathname) &&
+    !isLoomApiPath(pathname) &&
+    (requestUrl.hostname === 'localhost' || requestUrl.hostname === '127.0.0.1')
+  ) {
+    const loomSurfaceParam = request.nextUrl.searchParams.get('__loom_surface');
+    if (loomSurfaceParam === 'personal' || loomSurfaceParam === 'consumer') surface = 'consumer';
+    else if (loomSurfaceParam === 'brand') surface = 'brand';
+    else if (loomSurfaceParam === 'admin') surface = 'admin';
+  }
   if ((isLoomPath(pathname) || isLoomApiPath(pathname)) && (!isLoomLabOpen() || surface !== 'consumer')) {
     return new NextResponse(null, { status: 404, headers: privateHeaders });
   }
@@ -105,6 +119,22 @@ export async function middleware(request: NextRequest) {
     return NextResponse.json({ ok: false, code: STORE_CHECKOUT_UNAVAILABLE }, { status: 403, headers: privateHeaders });
   }
   const { locale: urlLocale, rest } = splitLocale(pathname);
+  // App paths are unprefixed (`/creators/workspace`, `/account`, `/identity/social`); redirect
+  // locale-prefixed hits like `/ko/creators/workspace` cleanly to `/creators/workspace` instead of 404ing.
+  // Exclude `/[locale]/t/[slug]` which is a public consumer template page (distinct from unprefixed `/t/[code]` brand passes).
+  if (
+    surface === 'consumer' &&
+    urlLocale &&
+    isAppPath(rest) &&
+    !isTemplatePassAppPath(rest) &&
+    ['GET', 'HEAD'].includes(request.method)
+  ) {
+    const target = new URL(requestUrl);
+    target.pathname = rest;
+    const redirectRes = NextResponse.redirect(target, { status: 307, headers: privateHeaders });
+    redirectRes.cookies.set(LOCALE_COOKIE, urlLocale, { path: '/', maxAge: LOCALE_COOKIE_MAX_AGE, sameSite: 'lax' });
+    return redirectRes;
+  }
   const cookieLocale = request.cookies.get(LOCALE_COOKIE)?.value ?? null;
   const authEntry = ['/auth/choose', '/auth/signin', '/auth/open-in-browser'].includes(pathname);
   const explicitLocale = authEntry ? request.nextUrl.searchParams.get('locale') : null;

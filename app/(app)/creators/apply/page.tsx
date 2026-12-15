@@ -7,6 +7,7 @@ import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { signInHref } from '@/lib/billing/links';
 import { platformAccess } from '@/lib/creator-platform/runtime';
+import { openMakerEnabled } from '@/lib/makers/self-activate';
 import { isApplicationField, loadCreatorWorkspace } from '@/lib/creator-platform/onboarding';
 import { loadCreatorProfile } from '@/lib/creators/profile';
 import { CREATOR_APPLY_PATH, CREATOR_WORKSPACE_PATH, creatorProgramHref } from '@/lib/creator-platform/links';
@@ -27,7 +28,14 @@ export default async function CreatorApplyPage({ searchParams }: { searchParams:
   const [viewer, sql, locale, query] = await Promise.all([getViewer(), getSqlRunner(), getLocaleFromHeaders(), searchParams]);
   if (!viewer.userId) redirect(signInHref(CREATOR_APPLY_PATH, locale));
   const dict = getDictionary(locale), t = dict.creatorProgram;
-  const access = sql ? await platformAccess(sql) : null;
+  const [access, openMaker] = sql
+    ? await Promise.all([platformAccess(sql), openMakerEnabled(sql)])
+    : [null, false];
+  // When Open Maker self-activation is active and the legacy review queue is off, take creators
+  // directly to `/creators/workspace` where 1-click attestation unlocks format publishing immediately.
+  if (openMaker && !access?.applications) {
+    redirect(CREATOR_WORKSPACE_PATH);
+  }
   const workspace = sql && access?.applications ? await loadCreatorWorkspace(sql, viewer, access) : null;
   if (workspace?.creator?.active) redirect(CREATOR_WORKSPACE_PATH);
   const profile = workspace && sql ? await loadCreatorProfile(sql, viewer.userId) : null;

@@ -2,7 +2,8 @@ import { requireAdmin } from "@/lib/auth/viewer";
 import { getSqlRunner } from "@/lib/db/connect";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { getLocaleFromHeaders } from "@/lib/i18n/server";
-import { AdminShell } from "@/components/admin/chrome";
+import { AdminShell, OpForm } from "@/components/admin/chrome";
+import { listPendingPayoutRequestsForAdmin } from "@/lib/creator-platform/payouts-service";
 import {
   AdminPageHeader,
   AdminTable,
@@ -63,7 +64,13 @@ export default async function AdminPayoutsPage({
   const c = dict.adminConsole;
   const p = c.payouts;
   const filter = payoutFilter(params);
-  const report = sql === null ? null : await loadAdminPayouts(sql, filter);
+  const [report, payoutRequests] =
+    sql === null
+      ? [null, []]
+      : await Promise.all([
+          loadAdminPayouts(sql, filter),
+          listPendingPayoutRequestsForAdmin(sql).catch(() => []),
+        ]);
 
   return (
     <AdminShell dict={a} locale={locale} active="payouts">
@@ -236,6 +243,64 @@ export default async function AdminPayoutsPage({
               },
             }))}
           />
+          {payoutRequests.length > 0 ? (
+            <div className="mt-8 space-y-3" data-admin-payout-requests>
+              <h2 className="text-base font-semibold text-[var(--admin-ink)]">
+                {locale === "en" ? "Maker Withdrawal & Credit Conversion Queue" : "메이커 출금 · 크레딧 전환 신청 큐"}
+              </h2>
+              <div className="divide-y divide-hairline rounded-[12px] border border-hairline bg-white">
+                {payoutRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    data-payout-request-id={req.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-semibold text-[var(--admin-ink)]">
+                        {req.handle ? `@${req.handle}` : req.creatorId.slice(0, 8)} ·{" "}
+                        {req.kind === "credit_bonus"
+                          ? `${req.bonusCreditsGranted.toLocaleString("ko-KR")} cr (+10% 전환)`
+                          : `${formatKrw(req.netPayoutKrw, locale)} 실수령 (세전 ${formatKrw(req.grossKrw, locale)})`}
+                      </p>
+                      <p className="text-[12px] text-[var(--admin-muted)]">
+                        {req.destinationSummary} · {req.taxType} ·{" "}
+                        <StatusPill tone={req.status === "paid" ? "done" : req.status === "rejected" ? "hold" : "action"}>
+                          {req.status}
+                        </StatusPill>
+                      </p>
+                    </div>
+                    {req.kind === "cash" && (req.status === "pending_review" || req.status === "approved") ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {req.status === "pending_review" ? (
+                          <OpForm op="payout.reviewRequest" back="/admin/payouts">
+                            <input type="hidden" name="requestId" value={req.id} />
+                            <input type="hidden" name="decision" value="approved" />
+                            <button type="submit" className="admin-btn" data-size="sm">
+                              {locale === "en" ? "Approve" : "승인"}
+                            </button>
+                          </OpForm>
+                        ) : null}
+                        <OpForm op="payout.reviewRequest" back="/admin/payouts">
+                          <input type="hidden" name="requestId" value={req.id} />
+                          <input type="hidden" name="decision" value="paid" />
+                          <button type="submit" className="admin-btn admin-btn-primary" data-size="sm">
+                            {locale === "en" ? "Mark Paid" : "송금 완료"}
+                          </button>
+                        </OpForm>
+                        <OpForm op="payout.reviewRequest" back="/admin/payouts">
+                          <input type="hidden" name="requestId" value={req.id} />
+                          <input type="hidden" name="decision" value="rejected" />
+                          <button type="submit" className="admin-btn admin-text-danger" data-size="sm">
+                            {locale === "en" ? "Reject" : "반려"}
+                          </button>
+                        </OpForm>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </section>
       )}
     </AdminShell>

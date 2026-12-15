@@ -32,6 +32,7 @@ import { totalReferenceVideoSeconds } from '@/lib/renders/studio-reference-contr
 import { listPromptReferences } from '@/lib/renders/studio-references';
 import { isAdultConfirmed } from '@/lib/account/adult-confirmation';
 import { resolveLedgerEnvironment } from '@/lib/mobile/iap/apple-subscriptions';
+import { loadTemplateMakerRoyaltyMeta } from '@/lib/creator-platform/payouts-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -129,7 +130,12 @@ export async function GET(request: Request): Promise<NextResponse> {
           const fixedReferenceVideoSeconds = template && !templateRecipe && template.medium === 'video'
             ? totalReferenceVideoSeconds(await listPromptReferences(sql, template.id))
             : 0;
-          const quoteOptions = { recipe: templateRecipe, fixedReferenceVideoSeconds };
+          const makerMeta = template ? await loadTemplateMakerRoyaltyMeta(sql, template.id) : null;
+          const quoteOptions = {
+            recipe: templateRecipe,
+            fixedReferenceVideoSeconds,
+            royaltyKrw: makerMeta?.royaltyKrw ?? 0,
+          };
           const eligibility = template ? subscriptionTemplateEligibility(template, null, { ...quoteOptions, selectedFrames }) : null;
           subscriptionEligible = Boolean(eligibility);
           subscriptionRequiresVideo = eligibility ? eligibility.requiresVideo : null;

@@ -9,6 +9,8 @@ import { listSocialAccounts } from '@/lib/influencers/service';
 import { AppHeader } from '@/components/app/app-header';
 import { PersonalIdentity } from '@/components/audience/personal-identity';
 import { SocialAccountsPanel, type SocialState } from '@/components/identity/social-accounts';
+import { CreatorTrustCard } from '@/components/campaigns/creator-trust-card';
+import { loadCreatorTrustStatus, type CreatorTrustStatus } from '@/lib/identity/phone-verify';
 
 /**
  * `/identity/social` — link an SNS account for influencer campaigns (docs/PLATFORM-2.0.md §17.1).
@@ -26,15 +28,17 @@ export default async function SocialPage() {
   const copy = dict.social;
   const open = influencersOpen();
   let initial: SocialState | null = null;
-  if (open) {
-    try {
-      const sql = await getSqlRunner();
-      if (sql && (await socialReady(sql))) {
+  let trustStatus: CreatorTrustStatus | null = null;
+  try {
+    const sql = await getSqlRunner();
+    if (sql) {
+      trustStatus = await loadCreatorTrustStatus(sql, viewer.userId).catch(() => null);
+      if (open && (await socialReady(sql))) {
         const [items, influencer] = await Promise.all([listSocialAccounts(sql, viewer.userId), isInfluencer(sql, viewer.userId)]);
         initial = { influencer, items };
       }
-    } catch { /* Missing cloud migration: the page says so instead of a 500. */ }
-  }
+    }
+  } catch { /* Missing cloud migration: the page says so instead of a 500. */ }
   return (
     <PersonalIdentity>
     <div data-section data-theme="light" className="section min-h-screen">
@@ -43,6 +47,11 @@ export default async function SocialPage() {
         <p className="text-xs font-medium text-[#71717A]">{copy.eyebrow}</p>
         <h1 className="audience-title mt-3 text-[#09090B]">{open ? copy.title : copy.closedTitle}</h1>
         <p className="mt-4 text-[0.9375rem] leading-relaxed text-[#52525B]">{open ? copy.intro : copy.closedBody}</p>
+        {trustStatus && (
+          <div className="mt-8">
+            <CreatorTrustCard locale={locale === 'en' ? 'en' : 'ko'} initial={trustStatus} compact />
+          </div>
+        )}
         <div className="mt-8">
           {!open ? (
             <a href={campaignsHref(locale)} data-social-closed className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#FF58AE] px-6 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F]">{copy.closedCta} →</a>

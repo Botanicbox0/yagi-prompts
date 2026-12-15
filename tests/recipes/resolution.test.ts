@@ -76,18 +76,18 @@ describe('recipe price by resolution', () => {
     const authored = film('1080p');
     expect(quoteRecipe(authored, 0, '720p').floorKrw).toBe(baseKrw({ medium: 'video', providerUsd: cost('720p') }));
     expect(quoteRecipe(authored, 0, '1080p').floorKrw).toBe(baseKrw({ medium: 'video', providerUsd: cost('1080p') }));
-    // The live row: sold at 6,800원 as 720p. Its 720p base is 4,000원, its 1080p base 9,800원.
-    expect(quoteRecipe(authored, 0, '720p').floorKrw).toBe(4000);
-    expect(quoteRecipe(authored, 0, '1080p').floorKrw).toBe(9800);
+    // The live row: sold at 6,800원 as 720p. At 8% target margin its 720p base is 4,100원, its 1080p base 10,000원.
+    expect(quoteRecipe(authored, 0, '720p').floorKrw).toBe(4100);
+    expect(quoteRecipe(authored, 0, '1080p').floorKrw).toBe(10000);
     // No resolution named: the recipe as written (test renders, the editor's own preview).
-    expect(quoteRecipe(authored, 0).floorKrw).toBe(9800);
+    expect(quoteRecipe(authored, 0).floorKrw).toBe(10000);
   });
 
   it('gives both prices with the same raise on top, 1080p above 720p', () => {
     const quotes = quoteRecipeByResolution(film('720p'), 1000);
     expect(Object.keys(quotes)).toEqual(['720p', '1080p']);
-    expect(quotes['720p']!.proposedKrw).toBe(5000);
-    expect(quotes['1080p']!.proposedKrw).toBe(10800);
+    expect(quotes['720p']!.proposedKrw).toBe(5100);
+    expect(quotes['1080p']!.proposedKrw).toBe(11000);
     expect(quotes['1080p']!.baseCredits).toBeGreaterThan(quotes['720p']!.baseCredits);
     expect(quotes['720p']!.royaltyKrw).toBe(1000);
     expect(quotes['1080p']!.royaltyKrw).toBe(1000);
@@ -96,10 +96,10 @@ describe('recipe price by resolution', () => {
   it('sells on the 720p make, and prices 1080p the same won above its own base', () => {
     const authored = film('1080p');
     // The row price is the 720p price however the film was written.
-    expect(quoteRecipeBase(authored, 1000).proposedKrw).toBe(5000);
-    expect(price1080KrwFor(authored, 5000)).toBe(10800);
-    // The live row: 6,800원 at 720p (2,800원 above the base) puts 1080p at 12,600원.
-    expect(price1080KrwFor(authored, 6800)).toBe(12600);
+    expect(quoteRecipeBase(authored, 1000).proposedKrw).toBe(5100);
+    expect(price1080KrwFor(authored, 5100)).toBe(11000);
+    // The live row: 6,800원 at 720p (2,700원 above the 4,100원 base) puts 1080p at 12,700원.
+    expect(price1080KrwFor(authored, 6800)).toBe(12700);
     expect(price1080KrwFor(carousel, 1300)).toBe(0);
     expect(quoteRecipeBase(carousel, 0)).toEqual(quoteRecipe(carousel, 0));
   });
@@ -133,7 +133,7 @@ describe('recipe price by resolution', () => {
     const quotes = quoteRecipeByResolution(magiRecipe, 0);
     expect(Object.keys(quotes)).toEqual(['1080p']);
     expect(quotes['1080p']!.providerUsd).toBe(0.84);
-    expect(quotes['1080p']!.baseCredits).toBe(126);
+    expect(quotes['1080p']!.baseCredits).toBe(128);
     expect(quotes['1080p']!.floorKrw).toBe(1500);
     expect(quoteRecipeBase(magiRecipe, 0)).toEqual(quotes['1080p']);
     expect(price1080KrwFor(magiRecipe, 1500)).toBe(0);

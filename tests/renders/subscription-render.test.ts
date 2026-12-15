@@ -120,7 +120,7 @@ describe('monthly make: the credits reserved, the image-only plan, and a changed
     await setRecipe(FILM, filmRecipe(10, '1080p'));
     const { resolutions } = await shown(FILM, null);
     expect(resolutions).toEqual(['480p', '720p', '1080p']);
-    const expected: Record<string, number> = { '480p': 154, '720p': 345, '1080p': 847 };
+    const expected: Record<string, number> = { '480p': 157, '720p': 352, '1080p': 866 };
     for (const resolution of resolutions) {
       const pid = await paid('ultra');
       const display = (await shown(FILM, resolution)).eligibility!;
@@ -136,16 +136,16 @@ describe('monthly make: the credits reserved, the image-only plan, and a changed
     }
     // No resolution named: the default the member is shown (720p), not what the recipe was written at.
     const pid = await paid('ultra');
-    expect((await shown(FILM, null)).eligibility).toMatchObject({ resolution: '720p', quote: { credits: 345 } });
+    expect((await shown(FILM, null)).eligibility).toMatchObject({ resolution: '720p', quote: { credits: 352 } });
     const made = await createSubscriptionRenderJob(deps(), viewer, request());
     expect(made.ok).toBe(true); if (!made.ok) return;
-    expect(await reserved(pid)).toBe(345);
+    expect(await reserved(pid)).toBe(352);
     expect(await loadRenderJob(h.sql, made.id)).toMatchObject({ resolution: '720p' });
   });
 
   it('adds a film’s fixed reference video to the credits, the same on the screen and in the ledger', async () => {
     const before = (await shown(FILM, '720p')).eligibility!.quote.credits;
-    expect(before).toBe(345);
+    expect(before).toBe(352);
     const template = (await loadPromptBySlug(h.sql, FILM))!;
     const assetId = `ast_${'a'.repeat(32)}`;
     await h.sql.query(
@@ -173,7 +173,7 @@ describe('monthly make: the credits reserved, the image-only plan, and a changed
   it('refuses a make whose credits changed since the member saw them, before anything is reserved', async () => {
     const pid = await paid('creator');
     const seen = (await shown(FILM, '720p')).eligibility!.quote.credits;
-    expect(seen).toBe(345);
+    expect(seen).toBe(352);
     // The template is edited after the screen quoted it.
     await h.sql.query('update prompt_items set runtime_seconds=15 where slug=$1', [FILM]);
     const stale = { ...request(), resolution: '720p', expectedCredits: seen };
@@ -181,42 +181,42 @@ describe('monthly make: the credits reserved, the image-only plan, and a changed
     await nothingWritten(pid);
     // The refused request left no trace: the same request id, with the new number, makes the film.
     const now15 = (await shown(FILM, '720p')).eligibility!.quote.credits;
-    expect(now15).toBe(517);
+    expect(now15).toBe(528);
     const made = await createSubscriptionRenderJob(deps(), viewer, { ...stale, expectedCredits: now15 });
     expect(made.ok).toBe(true);
-    expect(await reserved(pid)).toBe(517);
+    expect(await reserved(pid)).toBe(528);
     // Malformed expectations never reach the ledger.
     for (const expectedCredits of [0, -1, 1.5, Number.NaN]) {
       expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), expectedCredits }), String(expectedCredits)).toEqual({ ok: false, code: 'bad_request' });
     }
-    expect(await reserved(pid)).toBe(517);
+    expect(await reserved(pid)).toBe(528);
     // Without an expectation the server's own quote is charged, as before.
     const plain = await createSubscriptionRenderJob(deps(), viewer, request());
     expect(plain.ok).toBe(true);
-    expect(await reserved(pid)).toBe(517 * 2);
+    expect(await reserved(pid)).toBe(528 * 2);
   });
 
   it('a retry of the same request is the same job, charged once, and is never re-priced', async () => {
     const pid = await paid('creator');
-    const input = { ...request(), resolution: '720p', expectedCredits: 345 };
+    const input = { ...request(), resolution: '720p', expectedCredits: 352 };
     const first = await createSubscriptionRenderJob(deps(), viewer, input);
     expect(first.ok).toBe(true); if (!first.ok) return;
     expect(await createSubscriptionRenderJob(deps(), viewer, input)).toEqual(first);
-    expect(await reserved(pid)).toBe(345);
+    expect(await reserved(pid)).toBe(352);
     // The template's price moves after the make was accepted: the retry still answers with the first job.
     await h.sql.query('update prompt_items set runtime_seconds=15 where slug=$1', [FILM]);
     expect(await createSubscriptionRenderJob(deps(), viewer, input)).toEqual(first);
     // The expectation is not part of the request's identity: a retry carrying another number is still that job.
-    expect(await createSubscriptionRenderJob(deps(), viewer, { ...input, expectedCredits: 517 })).toEqual(first);
+    expect(await createSubscriptionRenderJob(deps(), viewer, { ...input, expectedCredits: 528 })).toEqual(first);
     const { expectedCredits: _dropped, ...without } = input;
     expect(await createSubscriptionRenderJob(deps(), viewer, without)).toEqual(first);
-    expect(await reserved(pid)).toBe(345);
+    expect(await reserved(pid)).toBe(352);
     expect(await count('creator_subscription_usage')).toBe(1);
     expect(await count('creator_subscription_renders')).toBe(1);
     expect(await count('render_jobs')).toBe(1);
     // A different make under the same id is still a conflict.
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...input, resolution: '1080p' })).toEqual({ ok: false, code: 'conflict' });
-    expect((await h.sql.query('select quoted_credits,quote_basis from creator_subscription_renders')).rows).toEqual([{ quoted_credits: 345, quote_basis: 'template' }]);
+    expect((await h.sql.query('select quoted_credits,quote_basis from creator_subscription_renders')).rows).toEqual([{ quoted_credits: 352, quote_basis: 'template' }]);
   });
 
   it('records the quote of an image set make on the frames picked, the same as shown', async () => {
@@ -242,9 +242,9 @@ describe('monthly make: the credits reserved, the image-only plan, and a changed
   it('still makes the film on a database without the quote columns (before 0227)', async () => {
     await h.db.exec('alter table creator_subscription_renders drop column quoted_credits, drop column quoted_provider_usd, drop column quote_basis');
     const pid = await paid('creator');
-    const made = await createSubscriptionRenderJob(deps(), viewer, { ...request(), expectedCredits: 345 });
+    const made = await createSubscriptionRenderJob(deps(), viewer, { ...request(), expectedCredits: 352 });
     expect(made.ok).toBe(true);
-    expect(await reserved(pid)).toBe(345);
+    expect(await reserved(pid)).toBe(352);
     expect(await count('creator_subscription_renders')).toBe(1);
   });
 });

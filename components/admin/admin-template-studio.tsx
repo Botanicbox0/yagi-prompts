@@ -273,9 +273,11 @@ export function AdminTemplateStudio({
   const [runtimeSeconds, setRuntimeSeconds] = useState<string>(
     row?.runtimeSeconds != null ? String(row.runtimeSeconds) : '',
   );
-  const [models, setModels] = useState<string[]>(row?.models ?? [DEFAULT_PROMPT_MODEL]);
+  const [models, setModels] = useState<string[]>(row?.models ?? (creating ? ['happywan'] : [DEFAULT_PROMPT_MODEL]));
   const [promptText, setPromptText] = useState<string>(row?.promptText ?? '');
-  const [useCases, setUseCases] = useState<string[]>(row?.useCase ?? []);
+  const [useCases, setUseCases] = useState<string[]>(
+    row?.useCase && row.useCase.length > 0 ? row.useCase : creating ? ['short-film'] : [],
+  );
   const modelOptions = useMemo(
     () => promptModelOptions([...(row?.models ?? []), ...models]),
     [row?.models, models],
@@ -467,9 +469,16 @@ export function AdminTemplateStudio({
     workflowMode === 'recipe' && compiledRecipe?.ok ? compiledRecipe.medium : medium;
   const effectiveEngine: string | null =
     workflowMode === 'recipe' && compiledRecipe?.ok ? compiledRecipe.engine : engine || null;
+  const recipeStepDurationSum = useMemo(() => {
+    const sum = workflowSteps.reduce(
+      (acc, step) => acc + (step.kind === 'video' && Number(step.duration) > 0 ? Math.round(Number(step.duration)) : 0),
+      0,
+    );
+    return sum > 0 ? sum : null;
+  }, [workflowSteps]);
   const effectiveRuntime: number | null =
-    workflowMode === 'recipe' && compiledRecipe?.ok
-      ? compiledRecipe.runtimeSeconds
+    workflowMode === 'recipe'
+      ? (compiledRecipe?.ok ? compiledRecipe.runtimeSeconds : recipeStepDurationSum)
       : medium === 'video'
         ? (Number(runtimeSeconds) > 0 ? Math.round(Number(runtimeSeconds)) : null)
         : null;
@@ -592,6 +601,25 @@ export function AdminTemplateStudio({
     setPrice1080Krw(String(autoPrices.price1080Krw));
     setPrice1080Cents(String(autoPrices.price1080Cents));
   }, [priceAutoSync, autoPrices]);
+
+  // Keep `models` checkboxes automatically aligned with the active studio engine on create so operators
+  // never submit a HappyWan template tagged with a stale default Seedance model checkbox.
+  useEffect(() => {
+    if (!creating) return;
+    const syncedModel = effectiveEngine || (effectiveMedium === 'video' ? 'happywan' : 'seedream-5.5');
+    setModels((prev) => (prev.length === 1 && prev[0] === syncedModel ? prev : [syncedModel]));
+  }, [creating, effectiveEngine, effectiveMedium]);
+
+  // 750ms debounced auto-translation when typing Korean title without an English title yet.
+  useEffect(() => {
+    const trimmed = titleKo.trim();
+    if (trimmed.length < 2 || title.trim().length > 0) return;
+    const timer = window.setTimeout(() => {
+      void translateAdminTitle(trimmed, false);
+    }, 750);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [titleKo, title]);
 
   const liveCostFloor = useMemo(() => {
     if (!autoPrices) return null;
@@ -2066,7 +2094,7 @@ export function AdminTemplateStudio({
                           <input
                             type="number"
                             min={0}
-                            max={15}
+                            max={45}
                             step={0.1}
                             value={step.trimStartSec ?? ''}
                             onChange={(ev) =>
@@ -2086,7 +2114,7 @@ export function AdminTemplateStudio({
                           <input
                             type="number"
                             min={0.1}
-                            max={15}
+                            max={45}
                             step={0.1}
                             value={step.trimEndSec ?? ''}
                             onChange={(ev) =>
@@ -2281,9 +2309,25 @@ export function AdminTemplateStudio({
                 </p>
               )}
               {stylingCheck.state === 'none' && cast !== 'pet' && !isRecipeTemplate && workflowMode === 'single' && (
-                <p data-template-styling="missing" className="font-mono text-[0.72rem] admin-text-danger">
-                  {a.templateStylingMissing}
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p data-template-styling="missing" className="font-mono text-[0.72rem] admin-text-danger">
+                    {a.templateStylingMissing}
+                  </p>
+                  <button
+                    type="button"
+                    data-insert-default-styling
+                    onClick={() =>
+                      setPromptText((prev) =>
+                        prev.includes('Template styling:')
+                          ? prev
+                          : `${prev.trimEnd()}\n\n${TEMPLATE_STYLING_DEFAULT_BLOCK}`.trim(),
+                      )
+                    }
+                    className="rounded border border-hairline bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--admin-ink)] hover:bg-[var(--admin-wash)]"
+                  >
+                    + 기본 스타일링 블록 넣기
+                  </button>
+                </div>
               )}
               {(lockCheck.state === 'malformed' || lockCheck.state === 'header_typo') && (
                 <p data-template-locks={lockCheck.state} className="font-mono text-[0.72rem] admin-text-danger">
@@ -2367,38 +2411,79 @@ export function AdminTemplateStudio({
           </div>
         )}
 
-        {/* Confirmed Workflow Summary Card */}
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-hairline bg-[var(--surface)]/30 p-3.5">
-          <div className="flex flex-col gap-1">
-            <span className="font-mono text-[11px] font-semibold uppercase opacity-65">
-              {ts.workflowSummaryHeading}
-            </span>
-            <p className="text-[14px] font-semibold">
-              {titleKo || title || '—'}{title && titleKo ? ` (${title})` : ''}
-            </p>
-            <div className="flex flex-wrap gap-1.5 font-mono text-[11px] opacity-75">
-              <span>{a.templateMedia[effectiveMedium]}</span>
-              <span>· {a.templateCasts[cast]}</span>
-              <span>· {effectiveEngine || a.templateEngineDefault}</span>
-              <span>· {aspectDefault || '—'}</span>
-              {effectiveRuntime && <span>· {effectiveRuntime}s</span>}
-              <span>
-                · {workflowMode === 'recipe' ? `${workflowSteps.length} steps (Recipe)` : `${attachedRefs.length} refs`}
+        {/* Confirmed Workflow Summary Card + Quick Cast / Look Controls */}
+        <section
+          data-admin-quick-cast-look
+          className="flex flex-col gap-3 rounded-[10px] border border-hairline bg-[var(--surface)]/30 p-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <span className="font-mono text-[11px] font-semibold uppercase opacity-65">
+                {ts.workflowSummaryHeading}
               </span>
-              {livePostProcess.enabled && livePostProcess.audio && <span>· BGM ({livePostProcess.audio.mode})</span>}
-              {livePostProcess.enabled && livePostProcess.logo && <span>· Logo PNG</span>}
-              {livePostProcess.enabled && livePostProcess.subtitles.length > 0 && (
-                <span>· {livePostProcess.subtitles.length} subtitles</span>
-              )}
+              <p className="text-[14px] font-semibold">
+                {titleKo || title || '—'}{title && titleKo ? ` (${title})` : ''}
+              </p>
+              <div className="flex flex-wrap gap-1.5 font-mono text-[11px] opacity-75">
+                <span>{a.templateMedia[effectiveMedium]}</span>
+                <span>· {a.templateCasts[cast]}</span>
+                <span>· {effectiveEngine || a.templateEngineDefault}</span>
+                <span>· {aspectDefault || '—'}</span>
+                {effectiveRuntime && <span>· {effectiveRuntime}s</span>}
+                <span>
+                  · {workflowMode === 'recipe' ? `${workflowSteps.length} steps (Recipe)` : `${attachedRefs.length} refs`}
+                </span>
+                {livePostProcess.enabled && livePostProcess.audio && <span>· BGM ({livePostProcess.audio.mode})</span>}
+                {livePostProcess.enabled && livePostProcess.logo && <span>· Logo PNG</span>}
+                {livePostProcess.enabled && livePostProcess.subtitles.length > 0 && (
+                  <span>· {livePostProcess.subtitles.length} subtitles</span>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStage('workflow')}
+              className={BTN_CLS}
+            >
+              {ts.backToWorkflow}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 border-t border-hairline pt-2.5 text-[11px]">
+            <div className="flex items-center gap-1" role="group" aria-label={a.fieldTemplateCast}>
+              <span className="font-mono opacity-65">{a.fieldTemplateCast}</span>
+              {TEMPLATE_CASTS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCast(c)}
+                  className={`rounded-full border px-2 py-0.5 font-medium ${
+                    cast === c
+                      ? 'border-[var(--admin-ink)] bg-[var(--admin-ink)] text-white'
+                      : 'border-hairline bg-white text-[var(--admin-ink)] opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  {a.templateCasts[c]}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1" role="group" aria-label={chatCopy.lookQuestion}>
+              <span className="font-mono opacity-65">타겟</span>
+              {TEMPLATE_AUDIENCES.map((aud) => (
+                <button
+                  key={aud}
+                  type="button"
+                  onClick={() => setAudienceLook(aud)}
+                  className={`rounded-full border px-2 py-0.5 font-medium ${
+                    audienceLook === aud
+                      ? 'border-[var(--admin-ink)] bg-[var(--admin-ink)] text-white'
+                      : 'border-hairline bg-white text-[var(--admin-ink)] opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  {aud === 'female' ? chatCopy.lookFemale : aud === 'male' ? chatCopy.lookMale : chatCopy.lookAny}
+                </button>
+              ))}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setStage('workflow')}
-            className={BTN_CLS}
-          >
-            {ts.backToWorkflow}
-          </button>
         </section>
 
         {/* Result Video + Frame-Scrubbing Poster Capture / Poster Image Upload */}

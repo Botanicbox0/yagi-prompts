@@ -217,17 +217,22 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
       'maker_works',
       'notification_deliveries',
       'notification_jobs',
+      // 2026-12-16 (0251) — anti-sybil phone OTP challenges, maker credit royalties, payout KYC & withdrawals.
+      'phone_verification_challenges',
       'platform_audit',
       'platform_claims',
       'platform_creator_applications',
       'platform_creators',
       'platform_credit_ledger',
+      'platform_credit_royalties',
       'platform_format_assets',
       // docs/CREATOR-PLATFORM.md (0192, 2026-11-25) — the studio's own formats' recipe revisions, append-only, server only.
       'platform_format_revisions',
       'platform_formats',
       'platform_image_offers',
       'platform_messages',
+      'platform_payout_profiles',
+      'platform_payout_requests',
       'platform_quality',
       'platform_rate_limits',
       'platform_ratings',
@@ -1060,6 +1065,46 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     expect(glue).toContain('revoke all on public.%I from public, anon, authenticated');
     expect(glue).not.toMatch(/create\s+policy/i);
     for (const file of ['0249_core_identity_pets.sql', '0250_glue_identity_pets.sql']) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
+    }
+  });
+
+  it('0251/0252 — maker payout profiles, credit royalties, payout requests, phone OTP, country & brand campaign link', async () => {
+    const db = await freshDb();
+    const user = '11111111-1111-4111-8111-111111110251';
+    const other = '11111111-1111-4111-8111-111111110252';
+    await db.query(`insert into auth.users (id) values ($1), ($2)`, [user, other]);
+    await db.query(`insert into profiles (id, country_code, phone_e164_masked, phone_sha256, phone_verified_at) values ($1, 'KR', '+82-10-****-1234', $2, now())`, [user, 'a'.repeat(64)]);
+    // Duplicate verified phone hash across accounts must be blocked (anti-sybil 1 phone = 1 account).
+    await expect(
+      db.query(`insert into profiles (id, phone_sha256) values ($1, $2)`, [other, 'a'.repeat(64)]),
+    ).rejects.toThrow();
+    await db.query(`insert into profiles (id, country_code) values ($1, 'US')`, [other]);
+
+    // Payout profile + payout request constraints.
+    await db.query(
+      `insert into platform_payout_profiles (creator_id, tax_type, country_code, legal_name, bank_name, account_number_masked, account_number_enc)
+       values ($1, 'kr_individual_3_3', 'KR', '홍길동', '카카오뱅크', '******1234', 'v1:enc')`,
+      [user],
+    );
+    await db.query(
+      `insert into platform_payout_requests (creator_id, kind, tax_type, gross_krw, withholding_tax_krw, net_payout_krw, destination_summary)
+       values ($1, 'cash', 'kr_individual_3_3', 50000, 1650, 48350, '카카오뱅크 ******1234')`,
+      [user],
+    );
+    // Safe to apply twice.
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0251_core_launch_ops.sql'), 'utf8'));
+    expect((await db.query<{ n: number }>('select count(*)::int as n from platform_payout_requests')).rows[0]!.n).toBe(1);
+    await db.close();
+
+    const glue = readFileSync(join(MIGRATIONS_DIR, '0252_glue_launch_ops.sql'), 'utf8');
+    for (const table of ['platform_payout_profiles', 'platform_payout_requests', 'platform_credit_royalties', 'phone_verification_challenges']) {
+      expect(glue).toContain(`'${table}'`);
+    }
+    expect(glue).toContain('enable row level security');
+    expect(glue).toContain('force row level security');
+    expect(glue).not.toMatch(/create\s+policy/i);
+    for (const file of ['0251_core_launch_ops.sql', '0252_glue_launch_ops.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });

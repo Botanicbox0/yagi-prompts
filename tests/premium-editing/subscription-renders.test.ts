@@ -92,7 +92,7 @@ describe('subscription render authorization and private preparation', () => {
     expect(created480.ok).toBe(true);
     if (!created480.ok) return;
     expect(await loadRenderJob(h.sql, created480.id)).toMatchObject({ resolution: '480p', aspect: '16:9' });
-    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 154 });
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 157 });
   });
 
   it('reserves the server quote once, rejects changed replay and immutable-field overrides', async () => {
@@ -117,7 +117,7 @@ describe('subscription render authorization and private preparation', () => {
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...request(), prompt: 'swap face' } as never)).toMatchObject({ ok: false, code: 'bad_request' });
     const job = await loadRenderJob(h.sql, created.id);
     expect(job).toMatchObject({ userId: viewer.userId, engine: 'seedance-2.5', aspect: '9:16', resolution: '720p' });
-    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 345 });
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 352 });
     expect((await h.sql.query('select * from creator_subscription_usage')).rows).toHaveLength(1);
   });
 
@@ -131,8 +131,8 @@ describe('subscription render authorization and private preparation', () => {
     const created = await createSubscriptionRenderJob(deps(), viewer, input);
     expect(created.ok).toBe(true); if (!created.ok) return;
     expect(await loadRenderJob(h.sql, created.id)).toMatchObject({ resolution: '1080p' });
-    // 10 s 9:16: 480p Draft = 154 cr, 1080p Master = 847 cr -> total 1,001 cr.
-    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 154 + 847 });
+    // 10 s 9:16: 480p Draft = 157 cr, 1080p Master = 866 cr -> total 1,023 cr (8% target margin).
+    expect((await h.sql.query('select reserved_units from creator_subscription_periods where id=$1', [pid])).rows[0]).toEqual({ reserved_units: 157 + 866 });
     // The same request id cannot come back asking for another resolution.
     expect(await createSubscriptionRenderJob(deps(), viewer, { ...input, resolution: '720p' })).toMatchObject({ ok: false, code: 'conflict' });
     expect(await createSubscriptionRenderJob(deps(), viewer, input)).toEqual(created);

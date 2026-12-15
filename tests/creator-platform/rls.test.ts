@@ -10,8 +10,10 @@ describe('creator-platform direct database access',()=>{
    await db.exec(await readFile('supabase/migrations/0142_glue_maker_recipes.sql','utf8'));
    // 0193 (2026-11-25): the studio's own formats' recipe revisions, server-only like the rest.
    await db.exec(await readFile('supabase/migrations/0193_glue_format_revision.sql','utf8'));
+   // 0252 (2026-12-15): maker payout profiles, credit royalties, and withdrawal requests, server-only.
+   await db.exec(await readFile('supabase/migrations/0252_glue_launch_ops.sql','utf8'));
    const tables=await db.query<{tablename:string}>('select tablename from pg_tables where schemaname=\'public\' and tablename like \'platform_%\'');
-   expect(tables.rows.length).toBe(17);
+   expect(tables.rows.length).toBe(20);
    expect(tables.rows.map(r=>r.tablename)).toContain('platform_format_revisions');
    for(const role of ['anon','authenticated']) {
     await db.exec(`set role ${role}`);

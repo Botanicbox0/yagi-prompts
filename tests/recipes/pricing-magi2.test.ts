@@ -26,7 +26,7 @@ describe('recipe stepCosts error handling and MAGI-2 pricing', () => {
     expect(quoteRecipe(recipe, 0)).toMatchObject({
       providerUsd: 0.84,
       providerKrw: 1176,
-      baseCredits: 126,
+      baseCredits: 128,
       floorKrw: 1500,
       proposedKrw: 1500,
     });

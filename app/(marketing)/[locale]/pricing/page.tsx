@@ -18,7 +18,7 @@ import { templateCredits } from '@/lib/twings/credits';
 import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
 import { storefrontOpen } from '@/lib/auth/purchase-gate';
 import { singlePurchaseOpen } from '@/lib/flags';
-import { SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
+import { resolveAppleStoreFeeTier, SUBSCRIPTION_PLANS } from '@/lib/creator-subscriptions/plans';
 
 /**
  * Single purchases plus the upcoming Creator and Premium subscription designs.
@@ -78,15 +78,21 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   const oneImageCredits = templateCredits({ medium: 'image', engine: null, runtimeSeconds: null, aspectDefault: null, gallery: [] }) ?? 1;
   const cheapestImage = imageCredits.length > 0 ? Math.min(...imageCredits) : oneImageCredits;
   const costliestImage = imageCredits.length > 0 ? Math.max(...imageCredits) : oneImageCredits;
+  const appleFeeTier = resolveAppleStoreFeeTier();
   const plans: PublicCreatorPlan[] = CREATOR_PLAN_IDS.map((id) => {
     const plan = CREATOR_PLANS[id];
+    const subPlan = SUBSCRIPTION_PLANS[id];
     const monthlyCredits = plan.monthlyCredits;
+    const activeAppStoreKrw =
+      appleFeeTier === 'standard_30' ? subPlan.appStoreStandard30AmountKrw : subPlan.appStoreAmountKrw;
+    const activeAppStoreProductId =
+      appleFeeTier === 'standard_30' ? subPlan.appStoreStandard30ProductId : subPlan.appStoreProductId;
     return {
       id,
       price: locale === 'ko' ? formatKrw(plan.priceKrw) : `₩${plan.priceKrw.toLocaleString('en-US')}`,
       // Shown only inside the iOS app, where the web price and the web checkout are never offered.
-      appStorePrice: locale === 'ko' ? formatKrw(plan.appStorePriceKrw) : `₩${plan.appStorePriceKrw.toLocaleString('en-US')}`,
-      appStoreProductId: SUBSCRIPTION_PLANS[id].appStoreProductId,
+      appStorePrice: locale === 'ko' ? formatKrw(activeAppStoreKrw) : `₩${activeAppStoreKrw.toLocaleString('en-US')}`,
+      appStoreProductId: activeAppStoreProductId,
       monthlyCredits,
       allowsVideo: plan.allowsVideo,
       imageMakes: { min: Math.floor(monthlyCredits / costliestImage), max: Math.floor(monthlyCredits / cheapestImage) },
