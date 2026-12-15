@@ -1,6 +1,26 @@
 import type { ComponentType } from 'react';
 import type { LoomStudyMeta, LoomVariantId } from '@/lib/loom/types';
 // @loom-registry-imports
+import { STUDY_META as templateCustomizerMakeMeta } from './studies/template-customizer-make/meta';
+import TemplateCustomizerMakeA from './studies/template-customizer-make/variant-a';
+import TemplateCustomizerMakeB from './studies/template-customizer-make/variant-b';
+import TemplateCustomizerMakeC from './studies/template-customizer-make/variant-c';
+import TemplateCustomizerMakeD from './studies/template-customizer-make/variant-d';
+import { STUDY_META as blogSotaEditorMeta } from './studies/blog-sota-editor/meta';
+import BlogSotaEditorA from './studies/blog-sota-editor/variant-a';
+import BlogSotaEditorB from './studies/blog-sota-editor/variant-b';
+import BlogSotaEditorC from './studies/blog-sota-editor/variant-c';
+import BlogSotaEditorD from './studies/blog-sota-editor/variant-d';
+import { STUDY_META as twingStudioComposerMeta } from './studies/twing-studio-composer/meta';
+import TwingStudioComposerA from './studies/twing-studio-composer/variant-a';
+import TwingStudioComposerB from './studies/twing-studio-composer/variant-b';
+import TwingStudioComposerC from './studies/twing-studio-composer/variant-c';
+import TwingStudioComposerD from './studies/twing-studio-composer/variant-d';
+import { STUDY_META as makerFastPublishMeta } from './studies/maker-fast-publish/meta';
+import MakerFastPublishA from './studies/maker-fast-publish/variant-a';
+import MakerFastPublishB from './studies/maker-fast-publish/variant-b';
+import MakerFastPublishC from './studies/maker-fast-publish/variant-c';
+import MakerFastPublishD from './studies/maker-fast-publish/variant-d';
 import { STUDY_META as videoDiscoveryBarMeta } from './studies/video-discovery-bar/meta';
 import VideoDiscoveryBarA from './studies/video-discovery-bar/variant-a';
 import VideoDiscoveryBarB from './studies/video-discovery-bar/variant-b';
@@ -14,6 +34,42 @@ export interface LoomStudyEntry {
 
 export const LOOM_STUDIES: Record<string, LoomStudyEntry> = {
   // @loom-registry-entries
+  'template-customizer-make': {
+    meta: templateCustomizerMakeMeta,
+    components: {
+      A: TemplateCustomizerMakeA,
+      B: TemplateCustomizerMakeB,
+      C: TemplateCustomizerMakeC,
+      D: TemplateCustomizerMakeD,
+    },
+  },
+  'blog-sota-editor': {
+    meta: blogSotaEditorMeta,
+    components: {
+      A: BlogSotaEditorA,
+      B: BlogSotaEditorB,
+      C: BlogSotaEditorC,
+      D: BlogSotaEditorD,
+    },
+  },
+  'twing-studio-composer': {
+    meta: twingStudioComposerMeta,
+    components: {
+      A: TwingStudioComposerA,
+      B: TwingStudioComposerB,
+      C: TwingStudioComposerC,
+      D: TwingStudioComposerD,
+    },
+  },
+  'maker-fast-publish': {
+    meta: makerFastPublishMeta,
+    components: {
+      A: MakerFastPublishA,
+      B: MakerFastPublishB,
+      C: MakerFastPublishC,
+      D: MakerFastPublishD,
+    },
+  },
   'video-discovery-bar': {
     meta: videoDiscoveryBarMeta,
     components: {

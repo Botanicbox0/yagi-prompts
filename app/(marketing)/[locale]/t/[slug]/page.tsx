@@ -248,9 +248,10 @@ export default async function TemplatePage({ params }: RouteParams) {
   const petOnly = makeInputs !== null && makeInputs.pet && !makeInputs.selfie;
   const openToAll = recipe !== null && card.origin === 'studio' && card.lock === null;
   const visibleRecipe = openToAll ? recipe : recipe ? recipeTeaser(recipe) : null;
-  // Story-first (founder, 2026-10-29): the result, then how it was made, then "one selfie and it's
-  // you" with the make box — the recipe sits in the column under the title, ahead of any cost.
-  const recipeFirst = visibleRecipe?.presentation === 'story-first' && Boolean(visibleRecipe.steps);
+  // Founder 2026-12-15: the primary make/credit launcher ALWAYS comes first right under the title &
+  // maker header (like sakuranbo-pixel-cherry-cube). Any disclosed "만드는 법" recipe renders below
+  // the make card, never ahead of it, even on legacy rows whose presentation column still says 'story-first'.
+  const recipeFirst = false;
   const accessEndpoint = `/api/renders/access?template=${encodeURIComponent(card.slug)}&locale=${locale}`;
   const hasGuide = (visibleRecipe?.guide?.length ?? visibleRecipe?.guideOutline?.length ?? 0) > 0;
   const howItWasMade = visibleRecipe ? (
@@ -495,9 +496,6 @@ export default async function TemplatePage({ params }: RouteParams) {
                   ))}
                 </div>
 
-                {/* Story-first: the recipe itself, right under the title — before the make box and any cost. */}
-                {recipeFirst && <div id="recipe" data-template-recipe="story-first" className="scroll-mt-24">{howItWasMade}</div>}
-
                 {style === null ? (
                   <>
                     <section data-template-closed className="mt-6 rounded-[20px] bg-[#F6F6F7] p-5 sm:p-6">
@@ -727,8 +725,9 @@ export default async function TemplatePage({ params }: RouteParams) {
                 </ul>
               </section>
             )}
-            {recipe?.presentation === 'make-first' && <div id="recipe" data-template-recipe="make-first" className="scroll-mt-24">{howItWasMade}</div>}
-            {!recipeFirst && clipsSection}
+            {/* Disclosed recipes always sit below the primary make launcher (founder, 2026-12-15). */}
+            {visibleRecipe && <div id="recipe" data-template-recipe={visibleRecipe.presentation} className="scroll-mt-24">{howItWasMade}</div>}
+            {clipsSection}
 
             {maker && moreFromMaker.length > 0 && (
               <div data-template-more-from={maker.handle}>

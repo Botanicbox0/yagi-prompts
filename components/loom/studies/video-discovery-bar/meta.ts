@@ -12,7 +12,9 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '초수 필터 대신 씨네마 / 커플 / 화보&뷰티 / 반려동물 / 유머 / 트렌드 6개 카테고리를 감도 높고 직관적으로 고르는 4가지 프론트 시안 비교.',
   createdAt: '2026-12-15',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectionNote: "A안",
   states: STUDY_FIXTURE.states,
   variants: [
     {

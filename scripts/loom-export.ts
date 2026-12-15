@@ -520,6 +520,11 @@ function buildStandaloneLoomHtml(
   .subbar { border-bottom: 1px solid rgba(255,255,255,0.06); background: var(--surface); }
   .subbar-inner { max-width: 1680px; margin: 0 auto; padding: 9px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
   .subbar strong { color: #fff; margin-right: 8px; }
+  .pillar-bar { border-bottom: 1px solid rgba(255,255,255,0.06); background: #0C0C10; }
+  .pillar-inner { max-width: 1680px; margin: 0 auto; padding: 8px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted); }
+  .pillar-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pillar-chip { border: 1px solid rgba(255,255,255,0.1); background: var(--panel); padding: 3px 9px; border-radius: 999px; font-size: 11px; color: #E4E4E7; }
+  .pillar-chip b { color: var(--pink); }
   .hints { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; color: var(--dim); }
   main { max-width: 1680px; margin: 0 auto; padding: 20px 20px 110px; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -593,6 +598,16 @@ function buildStandaloneLoomHtml(
   <div class="subbar-inner">
     <div><strong>수정 의도</strong><span id="briefText"></span></div>
     <div class="hints">Desktop / Mobile 각각 따로 선택 가능 · 단축키: G(4시안) · S(2시안) · 0(현재) · 1~4(A~D) · M(모바일)</div>
+  </div>
+</div>
+<div class="pillar-bar">
+  <div class="pillar-inner">
+    <div class="pillar-chips">
+      <span class="pillar-chip"><b>AI 엔진</b> HappyWan 720p 기본 · Seedance 2.5(20,000자) · GPT Image 2.6 · Nano Banana 3</span>
+      <span class="pillar-chip"><b>커스텀 안전</b> 의상 사진 타인 얼굴 #808080 자동 회색 마스킹</span>
+      <span class="pillar-chip"><b>라이브 QC</b> 로컬 앱(127.0.0.1:3300/loom)에서 146개 화면 DOM 요소 복붙 · 핀 코멘트 지원</span>
+    </div>
+    <span id="studyCountChip"></span>
   </div>
 </div>
 <main id="stage"></main>

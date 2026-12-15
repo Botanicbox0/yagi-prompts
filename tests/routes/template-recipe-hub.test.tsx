@@ -5,10 +5,10 @@ import { en } from '@/messages/en';
 import { ko } from '@/messages/ko';
 
 /**
- * `/[locale]/t/[slug]` for a creative's template with a public recipe (2026-10-29). Story-first: the
- * result, then how it was made, then "one selfie" with the make box — no cost ahead of the recipe.
- * Make-first: the copy-or-make fork sits under the title, ahead of the make card, both lead somewhere
- * real (`#recipe`, `#make`). The maker block speaks the page's language.
+ * `/[locale]/t/[slug]` for a creative's template with a public recipe (updated 2026-12-15):
+ * the primary make/credit launcher ALWAYS sits right under the title & maker header (make-first),
+ * even on legacy rows whose stored presentation is `'story-first'`. Any disclosed recipe (`#recipe`)
+ * renders below the make box so raw prompts never crowd out the primary CTA.
  */
 
 const state = vi.hoisted(() => ({ recipe: null as PublicRecipe | null }));
@@ -45,21 +45,20 @@ beforeEach(() => {
 });
 
 describe('a story-first template with a public recipe', () => {
-  it('reads result → how it was made → one selfie with the make box', async () => {
+  it('always places the primary make launcher before any disclosed recipe even for legacy story-first rows', async () => {
     const html = await page('en');
     const recipe = html.indexOf('data-template-recipe="story-first"');
     const launcher = html.indexOf('data-template-make-launcher');
     const strip = html.indexOf('data-template-transform');
-    expect(recipe).toBeGreaterThan(html.indexOf('data-template-credit'));
+    expect(launcher).toBeGreaterThan(html.indexOf('data-template-credit'));
+    expect(recipe).toBeGreaterThan(launcher);
+    expect(recipe).toBeGreaterThan(html.indexOf('id="make"'));
     expect(html.indexOf('data-recipe-how')).toBeGreaterThan(recipe);
-    expect(launcher).toBeGreaterThan(html.indexOf('data-recipe-how'));
-    // The selfie promise left the stage: it opens the make box, under the recipe.
+    // TransformStrip renders under the stage media ahead of the make launcher, never duplicated.
     expect(html.split('data-template-transform').length - 1).toBe(1);
-    expect(strip).toBeGreaterThan(launcher);
-    expect(strip).toBeLessThan(html.indexOf('id="make"'));
-    expect(html.slice(launcher, strip)).toContain('data-make-lead');
-    // The recipe is right there, so no fork pointing down to it.
-    expect(html).not.toContain('data-template-recipe-actions');
+    expect(strip).toBeLessThan(launcher);
+    expect(html).not.toContain('data-make-lead');
+    expect(html).toContain('data-template-recipe-actions');
     expect(html).toContain('id="recipe"');
   });
 
