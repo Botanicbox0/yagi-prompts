@@ -161,10 +161,10 @@ export interface FreestyleStudioCopy {
 
 const KO: FreestyleStudioCopy = {
   brandLabel: 'Twing Studio',
-  pageEyebrow: 'Twing Studio',
-  pageHeading: '상상한 장면을 바로 만들어 보세요',
+  pageEyebrow: 'TWINGS AI MEDIA ENGINE',
+  pageHeading: 'Create Exceptional Quality,\nwith Minimum Effort',
   pageSubcopy:
-    '정면 사진, 의상·참고 영상, 기획서를 올려 이미지부터 480p 초안 영상까지 한 작업실에서 만듭니다.',
+    '정면 사진, 의상·참고 영상, 오디오·기획서를 올려 인물 표현에 특화된 AI 이미지와 영상을 바로 만듭니다.',
   emptyDirectUploadCta: '바로 템플릿 올리기 →',
   emptyVideoCatalogCta: '인기 템플릿 둘러보기 ↗',
   starterTitle: '바로 시작해 보기',
@@ -257,7 +257,7 @@ const KO: FreestyleStudioCopy = {
   settingsMobileOpen: '옵션',
   settingsMobileClose: '닫기',
   imageModelModeLabel: '이미지 모델',
-  imageModelAuto: 'TWINGS 자동 추천',
+  imageModelAuto: 'AUTO',
   imageModelManual: '직접 선택',
   compareTwoLabel: '2모델 동시 비교',
   compareTwoDesc: '두 이미지 모델을 나란히 비교해 고를 수 있습니다.',
@@ -369,10 +369,10 @@ const KO: FreestyleStudioCopy = {
 
 const EN: FreestyleStudioCopy = {
   brandLabel: 'Twing Studio',
-  pageEyebrow: 'Twing Studio',
-  pageHeading: 'Create the scene you have in mind',
+  pageEyebrow: 'TWINGS AI MEDIA ENGINE',
+  pageHeading: 'Create Exceptional Quality,\nwith Minimum Effort',
   pageSubcopy:
-    'Bring your front photo, outfit references, clips, or PDF briefs to build images and 480p draft videos in one workspace.',
+    'Bring your front photo, outfit references, clips, or PDF briefs to create portrait-grade AI images and video.',
   emptyDirectUploadCta: 'Upload a template directly →',
   emptyVideoCatalogCta: 'Explore templates ↗',
   starterTitle: 'Quick ways to start',
@@ -465,7 +465,7 @@ const EN: FreestyleStudioCopy = {
   settingsMobileOpen: 'Options',
   settingsMobileClose: 'Close',
   imageModelModeLabel: 'Image model',
-  imageModelAuto: 'TWINGS Auto Pick',
+  imageModelAuto: 'AUTO',
   imageModelManual: 'Pick manually',
   compareTwoLabel: 'Compare 2 models',
   compareTwoDesc: 'Generate two versions side by side using contrasting image models.',

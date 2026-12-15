@@ -71,6 +71,14 @@ export interface DetailMediaFixed {
   copy: TemplateFixedCopy;
 }
 
+function formatMediaTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 const CONTROL =
   'inline-flex min-h-11 items-center gap-1.5 rounded-full bg-black/45 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-md transition-colors hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
@@ -102,6 +110,8 @@ export function PromptDetailMedia({
   const [armed, setArmed] = useState(false);
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [intent, setIntent] = useState<PlaybackIntent>('auto');
   const [reducedMotion, setReducedMotion] = useState(false);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -128,6 +138,8 @@ export function PromptDetailMedia({
     setVideoFailed(false);
     setPosterFailed(false);
     setMuted(true);
+    setCurrentTime(0);
+    setDuration(0);
     setIntent('auto');
     loopRef.current = null;
     setLoop(null);
@@ -230,6 +242,18 @@ export function PromptDetailMedia({
     }
   };
 
+  const handleScrub = (nextSeconds: number) => {
+    const el = videoRef.current;
+    if (loopRef.current) applyLoop({ type: 'beat' });
+    setCurrentTime(nextSeconds);
+    if (!el) return;
+    try {
+      el.currentTime = nextSeconds;
+    } catch {
+      // Unready media ignores the seek until metadata loads.
+    }
+  };
+
   // Tapping a fixed part: seek to its start and replay the range (on reduced motion: seek only, no play). Tapping the
   // same part again clears the loop and leaves playback as it is.
   const selectPart = (part: TemplatePartView) => {
@@ -285,6 +309,21 @@ export function PromptDetailMedia({
               aria-label={alt}
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
+              onLoadedMetadata={(event) => {
+                const dur = event.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+              }}
+              onDurationChange={(event) => {
+                const dur = event.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+              }}
+              onTimeUpdate={(event) => {
+                const el = event.currentTarget;
+                setCurrentTime(el.currentTime || 0);
+                if (Number.isFinite(el.duration) && el.duration > 0 && el.duration !== duration) {
+                  setDuration(el.duration);
+                }
+              }}
               onError={() => setVideoFailed(true)}
               className="relative h-full w-full object-cover"
             />
@@ -307,6 +346,25 @@ export function PromptDetailMedia({
                   </svg>
                 )}
               </button>
+              <div
+                data-detail-scrubber-wrap
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-black/45 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md"
+              >
+                <input
+                  type="range"
+                  data-detail-scrubber
+                  aria-label={/[가-힣]/.test(controls.play) ? '영상 구간 이동' : 'Seek video timeline'}
+                  min={0}
+                  max={duration > 0 ? duration : 1}
+                  step={0.1}
+                  value={Math.min(currentTime, duration > 0 ? duration : 1)}
+                  onChange={(event) => handleScrub(Number(event.currentTarget.value))}
+                  className="h-1.5 min-w-0 flex-1 cursor-pointer appearance-none rounded-full bg-white/30 accent-[#FF58AE]"
+                />
+                <span data-detail-timestamp className="shrink-0 font-mono text-[10px] tabular-nums text-white/90">
+                  {formatMediaTime(currentTime)} / {formatMediaTime(duration)}
+                </span>
+              </div>
               <button
                 type="button"
                 data-detail-sound={muted ? 'muted' : 'unmuted'}

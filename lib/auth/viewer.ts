@@ -1,11 +1,14 @@
 import 'server-only';
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { createDataClient } from '@/lib/supabase/data-client';
 import { getSessionUser, isAuthConfigured } from '@/lib/supabase/auth-client';
 import { getSqlRunner } from '@/lib/db/connect';
 import { ENTITLED_STATUSES, isEntitled } from '@/lib/billing/entitlement';
 import type { Locale } from '@/lib/i18n/config';
 import { devIdentityUserId } from './dev-identity';
+import { LOOM_PERSONA_COOKIE, loomPersonaUserId } from './loom-persona';
+import { ensureLocalLoomPersonaRows } from '@/lib/loom/local-persona-seed';
 import {
   ANON_VIEWER,
   resolveViewer,
@@ -86,15 +89,40 @@ async function identitySource(local: boolean): Promise<IdentitySource | null> {
   return isAuthConfigured() ? supabaseIdentitySource() : null;
 }
 
+async function readLoomDevUserId(): Promise<string | null> {
+  if (process.env.NODE_ENV === 'production') return null;
+  if (process.env.TWINGS_LOOM?.trim().toLowerCase() !== 'on') return null;
+  if (process.env.PLAYBOOK_MODE?.trim().toLowerCase() !== 'local') return null;
+  try {
+    const store = await cookies();
+    return loomPersonaUserId(store.get(LOOM_PERSONA_COOKIE)?.value);
+  } catch {
+    return null;
+  }
+}
+
 /** anon | free | pro | admin, derived server-side. `anon` is the absence of a user. Memoised per request. */
 export const getViewer = cache(async (): Promise<Viewer> => {
   const sessionUser = await getSessionUser();
 
   // Dev-only, and only when there is no real session to speak of. See lib/auth/dev-identity.ts for
   // why this cannot exist in a production build — and why it grants an identity, never a tier.
-  const devUserId = sessionUser === null ? devIdentityUserId() : null;
+  let loomUserId: string | null = null;
+  let devUserId: string | null = null;
+  if (sessionUser === null) {
+    devUserId = devIdentityUserId();
+    if (devUserId === null) {
+      loomUserId = await readLoomDevUserId();
+      devUserId = loomUserId;
+    }
+  }
   const userId = sessionUser?.id ?? devUserId;
   if (!userId) return ANON_VIEWER;
+
+  if (loomUserId !== null) {
+    const localSql = await getSqlRunner();
+    if (localSql) await ensureLocalLoomPersonaRows(localSql);
+  }
 
   const source = await identitySource(devUserId !== null);
   if (source === null) return ANON_VIEWER;

@@ -11,7 +11,12 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '"Create Exceptional Quality, with Minimum Effort" 감도의 순수 블랙 AI 제작 스튜디오. 이미지/영상 선택(HappyWan 기본 · Seedance 2.5 선택), 만능 레퍼런스 첨부, A2UI 얼굴+의상 회색 마스킹 질문, 하단 Recreate / 내 프로젝트(v1→v2 대화 수정) 2탭, 조용한 하단 템플릿 수익화 연결 4시안.',
   createdAt: '2026-12-15T12:02:00Z',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'A',
+  selectionNote: "with Minimum Effort를 두 번째 줄로 내림. 이미지·영상 모두 AUTO(인물 최적 자동) 및 인물 표현 중심 설명이 포함된 수동 모델 선택, 컴포저 내 + Ref 타일과 Ratio·Resolution 팝오버(스크린샷 233530/233717 구조) 적용.",
+  referenceImages: ["docs/design/loom-refs/twing-studio-composer-ref-1.png","docs/design/loom-refs/twing-studio-composer-ref-2.png"],
   states: [
     { id: 'empty', label: '초기 스튜디오 진입' },
     { id: 'a2ui-flow', label: '레퍼런스 첨부 + A2UI 의상 마스킹' },

@@ -1254,6 +1254,9 @@ export function RecipeEditor({
           hasGarmentSheetStep={steps.length > 1 && steps[0]?.kind === 'image'}
           exampleFileId={exampleFile?.id ?? null}
           succeededTestId={tests.find((t) => t.status === 'succeeded' && t.outputs > 0)?.id ?? null}
+          canRunCloudTest={!disabled && !busy && checked.ok && testsLeft > 0}
+          testingCloud={busy === 'test'}
+          testsLeft={testsLeft}
           canUndo={undoSnapshot !== null}
           modelPreference={engineMode === 'auto' ? 'auto' : manualEngineId}
           onSelectStarter={handleSelectStarter}
@@ -1261,6 +1264,7 @@ export function RecipeEditor({
           onChangeEngineMode={handleChangeEngineMode}
           onChangeManualEngine={handleChangeManualEngine}
           onAddGarmentSheet={addTwoPanelGarmentSheetStep}
+          onRunCloudTest={() => void testRender()}
           onAttachMediaToFormat={attachFromCopilot}
           onPromoteAssetToExample={promoteExistingAssetToExample}
           onPromoteTestResultToExample={promoteTestResultToExample}
@@ -1957,7 +1961,7 @@ export function RecipeEditor({
       <aside data-template-deliverable-panel className="space-y-3 lg:sticky lg:top-4">
         <fieldset
           disabled={disabled}
-          className="grid gap-3 lg:h-[calc(100vh-5.5rem)] lg:min-h-[38rem] lg:grid-rows-3"
+          className="grid gap-3 lg:min-h-[38rem] lg:grid-rows-[minmax(12rem,1fr)_minmax(11rem,1fr)_auto]"
         >
           {/* Card 1: Final Result Media */}
           <section className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white p-4">
@@ -2027,18 +2031,54 @@ export function RecipeEditor({
               )}
             </div>
 
-            <details className="text-[11px] text-[#63636B]">
-              <summary className="cursor-pointer underline underline-offset-4">{sCopy.exampleUrlToggle}</summary>
-              <input
-                type="url"
-                inputMode="url"
-                aria-label={copy.exampleUrl}
-                value={example}
-                onChange={(e) => setExample(e.target.value)}
-                maxLength={2048}
-                className={`${FIELD} mt-1.5`}
-              />
-            </details>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {editable && !untestable ? (
+                  <button
+                    type="button"
+                    data-deliverable-cloud-render
+                    disabled={!ready || !!busy || !checked.ok || testsLeft <= 0}
+                    onClick={() => void testRender()}
+                    className="inline-flex min-h-7 items-center rounded-full border border-[#E4E4E7] bg-[#F6F6F7] px-2.5 text-[11px] font-medium text-[#09090B] transition-colors hover:border-[#09090B] disabled:opacity-45"
+                  >
+                    {busy === 'test'
+                      ? locale === 'en'
+                        ? 'Rendering…'
+                        : '클라우드 생성 중…'
+                      : locale === 'en'
+                        ? `Cloud sample (${testsLeft})`
+                        : `클라우드 샘플 생성 (${testsLeft})`}
+                  </button>
+                ) : null}
+                {(() => {
+                  const succeededId = tests.find((t) => t.status === 'succeeded' && t.outputs > 0)?.id;
+                  if (!succeededId || !editable) return null;
+                  return (
+                    <button
+                      type="button"
+                      data-deliverable-promote-test
+                      disabled={!!busy}
+                      onClick={() => void promoteTestResultToExample(succeededId)}
+                      className="inline-flex min-h-7 items-center rounded-full bg-[#09090B] px-2.5 text-[11px] font-semibold text-white disabled:opacity-45"
+                    >
+                      {locale === 'en' ? 'Use sample' : '샘플을 완성본으로'}
+                    </button>
+                  );
+                })()}
+              </div>
+              <details className="text-[11px] text-[#63636B]">
+                <summary className="cursor-pointer underline underline-offset-4">{sCopy.exampleUrlToggle}</summary>
+                <input
+                  type="url"
+                  inputMode="url"
+                  aria-label={copy.exampleUrl}
+                  value={example}
+                  onChange={(e) => setExample(e.target.value)}
+                  maxLength={2048}
+                  className={`${FIELD} mt-1.5`}
+                />
+              </details>
+            </div>
           </section>
 
           {/* Card 2: Main Poster */}
@@ -2091,22 +2131,64 @@ export function RecipeEditor({
             </div>
           </section>
 
-          {/* Card 3: Title & Launch Action */}
-          <section className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#09090B]">{sCopy.primaryTitleLabel}</span>
-              <button
-                type="button"
-                data-recipe-translate-title
-                disabled={disabled || translating || (primaryTitle.trim().length < 2 && title.trim().length < 2 && titleKo.trim().length < 2)}
-                onClick={() => void translateTitleNow(titleKo.trim() || title.trim() || primaryTitle.trim(), true)}
-                className="inline-flex min-h-7 items-center rounded-full border border-[#E4E4E7] px-2.5 text-[11px] font-medium text-[#09090B] hover:border-[#09090B] disabled:opacity-40"
+          {/* Card 3: Target Gender Picker + Title + Direct Publish */}
+          <section className="flex flex-col justify-between gap-3 overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white p-4">
+            {/* Target Gender Selector directly above Title */}
+            <div data-deliverable-look-picker className="space-y-1.5">
+              <p className="text-xs font-semibold text-[#09090B]">
+                {locale === 'en'
+                  ? 'Target gender for this template?'
+                  : '해당 콘텐츠의 타겟 성별이 있나요?'}
+              </p>
+              <div
+                role="radiogroup"
+                aria-label={locale === 'en' ? 'Target gender' : '타겟 성별'}
+                className="grid grid-cols-3 gap-1.5"
               >
-                {translating ? sCopy.translating : chatCopy.deliverableTranslateBtn}
-              </button>
+                {(
+                  [
+                    { id: 'female' as const, label: locale === 'en' ? 'Women' : '여성' },
+                    { id: 'male' as const, label: locale === 'en' ? 'Men' : '남성' },
+                    { id: 'any' as const, label: locale === 'en' ? 'Both' : '둘 다' },
+                  ]
+                ).map((option) => {
+                  const active = look === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-deliverable-look={option.id}
+                      disabled={disabled}
+                      onClick={() => setLook(option.id)}
+                      className={`min-h-9 rounded-full border px-2 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'border-[#09090B] bg-[#09090B] text-white'
+                          : 'border-[#E4E4E7] bg-[#F6F6F7] text-[#52525B] hover:border-[#09090B] hover:text-[#09090B]'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="my-2 space-y-2">
+            <div className="space-y-2 border-t border-[#E4E4E7] pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#09090B]">{sCopy.primaryTitleLabel}</span>
+                <button
+                  type="button"
+                  data-recipe-translate-title
+                  disabled={disabled || translating || (primaryTitle.trim().length < 2 && title.trim().length < 2 && titleKo.trim().length < 2)}
+                  onClick={() => void translateTitleNow(titleKo.trim() || title.trim() || primaryTitle.trim(), true)}
+                  className="inline-flex min-h-7 items-center rounded-full border border-[#E4E4E7] px-2.5 text-[11px] font-medium text-[#09090B] hover:border-[#09090B] disabled:opacity-40"
+                >
+                  {translating ? sCopy.translating : chatCopy.deliverableTranslateBtn}
+                </button>
+              </div>
+
               <input
                 data-deliverable-title-ko
                 aria-label={chatCopy.deliverableTitleKoLabel}
@@ -2165,27 +2247,58 @@ export function RecipeEditor({
             </div>
 
             {editable ? (
-              <div className="flex items-center gap-2">
-                {!isPublished ? (
+              <div className="space-y-2 border-t border-[#E4E4E7] pt-3">
+                {selfPublish && !isPublished ? (
                   <button
                     type="button"
+                    data-deliverable-publish-cta
                     disabled={!ready || !!busy}
-                    onClick={() => void run('save', () => save())}
-                    className={`${BUTTON_OUTLINE} min-h-8 flex-1 text-xs`}
+                    onClick={() => {
+                      if (rights && checked.ok && exampleFile) {
+                        void publish();
+                      } else {
+                        setAdvancedOpen(true);
+                        setActiveStep(3);
+                      }
+                    }}
+                    className="flex min-h-11 w-full items-center justify-center rounded-full bg-[#FF58AE] px-4 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:opacity-45"
                   >
-                    {busy === 'save' ? copy.saving : copy.save}
+                    {busy === 'publish'
+                      ? copy.publishing
+                      : locale === 'en'
+                        ? 'Publish template now'
+                        : '지금 바로 템플릿 공개하기'}
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdvancedOpen(true);
-                    setActiveStep(3);
-                  }}
-                  className="inline-flex min-h-8 flex-1 items-center justify-center rounded-full bg-[#09090B] px-3 text-xs font-semibold text-white"
-                >
-                  {sCopy.step3} →
-                </button>
+                <div className="flex items-center gap-2">
+                  {!isPublished ? (
+                    <button
+                      type="button"
+                      disabled={!ready || !!busy}
+                      onClick={() => void run('save', () => save())}
+                      className={`${BUTTON_OUTLINE} min-h-8 flex-1 text-xs`}
+                    >
+                      {busy === 'save' ? copy.saving : copy.save}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdvancedOpen(true);
+                      setActiveStep(3);
+                    }}
+                    className="inline-flex min-h-8 flex-1 items-center justify-center rounded-full bg-[#09090B] px-3 text-xs font-semibold text-white"
+                  >
+                    {sCopy.step3} →
+                  </button>
+                </div>
+                {selfPublish && !isPublished ? (
+                  <p className="text-center text-[11px] leading-relaxed text-[#71717A]">
+                    {locale === 'en'
+                      ? 'Publishes immediately; automated post-QC only pauses if an issue is found.'
+                      : '대기 없이 즉시 공개됩니다. 사후 자동 검수 미통과 시에만 비공개로 전환됩니다.'}
+                  </p>
+                ) : null}
               </div>
             ) : (
               <p className="text-[11px] text-[#63636B]">{translateHint ?? chatCopy.deliverableTitleMinimalHint}</p>

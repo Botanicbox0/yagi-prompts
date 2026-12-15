@@ -17,10 +17,10 @@ export const FREESTYLE_DEFAULT_IMAGE_MODEL_ID = DEFAULT_IMAGE_MODEL;
  * Isolated Twing Studio video model registry (never mutates or reads
  * `DEFAULT_VIDEO_MODEL` from `lib/brand-studio/models.ts`).
  */
-export const FREESTYLE_VIDEO_MODEL_IDS = ['seedance-2.5', 'happywan'] as const;
+export const FREESTYLE_VIDEO_MODEL_IDS = ['happywan', 'seedance-2.5'] as const;
 export type FreestyleVideoModelId = (typeof FREESTYLE_VIDEO_MODEL_IDS)[number];
 
-export const FREESTYLE_VIDEO_MODEL_ID: FreestyleVideoModelId = 'seedance-2.5';
+export const FREESTYLE_VIDEO_MODEL_ID: FreestyleVideoModelId = 'happywan';
 
 export function isFreestyleVideoModelId(id: string): id is FreestyleVideoModelId {
   return (FREESTYLE_VIDEO_MODEL_IDS as readonly string[]).includes(id);
@@ -127,60 +127,85 @@ export const FREESTYLE_MODEL_EXPLANATIONS: Readonly<Record<string, FreestyleMode
   'seedream-5.5': {
     id: 'seedream-5.5',
     label: 'Seedream 5.5',
-    taglineKo: '인물 피부결과 실사 패션·화보 감성에 최적화',
-    taglineEn: 'Natural living skin texture and editorial fashion photography',
-    bestForKo: '인물 닮음새 · 룩북 · 자연광 실사',
-    bestForEn: 'Facial likeness, lookbooks, natural daylight',
+    taglineKo: '인물 피부결과 자연광·실사 화보 표현력이 가장 뛰어남',
+    taglineEn: 'Best for lifelike skin texture, natural daylight, and realistic portraits',
+    bestForKo: '실사 인물 닮음새 · 룩북 · 매트 피부결',
+    bestForEn: 'Photorealistic likeness, lookbooks, living skin',
+  },
+  'nano-banana-pro': {
+    id: 'nano-banana-pro',
+    label: 'Nano Banana 3',
+    taglineKo: '인물 얼굴 보존과 전신·의상 앞뒤 일관성 추론에 강점',
+    taglineEn: 'Strong facial preservation with consistent outfit & multi-angle body reasoning',
+    bestForKo: '인물·의상 일관성 · 복합 구도 · 2인 이상',
+    bestForEn: 'Portrait & outfit consistency, multi-person framing',
   },
   'nano-banana-2.1': {
     id: 'nano-banana-2.1',
     label: 'Nano Banana 2.1',
-    taglineKo: '최대 14장 다중 참조 합성 · 또렷한 디테일과 텍스트',
-    taglineEn: 'Up to 14 reference images with crisp detail and text accuracy',
-    bestForKo: '다중 레퍼런스 합성 · 정밀 편집',
-    bestForEn: 'Multi-reference fusion and precise edits',
-  },
-  'nano-banana-pro': {
-    id: 'nano-banana-pro',
-    label: 'Nano Banana Pro',
-    taglineKo: '복합 인물 구도와 스타일 조합을 깊이 추론해 구성',
-    taglineEn: 'Deep spatial reasoning for multi-subject and style compositions',
-    bestForKo: '복잡한 다인 구도 · 무드 조합',
-    bestForEn: 'Multi-person scenes and mood blending',
+    taglineKo: '최대 14장 다중 인물·소품 합성과 또렷한 이목구비 묘사',
+    taglineEn: 'Crisp facial features across up to 14 multi-reference blends',
+    bestForKo: '다중 레퍼런스 합성 · 또렷한 눈매·윤곽',
+    bestForEn: 'Multi-reference fusion, sharp facial contours',
   },
   'gpt-image-2.6-sunburst': {
     id: 'gpt-image-2.6-sunburst',
     label: 'GPT Image 2.6 Sunburst',
-    taglineKo: '포스터 레이아웃 · 타이포그래피 · 제품 정밀 묘사 최고 티어',
-    taglineEn: 'Top-tier typography layout and fine product instruction precision',
-    bestForKo: '포스터 문구 · 패키지 제품 · 그래픽',
-    bestForEn: 'Posters, typography, fine product work',
+    taglineKo: '인물과 매거진 타이포·포스터 구도를 정밀하게 조합',
+    taglineEn: 'Precise editorial portraits paired with magazine typography and layouts',
+    bestForKo: '인물 포스터 · 매거진 커버 · 정밀 연출',
+    bestForEn: 'Portrait posters, magazine covers, strict framing',
   },
   'gpt-image-2.6-flare': {
     id: 'gpt-image-2.6-flare',
     label: 'GPT Image 2.6 Flare',
-    taglineKo: '빠른 속도로 시안을 뽑는 올라운더 모델',
-    taglineEn: 'Fast everyday generation for quick concept iteration',
-    bestForKo: '빠른 콘셉트 시안 · 썸네일',
-    bestForEn: 'Fast visual drafts and thumbnails',
-  },
-  'seedance-2.5': {
-    id: 'seedance-2.5',
-    label: 'Seedance 2.5',
-    taglineKo: 'TWINGS 영상 표준 엔진 · 480p 초안 후 1080p 승격 지원',
-    taglineEn: 'TWINGS video engine with 480p draft preview and 1080p finalize',
-    bestForKo: '480p 초안 · 직접 참조 · 블루프린트 생성',
-    bestForEn: '480p drafts, direct video reference, blueprint remakes',
+    taglineKo: '빠른 속도로 인물 구도·조명 시안을 뽑는 올라운더',
+    taglineEn: 'Fast portrait framing and lighting exploration for quick drafts',
+    bestForKo: '빠른 인물 시안 · 콘셉트 테스트',
+    bestForEn: 'Fast portrait drafts & lighting tests',
   },
   happywan: {
     id: 'happywan',
     label: 'HappyWan',
-    taglineKo: '2–45초 멀티포맷 · 장면·레퍼런스 기반 영상 생성 엔진',
-    taglineEn: 'Versatile 2–45s video generation from prompts and references',
-    bestForKo: '2–45초 영상 · 참조 이미지·영상 반영',
-    bestForEn: '2–45s video, reference image & video creation',
+    taglineKo: '자연스러운 인물 표정·몸짓과 매끄러운 실사 움직임 기본 엔진',
+    taglineEn: 'Default portrait video engine for natural expressions, body motion, and skin realism',
+    bestForKo: '자연스러운 인물 연기 · 표정 · 데일리 릴스',
+    bestForEn: 'Natural portrait acting, subtle expressions, reels',
+  },
+  'seedance-2.5': {
+    id: 'seedance-2.5',
+    label: 'Seedance 2.5',
+    taglineKo: '인물·의상·카메라 무빙 정밀 제어 및 480p→1080p 승격 특화',
+    taglineEn: 'Precision portrait, outfit, and camera choreography with 480p→1080p finalize',
+    bestForKo: '정교한 인물 무빙 · 480p 초안→1080p 승격',
+    bestForEn: 'Choreographed portrait motion, 480p draft → 1080p',
   },
 };
+
+export interface AutoVideoModelSelection {
+  modelId: FreestyleVideoModelId;
+  reasonKey: 'natural_portrait_motion' | 'precision_choreography_finalize';
+}
+
+const SEEDANCE_HINT_RE =
+  /seedance|시댄스|1080p\s*승격|초안\s*후\s*승격|안무|댄스|멀티컷|\b(?:seedance|choreography|multi-cut|finalize\s*1080)\b/i;
+
+export function pickAutoVideoModel(input: {
+  intent: string;
+  hasReferenceVideo: boolean;
+  durationSeconds: number;
+}): AutoVideoModelSelection {
+  if (SEEDANCE_HINT_RE.test(input.intent)) {
+    return {
+      modelId: 'seedance-2.5',
+      reasonKey: 'precision_choreography_finalize',
+    };
+  }
+  return {
+    modelId: 'happywan',
+    reasonKey: 'natural_portrait_motion',
+  };
+}
 
 export interface AutoModelSelection {
   primary: FreestyleImageModelId;

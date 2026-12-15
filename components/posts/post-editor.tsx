@@ -49,6 +49,7 @@ import {
   type PostStatus,
 } from '@/lib/posts/schema';
 import type { MakerImportableTemplate, MakerPost } from '@/lib/posts/service';
+import type { SanitizedMakerPostPatch } from '@/lib/makers/post-ai-contract';
 import { InstagramEmbed } from './instagram-embed';
 
 type ErrorMap = Dictionary['makerBlog']['errors'];
@@ -64,6 +65,32 @@ interface MakeBuilderCardState {
   aspect: string;
   duration: number;
   royalty: number;
+}
+
+interface PostAiMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  patch?: SanitizedMakerPostPatch | null;
+  applied?: boolean;
+}
+
+function summarizeBlockForAi(block: PostBlock): string {
+  switch (block.type) {
+    case 'heading':
+    case 'text':
+      return block.text.slice(0, 380);
+    case 'list':
+      return block.items.join(' / ').slice(0, 380);
+    case 'media':
+      return `${block.workId}${block.caption ? ` (${block.caption})` : ''}`.slice(0, 380);
+    case 'prompt':
+      return `${block.title}: ${block.prompt}`.slice(0, 380);
+    case 'template':
+      return block.slug.slice(0, 380);
+    case 'instagram':
+      return block.url.slice(0, 380);
+  }
 }
 
 function errorMessage(errors: ErrorMap, code: string | undefined): string {
@@ -187,6 +214,17 @@ export function PostEditor({
   const [slashOpen, setSlashOpen] = useState<boolean>(false);
   const [slashFilter, setSlashFilter] = useState<string>('');
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
+  const [chatDockOpen, setChatDockOpen] = useState<boolean>(true);
+  const [aiInput, setAiInput] = useState<string>('');
+  const [aiSending, setAiSending] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiHistory, setAiHistory] = useState<PostAiMessage[]>([]);
+  const [aiUndoSnapshot, setAiUndoSnapshot] = useState<{
+    title: string;
+    summary: string;
+    coverWorkId: string;
+    blocks: PostBlock[];
+  } | null>(null);
 
   function workLabel(work: MakerWork) {
     return (
@@ -747,6 +785,8 @@ export function PostEditor({
   const waiting = !!busy || !!uploadingTarget || creatingMakeCardIndex !== null;
   const disabled = locked || waiting;
   const coverFile = useRef<HTMLInputElement>(null);
+  const toolbarPhotoInputRef = useRef<HTMLInputElement>(null);
+  const toolbarVideoInputRef = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const lastBlock = blocks.at(-1);
   const attached = lastBlock?.type === 'template' && lastBlock.slug ? lastBlock : null;
@@ -776,6 +816,128 @@ export function PostEditor({
     setSlashFilter('');
     setFeedback(null);
     focusBlock(index);
+  }
+
+  function applyAiPatch(msgId: string, patch: SanitizedMakerPostPatch) {
+    setAiUndoSnapshot({ title, summary, coverWorkId, blocks });
+    if (patch.title !== undefined) setTitle(patch.title);
+    if (patch.summary !== undefined) setSummary(patch.summary);
+    if (patch.coverWorkId !== undefined) setCoverWorkId(patch.coverWorkId ?? '');
+    if (patch.blocks && patch.blocks.length > 0) {
+      setBlocks((prev) => {
+        const last = prev.at(-1);
+        const trailingTemplate = last?.type === 'template' && last.slug ? last : null;
+        const incomingHasTemplate = patch.blocks!.some((b) => b.type === 'template');
+        if (patch.mode === 'replace') {
+          const next = [...patch.blocks!];
+          if (trailingTemplate && !incomingHasTemplate && next.length < POST_MAX_BLOCKS) {
+            next.push(trailingTemplate);
+          }
+          return next.slice(0, POST_MAX_BLOCKS);
+        }
+        const bodyOnly = trailingTemplate ? prev.slice(0, -1) : prev;
+        const merged = [...bodyOnly, ...patch.blocks!];
+        if (trailingTemplate && !incomingHasTemplate) {
+          merged.push(trailingTemplate);
+        }
+        return merged.slice(0, POST_MAX_BLOCKS);
+      });
+    }
+    setAiHistory((prev) => prev.map((m) => (m.id === msgId ? { ...m, applied: true } : m)));
+    setFeedback({
+      tone: 'ok',
+      message: locale === 'ko' ? 'AI 제안을 본문에 반영했어요.' : 'Applied AI suggestion to draft.',
+    });
+  }
+
+  function undoAiPatch() {
+    if (!aiUndoSnapshot) return;
+    setTitle(aiUndoSnapshot.title);
+    setSummary(aiUndoSnapshot.summary);
+    setCoverWorkId(aiUndoSnapshot.coverWorkId);
+    setBlocks(aiUndoSnapshot.blocks);
+    setAiUndoSnapshot(null);
+    setFeedback({
+      tone: 'ok',
+      message: locale === 'ko' ? '직전 상태로 되돌렸어요.' : 'Reverted to previous draft.',
+    });
+  }
+
+  async function sendAiInstruction(instructionOverride?: string) {
+    const text = (instructionOverride ?? aiInput).trim();
+    if (!text || aiSending || disabled) return;
+    setAiError(null);
+    const userMsg: PostAiMessage = { id: `u_${Date.now()}`, role: 'user', text };
+    const nextHistory = [...aiHistory, userMsg];
+    setAiHistory(nextHistory);
+    if (!instructionOverride) setAiInput('');
+    setAiSending(true);
+    try {
+      const response = await fetch('/api/makers/posts/copilot', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          locale: locale === 'en' ? 'en' : 'ko',
+          instruction: text.slice(0, 1500),
+          history: aiHistory.slice(-10).map((m) => ({ role: m.role, text: m.text.slice(0, 1500) })),
+          draft: {
+            title: title.slice(0, POST_TITLE_MAX + 40),
+            summary: summary.slice(0, POST_SUMMARY_MAX + 40),
+            coverWorkId: coverWorkId || null,
+            blocksCount: blocks.length,
+            blocks: blocks.slice(0, POST_MAX_BLOCKS).map((b) => ({
+              type: b.type,
+              summary: summarizeBlockForAi(b),
+            })),
+          },
+          works: localWorks.slice(0, 40).map((w) => ({
+            id: w.id,
+            kind: w.kind,
+            label: workLabel(w).slice(0, 120),
+          })),
+          templates: localTemplates.slice(0, 40).map((t) => ({
+            slug: t.slug.slice(0, 120),
+            title: t.title.slice(0, 120),
+          })),
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        code?: string;
+        reply?: { assistantMessage?: string; patch?: SanitizedMakerPostPatch | null };
+      };
+      if (!response.ok || !data.ok || !data.reply?.assistantMessage) {
+        setAiError(
+          data.code === 'api_key_missing'
+            ? locale === 'ko'
+              ? 'AI 글쓰기 도우미가 아직 연결되지 않았어요. MCP 연결로 로컬 AI를 바로 쓸 수 있어요.'
+              : 'AI helper is unavailable right now. Connect via MCP to use your local AI.'
+            : locale === 'ko'
+              ? '응답을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
+              : 'Could not reach the AI writing helper. Please try again.',
+        );
+        return;
+      }
+      setAiHistory((prev) => [
+        ...prev,
+        {
+          id: `a_${Date.now()}`,
+          role: 'assistant',
+          text: data.reply!.assistantMessage!,
+          patch: data.reply!.patch ?? null,
+          applied: false,
+        },
+      ]);
+    } catch {
+      setAiError(
+        locale === 'ko'
+          ? '네트워크 오류가 발생했어요. 잠시 후 다시 시도해 주세요.'
+          : 'Network error. Please try again shortly.',
+      );
+    } finally {
+      setAiSending(false);
+    }
   }
 
   function blockTools(index: number) {
@@ -1001,6 +1163,102 @@ export function PostEditor({
           </div>
         </div>
 
+        {!previewMode && !locked && (
+          <div
+            data-post-top-toolbar
+            className="border-t border-[#09090B]/[0.06] bg-[#FAFAFB]/95"
+          >
+            <input
+              ref={toolbarPhotoInputRef}
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              disabled={disabled}
+              onChange={(e) => {
+                const picked = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = '';
+                void uploadDroppedCanvasFiles(picked);
+              }}
+            />
+            <input
+              ref={toolbarVideoInputRef}
+              type="file"
+              multiple
+              accept="video/mp4,video/quicktime"
+              className="sr-only"
+              disabled={disabled}
+              onChange={(e) => {
+                const picked = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = '';
+                void uploadDroppedCanvasFiles(picked);
+              }}
+            />
+            <div className="mx-auto flex max-w-[740px] flex-wrap items-center gap-1 px-4 py-1.5 sm:px-5">
+              <button
+                type="button"
+                data-post-toolbar-photo
+                disabled={disabled || full}
+                onClick={() => toolbarPhotoInputRef.current?.click()}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold text-[#18181B] transition-colors hover:bg-white hover:shadow-xs disabled:opacity-40"
+              >
+                <span>{locale === 'ko' ? '사진' : 'Photo'}</span>
+              </button>
+              <button
+                type="button"
+                data-post-toolbar-video
+                disabled={disabled || full}
+                onClick={() => toolbarVideoInputRef.current?.click()}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full px-3 text-xs font-semibold text-[#18181B] transition-colors hover:bg-white hover:shadow-xs disabled:opacity-40"
+              >
+                <span>{locale === 'ko' ? '동영상' : 'Video'}</span>
+              </button>
+              <span aria-hidden className="mx-0.5 h-3.5 w-px bg-[#E4E4E7]" />
+              <button
+                type="button"
+                data-post-toolbar-heading
+                disabled={disabled || full}
+                onClick={() => addBlock('heading')}
+                className="inline-flex min-h-8 items-center rounded-full px-3 text-xs font-medium text-[#52525B] transition-colors hover:bg-white hover:text-[#09090B] disabled:opacity-40"
+              >
+                {locale === 'ko' ? '소제목' : 'Heading'}
+              </button>
+              <button
+                type="button"
+                data-post-toolbar-list
+                disabled={disabled || full}
+                onClick={() => addBlock('list')}
+                className="inline-flex min-h-8 items-center rounded-full px-3 text-xs font-medium text-[#52525B] transition-colors hover:bg-white hover:text-[#09090B] disabled:opacity-40"
+              >
+                {locale === 'ko' ? '목록' : 'List'}
+              </button>
+              <button
+                type="button"
+                data-post-toolbar-prompt
+                disabled={disabled || full}
+                onClick={() => addBlock('prompt')}
+                className="inline-flex min-h-8 items-center rounded-full px-3 text-xs font-medium text-[#52525B] transition-colors hover:bg-white hover:text-[#09090B] disabled:opacity-40"
+              >
+                {locale === 'ko' ? '프롬프트' : 'Prompt'}
+              </button>
+              <button
+                type="button"
+                data-post-toolbar-template
+                disabled={disabled}
+                onClick={() => {
+                  const target = canvas.current?.querySelector<HTMLElement>('[data-post-attachment]');
+                  target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  const sel = target?.querySelector<HTMLElement>('[data-post-template-select]');
+                  sel?.focus();
+                }}
+                className="ml-auto inline-flex min-h-8 items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B] disabled:opacity-40"
+              >
+                + {locale === 'ko' ? '내 템플릿 삽입' : 'Insert template'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {showRights && !locked && status !== 'published' && (
           <div className="border-t border-[#09090B]/[0.06] bg-[#FAFAFA]">
             <div className="mx-auto flex max-w-[740px] items-center justify-between gap-3 px-5 py-2.5 text-sm">
@@ -1151,7 +1409,11 @@ export function PostEditor({
         }}
         className={`flex-1 px-5 ${canvasDragOver ? 'bg-[#FAFAFA]' : 'bg-white'}`}
       >
-        <div className="mx-auto max-w-[720px] pt-10 pb-28 sm:pt-14">
+        <div
+          className={`mx-auto max-w-[720px] pt-10 sm:pt-14 ${
+            !previewMode && !locked && chatDockOpen ? 'pb-60' : 'pb-28'
+          }`}
+        >
           {status === 'published' && (!publicProfile || !handle) ? (
             <div
               role="status"
@@ -2092,6 +2354,170 @@ export function PostEditor({
           )}
         </div>
       </div>
+
+      {/* Fixed Bottom Collapsible AI · MCP Co-Authoring Dock (Open by default per Pillar 2 B안) */}
+      {!previewMode && !locked && (
+        <aside
+          data-post-ai-dock
+          data-dock-open={chatDockOpen ? 'true' : 'false'}
+          aria-label={locale === 'ko' ? 'AI · MCP 글쓰기 도우미' : 'AI & MCP Writing Assistant'}
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E4E4E7] bg-white/95 shadow-[0_-8px_30px_rgba(9,9,11,0.06)] backdrop-blur-md"
+        >
+          <div className="mx-auto max-w-[760px] px-4 py-2.5 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B]">
+                  <span aria-hidden className="size-2 rounded-full bg-[#FF58AE]" />
+                  <span>{locale === 'ko' ? 'AI · MCP 글쓰기 도우미' : 'AI & MCP Co-Author'}</span>
+                </span>
+                <button
+                  type="button"
+                  data-post-dock-mcp
+                  onClick={() => setMcpOpen((prev) => !prev)}
+                  className="rounded-full border border-[#E4E4E7] bg-[#F6F6F7] px-2.5 py-0.5 text-[11px] font-medium text-[#52525B] transition-colors hover:border-[#09090B] hover:text-[#09090B]"
+                >
+                  {locale === 'ko' ? 'MCP 연결' : 'MCP Connect'}
+                </button>
+                {aiUndoSnapshot ? (
+                  <button
+                    type="button"
+                    data-post-ai-undo
+                    onClick={undoAiPatch}
+                    className="rounded-full border border-[#E4E4E7] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#09090B] hover:border-[#09090B]"
+                  >
+                    {locale === 'ko' ? '방금 반영 되돌리기' : 'Undo last apply'}
+                  </button>
+                ) : null}
+              </div>
+
+              <button
+                type="button"
+                data-post-ai-dock-toggle
+                aria-expanded={chatDockOpen}
+                onClick={() => setChatDockOpen((prev) => !prev)}
+                className="inline-flex min-h-8 items-center rounded-full px-2.5 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F4F4F5] hover:text-[#09090B]"
+              >
+                {chatDockOpen
+                  ? locale === 'ko'
+                    ? '접기 ⌄'
+                    : 'Minimize ⌄'
+                  : locale === 'ko'
+                    ? '열기 ▲'
+                    : 'Open ▲'}
+              </button>
+            </div>
+
+            {chatDockOpen ? (
+              <div className="mt-2.5 space-y-2">
+                {aiHistory.length > 0 ? (
+                  <div
+                    data-post-ai-messages
+                    className="max-h-36 space-y-2 overflow-y-auto rounded-xl border border-[#E4E4E7] bg-[#FAFAFB] p-2.5 text-xs"
+                  >
+                    {aiHistory.slice(-4).map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={
+                          msg.role === 'user'
+                            ? 'ml-8 rounded-xl bg-[#09090B] px-3 py-2 text-white'
+                            : 'mr-4 space-y-2 rounded-xl border border-[#E4E4E7] bg-white px-3 py-2 text-[#09090B]'
+                        }
+                      >
+                        <p className="whitespace-pre-wrap break-words leading-relaxed">{msg.text}</p>
+                        {msg.role === 'assistant' && msg.patch ? (
+                          <button
+                            type="button"
+                            data-post-ai-apply
+                            disabled={disabled}
+                            onClick={() => applyAiPatch(msg.id, msg.patch!)}
+                            className="inline-flex min-h-7 items-center rounded-full bg-[#FF58AE] px-3 text-[11px] font-bold text-[#09090B] hover:bg-[#FF389F] disabled:opacity-45"
+                          >
+                            {msg.applied
+                              ? locale === 'ko'
+                                ? '본문에 반영됨 ✓'
+                                : 'Applied ✓'
+                              : locale === 'ko'
+                                ? '본문에 반영'
+                                : 'Apply to post'}
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(locale === 'ko'
+                      ? [
+                          { label: '도입부 다듬기', prompt: '현재 제목과 요약을 바탕으로 독자가 끝까지 읽고 싶은 자연스러운 도입부 문단을 써 줘.' },
+                          { label: '제작 과정 정리', prompt: '첨부한 작업물과 프롬프트를 기준으로 소제목과 단계별 제작 과정을 깔끔하게 정리해 줘.' },
+                          { label: '연결 템플릿 소개 문구', prompt: '글 하단에 연결된 내 템플릿을 자연스럽게 써보도록 안내하는 마무리 문단을 작성해 줘.' },
+                        ]
+                      : [
+                          { label: 'Polish intro', prompt: 'Write a crisp, natural opening paragraph based on my current title and summary.' },
+                          { label: 'Structure making-of', prompt: 'Organize the making-of steps with clean subheadings and prompt notes.' },
+                          { label: 'Template callout', prompt: 'Write a short closing note inviting readers to try the linked template below.' },
+                        ]
+                    ).map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        disabled={disabled || aiSending}
+                        onClick={() => void sendAiInstruction(chip.prompt)}
+                        className="rounded-full border border-[#E4E4E7] bg-[#F6F6F7] px-3 py-1 text-[11px] font-medium text-[#3F3F46] transition-colors hover:border-[#09090B] hover:bg-white hover:text-[#09090B] disabled:opacity-45"
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {aiError ? (
+                  <p role="alert" className="text-xs font-medium text-[#CC1573]">
+                    {aiError}
+                  </p>
+                ) : null}
+
+                <div className="flex items-center gap-2 rounded-2xl border border-[#E4E4E7] bg-[#F6F6F7] px-3 py-1.5 focus-within:border-[#09090B] focus-within:bg-white">
+                  <input
+                    type="text"
+                    data-post-ai-input
+                    value={aiInput}
+                    disabled={disabled || aiSending}
+                    onChange={(e) => setAiInput(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void sendAiInstruction();
+                      }
+                    }}
+                    placeholder={
+                      locale === 'ko'
+                        ? 'AI에게 글 구성·도입부 다듬기·프롬프트 정리를 요청하거나, MCP로 내 로컬 AI를 연결하세요...'
+                        : 'Ask AI to outline, polish your intro, or organize prompts — or connect local AI via MCP...'
+                    }
+                    className="min-h-9 min-w-0 flex-1 bg-transparent text-xs text-[#09090B] placeholder:text-[#71717A] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    data-post-ai-send
+                    disabled={disabled || aiSending || !aiInput.trim()}
+                    onClick={() => void sendAiInstruction()}
+                    className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white transition-opacity disabled:opacity-40"
+                  >
+                    {aiSending
+                      ? locale === 'ko'
+                        ? '작성 중…'
+                        : 'Writing…'
+                      : locale === 'ko'
+                        ? '보내기'
+                        : 'Send'}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

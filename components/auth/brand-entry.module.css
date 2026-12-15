@@ -35,6 +35,8 @@
 .stage { position: relative; display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; border-radius: 24px; background: var(--id-sky); isolation: isolate; }
 .stageHead { padding: clamp(24px, 2.8vw, 44px) clamp(14px, 1.4vw, 22px) 0; }
 .title { color: var(--id-ink); font-size: clamp(2rem, 3.9vw, 4rem); font-weight: 650; line-height: 1.08; letter-spacing: -0.035em; white-space: pre-line; word-break: keep-all; }
+.personalTitle { font-size: clamp(1.75rem, 3.1vw, 3.1rem); line-height: 1.12; white-space: nowrap; }
+.personalSubtitle { margin-top: 10px; max-width: 44ch; font-size: clamp(0.84rem, 1.05vw, 0.96rem); line-height: 1.6; font-weight: 450; color: var(--id-body); letter-spacing: -0.015em; word-break: keep-all; }
 .kit { display: flex; width: fit-content; align-items: center; gap: 12px; margin-top: 18px; padding: 7px 14px 7px 10px; border: 0; border-radius: 999px; background: var(--id-paper); font-size: 12px; color: var(--id-muted); }
 .kit img { width: 22px; height: 22px; }
 .swatches { display: flex; }
@@ -45,10 +47,16 @@
 .tile img, .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tile:nth-child(1) img { object-position: 50% 30%; }
 .tile:nth-child(4) img { object-position: 25% 50%; }
-/* The personal wall: three people at the same height, in one film's world. */
+/* The personal wall: 2×3 multi-template gallery showing live platform craft & variety. */
 .faces { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
 .faces .tile:nth-child(-n+2) { grid-row: auto; }
 .faces .tile video { object-position: 50% 28%; }
+.personalWall { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.personalWall .tile:nth-child(-n+2) { grid-row: auto; }
+.personalWall .tile img, .personalWall .tile video { object-position: 50% 22%; }
+.tileCaption { position: absolute; inset-inline: 8px; bottom: 8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 9px; border-radius: 999px; background: rgb(9 9 11 / 0.56); backdrop-filter: blur(8px); color: #ffffff; font-size: 11px; line-height: 1.2; }
+.tileTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; letter-spacing: -0.01em; }
+.tileBadge { flex-shrink: 0; font-size: 9.5px; font-weight: 600; opacity: 0.78; letter-spacing: 0.04em; text-transform: uppercase; }
 .pause { position: absolute; z-index: 1; top: clamp(14px, 1.8vw, 26px); right: clamp(14px, 1.4vw, 22px); display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid rgb(14 16 19 / 0.16); border-radius: 999px; color: var(--id-body); cursor: pointer; }
 .pause::after { content: ''; position: absolute; inset: -4px; }
 .pause svg { width: 14px; height: 14px; }
@@ -115,9 +123,14 @@
   .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(276px, 34svh) 1fr; gap: 8px; min-height: calc(100svh - 16px); }
   .stageHead { padding: 18px 10px 0; }
   .title { font-size: clamp(1.75rem, 8vw, 2.5rem); padding-right: 40px; }
+  .personalTitle { font-size: clamp(1.45rem, 6.2vw, 2rem); white-space: normal; }
+  .personalSubtitle { margin-top: 6px; font-size: 12.5px; line-height: 1.5; }
   .kit { margin-top: 10px; padding: 4px 10px 4px 6px; gap: 8px; }
   .wall { grid-template-columns: repeat(3, 1fr); grid-template-rows: minmax(0, 1fr); margin-top: 12px; padding: 0 10px 10px; gap: 6px; }
   .tile:nth-child(4) { display: none; }
+  .personalWall { grid-template-rows: minmax(0, 1fr); }
+  .personalWall .tile:nth-child(n+4) { display: none; }
+  .tileCaption { display: none; }
   .tile:nth-child(-n+2) { grid-row: auto; }
   .tile:nth-child(1) img { object-position: 50% 22%; }
   .faces .tile video { object-position: 50% 24%; }

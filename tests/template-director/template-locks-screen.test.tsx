@@ -341,8 +341,8 @@ describe('TemplateDirectorPanel with template locks (flag off: no editSheet)', (
     const direction = projected([{ kind: 'slot', slot: 'shot_action' }]);
     expect(placeholder(panel({ locks: direction, lockCopy: ko.editSheet }))).toBe('');
     expect(placeholder(panel({ locks: ALL, lockCopy: ko.editSheet }))).toBe('');
-    // Without locks it is the example it always was.
-    expect(placeholder(panel())).toBe('예: 2번째 컷에서 컵 대신 내 향수를 들고 정면을 보며 살짝 웃게 해줘');
+    // Without locks it uses the updated default modification example.
+    expect(placeholder(panel())).toBe('예: 영상에서 키가 170cm 정도로 크고 비율이 글래머러스하게 나오게 해줘');
   });
 
   it('English says the skeleton in English', () => {

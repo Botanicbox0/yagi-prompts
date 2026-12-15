@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -25,6 +25,8 @@ import {
   formatLoomSelectionSummary,
   resolveLoomPicks,
 } from '@/lib/loom/types';
+import { recordLoomStudyPick } from '@/lib/loom/pick-store';
+import { loomPersonaUserId } from '@/lib/auth/loom-persona';
 
 const FORBIDDEN_PATTERN =
   /\{\{\s*(?:selfie|face)\s*\}\}|\b(?:RECIPE\s+V2|STAGE\s+01|PLAYBOOK_MODE|nhokkikjkzjalxqsbzuk)\b|#(?:ED1E1E|FAD204)\b/i;
@@ -163,5 +165,54 @@ describe('TWINGS LOOM repo-backed reviews & DOM pin comments', () => {
     const asidePrompt = buildAsideQaPrompt(screen);
     expect(asidePrompt).toContain('[Aside 라이브 브라우저 QA 요청]');
     expect(asidePrompt).toContain('https://twings.app');
+  });
+
+  it('records full multi-word Korean notes & referenceImages via recordLoomStudyPick without shell truncation', () => {
+    const dir = mkdtempSync(join(os.tmpdir(), 'twings-loom-pick-'));
+    tempDirs.push(dir);
+    const metaDir = join(dir, 'components', 'loom', 'studies', 'sample-study');
+    const tasteDir = join(dir, 'docs', 'design');
+    mkdirSync(metaDir, { recursive: true });
+    mkdirSync(tasteDir, { recursive: true });
+    const metaPath = join(metaDir, 'meta.ts');
+    const tastePath = join(tasteDir, 'TASTE.md');
+    writeFileSync(
+      metaPath,
+      `export const studyMeta = {\n  slug: 'sample-study',\n  title: 'Sample',\n  route: '/ko',\n  targetFile: 'app/page.tsx',\n  selectedVariant: null,\n  selectedDesktopVariant: null,\n  selectedMobileVariant: null,\n  decisionNote: null,\n  referenceImages: [],\n};\n`,
+      'utf8',
+    );
+    writeFileSync(tastePath, '# Taste\n', 'utf8');
+
+    const fullNote = '공백이 여러 개 들어간 긴 메모도 절대 잘리지 않고 그대로 저장되어야 함';
+    const result = recordLoomStudyPick({
+      slug: 'sample-study',
+      desktop: 'A',
+      mobile: 'B',
+      why: fullNote,
+      referenceImages: ['docs/design/loom-refs/ref-1.png'],
+      rootDir: dir,
+    });
+
+    expect(result.desktop).toBe('A');
+    expect(result.mobile).toBe('B');
+    expect(result.referenceImages).toEqual(['docs/design/loom-refs/ref-1.png']);
+    const metaText = readFileSync(metaPath, 'utf8');
+    expect(metaText).toContain(fullNote);
+    expect(metaText).toContain('docs/design/loom-refs/ref-1.png');
+    const tasteText = readFileSync(tastePath, 'utf8');
+    expect(tasteText).toContain(fullNote);
+    expect(tasteText).toContain('Desktop A안 · Mobile B안');
+  });
+
+  it('fences loomPersonaUserId strictly to local non-production TWINGS_LOOM=on sessions', () => {
+    const devEnv: NodeJS.ProcessEnv = { NODE_ENV: 'development', TWINGS_LOOM: 'on', PLAYBOOK_MODE: 'local' };
+    expect(loomPersonaUserId('admin', devEnv)).toBe('f0000000-0000-4000-8000-000000000003');
+    expect(loomPersonaUserId('member', devEnv)).toBe('f0000000-0000-4000-8000-000000000001');
+    expect(loomPersonaUserId('brand', devEnv)).toBe('f0000000-0000-4000-8000-000000000001');
+    expect(loomPersonaUserId('anon', devEnv)).toBeNull();
+    // Never active in production, without TWINGS_LOOM=on, or in cloud mode
+    expect(loomPersonaUserId('admin', { NODE_ENV: 'production', TWINGS_LOOM: 'on', PLAYBOOK_MODE: 'local' })).toBeNull();
+    expect(loomPersonaUserId('admin', { NODE_ENV: 'development', TWINGS_LOOM: 'off', PLAYBOOK_MODE: 'local' })).toBeNull();
+    expect(loomPersonaUserId('admin', { NODE_ENV: 'development', TWINGS_LOOM: 'on', PLAYBOOK_MODE: 'cloud' })).toBeNull();
   });
 });

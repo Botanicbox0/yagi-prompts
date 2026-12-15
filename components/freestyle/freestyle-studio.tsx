@@ -29,6 +29,7 @@ import {
   freestyleModelLabel,
   freestyleVideoModelSpec,
   pickAutoImageModels,
+  pickAutoVideoModel,
   secondaryImageModelFor,
   type FreestyleImageModelId,
   type FreestyleVideoModelId,
@@ -93,6 +94,25 @@ interface PendingGenerateIntent {
   sourceRunId?: string;
 }
 
+const ASPECT_FRAME_DIMS: Readonly<Record<string, { w: number; h: number }>> = {
+  '9:16': { w: 9, h: 15 },
+  '3:4': { w: 11, h: 14 },
+  '1:1': { w: 13, h: 13 },
+  '4:3': { w: 14, h: 11 },
+  '16:9': { w: 16, h: 9 },
+};
+
+function AspectGlyph({ aspect }: { aspect: string }) {
+  const dims = ASPECT_FRAME_DIMS[aspect] ?? { w: 12, h: 12 };
+  return (
+    <span
+      aria-hidden
+      className="inline-block shrink-0 rounded-[2px] border border-current opacity-75"
+      style={{ width: `${dims.w}px`, height: `${dims.h}px` }}
+    />
+  );
+}
+
 const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
 
@@ -140,8 +160,8 @@ export function FreestyleStudio({
   const [draftSettings, setDraftSettings] =
     useState<FreestyleSessionSettings>(DEFAULT_FREESTYLE_SETTINGS);
   const [videoCapabilities, setVideoCapabilities] = useState<VideoModelCapability[]>([
-    { id: 'seedance-2.5', label: 'Seedance 2.5', personRefAllowed: true },
     { id: 'happywan', label: 'HappyWan', personRefAllowed: true },
+    { id: 'seedance-2.5', label: 'Seedance 2.5', personRefAllowed: true },
   ]);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -181,7 +201,21 @@ export function FreestyleStudio({
   const didInitMountRef = useRef(false);
 
   const settings = activeSession?.settings ?? draftSettings;
-  const activeVideoSpec = freestyleVideoModelSpec(settings.selectedVideoModel ?? FREESTYLE_VIDEO_MODEL_ID);
+  const videoModelMode = settings.videoModelMode ?? 'auto';
+  const autoVideoSelection = useMemo(
+    () =>
+      pickAutoVideoModel({
+        intent: composerText,
+        hasReferenceVideo: (activeSession?.assets ?? []).some((a) => a.kind === 'video'),
+        durationSeconds: settings.durationSeconds,
+      }),
+    [activeSession?.assets, composerText, settings.durationSeconds],
+  );
+  const effectiveVideoModel: FreestyleVideoModelId =
+    videoModelMode === 'auto'
+      ? autoVideoSelection.modelId
+      : settings.selectedVideoModel ?? FREESTYLE_VIDEO_MODEL_ID;
+  const activeVideoSpec = freestyleVideoModelSpec(effectiveVideoModel);
   const clampedVideoDuration = Math.max(
     activeVideoSpec.minSeconds,
     Math.min(activeVideoSpec.maxSeconds, settings.durationSeconds),
@@ -637,12 +671,12 @@ export function FreestyleStudio({
   const hasConfirmedVideoRights = videoAssets.every((v) => v.rightsConfirmed);
 
   const selectedVideoCapability = useMemo(
-    () => videoCapabilities.find((v) => v.id === settings.selectedVideoModel),
-    [settings.selectedVideoModel, videoCapabilities],
+    () => videoCapabilities.find((v) => v.id === effectiveVideoModel),
+    [effectiveVideoModel, videoCapabilities],
   );
   const happywanPersonGated =
     settings.medium === 'video' &&
-    settings.selectedVideoModel === 'happywan' &&
+    effectiveVideoModel === 'happywan' &&
     hasPersonAsset &&
     selectedVideoCapability?.personRefAllowed === false;
 
@@ -676,7 +710,7 @@ export function FreestyleStudio({
               : settings.imageModelMode === 'manual'
                 ? settings.selectedImageModel
                 : undefined,
-          videoModelId: intent.videoModelId ?? settings.selectedVideoModel,
+          videoModelId: intent.videoModelId ?? effectiveVideoModel,
           note: intent.prompt ?? composerText.trim(),
         }),
       });
@@ -735,7 +769,7 @@ export function FreestyleStudio({
             opts.modelId ??
             (settings.imageModelMode === 'manual' ? settings.selectedImageModel : undefined),
           secondaryModelId: opts.secondaryModelId,
-          videoModelId: opts.videoModelId ?? settings.selectedVideoModel,
+          videoModelId: opts.videoModelId ?? effectiveVideoModel,
           aspect: settings.aspect,
           imageResolution: settings.imageResolution,
           videoResolution: opts.videoResolution ?? settings.videoResolution,
@@ -914,7 +948,7 @@ export function FreestyleStudio({
         : 'direct_reference'
       : 'text_to_video';
     const videoSelected =
-      settings.selectedVideoModel === 'happywan'
+      effectiveVideoModel === 'happywan'
         ? quoteFreestyleHappyWanCredits({
             resolution: settings.videoResolution,
             seconds: settings.durationSeconds,
@@ -927,7 +961,7 @@ export function FreestyleStudio({
             referenceVideoSeconds: refSec,
           });
     return { singleImage, compare, videoSelected };
-  }, [autoSelection, hasVideo, imageAssets.length, settings, videoAssets]);
+  }, [autoSelection, effectiveVideoModel, hasVideo, imageAssets.length, settings, videoAssets]);
 
   const activeQuoteCredits =
     settings.medium === 'video'
@@ -1165,14 +1199,24 @@ export function FreestyleStudio({
           {/* Centered Minimal Hero + Obsidian Composer */}
           <section data-direct-hero className="mx-auto w-full max-w-3xl space-y-6">
             <div className={hasThreadActivity ? 'space-y-1 text-center' : 'space-y-2.5 pt-2 text-center sm:pt-4'}>
+              {!hasThreadActivity && (
+                <p className="font-mono text-[11px] font-semibold tracking-[0.16em] text-[#FF58AE] uppercase">
+                  {copy.pageEyebrow}
+                </p>
+              )}
               <h1
+                data-freestyle-hero-heading
                 className={
                   hasThreadActivity
                     ? 'text-xl font-semibold tracking-tight text-[#EFEFF1]'
                     : 'audience-title text-[#EFEFF1]'
                 }
               >
-                {copy.pageHeading}
+                {copy.pageHeading.split('\n').map((line, idx) => (
+                  <span key={idx} className={idx > 0 ? 'block' : undefined}>
+                    {line}
+                  </span>
+                ))}
               </h1>
               {!hasThreadActivity && (
                 <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#EFEFF1]/60">
@@ -1181,33 +1225,55 @@ export function FreestyleStudio({
               )}
             </div>
 
-            {/* Single Centered Floating Obsidian Prompt Composer */}
-            <div className="rounded-[24px] border border-white/[0.08] bg-[#101013] p-4 transition-colors duration-[160ms] focus-within:border-white/[0.24] sm:p-5">
-              {/* Attached Assets & Inline Outfit Mask Warning */}
-              {assets.length > 0 && (
-                <div className="mb-3 space-y-2">
-                  <div className="flex flex-wrap gap-2">
-                    {assets.map((asset) => {
+            {/* Single Centered Floating Obsidian Prompt Composer (Ref-Tile + Bottom Control Bar) */}
+            <div className="rounded-[26px] border border-white/[0.1] bg-[#101013] p-4 shadow-2xl transition-colors duration-[160ms] focus-within:border-white/[0.24] sm:p-5">
+              {/* Top-Left `+ Ref` Tile + Quick Selfie + Attached Asset Thumbnails */}
+              <div className="mb-3.5 space-y-2">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    data-freestyle-ref-tile
+                    disabled={uploadingAsset}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={copy.attachHints}
+                    className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-0.5 rounded-[16px] border border-dashed border-white/[0.18] bg-[#17171C] text-[#EFEFF1]/75 transition-colors hover:border-white/[0.38] hover:text-[#EFEFF1] disabled:opacity-50"
+                  >
+                    <span className="text-base leading-none">+</span>
+                    <span className="text-[10px] font-medium tracking-tight">Ref</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-freestyle-selfie-quick
+                    disabled={uploadingAsset}
+                    onClick={() => void handleAttachSavedSelfie()}
+                    className="flex h-16 shrink-0 flex-col items-center justify-center gap-1 rounded-[16px] border border-white/[0.1] bg-[#17171C] px-3 text-[11px] font-medium text-[#EFEFF1]/80 transition-colors hover:border-white/[0.28] hover:text-[#EFEFF1] disabled:opacity-50"
+                  >
+                    <span className="text-xs font-semibold text-[#EFEFF1]">{copy.attachSelfieLabel}</span>
+                    <span className="text-[10px] text-[#EFEFF1]/45">
+                      {hasSavedSelfie ? (locale === 'ko' ? '저장됨' : 'Saved') : (locale === 'ko' ? '불러오기' : 'Load')}
+                    </span>
+                  </button>
+                  {assets.map((asset) => {
                       const previewSrc = asset.fashionMask?.maskedUrl ?? asset.url;
                       return (
                         <div
                           key={asset.id}
                           data-freestyle-asset={asset.id}
-                          className="flex items-center gap-2 rounded-[12px] border border-white/[0.08] bg-[#17171C] p-1.5 pr-2 text-xs"
+                          className="flex items-center gap-2 rounded-[14px] border border-white/[0.1] bg-[#17171C] p-1.5 pr-2 text-xs"
                         >
                           {asset.kind === 'image' ? (
                             // eslint-disable-next-line @next/next/no-img-element -- owner session asset thumbnail
                             <img
                               src={previewSrc}
                               alt={asset.filename}
-                              className="h-9 w-9 shrink-0 rounded-[8px] object-cover"
+                              className="h-12 w-12 shrink-0 rounded-[10px] object-cover"
                             />
                           ) : (
-                            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-white/[0.08] bg-[#101013] text-[10px] font-bold uppercase text-[#EFEFF1]">
+                            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.08] bg-[#101013] text-[10px] font-bold uppercase text-[#EFEFF1]">
                               {asset.kind}
                             </span>
                           )}
-                          <div className="min-w-0 max-w-[170px]">
+                          <div className="min-w-0 max-w-[160px]">
                             <p className="truncate text-[11px] font-semibold text-[#EFEFF1]">
                               {asset.filename}
                             </p>
@@ -1252,43 +1318,42 @@ export function FreestyleStudio({
                         </div>
                       );
                     })}
-                  </div>
-
-                  {assets
-                    .filter((a) => a.role === 'outfit' && a.fashionMask?.status === 'uncertain')
-                    .map((outfitAsset) => (
-                      <div
-                        key={`mask-${outfitAsset.id}`}
-                        data-freestyle-outfit-mask={outfitAsset.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/[0.12] bg-[#17171C] px-3.5 py-2.5 text-xs"
-                      >
-                        <p className="min-w-0 flex-1 text-[#EFEFF1]/85">
-                          {outfitAsset.filename}: {copy.outfitMaskNotice}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            disabled={maskingAssetId === outfitAsset.id}
-                            onClick={() => void handleFashionMaskConfirm(outfitAsset.id, 'mask')}
-                            className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B] hover:opacity-90 disabled:opacity-45"
-                          >
-                            {copy.outfitMaskActionMask}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={maskingAssetId === outfitAsset.id}
-                            onClick={() =>
-                              void handleFashionMaskConfirm(outfitAsset.id, 'confirm_garment_only')
-                            }
-                            className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#101013] px-3 text-[11px] font-medium text-[#EFEFF1]/80 hover:border-white/[0.28]"
-                          >
-                            {copy.outfitMaskActionGarmentOnly}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
                 </div>
-              )}
+
+                {assets
+                  .filter((a) => a.role === 'outfit' && a.fashionMask?.status === 'uncertain')
+                  .map((outfitAsset) => (
+                    <div
+                      key={`mask-${outfitAsset.id}`}
+                      data-freestyle-outfit-mask={outfitAsset.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/[0.12] bg-[#17171C] px-3.5 py-2.5 text-xs"
+                    >
+                      <p className="min-w-0 flex-1 text-[#EFEFF1]/85">
+                        {outfitAsset.filename}: {copy.outfitMaskNotice}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={maskingAssetId === outfitAsset.id}
+                          onClick={() => void handleFashionMaskConfirm(outfitAsset.id, 'mask')}
+                          className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-semibold text-[#09090B] hover:opacity-90 disabled:opacity-45"
+                        >
+                          {copy.outfitMaskActionMask}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={maskingAssetId === outfitAsset.id}
+                          onClick={() =>
+                            void handleFashionMaskConfirm(outfitAsset.id, 'confirm_garment_only')
+                          }
+                          className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#101013] px-3 text-[11px] font-medium text-[#EFEFF1]/80 hover:border-white/[0.28]"
+                        >
+                          {copy.outfitMaskActionGarmentOnly}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
 
               {hasVideo && settings.videoMode === 'direct_reference' && (
                 <div className="mb-3 rounded-[12px] border border-white/[0.08] bg-[#17171C] p-3">
@@ -1384,23 +1449,6 @@ export function FreestyleStudio({
                     onChange={(e) => void handleFileUpload(e.target.files)}
                     className="hidden"
                   />
-                  <button
-                    type="button"
-                    disabled={uploadingAsset}
-                    onClick={() => fileInputRef.current?.click()}
-                    title={copy.attachHints}
-                    className="inline-flex min-h-9 items-center rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1] hover:border-white/[0.26] disabled:opacity-50"
-                  >
-                    + {copy.attachLabel}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={uploadingAsset}
-                    onClick={() => void handleAttachSavedSelfie()}
-                    className="inline-flex min-h-9 items-center rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium text-[#EFEFF1]/85 hover:border-white/[0.26] disabled:opacity-50"
-                  >
-                    {copy.attachSelfieLabel}
-                  </button>
 
                   {/* [이미지 | 영상] Switch */}
                   <div className="flex items-center rounded-full border border-white/[0.08] bg-[#17171C] p-0.5">
@@ -1423,11 +1471,12 @@ export function FreestyleStudio({
                     ))}
                   </div>
 
-                  {/* Controlled Popovers (Model & Settings) with mobile 0px overflow & Escape/outside dismiss */}
+                  {/* Controlled Popovers (Model AUTO/Manual & Aspect/Resolution/Duration) */}
                   <div ref={popoverContainerRef} className="flex flex-wrap items-center gap-1.5">
                     <div className="sm:relative">
                       <button
                         type="button"
+                        data-freestyle-model-trigger
                         aria-expanded={openPanel === 'model'}
                         aria-haspopup="dialog"
                         onClick={() => setOpenPanel((prev) => (prev === 'model' ? null : 'model'))}
@@ -1435,9 +1484,11 @@ export function FreestyleStudio({
                       >
                         <span>
                           {settings.medium === 'video'
-                            ? freestyleModelLabel(settings.selectedVideoModel)
+                            ? videoModelMode === 'auto'
+                              ? `AUTO · ${freestyleModelLabel(effectiveVideoModel)}`
+                              : freestyleModelLabel(effectiveVideoModel)
                             : settings.imageModelMode === 'auto'
-                              ? copy.imageModelAuto
+                              ? `AUTO · ${freestyleModelLabel(autoSelection.primary)}`
                               : freestyleModelLabel(settings.selectedImageModel)}
                         </span>
                         <span aria-hidden className="text-[10px] text-[#EFEFF1]/55">
@@ -1448,7 +1499,7 @@ export function FreestyleStudio({
                         hidden={openPanel !== 'model'}
                         className={
                           openPanel === 'model'
-                            ? 'absolute left-0 right-0 top-full z-30 mt-2 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl sm:right-auto sm:w-72'
+                            ? 'absolute left-0 right-0 top-full z-30 mt-2 rounded-[18px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-2xl sm:right-auto sm:w-80'
                             : 'hidden'
                         }
                       >
@@ -1458,29 +1509,35 @@ export function FreestyleStudio({
                                 <span className="font-semibold text-[#EFEFF1]">
                                   {copy.imageModelModeLabel}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void patchSettings({ imageModelMode: 'auto' });
-                                    setOpenPanel(null);
-                                  }}
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                    settings.imageModelMode === 'auto'
-                                      ? 'bg-[#EFEFF1] text-[#09090B]'
-                                      : 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
-                                  }`}
-                                >
-                                  {copy.imageModelAuto}
-                                </button>
+                                <span className="text-[10px] text-[#EFEFF1]/50">
+                                  {locale === 'ko' ? '인물 표현 기준' : 'Portrait focus'}
+                                </span>
                               </div>
-                              {settings.imageModelMode === 'auto' && (
-                                <p className="text-[11px] text-[#EFEFF1]/55">
-                                  {freestyleModelLabel(autoSelection.primary)}
-                                  {settings.compareTwo
-                                    ? ` · ${freestyleModelLabel(autoSelection.secondary)}`
-                                    : ''}
-                                </p>
-                              )}
+                              <button
+                                type="button"
+                                data-freestyle-model-auto="image"
+                                onClick={() => {
+                                  void patchSettings({ imageModelMode: 'auto' });
+                                  setOpenPanel(null);
+                                }}
+                                className={`block w-full rounded-[12px] border px-3 py-2 text-left transition-colors ${
+                                  settings.imageModelMode === 'auto'
+                                    ? 'border-[#EFEFF1]/45 bg-white/[0.09]'
+                                    : 'border-white/[0.08] bg-[#101013] hover:border-white/[0.22]'
+                                }`}
+                              >
+                                <span className="flex items-center justify-between font-semibold text-[#EFEFF1]">
+                                  <span>AUTO · {freestyleModelLabel(autoSelection.primary)}</span>
+                                  <span className="rounded-full bg-[#EFEFF1] px-1.5 py-0.5 text-[9px] font-bold text-[#09090B]">
+                                    {locale === 'ko' ? '추천' : 'REC'}
+                                  </span>
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/60">
+                                  {locale === 'ko'
+                                    ? '인물 사진·참조 수·구도를 분석해 피부결과 닮음새가 가장 좋은 모델을 자동 선택합니다.'
+                                    : 'Automatically picks the best portrait engine for likeness, skin texture, and references.'}
+                                </span>
+                              </button>
                               {FREESTYLE_IMAGE_MODEL_IDS.map((modelId: FreestyleImageModelId) => {
                                 const info = FREESTYLE_MODEL_EXPLANATIONS[modelId];
                                 const selected =
@@ -1498,16 +1555,19 @@ export function FreestyleStudio({
                                       });
                                       setOpenPanel(null);
                                     }}
-                                    className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
+                                    className={`block w-full rounded-[12px] border px-3 py-2 text-left transition-colors ${
                                       selected
-                                        ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
-                                        : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
+                                        ? 'border-[#EFEFF1]/45 bg-white/[0.09]'
+                                        : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.2]'
                                     }`}
                                   >
                                     <span className="block font-semibold text-[#EFEFF1]">
                                       {info?.label ?? modelId}
                                     </span>
-                                    <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
+                                    <span className="mt-0.5 block text-[11px] leading-snug text-[#EFEFF1]/65">
+                                      {locale === 'ko' ? info?.taglineKo : info?.taglineEn}
+                                    </span>
+                                    <span className="mt-0.5 block text-[10px] text-[#EFEFF1]/45">
                                       {locale === 'ko' ? info?.bestForKo : info?.bestForEn}
                                     </span>
                                   </button>
@@ -1530,12 +1590,43 @@ export function FreestyleStudio({
                             </div>
                           ) : (
                             <div className="space-y-2">
-                              <span className="block font-semibold text-[#EFEFF1]">
-                                {copy.videoEngineLabel}
-                              </span>
+                              <div className="flex items-center justify-between">
+                                <span className="font-semibold text-[#EFEFF1]">
+                                  {copy.videoEngineLabel}
+                                </span>
+                                <span className="text-[10px] text-[#EFEFF1]/50">
+                                  {locale === 'ko' ? '인물 연기·무빙 기준' : 'Portrait motion focus'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                data-freestyle-model-auto="video"
+                                onClick={() => {
+                                  void patchSettings({ videoModelMode: 'auto' });
+                                  setOpenPanel(null);
+                                }}
+                                className={`block w-full rounded-[12px] border px-3 py-2 text-left transition-colors ${
+                                  videoModelMode === 'auto'
+                                    ? 'border-[#EFEFF1]/45 bg-white/[0.09]'
+                                    : 'border-white/[0.08] bg-[#101013] hover:border-white/[0.22]'
+                                }`}
+                              >
+                                <span className="flex items-center justify-between font-semibold text-[#EFEFF1]">
+                                  <span>AUTO · {freestyleModelLabel(autoVideoSelection.modelId)}</span>
+                                  <span className="rounded-full bg-[#EFEFF1] px-1.5 py-0.5 text-[9px] font-bold text-[#09090B]">
+                                    {locale === 'ko' ? '추천' : 'REC'}
+                                  </span>
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/60">
+                                  {locale === 'ko'
+                                    ? '기본 HappyWan으로 자연스러운 인물 표정·몸짓을 생성하고, 정밀 멀티컷 요청 시 Seedance 2.5로 자동 전환합니다.'
+                                    : 'Defaults to HappyWan for natural portrait expressions and switches to Seedance 2.5 for choreographed multi-cuts.'}
+                                </span>
+                              </button>
                               {FREESTYLE_VIDEO_MODEL_IDS.map((vidId) => {
                                 const info = FREESTYLE_MODEL_EXPLANATIONS[vidId];
-                                const selected = settings.selectedVideoModel === vidId;
+                                const selected =
+                                  videoModelMode === 'manual' && settings.selectedVideoModel === vidId;
                                 return (
                                   <button
                                     key={vidId}
@@ -1548,6 +1639,7 @@ export function FreestyleStudio({
                                         Math.min(spec.maxSeconds, settings.durationSeconds),
                                       );
                                       void patchSettings({
+                                        videoModelMode: 'manual',
                                         selectedVideoModel: vidId,
                                         ...(clamped !== settings.durationSeconds
                                           ? { durationSeconds: clamped }
@@ -1555,17 +1647,20 @@ export function FreestyleStudio({
                                       });
                                       setOpenPanel(null);
                                     }}
-                                    className={`block w-full rounded-[10px] border px-2.5 py-2 text-left ${
+                                    className={`block w-full rounded-[12px] border px-3 py-2 text-left transition-colors ${
                                       selected
-                                        ? 'border-[#EFEFF1]/40 bg-white/[0.08]'
-                                        : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.18]'
+                                        ? 'border-[#EFEFF1]/45 bg-white/[0.09]'
+                                        : 'border-white/[0.06] bg-[#101013] hover:border-white/[0.2]'
                                     }`}
                                   >
                                     <span className="block font-semibold text-[#EFEFF1]">
                                       {info?.label ?? vidId}
                                     </span>
-                                    <span className="mt-0.5 block text-[11px] text-[#EFEFF1]/55">
+                                    <span className="mt-0.5 block text-[11px] leading-snug text-[#EFEFF1]/65">
                                       {locale === 'ko' ? info?.taglineKo : info?.taglineEn}
+                                    </span>
+                                    <span className="mt-0.5 block text-[10px] text-[#EFEFF1]/45">
+                                      {locale === 'ko' ? info?.bestForKo : info?.bestForEn}
                                     </span>
                                   </button>
                                 );
@@ -1575,17 +1670,19 @@ export function FreestyleStudio({
                         </div>
                     </div>
 
-                    {/* Aspect / Resolution / Duration Popover */}
+                    {/* Structured Resolution + Aspect Ratio (with mini frame glyphs) + Duration Popover */}
                     <div className="sm:relative">
                       <button
                         type="button"
+                        data-freestyle-settings-trigger
                         aria-expanded={openPanel === 'settings'}
                         aria-haspopup="dialog"
                         onClick={() =>
                           setOpenPanel((prev) => (prev === 'settings' ? null : 'settings'))
                         }
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#17171C] px-3 text-xs font-medium tabular-nums text-[#EFEFF1]/85 hover:border-white/[0.26]"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-xs font-medium tabular-nums text-[#EFEFF1]/90 hover:border-white/[0.3]"
                       >
+                        <AspectGlyph aspect={settings.aspect} />
                         <span>
                           {settings.aspect} ·{' '}
                           {settings.medium === 'video'
@@ -1597,34 +1694,13 @@ export function FreestyleStudio({
                         hidden={openPanel !== 'settings'}
                         className={
                           openPanel === 'settings'
-                            ? 'absolute left-0 right-0 top-full z-30 mt-2 space-y-3 rounded-[16px] border border-white/[0.12] bg-[#17171C] p-3 text-xs shadow-xl sm:right-auto sm:w-72'
+                            ? 'absolute left-0 right-0 top-full z-30 mt-2 space-y-3.5 rounded-[18px] border border-white/[0.12] bg-[#17171C] p-3.5 text-xs shadow-2xl sm:right-auto sm:w-80'
                             : 'hidden'
                         }
                       >
-                          <div>
-                            <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                              {copy.imageAspectLabel}
-                            </p>
-                            <div className="flex flex-wrap gap-1.5">
-                              {FREESTYLE_ASPECTS.map((aspect) => (
-                                <button
-                                  key={aspect}
-                                  type="button"
-                                  onClick={() => void patchSettings({ aspect })}
-                                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
-                                    settings.aspect === aspect
-                                      ? 'bg-[#EFEFF1] text-[#09090B]'
-                                      : 'bg-[#101013] text-[#EFEFF1]/70 hover:text-[#EFEFF1]'
-                                  }`}
-                                >
-                                  {aspect}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
                           {settings.medium === 'image' ? (
                             <div>
-                              <p className="mb-1.5 font-semibold text-[#EFEFF1]">
+                              <p className="mb-1.5 text-[11px] font-semibold text-[#EFEFF1]/70">
                                 {copy.imageResolutionLabel}
                               </p>
                               <div className="grid grid-cols-2 gap-1.5">
@@ -1632,11 +1708,12 @@ export function FreestyleStudio({
                                   <button
                                     key={res}
                                     type="button"
+                                    data-freestyle-image-res={res}
                                     onClick={() => void patchSettings({ imageResolution: res })}
-                                    className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
+                                    className={`rounded-[10px] border py-2 text-xs font-semibold transition-colors ${
                                       settings.imageResolution === res
-                                        ? 'bg-[#EFEFF1] text-[#09090B]'
-                                        : 'bg-[#101013] text-[#EFEFF1]/70'
+                                        ? 'border-[#EFEFF1] bg-[#EFEFF1] text-[#09090B]'
+                                        : 'border-white/[0.08] bg-[#101013] text-[#EFEFF1]/75 hover:border-white/[0.22]'
                                     }`}
                                   >
                                     {res}
@@ -1645,29 +1722,56 @@ export function FreestyleStudio({
                               </div>
                             </div>
                           ) : (
-                            <>
-                              <div>
-                                <p className="mb-1.5 font-semibold text-[#EFEFF1]">
-                                  {copy.videoResolutionLabel}
-                                </p>
-                                <div className="grid grid-cols-3 gap-1.5">
-                                  {FREESTYLE_VIDEO_RESOLUTIONS.map((res) => (
-                                    <button
-                                      key={res}
-                                      type="button"
-                                      data-freestyle-video-res={res}
-                                      onClick={() => void patchSettings({ videoResolution: res })}
-                                      className={`rounded-[8px] py-1.5 text-[11px] font-semibold ${
-                                        settings.videoResolution === res
-                                          ? 'bg-[#EFEFF1] text-[#09090B]'
-                                          : 'bg-[#101013] text-[#EFEFF1]/70'
-                                      }`}
-                                    >
-                                      {res === '480p' ? '480p Draft' : res}
-                                    </button>
-                                  ))}
-                                </div>
+                            <div>
+                              <p className="mb-1.5 text-[11px] font-semibold text-[#EFEFF1]/70">
+                                {copy.videoResolutionLabel}
+                              </p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {FREESTYLE_VIDEO_RESOLUTIONS.map((res) => (
+                                  <button
+                                    key={res}
+                                    type="button"
+                                    data-freestyle-video-res={res}
+                                    onClick={() => void patchSettings({ videoResolution: res })}
+                                    className={`rounded-[10px] border py-2 text-[11px] font-semibold transition-colors ${
+                                      settings.videoResolution === res
+                                        ? 'border-[#EFEFF1] bg-[#EFEFF1] text-[#09090B]'
+                                        : 'border-white/[0.08] bg-[#101013] text-[#EFEFF1]/75 hover:border-white/[0.22]'
+                                    }`}
+                                  >
+                                    {res === '480p' ? '480p Draft' : res}
+                                  </button>
+                                ))}
                               </div>
+                            </div>
+                          )}
+
+                          <div>
+                            <p className="mb-1.5 text-[11px] font-semibold text-[#EFEFF1]/70">
+                              {copy.imageAspectLabel}
+                            </p>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {FREESTYLE_ASPECTS.map((aspect) => (
+                                <button
+                                  key={aspect}
+                                  type="button"
+                                  data-freestyle-aspect={aspect}
+                                  onClick={() => void patchSettings({ aspect })}
+                                  className={`flex items-center justify-center gap-1.5 rounded-[10px] border py-1.5 text-[11px] font-semibold tabular-nums transition-colors ${
+                                    settings.aspect === aspect
+                                      ? 'border-[#EFEFF1] bg-[#EFEFF1] text-[#09090B]'
+                                      : 'border-white/[0.08] bg-[#101013] text-[#EFEFF1]/75 hover:border-white/[0.22]'
+                                  }`}
+                                >
+                                  <AspectGlyph aspect={aspect} />
+                                  <span>{aspect}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {settings.medium === 'video' && (
+                            <>
                               <DurationSlider
                                 variant="inline"
                                 tone="dark"
@@ -1753,7 +1857,7 @@ export function FreestyleStudio({
                           ? {
                               medium: 'video',
                               mode: 'video',
-                              videoModelId: settings.selectedVideoModel,
+                              videoModelId: effectiveVideoModel,
                             }
                           : {
                               medium: 'image',

@@ -28,11 +28,15 @@ export function createNonce(): string {
 }
 
 export function workspaceCsp(nonce: string, production = process.env.NODE_ENV === 'production'): string {
+  const loomLocalFrame =
+    !production &&
+    process.env.TWINGS_LOOM?.trim().toLowerCase() === 'on' &&
+    process.env.PLAYBOOK_MODE?.trim().toLowerCase() === 'local';
   return [
     `script-src 'nonce-${nonce}' 'strict-dynamic'${production ? '' : " 'unsafe-eval'"}`,
     "object-src 'none'",
     "base-uri 'none'",
-    "frame-ancestors 'none'",
+    loomLocalFrame ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
     "form-action 'self'",
   ].join('; ');
 }

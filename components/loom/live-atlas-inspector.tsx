@@ -18,6 +18,15 @@ import {
 
 type SurfaceTab = 'all' | 'consumer-public' | 'consumer-app' | 'brand' | 'admin' | 'legacy';
 type VerdictFilter = 'all' | 'unreviewed' | 'needs_edit' | 'approved' | 'has_pins';
+type PersonaMode = 'auto' | 'anon' | 'member' | 'brand' | 'admin';
+
+const PERSONA_LABELS: Record<PersonaMode, string> = {
+  auto: '자동 (화면별 로그인)',
+  anon: '로그아웃',
+  member: '개인·메이커 로그인',
+  brand: '브랜드 로그인',
+  admin: '어드민 로그인',
+};
 
 interface InspectedElement {
   tagName: string;
@@ -104,6 +113,9 @@ export function LiveAtlasInspector({
   const [query, setQuery] = useState('');
   const [viewport, setViewport] = useState<LoomViewportKind>('desktop');
   const [inspectMode, setInspectMode] = useState(true);
+  const [personaMode, setPersonaMode] = useState<PersonaMode>('auto');
+  const [appliedPersona, setAppliedPersona] = useState<'anon' | 'member' | 'brand' | 'admin' | null>(null);
+  const [personaNonce, setPersonaNonce] = useState(0);
   const [store, setStore] = useState<LoomReviewsStoreData>(initialStore);
   const [selectedScreenId, setSelectedScreenId] = useState<string>(
     screens.find((s) => s.id === 'consumer-template-detail')?.id ?? screens[0]?.id ?? 'consumer-home',
@@ -288,9 +300,43 @@ export function LiveAtlasInspector({
   const frameHeightPx = viewport === 'mobile' ? 700 : 620;
   const innerHeightPx = Math.round(frameHeightPx / Math.max(frameScale, 0.25));
 
-  const samplePath = selectedScreen
+  const rawSamplePath = selectedScreen
     ? resolvedSamplePaths[selectedScreen.id] ?? selectedScreen.samplePath
     : '/ko';
+  const samplePath = rawSamplePath
+    .replace('/posts/{postId}', '/posts/new')
+    .replace('/formats/{formatId}', '/formats/new');
+
+  const effectivePersona: 'anon' | 'member' | 'brand' | 'admin' =
+    personaMode === 'auto' ? (selectedScreen?.authRole ?? 'anon') : personaMode;
+
+  useEffect(() => {
+    if (!localStudio) {
+      setAppliedPersona(effectivePersona);
+      return;
+    }
+    let cancelled = false;
+    setAppliedPersona(null);
+    void (async () => {
+      try {
+        await fetch('/api/loom', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'set-persona', persona: effectivePersona }),
+        });
+      } catch {
+        // Non-fatal in preview environments
+      } finally {
+        if (!cancelled) {
+          setAppliedPersona(effectivePersona);
+          setPersonaNonce((n) => n + 1);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [effectivePersona, localStudio]);
 
   const postReviewAction = async (payload: Record<string, unknown>, okMessage: string) => {
     if (!localStudio) {
@@ -568,6 +614,34 @@ export function LiveAtlasInspector({
               <p className="truncate font-mono text-[11px] text-[#A1A1AA]">{samplePath}</p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {localStudio ? (
+                <div
+                  data-loom-persona-bar
+                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-[#08080A] px-2 py-0.5 text-[11px]"
+                >
+                  <span className="text-[10px] font-semibold text-emerald-300">
+                    {effectivePersona === 'anon'
+                      ? '비로그인'
+                      : effectivePersona === 'admin'
+                        ? '어드민 로그인'
+                        : effectivePersona === 'brand'
+                          ? '브랜드 로그인'
+                          : '회원 로그인'}
+                  </span>
+                  <select
+                    aria-label="LOOM 로그인 상태 전환"
+                    value={personaMode}
+                    onChange={(e) => setPersonaMode(e.target.value as PersonaMode)}
+                    className="bg-transparent text-[11px] font-medium text-[#D4D4D8] focus:outline-none"
+                  >
+                    {(Object.keys(PERSONA_LABELS) as PersonaMode[]).map((mode) => (
+                      <option key={mode} value={mode} className="bg-[#101013] text-white">
+                        {PERSONA_LABELS[mode]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <button
                 type="button"
                 data-loom-inspect-toggle
@@ -625,21 +699,27 @@ export function LiveAtlasInspector({
                 height: `${frameHeightPx}px`,
               }}
             >
-              <iframe
-                ref={iframeRef}
-                key={`${selectedScreen?.id}-${viewport}`}
-                src={samplePath}
-                title={selectedScreen?.title.ko ?? 'TWINGS Live Screen'}
-                onLoad={() => setIframeReadyNonce((n) => n + 1)}
-                style={{
-                  width: `${targetWidth}px`,
-                  height: `${innerHeightPx}px`,
-                  transform: `scale(${frameScale})`,
-                  transformOrigin: 'top left',
-                  border: 0,
-                  background: '#FFFFFF',
-                }}
-              />
+              {appliedPersona === effectivePersona ? (
+                <iframe
+                  ref={iframeRef}
+                  key={`${selectedScreen?.id}-${viewport}-${effectivePersona}-${personaNonce}`}
+                  src={samplePath}
+                  title={selectedScreen?.title.ko ?? 'TWINGS Live Screen'}
+                  onLoad={() => setIframeReadyNonce((n) => n + 1)}
+                  style={{
+                    width: `${targetWidth}px`,
+                    height: `${innerHeightPx}px`,
+                    transform: `scale(${frameScale})`,
+                    transformOrigin: 'top left',
+                    border: 0,
+                    background: '#FFFFFF',
+                  }}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-[#101013] text-xs text-[#A1A1AA]">
+                  로그인 세션 전환 중...
+                </div>
+              )}
               {/* Numbered pin overlays anchored to the live screen */}
               {activePins.map((pin, idx) => (
                 <button

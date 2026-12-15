@@ -111,7 +111,7 @@ Set-Content -Path $BootHtml -Value $bootContent -Encoding UTF8
 $bootUri = ([System.Uri]$BootHtml).AbsoluteUri
 Open-FramelessWindow $bootUri
 
-$cmdLine = "set PLAYBOOK_MODE=local&& set TWINGS_LOOM=on&& set NEXT_PUBLIC_APP_URL=http://127.0.0.1:$Port&& npx next dev -p $Port > `"$LogFile`" 2>&1"
+$cmdLine = "set PLAYBOOK_MODE=local&& set TWINGS_LOOM=on&& set TWINGS_MAKER_BLOG=on&& set TWINGS_FORMAT_CREATORS=on&& set TWINGS_CREATOR_APPLICATIONS=on&& set FREESTYLE_STUDIO=on&& set BRAND_STUDIO_V2=on&& set BRAND_ROOMS=on&& set NEXT_PUBLIC_APP_URL=http://127.0.0.1:$Port&& npx next dev -p $Port > `"$LogFile`" 2>&1"
 $proc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $cmdLine -WorkingDirectory $RepoRoot -WindowStyle Hidden -PassThru
 if ($proc) {
   Set-Content -Path $PidFile -Value "$($proc.Id)" -Encoding ASCII

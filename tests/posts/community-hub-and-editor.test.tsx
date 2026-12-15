@@ -129,7 +129,9 @@ describe('Community hub closed template notice, PostEditor slash/dropzone/AI-MCP
     expect(editorHtml.match(/data-variant="magic"/g)).toHaveLength(1);
     expect(editorHtml).toContain('data-post-slash-trigger');
     expect(editorHtml).toContain('data-post-mcp-trigger');
-    expect(editorHtml).not.toContain('data-post-ai-dock');
+    expect(editorHtml).toContain('data-post-top-toolbar');
+    expect(editorHtml).toContain('data-post-ai-dock');
+    expect(editorHtml).toContain('data-dock-open="true"');
     expect(editorHtml).toContain('data-post-prompt-codebox="1"');
     expect(editorHtml).toContain('data-post-make-builder-toggle="1"');
     // P1-6: template builder stays collapsed by default rather than repeating expanded 4-column forms.

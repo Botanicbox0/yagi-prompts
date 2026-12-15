@@ -1,0 +1,27 @@
+{
+  "schema": "twings.loom.reviews.v1",
+  "updatedAt": "2026-12-16T01:05:00.000Z",
+  "screens": {
+    "app-auth-choose": {
+      "verdict": "approved",
+      "note": "단일 줄 헤드라인 + 서브타이틀 + 공개 템플릿 2×3 갤러리 월 반영 완료.",
+      "updatedAt": "2026-12-16T01:05:00.000Z",
+      "pins": [
+        {
+          "id": "pin-mxotjksc-aw0q",
+          "author": "대표",
+          "text": "“다음 장면의 주인공은 나.” 이거는 한줄로 표현해주고 밑에 설명 글 더 조그맣게 넣자.\n\n고품질 AI 콘텐츠 제작이 쉬워집니다. Twings와 함께 만들고, 다양한 브랜드와 AI 콘텐츠 기반으로 협업하세요. 이런 문구를 넣어보는건 어떨까?",
+          "selector": "p.brand-entry_title__JTBoT",
+          "elementText": "다음 장면의 주인공은 나.",
+          "tagName": "p",
+          "styleSummary": "Geist 56.1676px / 650 · color rgb(9, 9, 11) · bg rgba(0, 0, 0, 0) · radius 0px",
+          "xPercent": 33.4,
+          "yPercent": 11.2,
+          "viewport": "desktop",
+          "resolved": true,
+          "createdAt": "2026-12-15T14:50:37.692Z"
+        }
+      ]
+    }
+  }
+}
