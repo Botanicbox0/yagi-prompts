@@ -74,6 +74,7 @@ export interface MakerWork {
   caption: string | null;
   linkUrl: string | null;
   position: number;
+  portfolioVisible?: boolean;
 }
 
 export type WorkErrorCode = 'too_large' | 'bad_file' | 'limit_reached' | 'invalid' | 'not_found' | 'unavailable';
@@ -81,10 +82,33 @@ export class WorkError extends Error {
   constructor(readonly code: WorkErrorCode) { super(code); this.name = 'WorkError'; }
 }
 
-interface WorkRow { id: string; kind: 'image' | 'video'; mime: MakerFileMime; width: number | null; height: number | null; title: string | null; caption: string | null; link_url: string | null; position: number }
+interface WorkRow {
+  id: string;
+  kind: 'image' | 'video';
+  mime: MakerFileMime;
+  width: number | null;
+  height: number | null;
+  title: string | null;
+  caption: string | null;
+  link_url: string | null;
+  position: number;
+  portfolio_visible?: boolean | null;
+}
 const COLUMNS = 'id,kind,mime,width,height,title,caption,link_url,position';
+const COLUMNS_WITH_PORTFOLIO = `${COLUMNS},coalesce((to_jsonb(maker_works.*)->>'portfolio_visible')::boolean, true) as portfolio_visible`;
 function toWork(row: WorkRow): MakerWork {
-  return { id: row.id, kind: row.kind, mime: row.mime, width: row.width, height: row.height, title: row.title, caption: row.caption, linkUrl: row.link_url, position: row.position };
+  return {
+    id: row.id,
+    kind: row.kind,
+    mime: row.mime,
+    width: row.width,
+    height: row.height,
+    title: row.title,
+    caption: row.caption,
+    linkUrl: row.link_url,
+    position: row.position,
+    portfolioVisible: row.portfolio_visible !== false,
+  };
 }
 
 async function cleanWorkImage(bytes: Uint8Array): Promise<{ bytes: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number }> {
@@ -110,6 +134,19 @@ export async function makerWorkUploadsReady(sql: SqlRunner): Promise<boolean> {
   return res?.rows?.[0]?.ready === true;
 }
 
+/** Whether migration 0247 (`maker_works.portfolio_visible`) is applied. */
+export async function makerWorksPortfolioColumnReady(sql: SqlRunner): Promise<boolean> {
+  const res = await sql.query<{ ready: boolean }>(
+    `select exists (
+       select 1 from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'maker_works'
+          and column_name = 'portfolio_visible'
+     ) as ready`,
+  );
+  return res?.rows?.[0]?.ready === true;
+}
+
 /** Optional text fields of a work; `false` when one is malformed. */
 export function workMetaOf(input: { title?: unknown; caption?: unknown; link?: unknown }): { title: string | null; caption: string | null; linkUrl: string | null } | false {
   const title = lineOf(input.title, WORK_TITLE_MAX);
@@ -124,12 +161,14 @@ export function workMetaOf(input: { title?: unknown; caption?: unknown; link?: u
 /** Stores one work for a creative the caller has already authorised. Identical bytes are the same work. */
 export async function storeMakerWork(
   sql: SqlRunner, store: RenderStore,
-  input: { userId: string; bytes: Uint8Array; title?: unknown; caption?: unknown; link?: unknown },
+  input: { userId: string; bytes: Uint8Array; title?: unknown; caption?: unknown; link?: unknown; portfolioVisible?: boolean },
 ): Promise<{ work: MakerWork; unchanged: boolean }> {
   await ready(sql);
   const quota = makerWorkQuota();
   const meta = workMetaOf(input);
   if (!meta) throw new WorkError('invalid');
+  const portfolioVisible = input.portfolioVisible !== false;
+  const hasPortfolioCol = await makerWorksPortfolioColumnReady(sql);
   if (!input.bytes.byteLength || input.bytes.byteLength > quota.maxVideoBytes) throw new WorkError('too_large');
   const sniffed = sniffMakerFile(input.bytes);
   if (!sniffed || !WORK_ALLOWED_MIMES.has(sniffed)) throw new WorkError('bad_file');
@@ -141,7 +180,7 @@ export async function storeMakerWork(
   const sha = createHash('sha256').update(file.bytes).digest('hex');
   return sql.transaction(async (tx) => {
     await tx.query('select id from profiles where id=$1 for update', [input.userId]);
-    const existing = await tx.query<WorkRow>(`select ${COLUMNS} from maker_works where user_id=$1 and sha256=$2`, [input.userId, sha]);
+    const existing = await tx.query<WorkRow>(`select ${COLUMNS_WITH_PORTFOLIO} from maker_works where user_id=$1 and sha256=$2`, [input.userId, sha]);
     if (existing.rows[0]) return { work: toWork(existing.rows[0]), unchanged: true };
     const totals = (await tx.query<{ n: number; total: string; next: number }>(
       'select count(*)::int n, coalesce(sum(bytes),0)::text total, coalesce(max(position)+1,0)::int next from maker_works where user_id=$1', [input.userId],
@@ -150,9 +189,17 @@ export async function storeMakerWork(
     const id = `wrk_${randomBytes(16).toString('hex')}`;
     const key = `${input.userId}/${id}.${extensionFor(file.mime)}`;
     await store.put(key, file.bytes, file.mime);
-    const { rows } = await tx.query<WorkRow>(`insert into maker_works(id,user_id,position,kind,storage_key,mime,bytes,sha256,width,height,title,caption,link_url)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning ${COLUMNS}`,
-    [id, input.userId, Math.min(totals.next, quota.maxWorks - 1), kind, key, file.mime, file.bytes.byteLength, sha, file.width, file.height, meta.title, meta.caption, meta.linkUrl]);
+    const { rows } = hasPortfolioCol
+      ? await tx.query<WorkRow>(
+          `insert into maker_works(id,user_id,position,kind,storage_key,mime,bytes,sha256,width,height,title,caption,link_url,portfolio_visible)
+           values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning ${COLUMNS_WITH_PORTFOLIO}`,
+          [id, input.userId, Math.min(totals.next, quota.maxWorks - 1), kind, key, file.mime, file.bytes.byteLength, sha, file.width, file.height, meta.title, meta.caption, meta.linkUrl, portfolioVisible],
+        )
+      : await tx.query<WorkRow>(
+          `insert into maker_works(id,user_id,position,kind,storage_key,mime,bytes,sha256,width,height,title,caption,link_url)
+           values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning ${COLUMNS}`,
+          [id, input.userId, Math.min(totals.next, quota.maxWorks - 1), kind, key, file.mime, file.bytes.byteLength, sha, file.width, file.height, meta.title, meta.caption, meta.linkUrl],
+        );
     return { work: toWork(rows[0]!), unchanged: false };
   });
 }
@@ -357,7 +404,7 @@ export async function presignMakerWorkUpload(
 export async function completeMakerWorkUpload(
   sql: SqlRunner,
   store: RenderStore,
-  input: { userId: string; uploadId: unknown; mime: unknown; title?: unknown; caption?: unknown; link?: unknown },
+  input: { userId: string; uploadId: unknown; mime: unknown; title?: unknown; caption?: unknown; link?: unknown; portfolioVisible?: boolean },
 ): Promise<{ work: MakerWork; unchanged: boolean }> {
   if (!makerBlogOpen()) throw new WorkError('not_found');
   await ready(sql);
@@ -366,6 +413,8 @@ export async function completeMakerWorkUpload(
   if (typeof input.mime !== 'string' || !WORK_ALLOWED_MIMES.has(input.mime as MakerFileMime)) throw new WorkError('bad_file');
   const meta = workMetaOf(input);
   if (!meta) throw new WorkError('invalid');
+  const portfolioVisible = input.portfolioVisible !== false;
+  const hasPortfolioCol = await makerWorksPortfolioColumnReady(sql);
 
   const uploadId = input.uploadId;
   const declaredMime = input.mime as MakerFileMime;
@@ -467,7 +516,7 @@ export async function completeMakerWorkUpload(
       );
       if (claimed.rows.length === 0) throw new WorkError('not_found');
 
-      const existing = await tx.query<WorkRow>(`select ${COLUMNS} from maker_works where user_id=$1 and sha256=$2`, [input.userId, sha]);
+      const existing = await tx.query<WorkRow>(`select ${COLUMNS_WITH_PORTFOLIO} from maker_works where user_id=$1 and sha256=$2`, [input.userId, sha]);
       if (existing.rows[0]) {
         return { work: toWork(existing.rows[0]), unchanged: true };
       }
@@ -483,11 +532,17 @@ export async function completeMakerWorkUpload(
 
       await store.put(finalKey, finalBytes, finalMime);
       try {
-        const { rows } = await tx.query<WorkRow>(
-          `insert into maker_works(id,user_id,position,kind,storage_key,mime,bytes,sha256,width,height,title,caption,link_url)
-           values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning ${COLUMNS}`,
-          [workId, input.userId, Math.min(totals.next, quota.maxWorks - 1), kind, finalKey, finalMime, finalBytes.byteLength, sha, width, height, meta.title, meta.caption, meta.linkUrl],
-        );
+        const { rows } = hasPortfolioCol
+          ? await tx.query<WorkRow>(
+              `insert into maker_works(id,user_id,position,kind,storage_key,mime,bytes,sha256,width,height,title,caption,link_url,portfolio_visible)
+               values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning ${COLUMNS_WITH_PORTFOLIO}`,
+              [workId, input.userId, Math.min(totals.next, quota.maxWorks - 1), kind, finalKey, finalMime, finalBytes.byteLength, sha, width, height, meta.title, meta.caption, meta.linkUrl, portfolioVisible],
+            )
+          : await tx.query<WorkRow>(
+              `insert into maker_works(id,user_id,position,kind,storage_key,mime,bytes,sha256,width,height,title,caption,link_url)
+               values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning ${COLUMNS}`,
+              [workId, input.userId, Math.min(totals.next, quota.maxWorks - 1), kind, finalKey, finalMime, finalBytes.byteLength, sha, width, height, meta.title, meta.caption, meta.linkUrl],
+            );
         return { work: toWork(rows[0]!), unchanged: false };
       } catch (dbErr) {
         await store.delete?.(finalKey).catch(() => undefined);
@@ -503,7 +558,7 @@ export async function completeMakerWorkUpload(
 
 export async function listMakerWorks(sql: SqlRunner, userId: string): Promise<MakerWork[]> {
   if (!(await creativeProfilesReady(sql))) return [];
-  const { rows } = await sql.query<WorkRow>(`select ${COLUMNS} from maker_works where user_id=$1 order by position, created_at`, [userId]);
+  const { rows } = await sql.query<WorkRow>(`select ${COLUMNS_WITH_PORTFOLIO} from maker_works where user_id=$1 order by position, created_at`, [userId]);
   return rows.map(toWork);
 }
 
@@ -548,22 +603,67 @@ const PUBLIC_WORK_NOT_DRAFT_ONLY = `(
   )
 )`;
 
+const PUBLIC_WORK_NOT_INLINE_BLOG_FALLBACK = `not (
+  w.caption is null
+  and w.link_url is null
+  and exists (
+    select 1 from creator_posts p
+     where p.user_id = w.user_id
+       and coalesce(p.cover_work_id, '') <> w.id
+       and jsonb_typeof(p.blocks) = 'array'
+       and exists (
+         select 1 from jsonb_array_elements(p.blocks) b
+          where b->>'type' = 'media' and b->>'workId' = w.id
+       )
+  )
+)`;
+
 /** A public creative's works, by handle — nothing for a private, revoked or unknown profile. */
 export async function listPublicWorks(sql: SqlRunner, handle: string): Promise<MakerWork[]> {
   if (!(await creativeProfilesReady(sql))) return [];
-  const postsReady = await creatorPostsReady(sql);
-  const { rows } = await sql.query<WorkRow>(`select ${COLUMNS.split(',').map((c) => `w.${c}`).join(',')} from maker_works w
-    join platform_creators c on c.user_id=w.user_id where c.handle=$1 and c.active and c.public_profile${postsReady ? ` and ${PUBLIC_WORK_NOT_DRAFT_ONLY}` : ''} order by w.position, w.created_at`, [handle]);
+  const [postsReady, hasPortfolioCol] = await Promise.all([
+    creatorPostsReady(sql),
+    makerWorksPortfolioColumnReady(sql),
+  ]);
+  const portfolioFilter = hasPortfolioCol
+    ? ` and coalesce((to_jsonb(w.*)->>'portfolio_visible')::boolean, true) = true`
+    : postsReady
+      ? ` and ${PUBLIC_WORK_NOT_INLINE_BLOG_FALLBACK}`
+      : '';
+  const { rows } = await sql.query<WorkRow>(`select ${COLUMNS.split(',').map((c) => `w.${c}`).join(',')}, coalesce((to_jsonb(w.*)->>'portfolio_visible')::boolean, true) as portfolio_visible from maker_works w
+    join platform_creators c on c.user_id=w.user_id where c.handle=$1 and c.active and c.public_profile${postsReady ? ` and ${PUBLIC_WORK_NOT_DRAFT_ONLY}` : ''}${portfolioFilter} order by w.position, w.created_at`, [handle]);
   return rows.map(toWork);
 }
 
-export async function updateMakerWork(sql: SqlRunner, userId: string, id: string, input: { title?: unknown; caption?: unknown; link?: unknown }): Promise<MakerWork> {
+export async function updateMakerWork(sql: SqlRunner, userId: string, id: string, input: { title?: unknown; caption?: unknown; link?: unknown; portfolioVisible?: unknown }): Promise<MakerWork> {
   await ready(sql);
   if (!WORK_ID.test(id)) throw new WorkError('not_found');
+  const hasPortfolioToggle = typeof input.portfolioVisible === 'boolean';
+  const hasPortfolioCol = hasPortfolioToggle ? await makerWorksPortfolioColumnReady(sql) : false;
+  if (hasPortfolioToggle && input.title === undefined && input.caption === undefined && input.link === undefined) {
+    if (!hasPortfolioCol) {
+      const { rows } = await sql.query<WorkRow>(`select ${COLUMNS_WITH_PORTFOLIO} from maker_works where id=$1 and user_id=$2`, [id, userId]);
+      if (!rows[0]) throw new WorkError('not_found');
+      return toWork(rows[0]);
+    }
+    const { rows } = await sql.query<WorkRow>(
+      `update maker_works set portfolio_visible=$3 where id=$1 and user_id=$2 returning ${COLUMNS_WITH_PORTFOLIO}`,
+      [id, userId, input.portfolioVisible],
+    );
+    if (!rows[0]) throw new WorkError('not_found');
+    return toWork(rows[0]);
+  }
   const meta = workMetaOf(input);
   if (!meta) throw new WorkError('invalid');
-  const { rows } = await sql.query<WorkRow>(`update maker_works set title=$3,caption=$4,link_url=$5 where id=$1 and user_id=$2 returning ${COLUMNS}`,
-    [id, userId, meta.title, meta.caption, meta.linkUrl]);
+  const { rows } = hasPortfolioToggle && hasPortfolioCol
+    ? await sql.query<WorkRow>(
+        `update maker_works set title=$3,caption=$4,link_url=$5,portfolio_visible=$6 where id=$1 and user_id=$2 returning ${COLUMNS_WITH_PORTFOLIO}`,
+        [id, userId, meta.title, meta.caption, meta.linkUrl, input.portfolioVisible],
+      )
+    : await sql.query<WorkRow>(
+        `update maker_works set title=$3,caption=$4,link_url=$5 where id=$1 and user_id=$2 returning ${COLUMNS_WITH_PORTFOLIO}`,
+        [id, userId, meta.title, meta.caption, meta.linkUrl],
+      );
   if (!rows[0]) throw new WorkError('not_found');
   return toWork(rows[0]);
 }

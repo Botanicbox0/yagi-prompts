@@ -122,4 +122,20 @@ describe('MCP endpoint', () => {
     expect(await broken.json()).toMatchObject({ error: { code: -32700 } });
     expect(mcpGET().status).toBe(405);
   });
+
+  it('accepts creative tokens via ?token=twk_... and allows trusted web MCP origins with CORS headers', async () => {
+    state.token = `twk_${'b'.repeat(40)}`;
+    for (const origin of ['https://claude.ai', 'https://grok.com']) {
+      const res = await mcpPOST(
+        new Request(`https://twings.app/api/mcp?token=${state.token}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', host: 'twings.app', origin },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'ping' }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 7, result: {} });
+    }
+  });
 });

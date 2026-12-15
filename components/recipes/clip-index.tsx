@@ -121,6 +121,7 @@ export function ClipIndex({ items, activeId, onSelect, label, variant }: ClipInd
         >
           {items.map((item) => {
             const active = item.id === activeId;
+            const shortTitle = item.title.replace(/^\s*0?\d+[.)·:\s-]+/, '').trim();
             return (
               <li key={item.id} className="shrink-0">
                 <a
@@ -134,13 +135,16 @@ export function ClipIndex({ items, activeId, onSelect, label, variant }: ClipInd
                     event.preventDefault();
                     onSelect(item.id);
                   }}
-                  className={`inline-flex min-h-10 items-center rounded-full px-3 text-xs font-semibold tabular-nums transition-colors ${
+                  className={`inline-flex min-h-10 items-center rounded-full px-3 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-[#09090B] text-white'
                       : 'bg-[#F4F4F5] text-[#52525B] hover:bg-[#E4E4E7] hover:text-[#09090B]'
                   }`}
                 >
-                  {String(item.n).padStart(2, '0')}
+                  <span className="tabular-nums">{String(item.n).padStart(2, '0')}</span>
+                  {shortTitle ? (
+                    <span className="ml-1.5 max-w-[9.5rem] truncate font-sans font-medium">{shortTitle}</span>
+                  ) : null}
                 </a>
               </li>
             );

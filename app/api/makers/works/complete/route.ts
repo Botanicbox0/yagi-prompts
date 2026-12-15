@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   try {
     const raw = await readBoundedBody(request, 8_000);
     if (!raw) return json({ code: 'too_large' }, 413);
-    let body: { uploadId?: unknown; mime?: unknown; title?: unknown; caption?: unknown; link?: unknown };
+    let body: { uploadId?: unknown; mime?: unknown; title?: unknown; caption?: unknown; link?: unknown; portfolioVisible?: unknown };
     try {
       body = JSON.parse(new TextDecoder().decode(raw));
     } catch {
@@ -52,6 +52,7 @@ export async function POST(request: Request) {
       title: body.title,
       caption: body.caption,
       link: body.link,
+      ...(typeof body.portfolioVisible === 'boolean' ? { portfolioVisible: body.portfolioVisible } : {}),
     });
     const settings = await loadMakerSettings(sql, access.userId);
     if (settings?.handle) revalidateMakerProfile([settings.handle]);

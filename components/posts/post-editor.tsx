@@ -15,12 +15,10 @@ import type { PromptLabels } from '@/components/prompts/labels';
 import { PostPromptCard } from './post-prompt-card';
 import { PostAccessProvider } from './post-access-context';
 import { CREATOR_WORKSPACE_PATH } from '@/lib/creator-platform/links';
-import type { SanitizedMakerPostPatch } from '@/lib/makers/post-ai-contract';
-import { BUTTON_OUTLINE, FIELD, HINT } from '@/components/creators/styles';
+import { FIELD, HINT } from '@/components/creators/styles';
+import { McpQuickConnectPanel, type ConnectCopy, type StudioToken } from '@/components/creators/creative-studio';
 import { makerBlogPostHref, postEditorHref } from '@/lib/posts/links';
-import { PostAiDock } from './post-ai-dock';
 import {
-  applyMakerPostPatchBlocks,
   buildImportedTemplateBlocks,
   createEmptyBlock,
   duplicateBlock,
@@ -61,6 +59,13 @@ export interface PublishableTemplateOption {
   card: PromptCard;
 }
 
+interface MakeBuilderCardState {
+  workId: string;
+  aspect: string;
+  duration: number;
+  royalty: number;
+}
+
 function errorMessage(errors: ErrorMap, code: string | undefined): string {
   if (code && Object.prototype.hasOwnProperty.call(errors, code)) {
     return errors[code as keyof ErrorMap];
@@ -68,33 +73,53 @@ function errorMessage(errors: ErrorMap, code: string | undefined): string {
   return errors.unavailable;
 }
 
-function blockPreviewSummary(
-  block: PostBlock,
+function inferWorkMime(file: File): string {
+  if (file.type) return file.type;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+function isSupportedMediaFile(file: File): boolean {
+  const mime = inferWorkMime(file);
+  return (
+    mime === 'image/jpeg' ||
+    mime === 'image/png' ||
+    mime === 'image/webp' ||
+    mime === 'video/mp4' ||
+    mime === 'video/quicktime'
+  );
+}
+
+/** Picks the video most relevant to a prompt card: nearest preceding media video block, then cover video, then newest video work. */
+export function resolveDefaultVideoWorkForPrompt(
+  blocks: readonly PostBlock[],
+  promptIndex: number,
+  coverWorkId: string,
   worksById: ReadonlyMap<string, MakerWork>,
-  templatesBySlug: ReadonlyMap<string, PublishableTemplateOption>,
+  videoWorks: readonly MakerWork[],
 ): string {
-  switch (block.type) {
-    case 'heading':
-    case 'text':
-      return block.text.trim().slice(0, 48);
-    case 'list':
-      return block.items
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .slice(0, 2)
-        .join(', ')
-        .slice(0, 48);
-    case 'media': {
-      const work = worksById.get(block.workId);
-      return (work?.title || work?.caption || '').slice(0, 48);
+  for (let i = promptIndex - 1; i >= 0; i -= 1) {
+    const b = blocks[i];
+    if (b?.type === 'media' && b.workId) {
+      const work = worksById.get(b.workId);
+      if (work?.kind === 'video') return work.id;
     }
-    case 'prompt':
-      return block.title.trim().slice(0, 48);
-    case 'template':
-      return templatesBySlug.get(block.slug)?.title.slice(0, 48) ?? block.slug;
-    case 'instagram':
-      return block.url.trim().slice(0, 48);
   }
+  for (let i = promptIndex + 1; i < blocks.length; i += 1) {
+    const b = blocks[i];
+    if (b?.type === 'media' && b.workId) {
+      const work = worksById.get(b.workId);
+      if (work?.kind === 'video') return work.id;
+    }
+  }
+  if (coverWorkId && worksById.get(coverWorkId)?.kind === 'video') {
+    return coverWorkId;
+  }
+  return videoWorks.at(-1)?.id ?? videoWorks[0]?.id ?? '';
 }
 
 export function PostEditor({
@@ -110,6 +135,9 @@ export function PostEditor({
   promptLabels,
   blogCopy,
   recipeCopy,
+  connectCopy,
+  initialTokens = [],
+  mcpEndpoint,
   backHref,
 }: {
   locale: Locale;
@@ -124,6 +152,9 @@ export function PostEditor({
   promptLabels: PromptLabels;
   blogCopy: Dictionary['makerBlog'];
   recipeCopy: Dictionary['makerRecipe'];
+  connectCopy?: ConnectCopy;
+  initialTokens?: StudioToken[];
+  mcpEndpoint?: string;
   backHref: string;
 }) {
   const router = useRouter();
@@ -142,25 +173,19 @@ export function PostEditor({
   const [previewMode, setPreviewMode] = useState<boolean>(false);
   const [busy, setBusy] = useState<'save' | 'publish' | 'unpublish' | 'delete' | null>(null);
   const [uploadingTarget, setUploadingTarget] = useState<'cover' | 'block' | null>(null);
-  const [makeBuilderWorkId, setMakeBuilderWorkId] = useState<string>(
-    () => works.find((work) => work.kind === 'video')?.id ?? '',
-  );
-  const [makeBuilderAspect, setMakeBuilderAspect] = useState<string>('16:9');
-  const [makeBuilderDuration, setMakeBuilderDuration] = useState<number>(10);
-  const [makeBuilderRoyalty, setMakeBuilderRoyalty] = useState<number>(0);
-  const [creatingMakeCard, setCreatingMakeCard] = useState<boolean>(false);
+  const [makeBuilderOpenIndex, setMakeBuilderOpenIndex] = useState<number | null>(null);
+  const [makeBuilderByIndex, setMakeBuilderByIndex] = useState<Record<number, MakeBuilderCardState>>({});
+  const [creatingMakeCardIndex, setCreatingMakeCardIndex] = useState<number | null>(null);
+  const [promptExtrasOpen, setPromptExtrasOpen] = useState<Record<number, boolean>>({});
   const [localWorks, setLocalWorks] = useState<MakerWork[]>(() => [...works]);
   const [localTemplates, setLocalTemplates] = useState<PublishableTemplateOption[]>(() => [...publishedTemplates]);
   const [coverDragOver, setCoverDragOver] = useState<boolean>(false);
+  const [canvasDragOver, setCanvasDragOver] = useState<boolean>(false);
+  const [coverLibraryOpen, setCoverLibraryOpen] = useState<boolean>(false);
+  const [mcpOpen, setMcpOpen] = useState<boolean>(false);
+  const [copiedDraftPrompt, setCopiedDraftPrompt] = useState<boolean>(false);
   const [slashOpen, setSlashOpen] = useState<boolean>(false);
   const [slashFilter, setSlashFilter] = useState<string>('');
-  const [aiUndoSnapshot, setAiUndoSnapshot] = useState<{
-    title: string;
-    summary: string;
-    coverWorkId: string;
-    blocks: PostBlock[];
-    selectedIndex: number;
-  } | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; message: string } | null>(null);
 
   function workLabel(work: MakerWork) {
@@ -198,130 +223,155 @@ export function PostEditor({
     fallback: blogCopy.instagramFallback,
   };
 
+  const resolvedMcpEndpoint =
+    mcpEndpoint ??
+    (typeof window !== 'undefined' && window.location.origin
+      ? `${window.location.origin}/api/mcp`
+      : 'https://twings.app/api/mcp');
+
+  const draftAgentPrompt =
+    locale === 'ko'
+      ? postId
+        ? `TWINGS MCP로 내 블로그 글(id: ${postId})을 이어서 작성해 줘. 이 폴더의 완성 영상과 참고 스틸을 add_work(portfolio_visible: false)로 올리고, 장면별 프롬프트 박스와 제작 과정을 정리해서 save_post로 저장해 줘.`
+        : `TWINGS MCP로 제작기 블로그 글 초안을 만들어 줘. 이 폴더의 결과 영상·참고 이미지를 add_work(portfolio_visible: false)로 올리고, 제목·요약·표지·장면별 프롬프트 박스를 구성해서 save_post로 저장해 줘.`
+      : postId
+        ? `Continue drafting my TWINGS blog post (id: ${postId}) via TWINGS MCP. Upload the assets from this folder using add_work(portfolio_visible: false), organize scene prompt boxes and making-of notes, and save via save_post.`
+        : `Create a making-of blog post draft via TWINGS MCP. Upload the final video and reference stills from this folder using add_work(portfolio_visible: false), structure headings, media, and prompt boxes, and save via save_post.`;
+
   function updateBlock(index: number, nextBlock: PostBlock) {
     setBlocks((prev) => prev.map((item, idx) => (idx === index ? nextBlock : item)));
   }
 
-  function handleApplyAiPatch(patch: SanitizedMakerPostPatch) {
-    if (locked) return;
-    setAiUndoSnapshot({
-      title,
-      summary,
-      coverWorkId,
-      blocks: structuredClone(blocks),
-      selectedIndex,
-    });
-    if (typeof patch.title === 'string') setTitle(patch.title);
-    if (typeof patch.summary === 'string') setSummary(patch.summary);
-    if (patch.coverWorkId !== undefined) setCoverWorkId(patch.coverWorkId ?? '');
-    if (patch.blocks && patch.blocks.length > 0) {
-      const merged = applyMakerPostPatchBlocks(blocks, patch.blocks, patch.mode);
-      setBlocks(merged.blocks);
-      setSelectedIndex(merged.nextIndex);
+  function getMakeBuilderState(index: number): MakeBuilderCardState {
+    const existing = makeBuilderByIndex[index];
+    const defaultWorkId = resolveDefaultVideoWorkForPrompt(blocks, index, coverWorkId, worksById, videoWorks);
+    if (existing) {
+      return {
+        ...existing,
+        workId: existing.workId && worksById.has(existing.workId) ? existing.workId : defaultWorkId,
+      };
     }
-    setFeedback({ tone: 'ok', message: blogCopy.aiDockApplied });
+    return {
+      workId: defaultWorkId,
+      aspect: '16:9',
+      duration: 10,
+      royalty: 0,
+    };
   }
 
-  function handleUndoAiPatch() {
-    if (locked || !aiUndoSnapshot) return;
-    setTitle(aiUndoSnapshot.title);
-    setSummary(aiUndoSnapshot.summary);
-    setCoverWorkId(aiUndoSnapshot.coverWorkId);
-    setBlocks(aiUndoSnapshot.blocks);
-    setSelectedIndex(aiUndoSnapshot.selectedIndex);
-    setAiUndoSnapshot(null);
-    setFeedback(null);
+  function patchMakeBuilderState(index: number, patch: Partial<MakeBuilderCardState>) {
+    setMakeBuilderByIndex((prev) => ({
+      ...prev,
+      [index]: {
+        ...getMakeBuilderState(index),
+        ...patch,
+      },
+    }));
   }
 
-  async function uploadWorkFile(file: File, target: 'cover' | 'block', blockIdx?: number) {
-    if (disabled) return;
-    setUploadingTarget(target);
-    setFeedback(null);
-    try {
-      const mime =
-        file.type ||
-        (file.name.toLowerCase().endsWith('.mov')
-          ? 'video/quicktime'
-          : file.name.toLowerCase().endsWith('.mp4')
-            ? 'video/mp4'
-            : 'image/jpeg');
-      const titleFromFile = file.name.replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 80);
-      const presignRes = await fetch('/api/makers/works/presign', {
+  async function uploadSingleBlogWork(file: File): Promise<MakerWork | null> {
+    const mime = inferWorkMime(file);
+    const titleFromFile = file.name.replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 80);
+    const presignRes = await fetch('/api/makers/works/presign', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mime, bytes: file.size }),
+    });
+    const presignData = (await presignRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      code?: string;
+      mode?: 'presigned' | 'direct';
+      uploadId?: string;
+      uploadUrl?: string;
+    };
+    if (!presignRes.ok || !presignData.ok) {
+      setFeedback({ tone: 'error', message: errorMessage(blogCopy.errors, presignData.code ?? 'upload_failed') });
+      return null;
+    }
+
+    if (presignData.mode === 'presigned' && presignData.uploadUrl && presignData.uploadId) {
+      const putRes = await fetch(presignData.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': mime },
+        body: file,
+      });
+      if (!putRes.ok) {
+        setFeedback({ tone: 'error', message: blogCopy.errors.upload_failed });
+        return null;
+      }
+      const completeRes = await fetch('/api/makers/works/complete', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mime, bytes: file.size }),
+        body: JSON.stringify({
+          uploadId: presignData.uploadId,
+          mime,
+          title: titleFromFile,
+          portfolioVisible: false,
+        }),
       });
-      const presignData = (await presignRes.json().catch(() => ({}))) as {
+      const completeData = (await completeRes.json().catch(() => ({}))) as {
         ok?: boolean;
         code?: string;
-        mode?: 'presigned' | 'direct';
-        uploadId?: string;
-        uploadUrl?: string;
+        work?: MakerWork;
       };
-      if (!presignRes.ok || !presignData.ok) {
-        setFeedback({ tone: 'error', message: errorMessage(blogCopy.errors, presignData.code ?? 'upload_failed') });
-        return;
+      if (!completeRes.ok || !completeData.ok || !completeData.work) {
+        setFeedback({ tone: 'error', message: errorMessage(blogCopy.errors, completeData.code ?? 'upload_failed') });
+        return null;
       }
+      return completeData.work;
+    }
 
-      let uploadedWork: MakerWork | null = null;
-      if (presignData.mode === 'presigned' && presignData.uploadUrl && presignData.uploadId) {
-        const putRes = await fetch(presignData.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': mime },
-          body: file,
-        });
-        if (!putRes.ok) {
-          setFeedback({ tone: 'error', message: blogCopy.errors.upload_failed });
-          return;
-        }
-        const completeRes = await fetch('/api/makers/works/complete', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ uploadId: presignData.uploadId, mime, title: titleFromFile }),
-        });
-        const completeData = (await completeRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          code?: string;
-          work?: MakerWork;
-        };
-        if (!completeRes.ok || !completeData.ok || !completeData.work) {
-          setFeedback({ tone: 'error', message: errorMessage(blogCopy.errors, completeData.code ?? 'upload_failed') });
-          return;
-        }
-        uploadedWork = completeData.work;
-      } else {
-        const directRes = await fetch(`/api/makers/works?kind=work&title=${encodeURIComponent(titleFromFile)}`, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': mime },
-          body: file,
-        });
-        const directData = (await directRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          code?: string;
-          work?: MakerWork;
-        };
-        if (!directRes.ok || !directData.ok || !directData.work) {
-          setFeedback({ tone: 'error', message: errorMessage(blogCopy.errors, directData.code ?? 'upload_failed') });
-          return;
-        }
-        uploadedWork = directData.work;
-      }
+    const directRes = await fetch(
+      `/api/makers/works?kind=work&portfolio=0&title=${encodeURIComponent(titleFromFile)}`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': mime },
+        body: file,
+      },
+    );
+    const directData = (await directRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      code?: string;
+      work?: MakerWork;
+    };
+    if (!directRes.ok || !directData.ok || !directData.work) {
+      setFeedback({ tone: 'error', message: errorMessage(blogCopy.errors, directData.code ?? 'upload_failed') });
+      return null;
+    }
+    return directData.work;
+  }
 
-      setLocalWorks((prev) => (prev.some((w) => w.id === uploadedWork!.id) ? prev : [...prev, uploadedWork!]));
-      if (uploadedWork.kind === 'video' && !makeBuilderWorkId) setMakeBuilderWorkId(uploadedWork.id);
+  async function uploadWorkFile(file: File, target: 'cover' | 'block' | 'append', blockIdx?: number) {
+    if (disabled) return;
+    setUploadingTarget(target === 'cover' ? 'cover' : 'block');
+    setFeedback(null);
+    try {
+      const uploadedWork = await uploadSingleBlogWork(file);
+      if (!uploadedWork) return;
+
+      setLocalWorks((prev) => (prev.some((w) => w.id === uploadedWork.id) ? prev : [...prev, uploadedWork]));
       const nextCoverWorkId = target === 'cover' ? uploadedWork.id : coverWorkId;
       let nextBlocks = blocks;
       if (target === 'cover') {
         setCoverWorkId(uploadedWork.id);
-      } else if (typeof blockIdx === 'number') {
+      } else if (target === 'block' && typeof blockIdx === 'number') {
         const current = blocks[blockIdx];
         if (current?.type === 'media') {
-          nextBlocks = blocks.map((b, idx) => (idx === blockIdx ? { ...current, workId: uploadedWork!.id } : b));
+          nextBlocks = blocks.map((b, idx) => (idx === blockIdx ? { ...current, workId: uploadedWork.id } : b));
           setBlocks(nextBlocks);
         }
+      } else if (target === 'append' && blocks.length < POST_MAX_BLOCKS) {
+        const insertIndex = typeof blockIdx === 'number' ? Math.min(blockIdx, insertAt) : insertAt;
+        nextBlocks = [
+          ...blocks.slice(0, insertIndex),
+          { type: 'media', workId: uploadedWork.id },
+          ...blocks.slice(insertIndex),
+        ];
+        setBlocks(nextBlocks);
+        setSelectedIndex(insertIndex);
       }
       if (postId && status === 'draft' && title.trim().length >= POST_TITLE_MIN) {
         const result = await postJson<{ ok: true; post: MakerPost }>({
@@ -340,23 +390,51 @@ export function PostEditor({
     }
   }
 
+  async function uploadDroppedCanvasFiles(files: File[], insertIndex?: number) {
+    if (disabled || files.length === 0) return;
+    const supported = files.filter(isSupportedMediaFile);
+    if (supported.length === 0) return;
+    setUploadingTarget('block');
+    setFeedback(null);
+    try {
+      let currentBlocks = [...blocks];
+      let cursor = typeof insertIndex === 'number' ? Math.min(insertIndex, insertAt) : insertAt;
+      for (const file of supported) {
+        if (currentBlocks.length >= POST_MAX_BLOCKS) break;
+        const uploadedWork = await uploadSingleBlogWork(file);
+        if (!uploadedWork) break;
+        setLocalWorks((prev) => (prev.some((w) => w.id === uploadedWork.id) ? prev : [...prev, uploadedWork]));
+        currentBlocks.splice(cursor, 0, { type: 'media', workId: uploadedWork.id });
+        cursor += 1;
+      }
+      setBlocks(currentBlocks);
+      setSelectedIndex(Math.max(0, cursor - 1));
+      router.refresh();
+    } catch {
+      setFeedback({ tone: 'error', message: blogCopy.errors.upload_failed });
+    } finally {
+      setUploadingTarget(null);
+    }
+  }
+
   async function handleCreateMakeCardFromPrompt(promptBlockIndex: number) {
     const block = blocks[promptBlockIndex];
-    if (!block || block.type !== 'prompt' || block.kind !== 'video' || locked || creatingMakeCard) return;
+    if (!block || block.type !== 'prompt' || block.kind !== 'video' || locked || creatingMakeCardIndex !== null) return;
     if (blocks.length >= POST_MAX_BLOCKS) {
       setFeedback({ tone: 'error', message: blogCopy.errors.too_large ?? blogCopy.errors.unavailable });
       return;
     }
     if (!rightsConfirmed) {
+      setShowRights(true);
       setFeedback({ tone: 'error', message: blogCopy.errors.rights_required });
       return;
     }
-    const chosenWorkId = makeBuilderWorkId || videoWorks[0]?.id || '';
-    if (!chosenWorkId) {
+    const builder = getMakeBuilderState(promptBlockIndex);
+    if (!builder.workId) {
       setFeedback({ tone: 'error', message: blogCopy.errors.invalid_work });
       return;
     }
-    setCreatingMakeCard(true);
+    setCreatingMakeCardIndex(promptBlockIndex);
     setFeedback(null);
     try {
       const res = await fetch('/api/makers/posts/make-card', {
@@ -366,12 +444,12 @@ export function PostEditor({
         body: JSON.stringify({
           title: block.title.trim() || title.trim() || blogCopy.blockTypes.prompt,
           titleKo: block.title.trim() || title.trim() || null,
-          workId: chosenWorkId,
+          workId: builder.workId,
           kind: block.kind,
           prompt: block.prompt,
-          aspect: makeBuilderAspect,
-          ...(block.kind === 'video' ? { duration: makeBuilderDuration } : {}),
-          royaltyKrw: makeBuilderRoyalty,
+          aspect: builder.aspect,
+          ...(block.kind === 'video' ? { duration: builder.duration } : {}),
+          royaltyKrw: builder.royalty,
           rightsConfirmed: true,
         }),
       });
@@ -400,32 +478,33 @@ export function PostEditor({
         setBlocks(nextBlocks);
         setSelectedIndex(nextBlocks.length - 1);
       }
+      setMakeBuilderOpenIndex(null);
       setFeedback({ tone: 'ok', message: blogCopy.makeBuilderCreatedNotice });
       router.refresh();
     } catch {
       setFeedback({ tone: 'error', message: blogCopy.errors.unavailable });
     } finally {
-      setCreatingMakeCard(false);
+      setCreatingMakeCardIndex(null);
     }
   }
 
-  function handleMove(selectedIndex: number, delta: -1 | 1) {
-    if (locked || selectedIndex < 0) return;
-    const result = moveBlock(blocks, selectedIndex, delta);
+  function handleMove(index: number, delta: -1 | 1) {
+    if (locked || index < 0) return;
+    const result = moveBlock(blocks, index, delta);
     setBlocks(result.blocks);
     setSelectedIndex(result.nextIndex);
   }
 
-  function handleDuplicate(selectedIndex: number) {
-    if (locked || selectedIndex < 0 || blocks.length >= POST_MAX_BLOCKS) return;
-    const result = duplicateBlock(blocks, selectedIndex);
+  function handleDuplicate(index: number) {
+    if (locked || index < 0 || blocks.length >= POST_MAX_BLOCKS) return;
+    const result = duplicateBlock(blocks, index);
     setBlocks(result.blocks);
     setSelectedIndex(result.nextIndex);
   }
 
-  function handleRemove(selectedIndex: number) {
-    if (locked || selectedIndex < 0) return;
-    const result = removeBlock(blocks, selectedIndex);
+  function handleRemove(index: number) {
+    if (locked || index < 0) return;
+    const result = removeBlock(blocks, index);
     setBlocks(result.blocks);
     setSelectedIndex(result.nextIndex);
   }
@@ -515,6 +594,7 @@ export function PostEditor({
   async function handlePublish() {
     if (locked || busy) return;
     if (!rightsConfirmed) {
+      setShowRights(true);
       setFeedback({ tone: 'error', message: blogCopy.errors.rights_required });
       return;
     }
@@ -605,21 +685,23 @@ export function PostEditor({
   const coverWork = coverWorkId ? (worksById.get(coverWorkId) ?? null) : null;
   let previewHeadingN = 0;
   let previewPromptN = 0;
+
   function rightsControl() {
     return (
-      <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
+      <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-xs text-[#3F3F46]">
         <input
           type="checkbox"
           data-post-rights-confirm
           checked={rightsConfirmed}
           disabled={disabled}
-          className="size-4 accent-zinc-950"
+          className="size-4 accent-[#09090B]"
           onChange={(event) => setRightsConfirmed(event.target.checked)}
         />
         {blogCopy.rightsConfirm}
       </label>
     );
   }
+
   function templatePicker(index?: number) {
     return (
       <div className="flex max-w-full items-center gap-2">
@@ -629,12 +711,12 @@ export function PostEditor({
           aria-label={blogCopy.fieldTemplateSelect}
           defaultValue=""
           disabled={index === undefined && full}
-          className="min-h-11 w-56 max-w-full min-w-0 rounded-[10px] border border-black/15 px-3 text-sm"
+          className="min-h-10 w-56 max-w-full min-w-0 rounded-xl border border-[#E4E4E7] bg-white px-3 text-xs text-[#09090B] focus:border-[#09090B] focus:outline-none"
           onChange={(event) => {
-            const slug = event.target.value;
-            if (!slug) return;
-            if (index !== undefined) updateBlock(index, { type: 'template', slug });
-            else setBlocks([...blocks, { type: 'template', slug }]);
+            const pickedSlug = event.target.value;
+            if (!pickedSlug) return;
+            if (index !== undefined) updateBlock(index, { type: 'template', slug: pickedSlug });
+            else setBlocks([...blocks, { type: 'template', slug: pickedSlug }]);
           }}
         >
           <option value="" disabled>
@@ -654,6 +736,7 @@ export function PostEditor({
       </div>
     );
   }
+
   const [savedDraft, setSavedDraft] = useState(() => ({ title, summary, coverWorkId, blocks }));
   const [showRights, setShowRights] = useState(false);
   const changed =
@@ -661,7 +744,7 @@ export function PostEditor({
     summary !== savedDraft.summary ||
     coverWorkId !== savedDraft.coverWorkId ||
     blocks !== savedDraft.blocks;
-  const waiting = !!busy || !!uploadingTarget || creatingMakeCard;
+  const waiting = !!busy || !!uploadingTarget || creatingMakeCardIndex !== null;
   const disabled = locked || waiting;
   const coverFile = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -669,6 +752,7 @@ export function PostEditor({
   const attached = lastBlock?.type === 'template' && lastBlock.slug ? lastBlock : null;
   const insertAt = blocks.length - (attached ? 1 : 0);
   const full = blocks.length >= POST_MAX_BLOCKS;
+
   useEffect(() => {
     if (!changed) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -681,6 +765,7 @@ export function PostEditor({
       canvas.current?.querySelector<HTMLElement>(`[data-post-block-item="${index}"] [data-block-input]`)?.focus();
     });
   }
+
   function addBlock(type: PostBlockType, index = insertAt, replaceSlash = false) {
     if (disabled || (full && !replaceSlash)) return;
     const next = [...blocks];
@@ -692,9 +777,10 @@ export function PostEditor({
     setFeedback(null);
     focusBlock(index);
   }
+
   function blockTools(index: number) {
     return (
-      <div className="flex items-center gap-1 text-xs text-[var(--ds-text-muted)] [&_button]:min-h-10 [&_button]:min-w-10 [&_button]:rounded-lg [&_button]:px-2 hover:[&_button]:text-zinc-950 [&_button:hover]:bg-zinc-100 [&_button:disabled]:opacity-35">
+      <div className="flex items-center gap-0.5 text-[11px] text-[#71717A] [&_button]:min-h-8 [&_button]:min-w-8 [&_button]:rounded-lg [&_button]:px-2 hover:[&_button]:text-[#09090B] [&_button:hover]:bg-[#F4F4F5] [&_button:disabled]:opacity-30">
         <button
           type="button"
           data-block-move-up
@@ -722,11 +808,12 @@ export function PostEditor({
       </div>
     );
   }
+
   function media(work: MakerWork, thumb = false) {
     const src = makerWorkSrc(work.id, work.mime);
     const classes = thumb
       ? 'size-full object-cover object-[50%_15%]'
-      : 'mx-auto max-h-[64dvh] w-full rounded-[20px] object-contain';
+      : 'mx-auto max-h-[64dvh] w-full rounded-[16px] object-contain';
     return work.kind === 'video' ? (
       <video
         src={`${src}#t=0.1`}
@@ -742,13 +829,14 @@ export function PostEditor({
       <img src={src} alt={thumb ? '' : (work.title ?? '')} className={classes} />
     );
   }
-  function templateCard(slug: string, index: number, preview = false) {
-    const item = templatesBySlug.get(slug);
+
+  function templateCard(cardSlug: string, index: number, preview = false) {
+    const item = templatesBySlug.get(cardSlug);
     return (
-      <div data-post-linked-template={slug} className="flex items-center gap-4 border-y border-hairline py-4">
+      <div data-post-linked-template={cardSlug} className="flex items-center gap-4 rounded-2xl border border-[#E4E4E7] bg-[#FAFAFA] p-4">
         {item ? (
           <a
-            href={`${templateHref(locale, slug)}#make`}
+            href={`${templateHref(locale, cardSlug)}#make`}
             target="_blank"
             rel="noopener noreferrer"
             className="flex min-w-0 flex-1 items-center gap-4"
@@ -758,21 +846,23 @@ export function PostEditor({
               <img
                 src={item.card.poster.src}
                 alt=""
-                className="h-24 w-20 shrink-0 rounded-[14px] object-cover object-[50%_15%]"
+                className="h-20 w-16 shrink-0 rounded-xl object-cover object-[50%_15%]"
               />
             ) : null}
             <span className="min-w-0">
-              <strong className="block text-lg tracking-tight [overflow-wrap:anywhere]">{item.title}</strong>
-              <span className="mt-1 block text-sm text-[var(--ds-text-muted)]">{blogCopy.editorOpenTemplate} ↗</span>
+              <strong className="block text-base font-semibold tracking-tight text-[#09090B] [overflow-wrap:anywhere]">
+                {item.title}
+              </strong>
+              <span className="mt-0.5 block text-xs text-[#63636B]">{blogCopy.editorOpenTemplate} ↗</span>
             </span>
           </a>
         ) : (
-          <p className="flex-1 text-sm">{blogCopy.templateUnavailableNotice}</p>
+          <p className="flex-1 text-sm text-[#52525B]">{blogCopy.templateUnavailableNotice}</p>
         )}
         {!preview && (
           <button
             type="button"
-            className="min-h-11 shrink-0 text-sm underline underline-offset-4"
+            className="min-h-9 shrink-0 rounded-full px-3 text-xs font-medium text-[#63636B] hover:bg-[#E4E4E7]/60 hover:text-[#09090B]"
             onClick={() => handleRemove(index)}
           >
             {blogCopy.editorRemoveLink}
@@ -781,10 +871,11 @@ export function PostEditor({
       </div>
     );
   }
+
   const textStyle =
-    'block w-full resize-none bg-transparent [field-sizing:content] placeholder:text-[var(--ds-text-muted)] focus-visible:outline-none focus-visible:shadow-[-2px_0_var(--ds-accent-focus)]';
+    'block w-full resize-none bg-transparent [field-sizing:content] placeholder:text-[#A1A1AA] focus-visible:outline-none';
   const quiet =
-    'inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-medium text-[var(--ds-text-secondary)] transition-colors hover:text-zinc-950 hover:bg-zinc-100 disabled:opacity-40 sm:px-3 sm:text-sm';
+    'inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#52525B] transition-colors hover:bg-[#F4F4F5] hover:text-[#09090B] disabled:opacity-40';
   const accepts = 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime';
   const commandTypes = POST_BLOCK_TYPES.filter((type) =>
     `${type} ${blogCopy.blockTypes[type]}`.toLowerCase().includes(slashFilter.toLowerCase()),
@@ -793,39 +884,49 @@ export function PostEditor({
     slashOpen && selectedBlock?.type === 'text' && /^\s*\/[^\n\r]{0,32}$/.test(selectedBlock.text) ? selectedIndex : -1;
   const chooseCommand = (type: PostBlockType) =>
     addBlock(type, slashIndex < 0 ? insertAt : slashIndex, slashIndex >= 0);
+
   const commands = (
-    <div data-post-slash-menu className="flex flex-wrap items-center gap-1 border-y border-hairline py-2">
+    <div
+      data-post-slash-menu
+      className="mt-1.5 flex flex-wrap items-center gap-1 rounded-2xl border border-[#E4E4E7] bg-white p-1.5 shadow-sm"
+    >
       {commandTypes.length ? (
         commandTypes.map((type) => (
-          <button key={type} type="button" className={quiet} onClick={() => chooseCommand(type)}>
+          <button
+            key={type}
+            type="button"
+            className="inline-flex min-h-8 items-center rounded-xl px-3 text-xs font-medium text-[#18181B] transition-colors hover:bg-[#F4F4F5]"
+            onClick={() => chooseCommand(type)}
+          >
             {blogCopy.blockTypes[type]}
           </button>
         ))
       ) : (
-        <span className="text-sm">{blogCopy.slashEmpty}</span>
+        <span className="px-2 py-1 text-xs text-[#71717A]">{blogCopy.slashEmpty}</span>
       )}
     </div>
   );
+
   return (
-    <div data-post-editor data-hide-tabs className={`${ds.dsRoot} flex h-dvh flex-col bg-white`}>
-      <header className="sticky top-0 z-20 shrink-0 border-b border-hairline bg-white">
-        <div className="mx-auto flex min-h-16 max-w-[1280px] items-center justify-between gap-1 px-3 sm:px-8">
-          <div className="flex min-w-0 items-center gap-1 sm:gap-4">
+    <div data-post-editor data-hide-tabs className={`${ds.dsRoot} flex min-h-dvh flex-col bg-white text-[#09090B]`}>
+      <header className="sticky top-0 z-30 border-b border-[#09090B]/[0.06] bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between gap-2 px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <a
               href={backHref}
               aria-label={blogCopy.editorBack}
               onClick={(event) => {
                 if ((changed || waiting) && !window.confirm(blogCopy.editorLeaveConfirm)) event.preventDefault();
               }}
-              className="inline-flex min-h-11 min-w-10 items-center gap-2 text-sm font-semibold"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-[#52525B] transition-colors hover:bg-[#F4F4F5] hover:text-[#09090B]"
             >
-              <span aria-hidden="true" className="text-xl">
+              <span aria-hidden="true" className="text-base leading-none">
                 ←
               </span>
               <span className="hidden sm:inline">{blogCopy.editorBack}</span>
             </a>
             <h1 className="sr-only">{postId ? blogCopy.editorEditTitle : blogCopy.editorNewTitle}</h1>
-            <span data-post-status={status} role="status" className="truncate text-xs text-[var(--ds-text-muted)]">
+            <span data-post-status={status} role="status" className="truncate text-xs text-[#71717A]">
               {locked
                 ? statusLabel
                 : changed
@@ -835,7 +936,23 @@ export function PostEditor({
                     : statusLabel}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            {!locked && (
+              <button
+                type="button"
+                data-post-mcp-trigger
+                aria-expanded={mcpOpen}
+                onClick={() => setMcpOpen((prev) => !prev)}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                  mcpOpen
+                    ? 'border-[#09090B] bg-[#09090B] text-white'
+                    : 'border-[#E4E4E7] bg-white text-[#09090B] hover:border-[#09090B]'
+                }`}
+              >
+                <span>{blogCopy.mcpWriteCta}</span>
+              </button>
+            )}
             <button
               type="button"
               data-post-preview-toggle
@@ -843,7 +960,7 @@ export function PostEditor({
               className={quiet}
               onClick={() => {
                 setPreviewMode(!previewMode);
-                canvas.current?.scrollTo(0, 0);
+                if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
               }}
             >
               {previewMode ? blogCopy.editorBackToEdit : blogCopy.editorViewAll}
@@ -883,43 +1000,170 @@ export function PostEditor({
               ))}
           </div>
         </div>
+
         {showRights && !locked && status !== 'published' && (
-          <div className="mx-auto flex max-w-[780px] items-center justify-between gap-3 px-5 pb-3 text-sm">
-            {rightsControl()}
-            <button
-              type="button"
-              className="size-10 shrink-0"
-              aria-label={blogCopy.editorBackToEdit}
-              onClick={() => setShowRights(false)}
-            >
-              ×
-            </button>
+          <div className="border-t border-[#09090B]/[0.06] bg-[#FAFAFA]">
+            <div className="mx-auto flex max-w-[740px] items-center justify-between gap-3 px-5 py-2.5 text-sm">
+              {rightsControl()}
+              <button
+                type="button"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm text-[#71717A] hover:bg-[#E4E4E7]/70 hover:text-[#09090B]"
+                aria-label={blogCopy.editorBackToEdit}
+                onClick={() => setShowRights(false)}
+              >
+                ×
+              </button>
+            </div>
           </div>
         )}
+
         {feedback && (feedback.tone === 'error' || !changed || feedback.message !== blogCopy.savedNotice) && (
-          <p
-            role={feedback.tone === 'error' ? 'alert' : 'status'}
-            data-post-feedback={feedback.tone}
-            className={`mx-auto max-w-[780px] px-5 pb-2 text-sm ${feedback.tone === 'error' ? 'text-[var(--ds-status-danger)]' : 'text-[var(--ds-text-muted)]'}`}
-          >
-            {feedback.message}
-          </p>
+          <div className="border-t border-[#09090B]/[0.06] bg-white">
+            <p
+              role={feedback.tone === 'error' ? 'alert' : 'status'}
+              data-post-feedback={feedback.tone}
+              className={`mx-auto max-w-[740px] px-5 py-2 text-xs font-medium ${
+                feedback.tone === 'error' ? 'text-[var(--ds-status-danger)]' : 'text-[#52525B]'
+              }`}
+            >
+              {feedback.message}
+            </p>
+          </div>
         )}
       </header>
-      <div ref={canvas} className="min-h-0 flex-1 overflow-y-auto px-5 [scroll-padding-block:32px]">
-        <div className="mx-auto max-w-[740px] pt-8 pb-20 sm:pt-14">
+
+      {mcpOpen && !locked && (
+        <section
+          data-post-mcp-popover
+          className="border-b border-[#09090B]/[0.08] bg-[#FAFAFA] px-5 py-6"
+        >
+          <div className="mx-auto max-w-[740px] space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-[#09090B]">{blogCopy.mcpPopoverTitle}</h2>
+                <p className="text-xs leading-relaxed text-[#63636B]">{blogCopy.mcpPopoverLead}</p>
+              </div>
+              <button
+                type="button"
+                aria-label={blogCopy.editorBackToEdit}
+                onClick={() => setMcpOpen(false)}
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm text-[#71717A] hover:bg-[#E4E4E7] hover:text-[#09090B]"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-[#E4E4E7] bg-white p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#09090B]">{blogCopy.mcpDraftPromptLabel}</span>
+                <button
+                  type="button"
+                  data-post-mcp-copy-prompt
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(draftAgentPrompt);
+                      setCopiedDraftPrompt(true);
+                      setTimeout(() => setCopiedDraftPrompt(false), 1800);
+                    } catch {
+                      /* clipboard unavailable */
+                    }
+                  }}
+                  className="inline-flex min-h-8 items-center rounded-full bg-[#09090B] px-3.5 text-xs font-semibold text-white hover:opacity-85"
+                >
+                  {copiedDraftPrompt ? blogCopy.aiDockMcpCopied : blogCopy.mcpDraftPromptCta}
+                </button>
+              </div>
+              <p className="font-mono text-xs leading-relaxed text-[#3F3F46]">{draftAgentPrompt}</p>
+            </div>
+
+            {connectCopy ? (
+              <div className="rounded-2xl border border-[#E4E4E7] bg-white p-4">
+                <McpQuickConnectPanel
+                  initialTokens={initialTokens}
+                  endpoint={resolvedMcpEndpoint}
+                  locale={locale}
+                  copy={connectCopy}
+                />
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E4E4E7] bg-white p-4 text-xs">
+                <span className="font-mono text-[#3F3F46]">{resolvedMcpEndpoint}</span>
+                {worksAvailable && (
+                  <a
+                    href={`${CREATOR_WORKSPACE_PATH}#connect`}
+                    target="_blank"
+                    rel="noopener"
+                    className="font-semibold text-[#09090B] underline underline-offset-4"
+                  >
+                    {blogCopy.aiDockMcpManageTokens} ↗
+                  </a>
+                )}
+              </div>
+            )}
+
+            {worksAvailable && (
+              <div className="flex justify-end">
+                <a
+                  href={`${CREATOR_WORKSPACE_PATH}#connect`}
+                  target="_blank"
+                  rel="noopener"
+                  className="text-xs font-medium text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
+                >
+                  {blogCopy.aiDockMcpManageTokens} ↗
+                </a>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div
+        ref={canvas}
+        onDragOver={(event) => {
+          if (disabled || previewMode) return;
+          if (Array.from(event.dataTransfer.types).includes('Files')) {
+            event.preventDefault();
+            setCanvasDragOver(true);
+          }
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget === event.target) setCanvasDragOver(false);
+        }}
+        onDrop={(event) => {
+          if (disabled || previewMode) return;
+          setCanvasDragOver(false);
+          const dropped = Array.from(event.dataTransfer.files);
+          if (dropped.length > 0 && !(event.target as HTMLElement | null)?.closest('[data-post-cover-dropzone]')) {
+            event.preventDefault();
+            void uploadDroppedCanvasFiles(dropped);
+          }
+        }}
+        onPaste={(event) => {
+          if (disabled || previewMode) return;
+          const pastedFiles = Array.from(event.clipboardData?.files ?? []).filter(isSupportedMediaFile);
+          if (pastedFiles.length > 0) {
+            event.preventDefault();
+            void uploadDroppedCanvasFiles(
+              pastedFiles,
+              selectedIndex >= 0 ? selectedIndex + 1 : insertAt,
+            );
+          }
+        }}
+        className={`flex-1 px-5 ${canvasDragOver ? 'bg-[#FAFAFA]' : 'bg-white'}`}
+      >
+        <div className="mx-auto max-w-[720px] pt-10 pb-28 sm:pt-14">
           {status === 'published' && (!publicProfile || !handle) ? (
             <div
               role="status"
               data-post-private-profile-notice
-              className="flex flex-wrap items-center justify-between gap-3 mb-6 border-b border-hairline pb-4 text-sm text-[#09090B]"
+              className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#09090B]/[0.08] bg-[#FAFAFA] px-4 py-3 text-xs text-[#09090B]"
             >
               <p className="break-keep text-[#52525B]">{blogCopy.privateProfilePublishedNotice}</p>
               <a
                 href={`${CREATOR_WORKSPACE_PATH}#profile`}
                 target="_blank"
                 rel="noopener"
-                className="shrink-0 text-sm font-medium text-[#CC1573] transition-colors hover:underline"
+                className="shrink-0 font-semibold text-[#CC1573] hover:underline"
               >
                 {blogCopy.privateProfileSettingsLink}
               </a>
@@ -930,7 +1174,7 @@ export function PostEditor({
             <div
               role="alert"
               data-post-hidden-notice
-              className="mb-6 border-b border-hairline pb-4 text-sm text-[#09090B]"
+              className="mb-8 rounded-2xl border border-[#09090B]/[0.08] bg-[#FAFAFA] p-4 text-sm text-[#09090B]"
             >
               <p className="font-semibold break-keep">{blogCopy.hiddenNotice}</p>
               {hiddenReason ? <p className="mt-1.5 break-keep text-[#52525B]">{hiddenReason}</p> : null}
@@ -949,7 +1193,7 @@ export function PostEditor({
               </header>
 
               {coverWork ? (
-                <figure className="overflow-hidden rounded-[16px] bg-white">
+                <figure className="overflow-hidden rounded-[16px] bg-[#F4F4F5]">
                   {coverWork.kind === 'image' ? (
                     // eslint-disable-next-line @next/next/no-img-element -- creative work gateway preview
                     <img
@@ -987,14 +1231,14 @@ export function PostEditor({
                       return (
                         <p
                           key={index}
-                          className="whitespace-pre-line break-keep text-[15px] leading-[1.65] text-[#52525B]"
+                          className="whitespace-pre-line break-keep text-[15px] leading-[1.7] text-[#3F3F46]"
                         >
                           {block.text}
                         </p>
                       );
                     case 'list':
                       return (
-                        <ul key={index} className="list-disc space-y-1.5 pl-5 text-[15px] leading-[1.6] text-[#52525B]">
+                        <ul key={index} className="list-disc space-y-1.5 pl-5 text-[15px] leading-[1.65] text-[#3F3F46]">
                           {block.items
                             .map((item) => item.trim())
                             .filter(Boolean)
@@ -1006,12 +1250,12 @@ export function PostEditor({
                         </ul>
                       );
                     case 'media': {
-                      const media = worksById.get(block.workId);
-                      if (!media) return null;
-                      const src = makerWorkSrc(media.id, media.mime);
+                      const itemMedia = worksById.get(block.workId);
+                      if (!itemMedia) return null;
+                      const src = makerWorkSrc(itemMedia.id, itemMedia.mime);
                       return (
-                        <figure key={index} className="overflow-hidden rounded-[16px] bg-white">
-                          {media.kind === 'image' ? (
+                        <figure key={index} className="overflow-hidden rounded-[16px] bg-[#F4F4F5]">
+                          {itemMedia.kind === 'image' ? (
                             // eslint-disable-next-line @next/next/no-img-element -- creative work gateway preview
                             <img src={src} alt={block.caption ?? ''} className="max-h-[34rem] w-full object-contain" />
                           ) : (
@@ -1072,6 +1316,8 @@ export function PostEditor({
           ) : (
             <fieldset disabled={disabled} className="min-w-0" data-post-block-editor>
               <legend className="sr-only">{blogCopy.editorBlocksHeading}</legend>
+
+              {/* Higgsfield / Notion clean title + quiet subtitle */}
               <textarea
                 id="post-title"
                 data-post-title-input
@@ -1088,7 +1334,7 @@ export function PostEditor({
                     document.getElementById('post-summary')?.focus();
                   }
                 }}
-                className={`${textStyle} text-[34px] leading-[1.15] font-bold tracking-[-0.035em] sm:text-[48px]`}
+                className={`${textStyle} text-[32px] leading-[1.18] font-bold tracking-[-0.035em] text-[#09090B] sm:text-[42px]`}
               />
               <input
                 id="post-summary"
@@ -1099,9 +1345,16 @@ export function PostEditor({
                 maxLength={POST_SUMMARY_MAX}
                 placeholder={blogCopy.editorSummaryPlaceholder}
                 onChange={(event) => setSummary(event.target.value)}
-                className={`${textStyle} mt-3 text-lg leading-relaxed text-[var(--ds-text-secondary)] sm:text-xl`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    focusBlock(0);
+                  }
+                }}
+                className={`${textStyle} mt-2.5 text-base leading-relaxed text-[#52525B] sm:text-lg`}
               />
 
+              {/* Clean Add cover box (Higgsfield minimal cover card) */}
               <div id="post-cover" className="mt-7">
                 <input
                   ref={coverFile}
@@ -1125,80 +1378,93 @@ export function PostEditor({
                   onDragLeave={() => setCoverDragOver(false)}
                   onDrop={(event) => {
                     event.preventDefault();
+                    event.stopPropagation();
                     setCoverDragOver(false);
                     const file = event.dataTransfer.files[0];
                     if (file && !disabled) void uploadWorkFile(file, 'cover');
                   }}
-                  className="rounded-[20px] data-[dragging=true]:outline-2 data-[dragging=true]:outline-[var(--ds-accent-focus)]"
+                  className="group/cover relative rounded-[18px] data-[dragging=true]:ring-2 data-[dragging=true]:ring-[#09090B]"
                 >
                   {coverWork ? (
-                    media(coverWork)
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => coverFile.current?.click()}
-                      className="flex min-h-36 w-full flex-col items-center justify-center gap-1.5 rounded-[20px] border border-dashed border-black/25 px-4 text-center transition-colors hover:border-black/50 hover:bg-zinc-50 sm:min-h-44"
-                    >
-                      <svg
-                        width="28"
-                        height="28"
-                        viewBox="0 0 28 28"
-                        aria-hidden="true"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M15 5H6a3 3 0 0 0-3 3v13a3 3 0 0 0 3 3h15a3 3 0 0 0 3-3v-9M3 20l6-6 4 4 4-4 7 7M22 2v8m-4-4h8" />
-                        <circle cx="10" cy="10" r="1.5" />
-                      </svg>
-                      <span className="text-base font-semibold">
-                        {uploadingTarget === 'cover' ? blogCopy.uploadingMedia : blogCopy.coverDropTitle}
-                      </span>
-                      <span className="text-[13px] text-[var(--ds-text-muted)]">{blogCopy.coverDropHint}</span>
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-baseline justify-end gap-1">
-                  {localWorks.length > 0 && (
-                    <details className="mr-auto min-w-0 flex-1">
-                      <summary className="w-fit cursor-pointer py-3 text-[13px] text-[var(--ds-text-muted)] hover:text-zinc-950">
-                        {blogCopy.editorChooseWork}
-                      </summary>
-                      <div className="flex gap-2 overflow-x-auto py-1">
-                        {localWorks.map((work) => (
-                          <button
-                            key={work.id}
-                            type="button"
-                            aria-label={workLabel(work)}
-                            aria-pressed={work.id === coverWorkId}
-                            className="size-16 shrink-0 overflow-hidden rounded-[10px] aria-pressed:ring-2 aria-pressed:ring-inset"
-                            onClick={(event) => {
-                              setCoverWorkId(work.id);
-                              event.currentTarget.closest('details')!.open = false;
-                            }}
-                          >
-                            {media(work, true)}
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  )}
-                  {coverWork && (
                     <>
-                      <button type="button" className={quiet} onClick={() => coverFile.current?.click()}>
-                        {uploadingTarget ? blogCopy.uploadingMedia : blogCopy.coverReplace}
-                      </button>
-                      <button type="button" data-post-cover-remove className={quiet} onClick={() => setCoverWorkId('')}>
-                        {blogCopy.coverRemove}
-                      </button>
+                      {media(coverWork)}
+                      <div className="mt-2 flex items-center justify-end gap-1">
+                        <button type="button" className={quiet} onClick={() => coverFile.current?.click()}>
+                          {uploadingTarget === 'cover' ? blogCopy.uploadingMedia : blogCopy.coverReplace}
+                        </button>
+                        {localWorks.length > 0 && (
+                          <button type="button" className={quiet} onClick={() => setCoverLibraryOpen((v) => !v)}>
+                            {blogCopy.coverFromLibrary}
+                          </button>
+                        )}
+                        <button type="button" data-post-cover-remove className={quiet} onClick={() => setCoverWorkId('')}>
+                          {blogCopy.coverRemove}
+                        </button>
+                      </div>
                     </>
+                  ) : (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => coverFile.current?.click()}
+                        className="flex min-h-44 w-full flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-[#D4D4D8] bg-[#FAFAFA] px-4 text-center transition-colors hover:border-[#71717A] hover:bg-[#F4F4F5] sm:min-h-56"
+                      >
+                        <svg
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="text-[#71717A]"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="3" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <path d="m21 15-5-5L5 21" />
+                        </svg>
+                        <span className="text-sm font-medium text-[#52525B]">
+                          {uploadingTarget === 'cover' ? blogCopy.uploadingMedia : blogCopy.coverDropTitle}
+                        </span>
+                      </button>
+                      {localWorks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setCoverLibraryOpen((v) => !v)}
+                          className="absolute right-3 bottom-3 rounded-full bg-white/90 px-3 py-1 text-[11px] font-medium text-[#52525B] ring-1 ring-[#E4E4E7] transition-colors hover:text-[#09090B]"
+                        >
+                          {blogCopy.coverFromLibrary}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
+
+                {coverLibraryOpen && localWorks.length > 0 && (
+                  <div className="mt-2.5 flex gap-2 overflow-x-auto rounded-2xl border border-[#E4E4E7] bg-[#FAFAFA] p-2.5">
+                    {localWorks.map((work) => (
+                      <button
+                        key={work.id}
+                        type="button"
+                        aria-label={workLabel(work)}
+                        aria-pressed={work.id === coverWorkId}
+                        className="size-16 shrink-0 overflow-hidden rounded-xl aria-pressed:ring-2 aria-pressed:ring-[#09090B]"
+                        onClick={() => {
+                          setCoverWorkId(work.id);
+                          setCoverLibraryOpen(false);
+                        }}
+                      >
+                        {media(work, true)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div data-post-block-list className="mt-7 space-y-5">
+              {/* Notion-style open writing canvas */}
+              <div data-post-block-list className="mt-8 space-y-4">
                 {(insertAt ? blocks.slice(0, insertAt) : [createEmptyBlock('text')]).map((block, index) => {
                   const work = block.type === 'media' ? worksById.get(block.workId) : null;
                   const update = (value: PostBlock) => {
@@ -1225,20 +1491,28 @@ export function PostEditor({
                           aria-label={blogCopy.fieldHeadingText}
                           placeholder={blogCopy.fieldHeadingText}
                           maxLength={POST_HEADING_MAX}
-                          className={`${textStyle} pt-3 text-2xl leading-snug font-semibold tracking-tight`}
+                          className={`${textStyle} pt-4 text-[22px] leading-snug font-bold tracking-[-0.02em] text-[#09090B]`}
                           onChange={(event) => update({ ...block, text: event.target.value.replace(/[\n\r]/g, ' ') })}
+                          onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing) return;
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                              event.preventDefault();
+                              addBlock('text', index + 1);
+                            }
+                          }}
                         />
                       )}
+
                       {block.type === 'text' && (
                         <>
                           <textarea
                             data-block-input
-                            rows={2}
+                            rows={1}
                             aria-label={blogCopy.fieldTextBody}
                             value={block.text}
                             maxLength={POST_TEXT_MAX}
-                            placeholder={blogCopy.editorWriting}
-                            className={`${textStyle} min-h-16 text-[17px] leading-[1.85] tracking-[-0.012em]`}
+                            placeholder={index === 0 ? blogCopy.editorWriting : ''}
+                            className={`${textStyle} min-h-8 text-[16px] leading-[1.8] tracking-[-0.01em] text-[#18181B]`}
                             onChange={(event) => {
                               const text = event.target.value;
                               update({ ...block, text });
@@ -1253,14 +1527,28 @@ export function PostEditor({
                               if (slashIndex === index && event.key === 'Enter' && commandTypes[0]) {
                                 event.preventDefault();
                                 chooseCommand(commandTypes[0]);
+                                return;
+                              }
+                              if (event.key === 'Enter' && !event.shiftKey && !slashOpen && insertAt > 0 && !full) {
+                                const area = event.currentTarget;
+                                if (area.selectionStart === block.text.length && area.selectionEnd === block.text.length) {
+                                  event.preventDefault();
+                                  addBlock('text', index + 1);
+                                }
+                              }
+                              if (event.key === 'Backspace' && block.text === '' && insertAt > 1) {
+                                event.preventDefault();
+                                handleRemove(index);
+                                focusBlock(Math.max(0, index - 1));
                               }
                             }}
                           />
                           {slashIndex === index && commands}
                         </>
                       )}
+
                       {block.type === 'list' && (
-                        <ul className="list-disc space-y-1 pl-5">
+                        <ul className="list-disc space-y-1 pl-5 text-[#18181B]">
                           {block.items.map((entry, line) => (
                             <li key={line}>
                               <input
@@ -1270,7 +1558,7 @@ export function PostEditor({
                                 value={entry}
                                 aria-label={`${blogCopy.blockTypes.list} ${line + 1}`}
                                 placeholder={blogCopy.blockTypes.list}
-                                className={`${textStyle} text-[17px] leading-8`}
+                                className={`${textStyle} text-[16px] leading-7`}
                                 onChange={(event) =>
                                   update({
                                     ...block,
@@ -1297,14 +1585,19 @@ export function PostEditor({
                           ))}
                         </ul>
                       )}
+
                       {block.type === 'media' && (
-                        <div className="space-y-2">
-                          {work && <div className="-mx-5 sm:mx-0">{media(work)}</div>}
-                          <div className="flex flex-wrap items-center gap-3">
-                            <label className={`${BUTTON_OUTLINE} cursor-pointer focus-within:outline-2`}>
-                              {uploadingTarget === 'block' && selectedIndex === index
-                                ? blogCopy.uploadingMedia
-                                : blogCopy.uploadMediaCta}
+                        <div className="space-y-2 rounded-2xl border border-[#E4E4E7]/80 bg-[#FAFAFA]/60 p-3">
+                          {work ? (
+                            media(work)
+                          ) : (
+                            <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#D4D4D8] bg-white px-4 py-5 text-center transition-colors hover:border-[#71717A]">
+                              <span className="text-xs font-semibold text-[#09090B]">
+                                {uploadingTarget === 'block' && selectedIndex === index
+                                  ? blogCopy.uploadingMedia
+                                  : blogCopy.uploadMediaCta}
+                              </span>
+                              <span className="text-[11px] text-[#71717A]">{blogCopy.dropAnywhereHint}</span>
                               <input
                                 type="file"
                                 data-block-input
@@ -1317,9 +1610,29 @@ export function PostEditor({
                                 }}
                               />
                             </label>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {work && (
+                              <label className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-[#E4E4E7] bg-white px-3 text-[11px] font-medium text-[#52525B] hover:border-[#09090B] hover:text-[#09090B]">
+                                {uploadingTarget === 'block' && selectedIndex === index
+                                  ? blogCopy.uploadingMedia
+                                  : blogCopy.uploadMediaCta}
+                                <input
+                                  type="file"
+                                  data-block-input
+                                  className="sr-only"
+                                  accept={accepts}
+                                  onChange={(event) => {
+                                    const file = event.target.files?.[0];
+                                    event.target.value = '';
+                                    if (file) void uploadWorkFile(file, 'block', index);
+                                  }}
+                                />
+                              </label>
+                            )}
                             {localWorks.length > 0 && (
                               <select
-                                className="min-h-11 min-w-0 max-w-full flex-1 text-sm"
+                                className="min-h-8 min-w-0 max-w-xs rounded-full border border-[#E4E4E7] bg-white px-3 text-[11px] text-[#52525B]"
                                 aria-label={blogCopy.fieldWorkSelect}
                                 value={block.workId}
                                 onChange={(event) => update({ ...block, workId: event.target.value })}
@@ -1337,12 +1650,13 @@ export function PostEditor({
                             aria-label={blogCopy.fieldMediaCaption}
                             placeholder={blogCopy.fieldMediaCaption}
                             maxLength={POST_MEDIA_CAPTION_MAX}
-                            className={`${textStyle} py-2 text-center text-sm`}
+                            className={`${textStyle} py-1 text-center text-xs text-[#52525B]`}
                             value={block.caption ?? ''}
                             onChange={(event) => update({ ...block, caption: event.target.value })}
                           />
                         </div>
                       )}
+
                       {block.type === 'instagram' && (
                         <input
                           data-block-input
@@ -1354,271 +1668,279 @@ export function PostEditor({
                           onChange={(event) => update({ ...block, url: event.target.value })}
                         />
                       )}
+
                       {block.type === 'template' &&
                         (block.slug ? templateCard(block.slug, index) : templatePicker(index))}
-                      {block.type === 'prompt' && (
-                        <details className="border-y border-hairline py-1" open>
-                          <summary data-block-input className="cursor-pointer py-3 text-[15px] font-semibold">
-                            {block.title || blogCopy.blockTypes.prompt}
-                          </summary>
-                          <div className="space-y-4 pb-4">
-                            <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                              <div>
-                                <label htmlFor={`block-prompt-title-${index}`} className="block text-sm font-medium">
-                                  {blogCopy.fieldPromptTitle}
-                                </label>
-                                <input
-                                  data-block-input
-                                  id={`block-prompt-title-${index}`}
-                                  type="text"
-                                  disabled={locked}
-                                  value={block.title}
-                                  maxLength={POST_PROMPT_TITLE_MAX}
-                                  onChange={(event) =>
-                                    updateBlock(index, {
-                                      ...block,
-                                      title: event.target.value,
-                                    })
-                                  }
-                                  className={FIELD}
-                                />
-                              </div>
-                              <div>
-                                <label htmlFor={`block-prompt-kind-${index}`} className="block text-sm font-medium">
-                                  {blogCopy.fieldPromptKind}
-                                </label>
-                                <select
-                                  id={`block-prompt-kind-${index}`}
-                                  disabled={locked}
-                                  value={block.kind}
-                                  onChange={(event) =>
-                                    updateBlock(index, {
-                                      ...block,
-                                      kind: event.target.value === 'video' ? 'video' : 'image',
-                                    })
-                                  }
-                                  className={FIELD}
-                                >
-                                  <option value="image">{blogCopy.promptLockedKindImage}</option>
-                                  <option value="video">{blogCopy.promptLockedKindVideo}</option>
-                                </select>
-                              </div>
-                            </div>
 
-                            <div>
-                              <label htmlFor={`block-prompt-meta-${index}`} className="block text-sm font-medium">
-                                {blogCopy.fieldPromptMeta}
-                              </label>
+                      {/* Notion code-box style Prompt Block */}
+                      {block.type === 'prompt' && (() => {
+                        const hasExtras = Boolean(promptExtrasOpen[index] || block.meta?.trim() || block.note?.trim());
+                        const builderOpen = makeBuilderOpenIndex === index;
+                        const builderState = getMakeBuilderState(index);
+                        return (
+                          <div
+                            data-post-prompt-codebox={index}
+                            className="space-y-3 rounded-2xl border border-[#E4E4E7] bg-[#F8F8FA] p-4"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
                               <input
-                                id={`block-prompt-meta-${index}`}
+                                data-block-input
+                                id={`block-prompt-title-${index}`}
                                 type="text"
                                 disabled={locked}
-                                value={block.meta ?? ''}
-                                placeholder={blogCopy.fieldPromptMetaPlaceholder}
-                                maxLength={POST_PROMPT_META_MAX}
+                                value={block.title}
+                                maxLength={POST_PROMPT_TITLE_MAX}
+                                aria-label={blogCopy.fieldPromptTitle}
+                                placeholder={blogCopy.fieldPromptTitle}
                                 onChange={(event) =>
                                   updateBlock(index, {
                                     ...block,
-                                    meta: event.target.value,
+                                    title: event.target.value,
                                   })
                                 }
-                                className={FIELD}
+                                className="min-h-8 min-w-0 flex-1 bg-transparent text-sm font-semibold text-[#09090B] placeholder:text-[#A1A1AA] focus:outline-none"
                               />
-                            </div>
-
-                            <div>
-                              <label htmlFor={`block-prompt-tip-${index}`} className="block text-sm font-medium">
-                                {blogCopy.fieldPromptTip}
+                              <div className="inline-flex rounded-full border border-[#E4E4E7] bg-white p-0.5 text-[11px] font-medium">
+                                {(['video', 'image'] as const).map((kindVal) => (
+                                  <button
+                                    key={kindVal}
+                                    type="button"
+                                    disabled={locked}
+                                    aria-pressed={block.kind === kindVal}
+                                    onClick={() => updateBlock(index, { ...block, kind: kindVal })}
+                                    className={`rounded-full px-2.5 py-1 transition-colors ${
+                                      block.kind === kindVal
+                                        ? 'bg-[#09090B] text-white'
+                                        : 'text-[#63636B] hover:text-[#09090B]'
+                                    }`}
+                                  >
+                                    {kindVal === 'video' ? blogCopy.promptLockedKindVideo : blogCopy.promptLockedKindImage}
+                                  </button>
+                                ))}
+                              </div>
+                              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#52525B]">
+                                <input
+                                  id={`block-prompt-public-${index}`}
+                                  data-prompt-public-toggle
+                                  type="checkbox"
+                                  disabled={locked}
+                                  checked={block.public === true}
+                                  onChange={(event) =>
+                                    updateBlock(index, {
+                                      ...block,
+                                      public: event.target.checked ? true : undefined,
+                                    })
+                                  }
+                                  className="size-3.5 accent-[#09090B]"
+                                />
+                                <span>{blogCopy.fieldPromptPublicLabel}</span>
                               </label>
-                              <textarea
-                                id={`block-prompt-tip-${index}`}
-                                rows={2}
-                                disabled={locked}
-                                value={block.note ?? ''}
-                                maxLength={POST_PROMPT_NOTE_MAX}
-                                onChange={(event) =>
-                                  updateBlock(index, {
-                                    ...block,
-                                    note: event.target.value,
-                                  })
-                                }
-                                className={FIELD}
-                              />
                             </div>
 
-                            <div>
-                              <label htmlFor={`block-prompt-body-${index}`} className="block text-sm font-medium">
-                                {blogCopy.fieldPromptBody}
-                              </label>
-                              <textarea
-                                id={`block-prompt-body-${index}`}
-                                rows={6}
-                                disabled={locked}
-                                value={block.prompt}
-                                maxLength={POST_PROMPT_MAX}
-                                onChange={(event) =>
-                                  updateBlock(index, {
-                                    ...block,
-                                    prompt: event.target.value,
-                                  })
-                                }
-                                className={FIELD}
-                              />
+                            <textarea
+                              id={`block-prompt-body-${index}`}
+                              rows={5}
+                              disabled={locked}
+                              value={block.prompt}
+                              maxLength={POST_PROMPT_MAX}
+                              aria-label={blogCopy.fieldPromptBody}
+                              placeholder={blogCopy.fieldPromptBody}
+                              onChange={(event) =>
+                                updateBlock(index, {
+                                  ...block,
+                                  prompt: event.target.value,
+                                })
+                              }
+                              className="block w-full resize-y rounded-xl border border-[#E4E4E7] bg-white p-3.5 font-mono text-[13px] leading-relaxed text-[#18181B] placeholder:font-sans placeholder:text-[#A1A1AA] focus:border-[#09090B] focus:outline-none"
+                            />
+
+                            {hasExtras ? (
+                              <div className="grid gap-2.5 sm:grid-cols-2">
+                                <input
+                                  id={`block-prompt-meta-${index}`}
+                                  type="text"
+                                  disabled={locked}
+                                  value={block.meta ?? ''}
+                                  aria-label={blogCopy.fieldPromptMeta}
+                                  placeholder={blogCopy.fieldPromptMetaPlaceholder}
+                                  maxLength={POST_PROMPT_META_MAX}
+                                  onChange={(event) =>
+                                    updateBlock(index, {
+                                      ...block,
+                                      meta: event.target.value,
+                                    })
+                                  }
+                                  className="min-h-9 w-full rounded-xl border border-[#E4E4E7] bg-white px-3 text-xs text-[#09090B] placeholder:text-[#A1A1AA] focus:border-[#09090B] focus:outline-none"
+                                />
+                                <input
+                                  id={`block-prompt-tip-${index}`}
+                                  type="text"
+                                  disabled={locked}
+                                  value={block.note ?? ''}
+                                  aria-label={blogCopy.fieldPromptTip}
+                                  placeholder={blogCopy.fieldPromptTip}
+                                  maxLength={POST_PROMPT_NOTE_MAX}
+                                  onChange={(event) =>
+                                    updateBlock(index, {
+                                      ...block,
+                                      note: event.target.value,
+                                    })
+                                  }
+                                  className="min-h-9 w-full rounded-xl border border-[#E4E4E7] bg-white px-3 text-xs text-[#09090B] placeholder:text-[#A1A1AA] focus:border-[#09090B] focus:outline-none"
+                                />
+                              </div>
+                            ) : null}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+                              <div className="flex flex-wrap items-center gap-3">
+                                {!hasExtras && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPromptExtrasOpen((prev) => ({ ...prev, [index]: true }))}
+                                    className="text-[11px] font-medium text-[#63636B] hover:text-[#09090B]"
+                                  >
+                                    + {blogCopy.promptExtraToggle}
+                                  </button>
+                                )}
+                                {selfPublishEnabled && block.kind === 'video' && (
+                                  <button
+                                    type="button"
+                                    data-post-make-builder-toggle={index}
+                                    aria-expanded={builderOpen}
+                                    onClick={() => setMakeBuilderOpenIndex(builderOpen ? null : index)}
+                                    className="text-[11px] font-medium text-[#63636B] hover:text-[#09090B]"
+                                  >
+                                    {builderOpen ? '▾' : '▸'} {blogCopy.makeBuilderToggle}
+                                  </button>
+                                )}
+                              </div>
                             </div>
 
-                            <label className="flex cursor-pointer items-start gap-2.5 py-3">
-                              <input
-                                id={`block-prompt-public-${index}`}
-                                data-prompt-public-toggle
-                                type="checkbox"
-                                disabled={locked}
-                                checked={block.public === true}
-                                onChange={(event) =>
-                                  updateBlock(index, {
-                                    ...block,
-                                    public: event.target.checked ? true : undefined,
-                                  })
-                                }
-                                className="mt-0.5 h-4 w-4 rounded border-hairline"
-                              />
-                              <span className="space-y-0.5 text-sm">
-                                <span className="block font-medium text-[#09090B]">
-                                  {blogCopy.fieldPromptPublicLabel}
-                                </span>
-                                <span className="block text-xs leading-relaxed break-keep text-[#52525B]">
-                                  {blogCopy.fieldPromptPublicHint}
-                                </span>
-                              </span>
-                            </label>
-
-                            {selfPublishEnabled ? (
-                              block.kind === 'video' ? (
-                                <div data-post-make-builder className="space-y-3 border-t border-hairline py-4">
-                                  <div className="space-y-1">
-                                    <h3 className="text-sm font-semibold text-[#09090B]">
-                                      {blogCopy.makeBuilderHeading}
-                                    </h3>
-                                    <p className="text-xs leading-relaxed break-keep text-[#52525B]">
-                                      {blogCopy.makeBuilderHint}
-                                    </p>
-                                  </div>
-                                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                                    <div>
-                                      <label
-                                        htmlFor={`make-builder-work-${index}`}
-                                        className="block text-xs font-medium text-[#09090B]"
-                                      >
-                                        {blogCopy.makeBuilderWorkLabel}
-                                      </label>
-                                      <select
-                                        id={`make-builder-work-${index}`}
-                                        disabled={locked || videoWorks.length === 0}
-                                        value={makeBuilderWorkId}
-                                        onChange={(event) => setMakeBuilderWorkId(event.target.value)}
-                                        className={FIELD}
-                                      >
-                                        {videoWorks.map((work) => (
-                                          <option key={work.id} value={work.id}>
-                                            {workLabel(work)}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                    <div>
-                                      <label
-                                        htmlFor={`make-builder-aspect-${index}`}
-                                        className="block text-xs font-medium text-[#09090B]"
-                                      >
-                                        {blogCopy.makeBuilderAspectLabel}
-                                      </label>
-                                      <select
-                                        id={`make-builder-aspect-${index}`}
-                                        disabled={locked}
-                                        value={makeBuilderAspect}
-                                        onChange={(event) => setMakeBuilderAspect(event.target.value)}
-                                        className={FIELD}
-                                      >
-                                        {['16:9', '9:16', '4:3', '3:4', '1:1'].map((ratio) => (
-                                          <option key={ratio} value={ratio}>
-                                            {ratio}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                    <div>
-                                      <label
-                                        htmlFor={`make-builder-duration-${index}`}
-                                        className="block text-xs font-medium text-[#09090B]"
-                                      >
-                                        {blogCopy.makeBuilderDurationLabel}
-                                      </label>
-                                      <select
-                                        id={`make-builder-duration-${index}`}
-                                        disabled={locked}
-                                        value={makeBuilderDuration}
-                                        onChange={(event) => setMakeBuilderDuration(Number(event.target.value))}
-                                        className={FIELD}
-                                      >
-                                        {[5, 8, 10, 12, 15].map((sec) => (
-                                          <option key={sec} value={sec}>
-                                            {sec}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                    <div>
-                                      <label
-                                        htmlFor={`make-builder-royalty-${index}`}
-                                        className="block text-xs font-medium text-[#09090B]"
-                                      >
-                                        {blogCopy.makeBuilderRoyaltyLabel}
-                                      </label>
-                                      <select
-                                        id={`make-builder-royalty-${index}`}
-                                        disabled={locked}
-                                        value={makeBuilderRoyalty}
-                                        onChange={(event) => setMakeBuilderRoyalty(Number(event.target.value))}
-                                        className={FIELD}
-                                      >
-                                        {[0, 500, 1000, 1500, 2000, 3000, 5000].map((krw) => (
-                                          <option key={krw} value={krw}>
-                                            {krw.toLocaleString()}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
+                            {selfPublishEnabled && block.kind === 'video' && builderOpen && (
+                              <div
+                                data-post-make-builder={index}
+                                className="space-y-3 rounded-xl border border-[#E4E4E7] bg-white p-3.5"
+                              >
+                                <p className="text-[11px] leading-relaxed break-keep text-[#63636B]">
+                                  {blogCopy.makeBuilderHint}
+                                </p>
+                                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                                  <div>
+                                    <label
+                                      htmlFor={`make-builder-work-${index}`}
+                                      className="block text-[11px] font-medium text-[#52525B]"
+                                    >
+                                      {blogCopy.makeBuilderWorkLabel}
+                                    </label>
+                                    <select
+                                      id={`make-builder-work-${index}`}
+                                      disabled={locked || videoWorks.length === 0}
+                                      value={builderState.workId}
+                                      onChange={(event) => patchMakeBuilderState(index, { workId: event.target.value })}
+                                      className="mt-1 min-h-9 w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs"
+                                    >
+                                      {videoWorks.map((item) => (
+                                        <option key={item.id} value={item.id}>
+                                          {workLabel(item)}
+                                        </option>
+                                      ))}
+                                    </select>
                                   </div>
                                   <div>
-                                    <button
-                                      type="button"
-                                      data-post-make-builder-cta
-                                      disabled={
-                                        locked ||
-                                        creatingMakeCard ||
-                                        videoWorks.length === 0 ||
-                                        blocks.length >= POST_MAX_BLOCKS
-                                      }
-                                      onClick={() => void handleCreateMakeCardFromPrompt(index)}
-                                      className={BUTTON_OUTLINE}
+                                    <label
+                                      htmlFor={`make-builder-aspect-${index}`}
+                                      className="block text-[11px] font-medium text-[#52525B]"
                                     >
-                                      {creatingMakeCard ? blogCopy.makeBuilderCreating : blogCopy.makeBuilderCreateCta}
-                                    </button>
+                                      {blogCopy.makeBuilderAspectLabel}
+                                    </label>
+                                    <select
+                                      id={`make-builder-aspect-${index}`}
+                                      disabled={locked}
+                                      value={builderState.aspect}
+                                      onChange={(event) => patchMakeBuilderState(index, { aspect: event.target.value })}
+                                      className="mt-1 min-h-9 w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs"
+                                    >
+                                      {['16:9', '9:16', '4:3', '3:4', '1:1'].map((ratio) => (
+                                        <option key={ratio} value={ratio}>
+                                          {ratio}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor={`make-builder-duration-${index}`}
+                                      className="block text-[11px] font-medium text-[#52525B]"
+                                    >
+                                      {blogCopy.makeBuilderDurationLabel}
+                                    </label>
+                                    <select
+                                      id={`make-builder-duration-${index}`}
+                                      disabled={locked}
+                                      value={builderState.duration}
+                                      onChange={(event) =>
+                                        patchMakeBuilderState(index, { duration: Number(event.target.value) })
+                                      }
+                                      className="mt-1 min-h-9 w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs"
+                                    >
+                                      {[5, 8, 10, 12, 15].map((sec) => (
+                                        <option key={sec} value={sec}>
+                                          {sec}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label
+                                      htmlFor={`make-builder-royalty-${index}`}
+                                      className="block text-[11px] font-medium text-[#52525B]"
+                                    >
+                                      {blogCopy.makeBuilderRoyaltyLabel}
+                                    </label>
+                                    <select
+                                      id={`make-builder-royalty-${index}`}
+                                      disabled={locked}
+                                      value={builderState.royalty}
+                                      onChange={(event) =>
+                                        patchMakeBuilderState(index, { royalty: Number(event.target.value) })
+                                      }
+                                      className="mt-1 min-h-9 w-full rounded-lg border border-[#E4E4E7] bg-white px-2.5 text-xs"
+                                    >
+                                      {[0, 500, 1000, 1500, 2000, 3000, 5000].map((krw) => (
+                                        <option key={krw} value={krw}>
+                                          {krw.toLocaleString()}
+                                        </option>
+                                      ))}
+                                    </select>
                                   </div>
                                 </div>
-                              ) : (
-                                <p className="py-3 text-xs leading-relaxed break-keep text-[#52525B]">
-                                  {blogCopy.makeBuilderImageHint}
-                                </p>
-                              )
-                            ) : null}
+                                <button
+                                  type="button"
+                                  data-post-make-builder-cta
+                                  disabled={
+                                    locked ||
+                                    creatingMakeCardIndex !== null ||
+                                    videoWorks.length === 0 ||
+                                    blocks.length >= POST_MAX_BLOCKS
+                                  }
+                                  onClick={() => void handleCreateMakeCardFromPrompt(index)}
+                                  className="inline-flex min-h-9 items-center rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-85 disabled:opacity-40"
+                                >
+                                  {creatingMakeCardIndex === index
+                                    ? blogCopy.makeBuilderCreating
+                                    : blogCopy.makeBuilderCreateCta}
+                                </button>
+                              </div>
+                            )}
                           </div>
-                        </details>
-                      )}
+                        );
+                      })()}
+
                       {insertAt > 0 && block.type !== 'template' && (
                         <div className="mt-1 flex flex-wrap items-center justify-between gap-1 sm:opacity-0 sm:transition-opacity sm:group-focus-within/block:opacity-100 sm:group-hover/block:opacity-100 [@media(pointer:coarse)]:opacity-100">
                           <button
                             type="button"
-                            className={quiet}
+                            className="inline-flex min-h-7 items-center rounded-full px-2.5 text-[11px] font-medium text-[#71717A] hover:bg-[#F4F4F5] hover:text-[#09090B]"
                             disabled={full}
                             onClick={() => addBlock('text', index + 1)}
                           >
@@ -1631,7 +1953,9 @@ export function PostEditor({
                   );
                 })}
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-x-1 border-t border-hairline pt-2 sm:gap-x-2">
+
+              {/* Minimal Notion block insert bar */}
+              <div className="mt-6 flex flex-wrap items-center gap-1 pt-2">
                 {(['text', 'media', 'prompt'] as const).map((type) => (
                   <button
                     type="button"
@@ -1666,123 +1990,108 @@ export function PostEditor({
                 </button>
               </div>
               {slashOpen && slashIndex === -1 && commands}
-              {importableTemplates.length > 0 && (
-                <details data-post-import-panel className="my-3 text-sm">
-                  <summary className="cursor-pointer py-3 font-medium">{blogCopy.editorImportHeading}</summary>
-                  <p className={HINT}>{blogCopy.editorImportHint}</p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <select
-                      aria-label={blogCopy.editorImportHeading}
-                      data-post-import-select
-                      className={`${FIELD} min-w-0 flex-1`}
-                      value={importSlug}
-                      onChange={(event) => setImportSlug(event.target.value)}
-                    >
-                      {importableTemplates.map((item) => (
-                        <option key={item.slug} value={item.slug}>
-                          {item.title}
-                        </option>
-                      ))}
-                    </select>
-                    <Button data-post-import-btn disabled={full} onClick={handleImportFromTemplate}>
-                      {blogCopy.editorImportCta}
-                    </Button>
-                  </div>
-                </details>
-              )}
-              {attached ? (
-                <section data-post-attachment data-post-block-item={insertAt} className="mt-9">
-                  {templateCard(attached.slug, insertAt)}
-                </section>
-              ) : (
-                <section
-                  data-post-attachment
-                  className="mt-9 flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6"
-                >
-                  <div>
-                    <h2 className="text-lg font-semibold tracking-tight">{blogCopy.editorLinked}</h2>
-                    <p className={HINT}>
-                      {localTemplates.length ? blogCopy.editorLinkHint : blogCopy.fieldTemplateEmpty}
-                    </p>
-                  </div>
-                  {localTemplates.length > 0 && templatePicker()}
-                </section>
-              )}
-              <div className="mt-8 space-y-3 border-t border-hairline pt-4">
-                {!showRights && status === 'draft' && rightsControl()}
-                {!locked && checklist.length > 0 && (
-                  <div
-                    data-post-publish-checklist
-                    className="flex flex-wrap items-center gap-x-4 text-[13px] text-[var(--ds-text-muted)]"
+
+              {/* Quiet document footer: linked template + optional import + rights */}
+              <div className="mt-14 space-y-5 border-t border-[#09090B]/[0.08] pt-6">
+                {attached ? (
+                  <section data-post-attachment data-post-block-item={insertAt}>
+                    {templateCard(attached.slug, insertAt)}
+                  </section>
+                ) : (
+                  <section
+                    data-post-attachment
+                    className="flex flex-wrap items-center justify-between gap-3"
                   >
-                    <span>{blogCopy.checklistHeading}</span>
-                    {checklist.map((item) => (
-                      <a
-                        key={item.id}
-                        href={item.href}
-                        {...(!item.href.startsWith('#') ? { target: '_blank', rel: 'noopener' } : {})}
-                        className="inline-flex min-h-10 items-center font-medium text-zinc-950 underline underline-offset-4"
-                      >
-                        {checklistLabels[item.id]}
-                      </a>
-                    ))}
-                  </div>
+                    <div>
+                      <h2 className="text-sm font-semibold text-[#09090B]">{blogCopy.editorLinked}</h2>
+                      <p className="mt-0.5 text-xs text-[#71717A]">
+                        {localTemplates.length ? blogCopy.editorLinkHint : blogCopy.fieldTemplateEmpty}
+                      </p>
+                    </div>
+                    {localTemplates.length > 0 && templatePicker()}
+                  </section>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ds-text-muted)]">
-                  <span>{interpolate(blogCopy.editorBlocksCount, { n: blocks.length, max: POST_MAX_BLOCKS })}</span>
-                  {publicUrl && (
-                    <a href={publicUrl} target="_blank" rel="noopener noreferrer" data-post-view-live className={quiet}>
-                      {blogCopy.workspaceViewLive} ↗
-                    </a>
-                  )}
-                  {status === 'published' && (
-                    <button type="button" data-post-unpublish className={quiet} onClick={handleUnpublish}>
-                      {blogCopy.unpublishCta}
-                    </button>
-                  )}
-                  {postId && status === 'draft' && (
-                    <button
-                      type="button"
-                      data-post-delete
-                      className={quiet}
-                      onClick={() => {
-                        if (window.confirm(blogCopy.editorDeleteConfirm)) void handleDelete();
-                      }}
+
+                {importableTemplates.length > 0 && (
+                  <details data-post-import-panel className="text-xs text-[#52525B]">
+                    <summary className="cursor-pointer select-none py-1 font-medium hover:text-[#09090B]">
+                      {blogCopy.editorImportHeading}
+                    </summary>
+                    <p className={`${HINT} mt-1`}>{blogCopy.editorImportHint}</p>
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <select
+                        aria-label={blogCopy.editorImportHeading}
+                        data-post-import-select
+                        className="min-h-9 min-w-0 flex-1 rounded-xl border border-[#E4E4E7] bg-white px-3 text-xs text-[#09090B]"
+                        value={importSlug}
+                        onChange={(event) => setImportSlug(event.target.value)}
+                      >
+                        {importableTemplates.map((item) => (
+                          <option key={item.slug} value={item.slug}>
+                            {item.title}
+                          </option>
+                        ))}
+                      </select>
+                      <Button data-post-import-btn disabled={full} onClick={handleImportFromTemplate}>
+                        {blogCopy.editorImportCta}
+                      </Button>
+                    </div>
+                  </details>
+                )}
+
+                <div className="space-y-2.5 pt-1">
+                  {!showRights && status === 'draft' && rightsControl()}
+                  {!locked && checklist.length > 0 && (
+                    <div
+                      data-post-publish-checklist
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#71717A]"
                     >
-                      {blogCopy.deletePostCta}
-                    </button>
+                      <span>{blogCopy.checklistHeading}</span>
+                      {checklist.map((item) => (
+                        <a
+                          key={item.id}
+                          href={item.href}
+                          {...(!item.href.startsWith('#') ? { target: '_blank', rel: 'noopener' } : {})}
+                          className="font-medium text-[#09090B] underline underline-offset-4"
+                        >
+                          {checklistLabels[item.id]}
+                        </a>
+                      ))}
+                    </div>
                   )}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-[11px] text-[#71717A]">
+                    <span>{interpolate(blogCopy.editorBlocksCount, { n: blocks.length, max: POST_MAX_BLOCKS })}</span>
+                    <div className="flex items-center gap-2">
+                      {publicUrl && (
+                        <a href={publicUrl} target="_blank" rel="noopener noreferrer" data-post-view-live className={quiet}>
+                          {blogCopy.workspaceViewLive} ↗
+                        </a>
+                      )}
+                      {status === 'published' && (
+                        <button type="button" data-post-unpublish className={quiet} onClick={handleUnpublish}>
+                          {blogCopy.unpublishCta}
+                        </button>
+                      )}
+                      {postId && status === 'draft' && (
+                        <button
+                          type="button"
+                          data-post-delete
+                          className={quiet}
+                          onClick={() => {
+                            if (window.confirm(blogCopy.editorDeleteConfirm)) void handleDelete();
+                          }}
+                        >
+                          {blogCopy.deletePostCta}
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             </fieldset>
           )}
         </div>
       </div>
-      {!locked ? (
-        <div hidden={previewMode} className="shrink-0">
-          <PostAiDock
-            locale={locale}
-            blogCopy={blogCopy}
-            draft={{
-              title,
-              summary,
-              coverWorkId: coverWorkId || null,
-              blocksCount: blocks.length,
-              blocks: blocks.map((block) => ({
-                type: block.type,
-                summary: blockPreviewSummary(block, worksById, templatesBySlug),
-              })),
-            }}
-            works={localWorks}
-            templates={localTemplates.map((item) => ({ slug: item.slug, title: item.title }))}
-            canManage={worksAvailable}
-            disabled={disabled}
-            canUndo={aiUndoSnapshot !== null}
-            onApplyPatch={handleApplyAiPatch}
-            onUndoPatch={handleUndoAiPatch}
-          />
-        </div>
-      ) : null}
     </div>
   );
 }

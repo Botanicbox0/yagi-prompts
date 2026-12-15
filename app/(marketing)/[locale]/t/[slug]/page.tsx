@@ -7,6 +7,7 @@ import { getDictionary } from '@/lib/i18n/dictionaries';
 import { interpolate, localize } from '@/lib/i18n/format';
 import { cachedPromptCardsBySlugs } from '@/lib/prompts/cached-by-slugs';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
+import { relatedTemplates } from '@/lib/prompts/related';
 import type { PromptCard, PublicMaker } from '@/lib/prompts/catalog';
 import { USE_CASES } from '@/lib/prompts/schemas';
 import { templateHref, templatesHref } from '@/lib/prompts/links';
@@ -117,11 +118,9 @@ const resolve = cache(
   },
 );
 
-/** Up to four neighbours: same medium first, sharing a use case first, newest first (repo order). */
+/** Up to four neighbours: same medium first, compatible look first, sharing a use case first. */
 function related(card: PromptCard, all: PromptCard[]): PromptCard[] {
-  const others = all.filter((item) => item.slug !== card.slug && item.medium === card.medium);
-  const shares = (item: PromptCard) => item.useCase.some((value) => card.useCase.includes(value));
-  return [...others.filter(shares), ...others.filter((item) => !shares(item))].slice(0, 4);
+  return relatedTemplates(card, all, 4);
 }
 
 /** The terms say a single purchase's price is on the template page, so credits and "subscribe" wait until subscriptions open (docs/PLATFORM-2.0.md §19.2). */
@@ -317,7 +316,7 @@ export default async function TemplatePage({ params }: RouteParams) {
       ? [t.runtimeLabel, interpolate(dict.studio.runtimeLabel, { seconds: String(card.runtimeSeconds) })]
       : [t.mediumLabel, setSize ? interpolate(t.setOutput, { n: String(setSize) }) : dict.nav[card.medium]],
     [t.aspectFact, card.aspectDefault ?? defaultAspect(card.medium)],
-    ...(resolutions.length > 0 ? [[t.resolutionFact, resolutions[0]!] as [string, string]] : []),
+    ...(resolutions.length > 0 ? [[t.resolutionFact, resolutions.join(' · ')] as [string, string]] : []),
     // docs/PERSONAL-STUDIO.md §3.4.10 — one quiet fact on a template written for one style (switch on only).
     ...(templateLook ? [[dict.templateLook.factLabel, dict.templateLook[templateLook]] as [string, string]] : []),
     [t.waitLabel, interpolate(t.waitValue, { minutes: String(waitMinutes) })],
@@ -558,8 +557,12 @@ export default async function TemplatePage({ params }: RouteParams) {
                           </div>
                         ))}
                       </dl>
-                      {/* Founder, 2026-11-15: 720p is the default and it is enough — say so where the price is decided. */}
-                      {resolutions.length > 0 && <p data-resolution-standard className="mt-1.5 text-xs text-black/65">{t.resolutionStandard}</p>}
+                      {/* Founder, 2026-11-15: 720p is the default; when 1080p is also offered, say both truthfully. */}
+                      {resolutions.includes('720p') && (
+                        <p data-resolution-standard className="mt-1.5 text-xs text-black/65">
+                          {resolutions.includes('1080p') ? t.resolutionSelectable1080 : t.resolutionStandard}
+                        </p>
+                      )}
                       {lookMismatch}
                       {!petOnly && (
                         <div className="mt-2.5">

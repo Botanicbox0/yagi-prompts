@@ -11,7 +11,10 @@ import { getDictionary } from '@/lib/i18n/dictionaries';
 import { getLocaleFromHeaders } from '@/lib/i18n/server';
 import { creativeGate } from '@/lib/makers/access';
 import { loadMakerSettings } from '@/lib/makers/profile';
+import { listMakerTokens } from '@/lib/makers/tokens';
 import { listMakerWorks } from '@/lib/makers/works';
+import { requestSurface } from '@/lib/routing/request-surface';
+import { siteUrl } from '@/lib/seo/site-url';
 import { loadMakerPublishedCards } from '@/lib/prompts/catalog';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { makerBlogOpen } from '@/lib/posts/flag';
@@ -82,7 +85,7 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
     );
   }
 
-  const [post, works, settings, catalog, ownCards, importableTemplates] = await Promise.all([
+  const [post, works, settings, catalog, ownCards, importableTemplates, tokens, surface] = await Promise.all([
     isNew ? Promise.resolve(null) : loadMakerPost(sql, viewer.userId, id),
     listMakerWorks(sql, viewer.userId),
     loadMakerSettings(sql, viewer.userId),
@@ -95,7 +98,10 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
       pet: dict.cast.photo.petTitle,
       partner: dict.cast.photo.partnerTitle,
     }),
+    listMakerTokens(sql, viewer.userId).catch(() => []),
+    requestSurface().catch(() => null),
   ]);
+  const mcpOrigin = surface?.origin ?? siteUrl();
 
   if (!isNew && !post) {
     notFound();
@@ -141,6 +147,9 @@ export default async function MakerPostEditorPage({ params }: RouteParams) {
           promptLabels={promptLabels(dict)}
           blogCopy={dict.makerBlog}
           recipeCopy={dict.makerRecipe}
+          connectCopy={dict.creatorProgram.connect}
+          initialTokens={tokens}
+          mcpEndpoint={`${mcpOrigin}/api/mcp`}
           backHref={`${CREATOR_WORKSPACE_PATH}#blog`}
         />
       </main>
