@@ -2,6 +2,7 @@ import { getViewer } from '@/lib/auth/viewer';
 import { getTossGateway } from '@/lib/billing/toss-gateway';
 import { getSqlRunner } from '@/lib/db/connect';
 import { currentSelfie } from '@/lib/identity/selfie-service';
+import { petLibrary, petSchemaReady } from '@/lib/identity/pet-service';
 import {
   FREESTYLE_CREDIT_PACKS,
   FREESTYLE_CREDIT_PACK_MAX_UNITS,
@@ -98,6 +99,7 @@ export async function GET(request: Request) {
       models,
       balance: null,
       hasSavedSelfie: false,
+      savedPets: [],
       publishedTemplates: [],
       sessions: [],
       activeSession: null,
@@ -106,6 +108,7 @@ export async function GET(request: Request) {
     });
   }
 
+  const userId = viewer.userId;
   const gateway = getTossGateway();
   const env = freestyleBillingEnvironment(gateway?.kind ?? null);
   const requestedSessionId = searchParams.get('project') ?? searchParams.get('sessionId');
@@ -115,15 +118,18 @@ export async function GET(request: Request) {
     requestedFromRenderId && UUID_RE.test(requestedFromRenderId)
       ? await resolveFreestyleFromRender(
           { sql, gatewayKind: gateway?.kind ?? null },
-          viewer.userId,
+          userId,
           requestedFromRenderId,
         )
       : { status: 'not_found' as const, sessionId: null, run: null };
 
-  const [balance, selfie, sessions, templateRows] = await Promise.all([
-    getFreestyleCreditBalance(sql, viewer.userId, env),
-    currentSelfie(sql, viewer.userId),
-    listFreestyleSessions(sql, viewer.userId),
+  const [balance, selfie, savedPets, sessions, templateRows] = await Promise.all([
+    getFreestyleCreditBalance(sql, userId, env),
+    currentSelfie(sql, userId),
+    petSchemaReady(sql)
+      .then((ready) => (ready ? petLibrary(sql, userId).then((lib) => lib.items) : []))
+      .catch(() => []),
+    listFreestyleSessions(sql, userId),
     sql
       .query<{ slug: string; title: string; titleKo: string | null }>(
         `select p.slug, p.title, p.title_ko as "titleKo"
@@ -171,6 +177,7 @@ export async function GET(request: Request) {
     models,
     balance,
     hasSavedSelfie: Boolean(selfie),
+    savedPets,
     publishedTemplates: templateRows,
     sessions,
     activeSession,

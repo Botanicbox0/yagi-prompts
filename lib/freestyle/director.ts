@@ -30,7 +30,10 @@ import {
   FREESTYLE_VIDEO_RESOLUTIONS,
   type FreestyleAssetKind,
   type FreestyleAssetRole,
+  type FreestyleClarificationMissingSlot,
+  type FreestyleDirectorClarification,
   type FreestyleDirectorPlan,
+  type FreestylePetProfileRef,
   type FreestyleSessionSettings,
   type PdfBriefDigest,
 } from './contracts';
@@ -42,6 +45,7 @@ import {
 } from './credit-packs';
 import {
   FREESTYLE_IMAGE_MODEL_IDS,
+  freestyleModelLabel,
   freestyleVideoModelSpec,
   isFreestyleImageModelId,
   pickAutoImageModels,
@@ -318,8 +322,257 @@ export interface DirectorTurnAssetInput {
   filename: string;
   durationSeconds: number | null;
   analysis?: FilmSheet | PdfBriefDigest | null;
+  fashionMaskStatus?: 'uncertain' | 'masked' | 'clean_garment' | null;
+  petProfile?: FreestylePetProfileRef | null;
   thumbBytes?: Uint8Array;
   thumbMime?: string;
+}
+
+const INQUIRY_CUE_RE =
+  /(?:\?|？|궁금|가능한지|가능할까|할\s*수\s*있|바꿀\s*수\s*있|될까|어떨까|알려줘|알려줄래)|\b(?:can\s+i|is\s+it\s+possible|could\s+you|how\s+do\s+i|wondering\s+if)\b/i;
+
+const PERSON_SWAP_CUE_RE =
+  /(?:내\s*얼굴|내\s*사진|본인\s*얼굴|주인공을?\s*나|나로\s*바꿔|나랑|나와\s*|내가\s*나오|@image\s*1|@사진\s*1)|\b(?:my\s*face|my\s*selfie|with\s+me|replace.*with\s+me|swap\s+(?:the\s+)?(?:person|character)|@image1)\b/i;
+
+const PET_SUBJECT_RE =
+  /(?:강아지|반려견|반려동물|고양이|멍멍이|냥이|애견|댕댕이)|\b(?:pet|my\s+dog|my\s+cat|puppy|kitten)\b/i;
+
+const PET_CAST_CUE_RE =
+  /(?:우리|내|나랑|대화|말하|목소리|출연|나오|등장|함께|같이|이름|남아|여아)|\b(?:my|our|talk|dialogue|speak|voice|appear|together|name|male|female)\b/i;
+
+const PET_GENDER_OR_NAME_RE =
+  /(?:남아|여아|수컷|암컷|이름은\s*\S+)|\b(?:male|female|boy|girl|named\s+\w+)\b/i;
+
+const OUTFIT_SWAP_CUE_RE =
+  /(?:옷은\s*다른\s*사진|다른\s*옷|이\s*옷으로|의상\s*(?:교체|변경|바꿔|사진)|옷\s*(?:바꿔|변경|갈아입)|패션\s*(?:교체|변경|바꿔))|\b(?:swap\s+(?:the\s+)?outfit|change\s+(?:the\s+)?(?:outfit|clothes)|different\s+outfit|wardrobe\s+swap)\b/i;
+
+const SCENE_ORDER_CUE_RE =
+  /(?:순서를?\s*바꿔|순서\s*변경|장면\s*순서|컷\s*순서|재구성|순서대로\s*다시)|\b(?:reorder\s+(?:the\s+)?scenes?|change\s+(?:the\s+)?scene\s+order|rearrange\s+(?:the\s+)?clips?)\b/i;
+
+const EXPLICIT_SCENE_SEQUENCE_RE =
+  /(?:1\s*[.)]\s*\S+.*2\s*[.)]|먼저\s*.{2,40}(?:그\s*다음|이후|마지막)|(?:→|->|=>).{2,})/;
+
+export function deriveFreestyleProjectTitle(input: {
+  message?: string | null;
+  sourceTitle?: string | null;
+  presetTitle?: string | null;
+  medium: 'image' | 'video';
+  locale: 'ko' | 'en';
+}): string {
+  const msg = (input.message ?? '').replace(/\s+/g, ' ').trim();
+  const isKo = input.locale === 'ko';
+
+  if (input.presetTitle?.trim()) {
+    const base = input.presetTitle.trim().slice(0, 32);
+    return isKo ? `${base} 리믹스` : `${base} remix`;
+  }
+
+  const tags: string[] = [];
+  if (PET_SUBJECT_RE.test(msg)) tags.push(isKo ? '반려동물' : 'Pet');
+  if (/대화|말하|dialogue|talk/i.test(msg)) tags.push(isKo ? '대화' : 'dialogue');
+  if (PERSON_SWAP_CUE_RE.test(msg) && tags.length === 0) tags.push(isKo ? '인물 변경' : 'Person swap');
+  if (OUTFIT_SWAP_CUE_RE.test(msg)) tags.push(isKo ? '의상 변경' : 'Outfit');
+  if (SCENE_ORDER_CUE_RE.test(msg)) tags.push(isKo ? '순서 재구성' : 'Reorder');
+
+  if (tags.length > 0) {
+    const prefix = input.medium === 'video' ? (isKo ? '영상 ' : 'Video: ') : isKo ? '이미지 ' : 'Image: ';
+    return `${prefix}${tags.slice(0, 3).join('·')}`.slice(0, 40);
+  }
+
+  if (input.sourceTitle?.trim()) {
+    const cleanSource = input.sourceTitle.replace(/\s+/g, ' ').trim().slice(0, 28);
+    return isKo ? `${cleanSource} 커스텀` : `${cleanSource} custom`;
+  }
+
+  if (msg.length >= 2) {
+    const firstClause = msg.split(/[.!?\n]/)[0]?.trim() ?? msg;
+    return firstClause.slice(0, 34);
+  }
+
+  return input.medium === 'video'
+    ? isKo
+      ? '새 영상 프로젝트'
+      : 'New video project'
+    : isKo
+      ? '새 이미지 프로젝트'
+      : 'New image project';
+}
+
+export function evaluateFreestyleClarification(input: {
+  locale: 'ko' | 'en';
+  userMessage: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  settings: FreestyleSessionSettings;
+  assets: ReadonlyArray<
+    Pick<DirectorTurnAssetInput, 'kind' | 'role' | 'filename' | 'fashionMaskStatus' | 'petProfile'>
+  >;
+}): FreestyleDirectorClarification {
+  const text = input.userMessage.trim();
+  const fullContext = [
+    ...input.history.filter((m) => m.role === 'user').map((m) => m.content),
+    text,
+  ].join('\n');
+
+  const missingSlots: FreestyleClarificationMissingSlot[] = [];
+  const hasPerson = input.assets.some((a) => a.kind === 'image' && a.role === 'person');
+  const hasOutfit = input.assets.some((a) => a.kind === 'image' && a.role === 'outfit');
+  const hasUncertainOutfit = input.assets.some(
+    (a) => a.kind === 'image' && a.role === 'outfit' && a.fashionMaskStatus === 'uncertain',
+  );
+  const hasPetAsset = input.assets.some(
+    (a) =>
+      a.kind === 'image' &&
+      (Boolean(a.petProfile) || /pet|dog|cat|강아지|고양이|반려/i.test(a.filename)),
+  );
+  const hasPetDetails =
+    input.assets.some((a) => Boolean(a.petProfile)) || PET_GENDER_OR_NAME_RE.test(fullContext);
+
+  const wantsPerson =
+    PERSON_SWAP_CUE_RE.test(text) ||
+    (Boolean(input.settings.sourceContext) &&
+      !hasPerson &&
+      !/배경만|풍경만|제품만|사물만|no\s+person|landscape\s+only|product\s+only/i.test(text));
+  if (wantsPerson && !hasPerson) {
+    missingSlots.push('person');
+  }
+
+  const wantsPet = PET_SUBJECT_RE.test(text) && PET_CAST_CUE_RE.test(text);
+  if (wantsPet && (!hasPetAsset || !hasPetDetails)) {
+    missingSlots.push('pet');
+  }
+
+  const wantsOutfit = OUTFIT_SWAP_CUE_RE.test(text);
+  if (wantsOutfit && !hasOutfit) {
+    missingSlots.push('outfit');
+  } else if (hasUncertainOutfit) {
+    missingSlots.push('fashion_mask');
+  }
+
+  const wantsSceneReorder = SCENE_ORDER_CUE_RE.test(text);
+  const hasExplicitSequence = EXPLICIT_SCENE_SEQUENCE_RE.test(fullContext);
+  if (wantsSceneReorder && !hasExplicitSequence) {
+    missingSlots.push('scene_order');
+  }
+
+  const isInquiry = INQUIRY_CUE_RE.test(text);
+  const needed = missingSlots.length > 0 || isInquiry;
+
+  const quickReplies: string[] = [];
+  if (missingSlots.includes('scene_order')) {
+    if (input.locale === 'ko') {
+      if (wantsPet) {
+        quickReplies.push(
+          '1) 내가 먼저 말 걸기 → 2) 반려동물 클로즈업 리액션 → 3) 투샷 마무리',
+          '1) 반려동물 먼저 등장 → 2) 내 리액션과 대화 → 3) 함께 바라보며 마무리',
+        );
+      } else {
+        quickReplies.push(
+          '1) 전신·분위기 도입 → 2) 인물 클로즈업 하이라이트 → 3) 여유로운 엔딩',
+          '1) 클로즈업으로 바로 시작 → 2) 카메라 뒤로 빠지며 전신·배경 공개',
+        );
+      }
+    } else {
+      quickReplies.push(
+        '1) Opening character intro -> 2) Close-up dialogue reaction -> 3) Wide closing shot',
+        '1) Start with close-up reaction -> 2) Pull back to reveal full scene',
+      );
+    }
+  }
+  if (missingSlots.includes('pet')) {
+    quickReplies.push(
+      input.locale === 'ko'
+        ? '반려동물 성별은 남아이고 이름은 '
+        : 'My pet is male and named ',
+      input.locale === 'ko'
+        ? '반려동물 성별은 여아이고 이름은 '
+        : 'My pet is female and named ',
+    );
+  }
+  if (missingSlots.includes('outfit')) {
+    quickReplies.push(
+      input.locale === 'ko' ? '의상은 기존 스타일 그대로 진행할게요' : 'Keep the current outfit style',
+    );
+  }
+
+  const hasVideoAsset = input.assets.some((a) => a.kind === 'video');
+  const suggestBlueprintSwitch =
+    wantsSceneReorder && hasVideoAsset && input.settings.videoMode !== 'blueprint';
+
+  return {
+    needed,
+    missingSlots,
+    quickReplies: quickReplies.slice(0, 4),
+    ...(suggestBlueprintSwitch ? { suggestBlueprintSwitch: true } : {}),
+  };
+}
+
+function buildClarificationReply(
+  locale: 'ko' | 'en',
+  clarification: FreestyleDirectorClarification,
+  hasVideo: boolean,
+): string {
+  const isKo = locale === 'ko';
+  const lines: string[] = [];
+
+  if (isKo) {
+    lines.push('요청하신 연출은 바로 준비할 수 있어요. 크레딧을 쓰기 전에 아래 항목만 먼저 맞춰 볼게요:');
+    if (clarification.missingSlots.includes('person')) {
+      lines.push('- 내 얼굴 사진: 아래 버튼으로 저장된 내 얼굴을 끼우거나 정면 사진 1장을 올려 주세요.');
+    }
+    if (clarification.missingSlots.includes('pet')) {
+      lines.push(
+        '- 반려동물 정보: 반려동물 사진 1장과 성별(남아/여아)·이름을 알려주시면 표정과 목소리 톤까지 맞춰 드릴게요.',
+      );
+    }
+    if (clarification.missingSlots.includes('outfit')) {
+      lines.push(
+        '- 의상 교체: 원하는 옷 사진을 의상 참고로 올리면 교체할 수 있어요. 사진에 다른 사람 얼굴이 있어도 상단 얼굴 자동 가리기를 적용해 안전하게 처리합니다.',
+      );
+    }
+    if (clarification.missingSlots.includes('fashion_mask')) {
+      lines.push(
+        '- 의상 사진 얼굴 가림 확인: 첨부한 의상 사진의 상단 얼굴 자동 가리기 또는 의상 전용 확인을 먼저 눌러 주세요.',
+      );
+    }
+    if (clarification.missingSlots.includes('scene_order')) {
+      lines.push(
+        hasVideo
+          ? '- 장면 순서 재구성: 원본 동작을 그대로 따르는 모드 대신 "장면 무드만 참고해 새로 연출(블루프린트)"로 전환하면 원하시는 순서로 자연스럽게 재구성할 수 있어요. 아래 추천 순서를 고르거나 원하는 순서를 알려 주세요.'
+          : '- 장면 순서 구성: 아래 추천 흐름을 고르거나 원하시는 컷 순서를 짧게 적어 주세요.',
+      );
+    }
+    if (clarification.missingSlots.length === 0) {
+      lines.push('원하시는 방향이 맞는지 확인해 주시면 480p 초안 예상 크레딧 확인 후 바로 생성을 시작할게요.');
+    }
+  } else {
+    lines.push('We can set this up right away. Before using any credits, let us confirm a few details:');
+    if (clarification.missingSlots.includes('person')) {
+      lines.push('- Your face photo: attach your saved selfie or upload 1 front photo below.');
+    }
+    if (clarification.missingSlots.includes('pet')) {
+      lines.push('- Pet profile: attach a photo of your pet and share their gender (male/female) and name.');
+    }
+    if (clarification.missingSlots.includes('outfit')) {
+      lines.push(
+        '- Outfit swap: upload an outfit reference photo below (any third-party face is automatically masked), or choose to keep the current outfit.',
+      );
+    }
+    if (clarification.missingSlots.includes('fashion_mask')) {
+      lines.push('- Outfit mask check: apply upper-face masking or confirm garment-only on your outfit photo first.');
+    }
+    if (clarification.missingSlots.includes('scene_order')) {
+      lines.push(
+        hasVideo
+          ? '- Scene order: switching to Scene Blueprint lets us freely reorder beats while keeping the lighting and mood. Pick a flow below or describe your preferred beat order.'
+          : '- Scene order: pick one of the suggested flows below or describe your preferred shot sequence.',
+      );
+    }
+    if (clarification.missingSlots.length === 0) {
+      lines.push('Once this direction looks right, confirm the credit quote to start your 480p draft.');
+    }
+  }
+
+  return lines.join('\n');
 }
 
 export interface FreestyleDirectorTurnInput {
@@ -564,24 +817,45 @@ function deterministicFallbackPlan(input: FreestyleDirectorTurnInput): Freestyle
       .join('\n\n'),
   );
 
-  const replyKo = wantsVideo
-    ? hasVideo
-      ? `참고 영상과 첨부 자료를 반영해 Seedance 2.5 ${settings.videoResolution} 연출안을 구성했습니다. 동작을 그대로 가져오는 '직접 참조' 또는 분위기·구도만 뽑는 '블루프린트' 중 원하시는 모드로 바로 생성해 보세요.`
-      : `Seedance 2.5 ${settings.videoResolution} 초안 연출을 준비했습니다. 먼저 480p 초안으로 구도와 움직임을 확인한 뒤 1080p로 올리실 수 있습니다.`
-    : wantsCompare
-      ? `${primaryModel}와 ${secondaryModel} 두 모델로 동시에 비교 생성할 수 있도록 각각의 모델 문법에 맞춰 연출안을 작성했습니다.`
-      : `${primaryModel} 모델을 추천하며, 요청하신 분위기와 참조 자료를 반영해 이미지 연출안을 준비했습니다.`;
+  const videoModelLabel = freestyleModelLabel(settings.selectedVideoModel);
+  const clarification = evaluateFreestyleClarification({
+    locale,
+    userMessage,
+    history: input.history,
+    settings,
+    assets,
+  });
+  const suggestedProjectTitle = deriveFreestyleProjectTitle({
+    message: userMessage,
+    sourceTitle: settings.sourceContext?.title ?? null,
+    medium: wantsVideo ? 'video' : 'image',
+    locale,
+  });
 
-  const replyEn = wantsVideo
-    ? hasVideo
-      ? `Prepared a Seedance 2.5 (${settings.videoResolution}) plan from your reference clip. Generate with Direct Reference to preserve motion or Blueprint to recreate the mood.`
-      : `Prepared a Seedance 2.5 (${settings.videoResolution}) video plan. Preview a 480p draft first before promoting to 1080p.`
-    : wantsCompare
-      ? `Prepared native prompts for both ${primaryModel} and ${secondaryModel} so you can compare them side by side.`
-      : `Prepared an image generation plan optimized for ${primaryModel}.`;
+  const replyKo = clarification.needed
+    ? buildClarificationReply('ko', clarification, hasVideo)
+    : wantsVideo
+      ? hasVideo
+        ? `참고 영상과 첨부 자료를 반영해 ${videoModelLabel} ${settings.videoResolution} 연출안을 정리했습니다. 모션 유지 또는 장면 무드 재연출 중 원하는 방식으로 예상 크레딧 확인 후 생성 요청해 보세요.`
+        : `${videoModelLabel} ${settings.videoResolution} 초안 연출을 준비했습니다. 먼저 480p 초안으로 구도와 움직임을 확인한 뒤 필요하면 고화질로 올릴 수 있어요.`
+      : wantsCompare
+        ? `${primaryModel}와 ${secondaryModel} 두 모델로 동시에 비교할 수 있게 연출안을 준비했습니다.`
+        : `${primaryModel} 모델 기준으로 요청하신 분위기와 참조 자료를 반영한 이미지 연출안을 준비했습니다.`;
+
+  const replyEn = clarification.needed
+    ? buildClarificationReply('en', clarification, hasVideo)
+    : wantsVideo
+      ? hasVideo
+        ? `Prepared a ${videoModelLabel} (${settings.videoResolution}) plan from your reference clip. Confirm the credit quote to start generating.`
+        : `Prepared a ${videoModelLabel} (${settings.videoResolution}) draft plan. Preview at 480p first before upscaling.`
+      : wantsCompare
+        ? `Prepared native prompts for both ${primaryModel} and ${secondaryModel} so you can compare them side by side.`
+        : `Prepared an image generation plan optimized for ${primaryModel}.`;
 
   const basePlan: FreestyleDirectorPlan = {
     assistantReply: locale === 'ko' ? replyKo : replyEn,
+    suggestedProjectTitle,
+    clarification,
     recommendedMedium: wantsVideo ? 'video' : 'image',
     recommendedImageModel: primaryModel,
     secondaryImageModel: secondaryModel,
@@ -590,13 +864,14 @@ function deterministicFallbackPlan(input: FreestyleDirectorTurnInput): Freestyle
         ? `${primaryModel} 및 ${secondaryModel} 조합이 현재 레퍼런스와 가장 잘 맞습니다.`
         : `${primaryModel} and ${secondaryModel} fit your current references best.`,
     suggestCompareTwo: wantsCompare,
-    recommendedVideoMode: videoMode,
+    recommendedVideoMode:
+      clarification.suggestBlueprintSwitch ? 'blueprint' : videoMode,
     videoModeRationale:
       locale === 'ko'
         ? hasVideo
           ? '직접 참조(모션 유지)와 블루프린트(컷·무드 재구성) 중 선택할 수 있습니다.'
-          : 'Seedance 2.5 480p 초안으로 먼저 움직임을 확인하는 구성을 권장합니다.'
-        : 'Choose Direct Reference to mirror motion or Blueprint to recreate the mood on Seedance 2.5.',
+          : `${videoModelLabel} 480p 초안으로 먼저 움직임을 확인하는 구성을 권장합니다.`
+        : `Choose Direct Reference to mirror motion or Blueprint to recreate the mood on ${videoModelLabel}.`,
     suggestedAspect: settings.aspect,
     suggestedDurationSeconds: duration,
     suggestedVideoResolution: settings.videoResolution,
@@ -605,7 +880,7 @@ function deterministicFallbackPlan(input: FreestyleDirectorTurnInput): Freestyle
       secondary: secondaryImagePrompt,
     },
     compiledVideoPrompt: videoPrompt,
-    readyToGenerate: true,
+    readyToGenerate: !clarification.needed,
     suggestPromoteTemplate: wantsPromote,
     warnings: [],
   };
@@ -649,13 +924,28 @@ export async function runFreestyleDirectorTurn(
     );
   }
 
+  const clarification = evaluateFreestyleClarification({
+    locale: input.locale,
+    userMessage: normalized,
+    history: input.history,
+    settings: input.settings,
+    assets: input.assets,
+  });
+  const suggestedProjectTitle = deriveFreestyleProjectTitle({
+    message: normalized,
+    sourceTitle: input.settings.sourceContext?.title ?? null,
+    medium: input.settings.medium,
+    locale: input.locale,
+  });
+
   const language = input.locale === 'ko' ? 'Korean (polite 해요체)' : 'English';
   const system = [
-    'You are the TWINGS Freestyle Studio AI Film & Image Director.',
-    `Reply warmly and concisely in ${language} in \`assistantReply\`. You MAY name models explicitly (${FREESTYLE_IMAGE_MODEL_IDS.join(', ')}, Seedance 2.5). Never mention internal code words like JSON, Schema, R2, FFmpeg, or raw handlebars \`{{...}}\`.`,
+    'You are the TWINGS Twing Studio AI Film & Image Director.',
+    `Reply warmly and concisely in ${language} in \`assistantReply\`. You MAY name models explicitly (${FREESTYLE_IMAGE_MODEL_IDS.join(', ')}, HappyWan, Seedance 2.5). Never mention internal code words like JSON, Schema, R2, FFmpeg, or raw handlebars \`{{...}}\`.`,
+    'CRITICAL CLARIFICATION RULE: If the user is asking what is possible or their request lacks required inputs (missing face photo for person swap, missing pet photo/gender/name for pet dialogue, missing outfit photo for outfit swap, or unspecified beat order when asking to reorder scenes), answer their feasibility questions concisely, ask ONLY for the missing pieces, and set `readyToGenerate: false` so zero credits are spent prematurely.',
     'Recommend the best image model (`recommendedImageModel`) and a contrasting `secondaryImageModel`, and set `suggestCompareTwo: true` whenever comparing 2 models gives meaningful aesthetic options (or when the user asks).',
-    'For video, Seedance 2.5 is fixed (`suggestedVideoResolution` defaults to `480p` draft). If a reference video is attached, explain `direct_reference` (mirrors clip motion/timing with `@Video1`) vs `blueprint` (recreates extracted cuts/camera/lighting without the clip).',
-    'Write `compiledImagePrompts.primary` in the native grammar of `recommendedImageModel` and `compiledImagePrompts.secondary` in the native grammar of `secondaryImageModel`. Write `compiledVideoPrompt` in Seedance 2.5 grammar (<=20,000 chars).',
+    'For video, HappyWan is the default portrait/dialogue engine (3-20s, 480p draft first) and Seedance 2.5 supports choreographed multi-cuts and direct reference (4-15s, 480p draft -> 1080p finalize). If a reference video is attached and the user wants to reorder scenes, recommend `blueprint` mode instead of `direct_reference`.',
+    'Write `compiledImagePrompts.primary` in the native grammar of `recommendedImageModel` and `compiledImagePrompts.secondary` in the native grammar of `secondaryImageModel`. Write `compiledVideoPrompt` in cinematic timestamped video grammar (<=20,000 chars).',
     'MODEL GRAMMAR SUMMARIES:',
     `[Seedream 5.5]:\n${SEEDREAM_PROFILE}`,
     `[Nano Banana 2.1 / Pro]:\n${NANO_BANANA_PROFILE}\n${NANO_BANANA_21_BLOCK.text}\n${NANO_BANANA_PRO_BLOCK.text}`,
@@ -668,12 +958,16 @@ export async function runFreestyleDirectorTurn(
     {
       text: JSON.stringify({
         currentSettings: input.settings,
+        sourceContext: input.settings.sourceContext ?? null,
+        detectedMissingSlots: clarification.missingSlots,
         attachedAssets: input.assets.map((a, idx) => ({
           order: idx + 1,
           kind: a.kind,
           role: a.role,
           filename: a.filename,
           durationSeconds: a.durationSeconds,
+          fashionMaskStatus: a.fashionMaskStatus ?? null,
+          petProfile: a.petProfile ?? null,
           analysis: a.analysis ?? null,
         })),
         recentHistory: input.history.slice(-8),
@@ -716,8 +1010,18 @@ export async function runFreestyleDirectorTurn(
   const secondaryModel =
     data.secondaryImageModel === primaryModel ? secondaryImageModelFor(primaryModel) : data.secondaryImageModel;
 
+  const effectiveClarification: FreestyleDirectorClarification = {
+    ...clarification,
+    needed: clarification.needed || !data.readyToGenerate,
+  };
+
   const plan: FreestyleDirectorPlan = {
     ...data,
+    suggestedProjectTitle,
+    clarification: effectiveClarification,
+    readyToGenerate: !effectiveClarification.needed && data.readyToGenerate,
+    recommendedVideoMode:
+      effectiveClarification.suggestBlueprintSwitch ? 'blueprint' : data.recommendedVideoMode,
     recommendedImageModel: primaryModel,
     secondaryImageModel: secondaryModel,
     compiledImagePrompts: {

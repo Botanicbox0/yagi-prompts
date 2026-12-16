@@ -20,6 +20,7 @@ import {
 import { classifySunraRefusal } from '@/lib/sunra/error-classify';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { currentSelfie, readSavedSelfie } from '@/lib/identity/selfie-service';
+import { ownPet, readSavedPet } from '@/lib/identity/pet-service';
 import { getRenderStore, type RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import {
@@ -67,7 +68,7 @@ import {
   reserveFreestyleCredits,
   settleFreestyleCredits,
 } from './credits';
-import { analyzePdfBrief, runFreestyleDirectorTurn } from './director';
+import { analyzePdfBrief, deriveFreestyleProjectTitle, runFreestyleDirectorTurn } from './director';
 import {
   analyzeFashionAssetMask,
   applyFashionHeadMask,
@@ -318,8 +319,26 @@ function summarizeAnalysis(analysis: unknown): string | null {
   return null;
 }
 
+function readPetProfileFromAnalysis(
+  analysis: unknown,
+): { id: string; name: string; gender: 'male' | 'female' } | null {
+  if (!analysis || typeof analysis !== 'object') return null;
+  const raw = (analysis as Record<string, unknown>).petProfile;
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.id === 'string' &&
+    typeof obj.name === 'string' &&
+    (obj.gender === 'male' || obj.gender === 'female')
+  ) {
+    return { id: obj.id, name: obj.name, gender: obj.gender };
+  }
+  return null;
+}
+
 function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView {
   const mask = row.role === 'outfit' ? readFashionMaskFromAnalysis(row.analysis) : null;
+  const petProfile = readPetProfileFromAnalysis(row.analysis);
   return {
     id: row.id,
     slotIndex: typeof row.slot_index === 'number' ? row.slot_index : null,
@@ -340,6 +359,7 @@ function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView
           cropTopPercent: mask.cropTopPercent,
         }
       : null,
+    petProfile,
     createdAt: iso(row.created_at),
   };
 }
@@ -992,6 +1012,77 @@ export async function attachSavedSelfieAsset(
   return { ok: true, asset: toAssetView(rows[0]!, media) };
 }
 
+export async function attachSavedPetAsset(
+  deps: FreestyleDeps,
+  userId: string,
+  sessionId: string,
+  petId: string,
+): Promise<
+  | { ok: true; asset: FreestyleAssetView }
+  | { ok: false; code: 'not_found' | 'pet_missing' | 'limit_reached' | 'unavailable' }
+> {
+  if (!UUID_RE.test(userId) || !UUID_RE.test(sessionId) || !UUID_RE.test(petId)) {
+    return { ok: false, code: 'not_found' };
+  }
+  if (!(await freestyleTablesReady(deps.sql))) return { ok: false, code: 'unavailable' };
+
+  const sessionRes = await deps.sql.query<{ id: string }>(
+    'select id from freestyle_sessions where id = $1 and user_id = $2',
+    [sessionId, userId],
+  );
+  if (sessionRes.rows.length === 0) return { ok: false, code: 'not_found' };
+
+  const countRes = await deps.sql.query<{ n: number }>(
+    "select count(*)::int as n from freestyle_assets where session_id = $1 and kind = 'image'",
+    [sessionId],
+  );
+  if ((countRes.rows[0]?.n ?? 0) >= FREESTYLE_LIMITS.maxImagesPerSession) {
+    return { ok: false, code: 'limit_reached' };
+  }
+
+  const petRow = await ownPet(deps.sql, userId, petId);
+  if (!petRow) return { ok: false, code: 'pet_missing' };
+
+  const renderStore = deps.renderStore ?? (await getRenderStore());
+  const now = deps.now?.() ?? new Date();
+  const read = await readSavedPet(deps.sql, renderStore, userId, petRow.id, now);
+  if (!read.ok) return { ok: false, code: 'pet_missing' };
+
+  const media = resolveMediaStore(deps);
+  const stored = await media.put(read.photo.bytes, 'image/png');
+  const expiresAt = new Date(now.getTime() + FREESTYLE_LIMITS.draftExpiryDays * 86_400_000);
+  const id = randomUUID();
+  const analysis = {
+    petProfile: {
+      id: read.pet.id,
+      name: read.pet.name,
+      gender: read.pet.gender,
+    },
+  };
+
+  const { rows } = await deps.sql.query<AssetRow>(
+    `insert into freestyle_assets(
+       id, session_id, user_id, slot_index, kind, role, filename, mime, size_bytes,
+       storage_key, duration_seconds, rights_confirmed_at, analysis, expires_at, created_at
+     ) values($1, $2, $3, null, 'image', 'reference', $4, 'image/png', $5, $6, null, $7, $8::jsonb, $9, $7)
+     returning *`,
+    [
+      id,
+      sessionId,
+      userId,
+      sanitizeFilename(`pet-${read.pet.name}.png`, 'my-pet.png'),
+      read.photo.bytes.byteLength,
+      stored.key,
+      now,
+      JSON.stringify(analysis),
+      expiresAt,
+    ],
+  );
+
+  await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
+  return { ok: true, asset: toAssetView(rows[0]!, media) };
+}
+
 export async function attachRunOutputAsset(
   deps: FreestyleDeps,
   userId: string,
@@ -1315,8 +1406,16 @@ export async function postFreestyleChatTurn(
     [userMsgId, sessionId, userId, text, JSON.stringify(activeAssets.map((a) => a.id)), now],
   );
 
+  const settings = parseSettings(session.settings);
+  const effectiveLocale = input.locale ?? session.locale;
+
   if (!session.title) {
-    const derivedTitle = text.replace(/\s+/g, ' ').slice(0, 48);
+    const derivedTitle = deriveFreestyleProjectTitle({
+      message: text,
+      sourceTitle: settings.sourceContext?.title ?? null,
+      medium: settings.medium,
+      locale: effectiveLocale,
+    });
     await deps.sql.query(
       'update freestyle_sessions set title = $2, updated_at = $3 where id = $1',
       [sessionId, derivedTitle, now],
@@ -1327,7 +1426,6 @@ export async function postFreestyleChatTurn(
 
   const media = resolveMediaStore(deps);
   const effectiveEnv = deps.env ?? process.env;
-  const effectiveLocale = input.locale ?? session.locale;
 
   if (wantsFreestyleAudioPrecision(text) && freestyleAstraConfig(effectiveEnv)) {
     const videoAsset = activeAssets.find((a) => a.kind === 'video');
@@ -1377,6 +1475,8 @@ export async function postFreestyleChatTurn(
           }
         }
       }
+      const fashionMask = asset.role === 'outfit' ? readFashionMaskFromAnalysis(asset.analysis) : null;
+      const petProfile = readPetProfileFromAnalysis(asset.analysis);
       return {
         id: asset.id,
         kind: asset.kind,
@@ -1384,16 +1484,17 @@ export async function postFreestyleChatTurn(
         filename: asset.filename,
         durationSeconds: asset.duration_seconds !== null ? Number(asset.duration_seconds) : null,
         analysis: (asset.analysis as FilmSheet | PdfBriefDigest | null) ?? null,
+        fashionMaskStatus: fashionMask?.status ?? null,
+        petProfile,
         thumbBytes,
         thumbMime,
       };
     }),
   );
 
-  const settings = parseSettings(session.settings);
   const history = [...historyRes.rows].reverse().map((m) => ({ role: m.role, content: m.content }));
   const plan = await runFreestyleDirectorTurn({
-    locale: input.locale ?? session.locale,
+    locale: effectiveLocale,
     userMessage: text,
     history,
     settings,
@@ -1401,6 +1502,15 @@ export async function postFreestyleChatTurn(
     fetch: deps.fetch,
     env: deps.env,
   });
+
+  if (!session.title && plan.suggestedProjectTitle?.trim()) {
+    await deps.sql
+      .query('update freestyle_sessions set title = $2 where id = $1', [
+        sessionId,
+        plan.suggestedProjectTitle.trim().slice(0, 120),
+      ])
+      .catch(() => undefined);
+  }
 
   const assistantMsgId = randomUUID();
   const assistantCreatedAt = new Date(now.getTime() + 1);
@@ -1670,6 +1780,22 @@ export async function startFreestyleGeneration(
   }
   if (!isVideoGeneration && settings.askBeforeGenerating && input.costConfirmed !== true) {
     return { ok: false, code: 'cost_confirmation_required' };
+  }
+
+  if (!session.title) {
+    const autoTitle = deriveFreestyleProjectTitle({
+      message: input.prompt ?? null,
+      sourceTitle: settings.sourceContext?.title ?? null,
+      medium: isVideoGeneration ? 'video' : 'image',
+      locale: session.locale,
+    });
+    await deps.sql
+      .query('update freestyle_sessions set title = $2, updated_at = $3 where id = $1', [
+        sessionId,
+        autoTitle,
+        now,
+      ])
+      .catch(() => undefined);
   }
 
   const allAssets = (

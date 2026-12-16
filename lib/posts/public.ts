@@ -83,9 +83,28 @@ export interface PublicFeedLinkedAction {
   label?: string;
 }
 
+export interface PublicFeedLinkedPresetMeta {
+  slug: string;
+  medium: 'image' | 'video';
+  aspect: string;
+  modelId: string;
+  durationSeconds: number | null;
+}
+
+export interface PublicFeedLinkedTemplateMeta {
+  slug: string;
+  medium: 'image' | 'video';
+  aspect: string | null;
+}
+
 export interface PublicFeedPost extends PublicPostSummary {
   author: PublicPostAuthor;
   linkedAction?: PublicFeedLinkedAction | null;
+  primaryMedium?: 'image' | 'video';
+  firstVideoMedia?: PublicPostMedia | null;
+  bodyMediaThumbs?: string[];
+  linkedPresetMeta?: PublicFeedLinkedPresetMeta | null;
+  linkedTemplateMeta?: PublicFeedLinkedTemplateMeta | null;
 }
 
 export interface TemplateStoryCard {
@@ -576,6 +595,9 @@ export async function findPrimaryBlogPostForTemplate(
   return rows[0] ?? null;
 }
 
+const VIDEO_FEED_TITLE_CUE_RE =
+  /\b(?:happywan|seedance|kling|veo|sora|wan\s*2(?:\.\d)?|1080p|720p|480p|i2v|t2v|v2v)\b|(?:영상\s*제작|모션\s*리믹스|릴스\s*제작|비디오\s*제작)/i;
+
 export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX): Promise<PublicFeedPost[]> {
   if (!makerBlogOpen() || !(await postsReady(sql))) return [];
   const safeLimit = Math.max(1, Math.min(limit, FEED_POSTS_MAX));
@@ -607,18 +629,130 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
   const prepared = rows.map((row) => {
     const parsed = parsePostBlocks(row.blocks);
     const publicBlocks = parsed.ok ? toPublicBlocks(parsed.blocks) : [];
-    return { row, publicBlocks };
-  });
-  const fallbackCovers = await loadFallbackBlockMediaCovers(
-    sql,
-    prepared.map(({ row, publicBlocks }) => ({
-      user_id: row.user_id,
-      cover_id: row.cover_id,
-      blocks: publicBlocks,
-    })),
-  );
+    const mediaWorkIds: string[] = [];
+    let presetSlug: string | null = null;
+    let templateSlug: string | null = null;
+    let linkedAction: PublicFeedLinkedAction | null = null;
 
-  return prepared.map(({ row, publicBlocks }) => {
+    for (const block of publicBlocks) {
+      if (block.type === 'media' && block.workId && mediaWorkIds.length < 8) {
+        mediaWorkIds.push(block.workId);
+      } else if (block.type === 'studio_preset' && !presetSlug) {
+        presetSlug = block.slug.trim().toLowerCase();
+        linkedAction = { kind: 'preset', slug: presetSlug, ...(block.title ? { label: block.title } : {}) };
+      } else if (block.type === 'template' && !templateSlug) {
+        templateSlug = block.slug.trim().toLowerCase();
+        if (!linkedAction) {
+          linkedAction = { kind: 'template', slug: templateSlug };
+        }
+      }
+    }
+
+    return { row, publicBlocks, mediaWorkIds, presetSlug, templateSlug, linkedAction };
+  });
+
+  const allMediaIds = new Set<string>();
+  const allPresetSlugs = new Set<string>();
+  const allTemplateSlugs = new Set<string>();
+  for (const entry of prepared) {
+    for (const wid of entry.mediaWorkIds) allMediaIds.add(wid);
+    if (entry.presetSlug) allPresetSlugs.add(entry.presetSlug);
+    if (entry.templateSlug) allTemplateSlugs.add(entry.templateSlug);
+  }
+
+  const [worksByKey, presetMetaBySlug, templateMetaBySlug] = await Promise.all([
+    allMediaIds.size > 0
+      ? sql
+          .query<{
+            id: string;
+            user_id: string;
+            kind: 'image' | 'video';
+            mime: MakerFileMime;
+            width: number | null;
+            height: number | null;
+          }>(
+            `select id, user_id, kind, mime, width, height
+               from maker_works
+              where id = any($1::text[])`,
+            [[...allMediaIds]],
+          )
+          .then((res) => {
+            const map = new Map<string, PublicPostMedia>();
+            for (const work of res.rows) {
+              const media = workFromColumns(work);
+              if (media) map.set(`${work.user_id}:${work.id}`, media);
+            }
+            return map;
+          })
+          .catch(() => new Map<string, PublicPostMedia>())
+      : Promise.resolve(new Map<string, PublicPostMedia>()),
+    allPresetSlugs.size > 0
+      ? sql
+          .query<{ ready: boolean }>(
+            "select to_regclass('public.freestyle_studio_presets') is not null as ready",
+          )
+          .then(async (reg) => {
+            const map = new Map<string, PublicFeedLinkedPresetMeta>();
+            if (reg.rows[0]?.ready !== true) return map;
+            const res = await sql.query<{
+              slug: string;
+              medium: 'image' | 'video';
+              aspect: string;
+              model_id: string;
+              duration_seconds: number | null;
+            }>(
+              `select slug, medium, aspect, model_id, duration_seconds
+                 from freestyle_studio_presets
+                where slug = any($1::text[])
+                  and status = 'published'
+                  and rights_agreed_at is not null`,
+              [[...allPresetSlugs]],
+            );
+            for (const p of res.rows) {
+              map.set(p.slug.toLowerCase(), {
+                slug: p.slug,
+                medium: p.medium === 'video' ? 'video' : 'image',
+                aspect: p.aspect,
+                modelId: p.model_id,
+                durationSeconds: p.duration_seconds,
+              });
+            }
+            return map;
+          })
+          .catch(() => new Map<string, PublicFeedLinkedPresetMeta>())
+      : Promise.resolve(new Map<string, PublicFeedLinkedPresetMeta>()),
+    allTemplateSlugs.size > 0
+      ? sql
+          .query<{
+            slug: string;
+            medium: string | null;
+            aspect: string | null;
+          }>(
+            `select slug,
+                    coalesce(to_jsonb(pi.*)->>'medium', 'image') as medium,
+                    to_jsonb(pi.*)->>'aspect_ratio' as aspect
+               from prompt_items pi
+              where slug = any($1::text[])
+                and status = 'published'
+                and audience = 'public'`,
+            [[...allTemplateSlugs]],
+          )
+          .then((res) => {
+            const map = new Map<string, PublicFeedLinkedTemplateMeta>();
+            for (const t of res.rows) {
+              map.set(t.slug.toLowerCase(), {
+                slug: t.slug,
+                medium: t.medium === 'video' ? 'video' : 'image',
+                aspect: t.aspect ?? null,
+              });
+            }
+            return map;
+          })
+          .catch(() => new Map<string, PublicFeedLinkedTemplateMeta>())
+      : Promise.resolve(new Map<string, PublicFeedLinkedTemplateMeta>()),
+  ]);
+
+  return prepared.map(({ row, publicBlocks, mediaWorkIds, presetSlug, templateSlug, linkedAction }) => {
     const avatarVersion = avatarVersionOf(row.avatar_key);
     const explicitCover = workFromColumns({
       id: row.cover_id,
@@ -627,17 +761,52 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
       width: row.cover_width,
       height: row.cover_height,
     });
-    const fallbackWid = firstMediaWorkId(publicBlocks);
-    let linkedAction: PublicFeedLinkedAction | null = null;
-    for (const block of publicBlocks) {
-      if (block.type === 'studio_preset') {
-        linkedAction = { kind: 'preset', slug: block.slug, ...(block.title ? { label: block.title } : {}) };
-        break;
-      }
-      if (block.type === 'template' && !linkedAction) {
-        linkedAction = { kind: 'template', slug: block.slug };
+    const bodyWorks: PublicPostMedia[] = [];
+    for (const wid of mediaWorkIds) {
+      const work = worksByKey.get(`${row.user_id}:${wid}`);
+      if (work) bodyWorks.push(work);
+    }
+
+    const cover = explicitCover ?? bodyWorks[0] ?? null;
+    const firstVideoMedia =
+      explicitCover?.kind === 'video'
+        ? explicitCover
+        : bodyWorks.find((w) => w.kind === 'video') ?? null;
+
+    const bodyMediaThumbs: string[] = [];
+    if (cover?.kind === 'image') bodyMediaThumbs.push(cover.src);
+    for (const w of bodyWorks) {
+      if (w.kind === 'image' && !bodyMediaThumbs.includes(w.src) && bodyMediaThumbs.length < 3) {
+        bodyMediaThumbs.push(w.src);
       }
     }
+
+    const linkedPresetMeta = presetSlug ? presetMetaBySlug.get(presetSlug) ?? null : null;
+    const linkedTemplateMeta = templateSlug ? templateMetaBySlug.get(templateSlug) ?? null : null;
+
+    const promptBlocks = publicBlocks.filter(
+      (b): b is PublicPostPromptBlock => b.type === 'prompt',
+    );
+    const hasVideoPromptBlock = promptBlocks.some((b) => b.kind === 'video');
+    const hasOnlyImagePromptBlocks =
+      promptBlocks.length > 0 && promptBlocks.every((b) => b.kind === 'image');
+
+    let primaryMedium: 'image' | 'video';
+    if (linkedPresetMeta) {
+      primaryMedium = linkedPresetMeta.medium;
+    } else if (linkedTemplateMeta) {
+      primaryMedium = linkedTemplateMeta.medium;
+    } else if (firstVideoMedia || hasVideoPromptBlock) {
+      primaryMedium = 'video';
+    } else if (
+      !hasOnlyImagePromptBlocks &&
+      VIDEO_FEED_TITLE_CUE_RE.test(`${row.title} ${row.summary ?? ''}`)
+    ) {
+      primaryMedium = 'video';
+    } else {
+      primaryMedium = 'image';
+    }
+
     return {
       slug: row.slug,
       title: row.title,
@@ -645,7 +814,7 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
       publishedAt: nullableIso(row.published_at),
       updatedAt: iso(row.updated_at),
       readingMinutes: estimateReadingMinutes(row.title, row.summary, publicBlocks),
-      cover: explicitCover ?? (fallbackWid ? fallbackCovers.get(`${row.user_id}:${fallbackWid}`) ?? null : null),
+      cover,
       author: {
         handle: row.handle,
         displayName: row.display_name ?? null,
@@ -653,6 +822,11 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
         avatar: avatarVersion ? makerAvatarSrc(row.handle, avatarVersion) : null,
       },
       ...(linkedAction ? { linkedAction } : {}),
+      primaryMedium,
+      ...(firstVideoMedia ? { firstVideoMedia } : {}),
+      ...(bodyMediaThumbs.length > 0 ? { bodyMediaThumbs } : {}),
+      ...(linkedPresetMeta ? { linkedPresetMeta } : {}),
+      ...(linkedTemplateMeta ? { linkedTemplateMeta } : {}),
     };
   });
 }

@@ -49,6 +49,26 @@ export const FREESTYLE_LIMITS = {
   draftExpiryDays: 7,
 } as const;
 
+export const FreestyleSourceContextSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  source: z.enum(['blog', 'template', 'preset']),
+  title: z.string().trim().min(1).max(200),
+  authorHandle: z.string().trim().max(80).nullable().optional(),
+  detailHref: z.string().trim().max(320).nullable().optional(),
+  medium: z.enum(['image', 'video']),
+  aspect: z.string().trim().max(16),
+  previewUrl: z.string().trim().max(500).nullable().optional(),
+  previewKind: z.enum(['image', 'video']).optional(),
+  posterUrl: z.string().trim().max(500).nullable().optional(),
+  referenceThumbs: z.array(z.string().trim().max(500)).max(4).default([]),
+  presetSlug: z.string().trim().max(120).nullable().optional(),
+  templateSlug: z.string().trim().max(120).nullable().optional(),
+  modelLabel: z.string().trim().max(80).nullable().optional(),
+  durationSeconds: z.number().int().min(1).max(60).nullable().optional(),
+});
+
+export type FreestyleSourceContext = z.infer<typeof FreestyleSourceContextSchema>;
+
 export const FreestyleSessionSettingsSchema = z.object({
   medium: z.enum(['image', 'video']).default('image'),
   aspect: z.enum(FREESTYLE_ASPECTS).default('9:16'),
@@ -62,6 +82,7 @@ export const FreestyleSessionSettingsSchema = z.object({
   compareTwo: z.boolean().default(false),
   imageResolution: z.enum(FREESTYLE_IMAGE_RESOLUTIONS).default('2K'),
   askBeforeGenerating: z.boolean().default(true),
+  sourceContext: FreestyleSourceContextSchema.nullable().optional(),
 });
 
 export type FreestyleSessionSettings = z.infer<typeof FreestyleSessionSettingsSchema>;
@@ -91,8 +112,25 @@ export interface PdfBriefDigest {
   suggestedAspect: FreestyleAspect;
 }
 
+export type FreestyleClarificationMissingSlot =
+  | 'person'
+  | 'pet'
+  | 'outfit'
+  | 'scene_order'
+  | 'fashion_mask'
+  | 'direction';
+
+export interface FreestyleDirectorClarification {
+  needed: boolean;
+  missingSlots: FreestyleClarificationMissingSlot[];
+  quickReplies: string[];
+  suggestBlueprintSwitch?: boolean;
+}
+
 export interface FreestyleDirectorPlan {
   assistantReply: string;
+  suggestedProjectTitle?: string;
+  clarification?: FreestyleDirectorClarification;
   recommendedMedium: 'image' | 'video';
   recommendedImageModel: (typeof FREESTYLE_IMAGE_MODEL_IDS)[number];
   secondaryImageModel: (typeof FREESTYLE_IMAGE_MODEL_IDS)[number];
@@ -130,6 +168,12 @@ export interface FreestyleFashionMaskView {
   cropTopPercent: number;
 }
 
+export interface FreestylePetProfileRef {
+  id: string;
+  name: string;
+  gender: 'male' | 'female';
+}
+
 export interface FreestyleAssetView {
   id: string;
   slotIndex?: number | null;
@@ -144,6 +188,7 @@ export interface FreestyleAssetView {
   analyzed: boolean;
   analysisSummary: string | null;
   fashionMask?: FreestyleFashionMaskView | null;
+  petProfile?: FreestylePetProfileRef | null;
   createdAt: string;
 }
 

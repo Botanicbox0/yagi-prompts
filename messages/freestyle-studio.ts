@@ -55,6 +55,20 @@ export interface FreestyleStudioCopy {
   outfitMaskActionGarmentOnly: string;
   outfitMaskDoneBadge: string;
   happywanPersonGatedNote: string;
+  sourceCardBadge: string;
+  sourceCardPresetBadge: string;
+  sourceCardOpenBlog: string;
+  sourceCardOpenTemplate: string;
+  presetReadyNotice: string;
+  longPromptNotice: string;
+  clarifyTitle: string;
+  clarifyReadyCta: string;
+  clarifyUseSelfie: string;
+  clarifyUploadFace: string;
+  clarifyUploadPet: string;
+  clarifyUploadOutfit: string;
+  clarifyKeepOutfit: string;
+  clarifySwitchBlueprint: string;
   a2uiCardTitle: string;
   a2uiFaceStepLabel: string;
   a2uiFashionStepLabel: string;
@@ -235,16 +249,30 @@ const KO: FreestyleStudioCopy = {
   sendChatCta: 'AI 디렉터',
   sendingLabel: '설계 중…',
   generatingLabel: '생성 중…',
-  generatePrimaryCta: '생성하기',
-  generateSingleCta: '이미지 생성',
-  generateCompareCta: '2모델 비교 생성',
-  generateVideoCta: '영상 생성',
+  generatePrimaryCta: '생성 요청하기',
+  generateSingleCta: '이미지 생성 요청',
+  generateCompareCta: '2모델 비교 요청',
+  generateVideoCta: '영상 생성 요청',
   askBeforeGeneratingLabel: '생성 전 확인',
   outfitMaskNotice: '의상 참고 사진에 다른 인물 얼굴이 포함될 수 있어요. 가림 적용 후 생성할 수 있습니다.',
   outfitMaskActionMask: '상단 얼굴 자동 가리기',
   outfitMaskActionGarmentOnly: '의상만 있는 사진입니다',
   outfitMaskDoneBadge: '얼굴 가림 완료',
   happywanPersonGatedNote: 'HappyWan 인물 직접 참조는 준비 중입니다. 인물 사진 시 Seedance 2.5를 선택해 주세요.',
+  sourceCardBadge: '기준 작품',
+  sourceCardPresetBadge: '프리셋 연동됨',
+  sourceCardOpenBlog: '원본 글 보기 ↗',
+  sourceCardOpenTemplate: '원본 템플릿 보기 ↗',
+  presetReadyNotice: '우측 생성 요청하기를 누르면 프롬프트대로 제작을 시작합니다.',
+  longPromptNotice: '장문 프롬프트(4,000자 초과)가 설정되어 있습니다. 우측 생성 요청하기 버튼으로 실행해 주세요.',
+  clarifyTitle: '생성 전 확인 항목',
+  clarifyReadyCta: '준비 완료 · 예상 크레딧 확인 후 생성 요청하기',
+  clarifyUseSelfie: '저장된 내 얼굴 사진 사용',
+  clarifyUploadFace: '얼굴 사진 올리기',
+  clarifyUploadPet: '반려동물 사진 올리기',
+  clarifyUploadOutfit: '의상 사진 올리기 (얼굴 자동 가림)',
+  clarifyKeepOutfit: '기존 의상 유지',
+  clarifySwitchBlueprint: '장면 무드만 참고해 새로 연출',
   a2uiCardTitle: '생성 전 최종 확인',
   a2uiFaceStepLabel: '1. 인물 기준 (내 얼굴)',
   a2uiFashionStepLabel: '2. 의상 참고 적용',
@@ -252,7 +280,7 @@ const KO: FreestyleStudioCopy = {
   a2uiFashionSwap: '의상 사진 적용',
   a2uiExtraStepLabel: '3. 비율 · 길이 · 요청',
   a2uiCostConfirmTitle: '예상 소모 크레딧 확인',
-  a2uiConfirmGenerateCta: '확인 후 생성하기',
+  a2uiConfirmGenerateCta: '확인 후 생성 요청하기',
   settingsTitle: '모델 · 옵션',
   settingsMobileOpen: '옵션',
   settingsMobileClose: '닫기',
@@ -288,7 +316,7 @@ const KO: FreestyleStudioCopy = {
   runActionBlog: '블로그 글 쓰기',
   runActionDownload: '다운로드',
   draftExpiresNote: '1080p 승격 마감:',
-  v2RefiningNotice: '이전 결과를 바탕으로 이어 다듬고 있어요. 바꿀 부분만 적어 바로 생성하세요.',
+  v2RefiningNotice: '이전 결과를 바탕으로 다듬는 중입니다. 수정할 부분만 적어 생성 요청하기를 눌러 주세요.',
   expiredDraftNotice: '7일이 지난 초안이라 1080p 직접 승격 기간이 종료되었어요. 같은 설정으로 새 버전을 생성할 수 있습니다.',
   recreateTabLabel: '다시 만들기',
   myProjectsTabLabel: '내 프로젝트',
@@ -443,16 +471,30 @@ const EN: FreestyleStudioCopy = {
   sendChatCta: 'AI Director',
   sendingLabel: 'Directing…',
   generatingLabel: 'Generating…',
-  generatePrimaryCta: 'Generate',
-  generateSingleCta: 'Generate image',
+  generatePrimaryCta: 'Request generation',
+  generateSingleCta: 'Request image',
   generateCompareCta: 'Compare 2 models',
-  generateVideoCta: 'Generate video',
+  generateVideoCta: 'Request video',
   askBeforeGeneratingLabel: 'Ask before generating',
   outfitMaskNotice: 'Outfit photos may contain another person’s face. Mask the upper head band or confirm garment-only before generating.',
   outfitMaskActionMask: 'Mask face region',
   outfitMaskActionGarmentOnly: 'Garment only (no face)',
   outfitMaskDoneBadge: 'Face masked',
   happywanPersonGatedNote: 'HappyWan person reference is currently gated. Choose Seedance 2.5 when using face assets.',
+  sourceCardBadge: 'Reference work',
+  sourceCardPresetBadge: 'Preset linked',
+  sourceCardOpenBlog: 'Open original post ↗',
+  sourceCardOpenTemplate: 'Open original template ↗',
+  presetReadyNotice: 'Click Request generation on the right to start.',
+  longPromptNotice: 'A long prompt (>4,000 chars) is loaded. Click Request generation on the right to run it.',
+  clarifyTitle: 'Check before generating',
+  clarifyReadyCta: 'All set · Review credits & request generation',
+  clarifyUseSelfie: 'Use saved face photo',
+  clarifyUploadFace: 'Upload face photo',
+  clarifyUploadPet: 'Upload pet photo',
+  clarifyUploadOutfit: 'Upload outfit photo (auto face mask)',
+  clarifyKeepOutfit: 'Keep original outfit',
+  clarifySwitchBlueprint: 'Switch to Scene Blueprint',
   a2uiCardTitle: 'Review & confirm before generating',
   a2uiFaceStepLabel: '1. Subject face',
   a2uiFashionStepLabel: '2. Fashion styling',
@@ -460,7 +502,7 @@ const EN: FreestyleStudioCopy = {
   a2uiFashionSwap: 'Use outfit reference',
   a2uiExtraStepLabel: '3. Ratio · duration · notes',
   a2uiCostConfirmTitle: 'Server-computed credit check',
-  a2uiConfirmGenerateCta: 'Confirm & generate',
+  a2uiConfirmGenerateCta: 'Confirm & request generation',
   settingsTitle: 'Models & Controls',
   settingsMobileOpen: 'Options',
   settingsMobileClose: 'Close',
@@ -496,7 +538,7 @@ const EN: FreestyleStudioCopy = {
   runActionBlog: 'Write blog post',
   runActionDownload: 'Download',
   draftExpiresNote: '1080p window ends:',
-  v2RefiningNotice: 'Refining on top of your previous result. Describe what to change and generate v2.',
+  v2RefiningNotice: 'Refining based on previous results. Describe changes and click Request generation.',
   expiredDraftNotice: 'This 480p draft passed its 7-day 1080p window. You can start a fresh render using the same project.',
   recreateTabLabel: 'Recreate',
   myProjectsTabLabel: 'My projects',
