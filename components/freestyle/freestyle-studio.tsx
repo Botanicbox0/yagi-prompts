@@ -41,6 +41,8 @@ import {
   type FreestyleVideoModelId,
 } from '@/lib/freestyle/models';
 import { DurationSlider } from '@/components/ui';
+import { mergePolledRuns, observeFreestyleRuns, type RunPollAnswer } from '@/lib/freestyle/observe-runs';
+import { createSessionGate } from '@/lib/freestyle/session-gate';
 import type { RecreateItem } from '@/lib/freestyle/recreate-feed';
 import type { Locale } from '@/lib/i18n/config';
 import { getFreestyleCopy } from '@/messages/freestyle-studio';
@@ -293,6 +295,11 @@ export function FreestyleStudio({
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const popoverContainerRef = useRef<HTMLDivElement | null>(null);
   const didInitMountRef = useRef(false);
+  // Handlers await and then call each other inside one click, so a guard read from state is read
+  // from a stale render. These three hold the answer outside any render (lib/freestyle/session-gate.ts).
+  const [sessionGate] = useState(() => createSessionGate<FreestyleSessionView>());
+  const requestLockRef = useRef(false);
+  const generatingRef = useRef(false);
 
   const settings = activeSession?.settings ?? draftSettings;
   const videoModelMode = settings.videoModelMode ?? 'auto';
@@ -518,121 +525,107 @@ export function FreestyleStudio({
     };
   }, [openPanel, mobileRailOpen, mcpModalOpen]);
 
-  // Poll queued/running jobs automatically
   useEffect(() => {
-    if (!activeSession) return;
-    const pendingRuns = activeSession.runs.filter(
-      (r) => r.status === 'queued' || r.status === 'running',
-    );
-    if (pendingRuns.length === 0) return;
+    sessionGate.set(activeSession);
+  }, [activeSession, sessionGate]);
 
-    const timer = window.setInterval(() => {
-      void Promise.all(
-        pendingRuns.map(async (run) => {
-          const res = await fetch(`/api/freestyle/runs/${run.id}/poll`, {
+  // Poll queued/running jobs: one round at a time (lib/freestyle/observe-runs.ts), re-armed only when
+  // the set of unfinished runs changes rather than on every state change of the session.
+  const activeSessionId = activeSession?.id ?? null;
+  const pendingRunKey = (activeSession?.runs ?? [])
+    .filter((r) => r.status === 'queued' || r.status === 'running')
+    .map((r) => r.id)
+    .join(',');
+  useEffect(() => {
+    if (!activeSessionId || !pendingRunKey) return;
+    return observeFreestyleRuns(
+      {
+        poll: async (runId, signal) => {
+          const res = await fetch(`/api/freestyle/runs/${runId}/poll`, {
             method: 'POST',
             credentials: 'same-origin',
+            signal,
           });
-          if (!res.ok) return null;
-          return (await res.json()) as {
-            ok?: boolean;
-            run?: FreestyleRunView;
-            balance?: FreestyleCreditBalanceView | null;
-          };
-        }),
-      ).then((results) => {
-        const updatedMap = new Map<string, FreestyleRunView>();
-        let latestBalance: FreestyleCreditBalanceView | null = null;
-        for (const item of results) {
-          if (item?.ok && item.run) {
-            updatedMap.set(item.run.id, item.run);
-          }
-          if (item?.balance) {
-            latestBalance = item.balance;
-          }
-        }
-        if (updatedMap.size > 0) {
-          setActiveSession((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  runs: prev.runs.map((r) => updatedMap.get(r.id) ?? r),
-                }
-              : prev,
-          );
-        }
-        if (latestBalance) {
-          setBalance(latestBalance);
-        }
-      });
-    }, 2500);
-
-    return () => window.clearInterval(timer);
-  }, [activeSession]);
+          return res.ok ? ((await res.json()) as RunPollAnswer) : null;
+        },
+        setTimeout: (callback, ms) => window.setTimeout(callback, ms),
+        clearTimeout: (timer) => window.clearTimeout(timer),
+      },
+      pendingRunKey.split(','),
+      ({ runs, balance: latestBalance }) => {
+        setActiveSession((prev) => {
+          if (!prev || prev.id !== activeSessionId) return prev;
+          const merged = mergePolledRuns(prev.runs, runs);
+          return merged === prev.runs ? prev : { ...prev, runs: [...merged] };
+        });
+        if (latestBalance) setBalance(latestBalance);
+      },
+    );
+  }, [activeSessionId, pendingRunKey]);
 
   const ensureSession = useCallback(
-    async (opts?: { initialTitle?: string }): Promise<FreestyleSessionView | null> => {
-      if (activeSession) return activeSession;
-      const sourceCtx =
-        draftSettings.sourceContext ??
-        (recreateContext ? sourceContextFromRecreateItem(recreateContext) : null);
-      const settingsToPersist: FreestyleSessionSettings = {
-        ...draftSettings,
-        ...(sourceCtx ? { sourceContext: sourceCtx } : {}),
-      };
-      const res = activePreset
-        ? await fetch('/api/freestyle/sessions/from-preset', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              preset: activePreset.slug,
-              locale,
-              ...(sourceCtx ? { sourceContext: sourceCtx } : {}),
-            }),
-          })
-        : await fetch('/api/freestyle/sessions', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              locale,
-              ...(opts?.initialTitle ? { title: opts.initialTitle } : {}),
-              settings: settingsToPersist,
-            }),
-          });
-      if (res.status === 401) {
-        window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
-        return null;
-      }
-      const data = (await res.json()) as {
-        ok?: boolean;
-        session?: FreestyleSessionView;
-        code?: string;
-      };
-      if (!res.ok || !data.ok || !data.session) {
-        setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
-        return null;
-      }
-      setActiveSession(data.session);
-      setDraftSettings(data.session.settings);
-      setSessions((prev) => [
-        {
-          id: data.session!.id,
-          title: data.session!.title,
-          locale: data.session!.locale,
-          runCount: 0,
-          lastThumbnailUrl: null,
-          promotedFormatId: null,
-          promotedPostId: null,
-          updatedAt: data.session!.updatedAt,
-          createdAt: data.session!.createdAt,
-        },
-        ...prev.filter((s) => s.id !== data.session!.id),
-      ]);
-      return data.session;
-    },
-    [activePreset, activeSession, copy.errors, directReturnPath, draftSettings, locale, recreateContext],
+    (opts?: { initialTitle?: string }): Promise<FreestyleSessionView | null> =>
+      sessionGate.ensure(async () => {
+        const sourceCtx =
+          draftSettings.sourceContext ??
+          (recreateContext ? sourceContextFromRecreateItem(recreateContext) : null);
+        const settingsToPersist: FreestyleSessionSettings = {
+          ...draftSettings,
+          ...(sourceCtx ? { sourceContext: sourceCtx } : {}),
+        };
+        const res = activePreset
+          ? await fetch('/api/freestyle/sessions/from-preset', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                preset: activePreset.slug,
+                locale,
+                ...(sourceCtx ? { sourceContext: sourceCtx } : {}),
+              }),
+            })
+          : await fetch('/api/freestyle/sessions', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                locale,
+                ...(opts?.initialTitle ? { title: opts.initialTitle } : {}),
+                settings: settingsToPersist,
+              }),
+            });
+        if (res.status === 401) {
+          window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
+          return null;
+        }
+        const data = (await res.json()) as {
+          ok?: boolean;
+          session?: FreestyleSessionView;
+          code?: string;
+        };
+        if (!res.ok || !data.ok || !data.session) {
+          setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
+          return null;
+        }
+        setActiveSession(data.session);
+        setDraftSettings(data.session.settings);
+        setSessions((prev) => [
+          {
+            id: data.session!.id,
+            title: data.session!.title,
+            locale: data.session!.locale,
+            runCount: 0,
+            lastThumbnailUrl: null,
+            promotedFormatId: null,
+            promotedPostId: null,
+            updatedAt: data.session!.updatedAt,
+            createdAt: data.session!.createdAt,
+          },
+          ...prev.filter((s) => s.id !== data.session!.id),
+        ]);
+        return data.session;
+      }),
+    [activePreset, copy.errors, directReturnPath, draftSettings, locale, recreateContext, sessionGate],
   );
 
   async function patchSettings(patch: Partial<FreestyleSessionSettings>) {
@@ -971,8 +964,18 @@ export function FreestyleStudio({
       window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
       return;
     }
-    if (generating || quotingCost || sendingChat) return;
+    if (generating || quotingCost || sendingChat || requestLockRef.current) return;
+    // Set before the first await: a second click lands while the project is still being created,
+    // when no busy state has been rendered yet.
+    requestLockRef.current = true;
+    try {
+      await requestGeneration();
+    } finally {
+      requestLockRef.current = false;
+    }
+  }
 
+  async function requestGeneration() {
     const trimmed = composerText.trim();
     const initialTitle = deriveClientProjectTitle({
       message: trimmed,
@@ -1136,7 +1139,7 @@ export function FreestyleStudio({
       );
       return;
     }
-    if (generating) return;
+    if (generating || generatingRef.current) return;
 
     const mustConfirm =
       opts.medium === 'video' || opts.mode === 'finalize' || effectiveAskBeforeGenerating;
@@ -1145,6 +1148,7 @@ export function FreestyleStudio({
       return;
     }
 
+    generatingRef.current = true;
     setGenerating(true);
     setErrorBanner(null);
     setStatusNotice(null);
@@ -1199,6 +1203,7 @@ export function FreestyleStudio({
       if (data.balance) setBalance(data.balance);
       await loadBootstrap({ sessionId: session.id });
     } finally {
+      generatingRef.current = false;
       setGenerating(false);
     }
   }
