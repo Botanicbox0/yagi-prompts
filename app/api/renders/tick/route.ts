@@ -7,6 +7,7 @@ import { formatPassReport, runLiveRenderPass } from '@/lib/renders/runtime';
 import type { RenderPassReport } from '@/lib/renders/service';
 import { getTossGateway } from '@/lib/billing/toss-gateway';
 import { reconcileBrandUsagePayments } from '@/lib/brands/usage/payment';
+import { reconcileFreestylePackPayments } from '@/lib/freestyle/pack-payments';
 import { runLiveFxThresholdAlertCheck, type FxThresholdAlertPassReport } from '@/lib/twings/fx-rate-alert';
 import { deletionPassGate, runDeletionPass, type DeletionPassReport } from '@/lib/account/deletion';
 import { liveDeletionDeps } from '@/lib/account/deletion-runtime';
@@ -78,6 +79,11 @@ async function tick(request: Request): Promise<NextResponse> {
   let brandUsage: { checked: number } | null = null;
   try { const gateway = getTossGateway(); if (gateway) brandUsage = await reconcileBrandUsagePayments({ sql, gateway }); }
   catch { console.warn('[brand-usage] reconcile pass failed'); }
+  // Credit pack top-ups: an approval that was sent and never recorded (its answer lost, or the grant failed after
+  // it) is settled by the provider's own record, with no page load and no webhook. Counts only in the response.
+  let creditPacks: { checked: number; paid: number; released: number } | null = null;
+  try { const gateway = getTossGateway(); if (gateway) creditPacks = await reconcileFreestylePackPayments({ sql, gateway }); }
+  catch { console.warn('[freestyle-packs] reconcile pass failed'); }
   // Daily USD/KRW > 1,400원 threshold guard: sends 1 email/day to founder if exchange rate crosses 1,400 KRW.
   let fxAlert: FxThresholdAlertPassReport | null = null;
   try { fxAlert = await runLiveFxThresholdAlertCheck(); }
@@ -119,12 +125,12 @@ async function tick(request: Request): Promise<NextResponse> {
   if (promptPurge && (promptPurge.hardDeleted > 0 || promptPurge.scrubbed > 0 || promptPurge.failed > 0)) {
     console.warn(`[prompt-purge] ${JSON.stringify({ event: 'prompt_purge_pass', ...promptPurge })}`);
   }
-  if (report === null) return NextResponse.json({ ok: false, code: 'pass_failed', brandUsage, fxAlert, accountDeletion, accountDeletionSkipped }, { status: 503, headers: HEADERS });
+  if (report === null) return NextResponse.json({ ok: false, code: 'pass_failed', brandUsage, creditPacks, fxAlert, accountDeletion, accountDeletionSkipped }, { status: 503, headers: HEADERS });
   for (const line of report.errors) console.warn(`[renders] ${line}`);
   const { errors, ...counts } = report;
   // Presence only, never a value: which engines this deployment can actually reach.
   const config = { openai: openAiConfigFromEnv() !== null, ark: arkConfigFromEnv() !== null, arkAssets: arkAssetsConfigFromEnv() !== null };
-  return NextResponse.json({ ok: true, summary: formatPassReport(report), report: counts, errorCount: errors.length, config, autoQc, autoQcRecovery, brandUsage, fxAlert, uploadSweep, accountDeletion, promptPurge, accountDeletionSkipped }, { headers: HEADERS });
+  return NextResponse.json({ ok: true, summary: formatPassReport(report), report: counts, errorCount: errors.length, config, autoQc, autoQcRecovery, brandUsage, creditPacks, fxAlert, uploadSweep, accountDeletion, promptPurge, accountDeletionSkipped }, { headers: HEADERS });
 }
 
 export const GET = tick;

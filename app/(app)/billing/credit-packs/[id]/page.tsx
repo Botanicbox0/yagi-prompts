@@ -6,7 +6,7 @@ import { getViewer } from '@/lib/auth/viewer';
 import { getTossGateway, tossConfigFromEnv } from '@/lib/billing/toss-gateway';
 import { getSqlRunner } from '@/lib/db/connect';
 import { freestyleCreditPacksOpen } from '@/lib/freestyle/flags';
-import { loadOwnCreditPackOrder } from '@/lib/freestyle/pack-payments';
+import { loadOwnCreditPackOrder, settleCreditPackClaim } from '@/lib/freestyle/pack-payments';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { formatKrw } from '@/lib/i18n/format';
 import { getFreestyleCopy } from '@/messages/freestyle-studio';
@@ -37,12 +37,26 @@ export default async function CreditPackOrderPage({
   const backHref = `/${order.locale}/direct${
     order.return_session_id ? `?session=${encodeURIComponent(order.return_session_id)}` : ''
   }`;
+  const successHref = `${backHref}${backHref.includes('?') ? '&' : '?'}topup=success`;
   if (order.status === 'paid') {
-    redirect(`${backHref}${backHref.includes('?') ? '&' : '?'}topup=success`);
+    redirect(successHref);
   }
 
   const gateway = getTossGateway();
   if (!gateway) notFound();
+
+  // The approval was sent and never recorded (its answer was lost, or the grant failed after it). The buyer is
+  // sent here when that happens, so the provider's record settles the order on the way in: someone who was
+  // charged lands on their credits instead of a payment form. A failure here is the tick's to finish.
+  let settled = false;
+  if (order.status === 'pending' && order.payment_key) {
+    try {
+      settled = (await settleCreditPackClaim({ sql, gateway }, order)) === 'paid';
+    } catch {
+      settled = false;
+    }
+  }
+  if (settled) redirect(successHref);
 
   const dict = getDictionary(order.locale);
   const copy = getFreestyleCopy(order.locale);
