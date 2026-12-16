@@ -60,25 +60,30 @@ export default async function CampaignsListingPage({ params }: RouteParams) {
               </p>
 
               <div className="mt-6">
-                <a href="#creators" className="audience-button text-[15px]">
+                <a
+                  href={hasLive ? '#creators' : '/account?tab=settings#campaign-notifications'}
+                  className="audience-button text-[15px]"
+                >
                   {hasLive ? hub.heroPrimaryCta : hub.heroEmptyCta}
                 </a>
               </div>
             </header>
 
-            {/* 2. Active campaigns OR quiet readiness notice + TWINGS × @yunseolfromseoul sample stage */}
+            {/* 2. Active campaigns OR interactive Yunseol showcase + quiet launch-alert banner */}
             <section id="creators" data-creators className="mt-10 scroll-mt-24 lg:mt-12">
               {!hasLive ? (
                 <>
-                  <CampaignsEmptyState
-                    title={c.emptyTitle}
-                    body={c.emptyBody}
-                    cta={c.emptyCta}
-                    href="/account?tab=settings#campaign-notifications"
-                    secondaryHref="/campaigns/mine"
-                    secondaryLabel={hub.heroSecondaryCta}
-                  />
                   <CampaignHeroShowcase locale={locale} copy={hub} />
+                  <div className="mt-8">
+                    <CampaignsEmptyState
+                      title={c.emptyTitle}
+                      body={c.emptyBody}
+                      cta={c.emptyCta}
+                      href="/account?tab=settings#campaign-notifications"
+                      secondaryHref="/campaigns/mine"
+                      secondaryLabel={hub.heroSecondaryCta}
+                    />
+                  </div>
                 </>
               ) : (
                 <>

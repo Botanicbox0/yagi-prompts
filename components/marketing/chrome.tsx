@@ -56,18 +56,21 @@ export function MarketingNav({
   dict,
   rest = '/',
   initialTheme = 'light',
+  scrollToLight = false,
 }: {
   locale: Locale;
   dict: Dictionary;
   /** Path without the locale prefix, so the toggle lands on the equivalent page. */
   rest?: string;
   initialTheme?: SectionTheme;
+  scrollToLight?: boolean;
 }) {
   const navigation = audienceNavigation(locale, dict, rest);
   return (
     <SiteNav
       locale={locale}
       initialTheme={initialTheme}
+      scrollToLight={scrollToLight}
       links={navigation.links}
       audience={navigation.audience}
       modes={navigation.modes}

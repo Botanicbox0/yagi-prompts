@@ -41,6 +41,7 @@ export function SiteNav({
   signInNext,
   localeToggle,
   initialTheme = 'light',
+  scrollToLight = false,
   audience = 'creator', modes = [], audienceLabel, signInHref: explicitSignInHref, primary, accountLabels,
 }: {
   locale: string;
@@ -55,6 +56,7 @@ export function SiteNav({
   signInNext: string;
   localeToggle: ReactNode;
   initialTheme?: SectionTheme;
+  scrollToLight?: boolean;
   audience?: Audience;
   modes?: Array<{ id: Audience; href: string; label: string }>;
   audienceLabel?: string;
@@ -63,6 +65,7 @@ export function SiteNav({
   accountLabels?: CreatorAccountLabels;
 }) {
   const [scrolled, setScrolled] = useState(false);
+  const [pastHero, setPastHero] = useState(false);
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const [hash, setHash] = useState('');
@@ -83,11 +86,14 @@ export function SiteNav({
 
   // --- hairline appears once the page has moved (§4) -----------------------
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 8);
+      if (scrollToLight) setPastHero(window.scrollY > 440);
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [scrollToLight]);
 
   // --- overlay menu: lock the scroller, close on Escape --------------------
   useEffect(() => {
@@ -125,7 +131,7 @@ export function SiteNav({
   }, [open]);
 
   const isCreator = audience === 'creator';
-  const isObsidian = isCreator && initialTheme === 'dark';
+  const isObsidian = isCreator && initialTheme === 'dark' && !(scrollToLight && pastHero);
   const navTheme: 'light' | 'dark' = isObsidian ? 'dark' : 'light';
   const signInHref = explicitSignInHref ?? `/auth/signin?next=${encodeURIComponent(signInNext)}&locale=${locale}`;
   const modeLinks = (

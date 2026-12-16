@@ -12,7 +12,12 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     'Magnific Illusion의 즉각적 입력→변환 시각화와 Brandazine의 투명한 크리에이터 캠페인 브리프 구조를 결합해, /ko/campaigns에서 "내 사진 1장으로 배송·촬영 없이 멋진 브랜드 캠페인에 참여하고 정산받는다"는 작동 방식을 3초 만에 이해시키는 4시안.',
   createdAt: '2026-12-16',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'A',
+  selectionNote:
+    'a안 좋다. 다만 yunseol얼굴을 넣고, 그리고 저 영상 만들기 위해 우리가 썼던 "C:\\Users\\User\\Downloads\\Image.png" 이 이미지로 변경해야함.그리고 아직 실제 live된 캠페인은 없어서 campaign은 알림 받는 기능만 켜놓으면 될듯. input얼굴에 실제 인플루언서 얼굴 넣으면 안됨. 그리고 택배 배송 대기, 스튜디오 촬영 0회 이런건 좀 빼줘. 미디어 적절하게 써줘. 전혀 관계없는 인물 사진이나 프레임 쓰지 말고. 사쿠란보 캠페인은 음악 홍보 캠페인이라고 하는게 좋을 듯 그리고.',
   states: STUDY_FIXTURE.states,
   variants: [
     {

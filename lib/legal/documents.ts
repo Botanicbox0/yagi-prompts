@@ -158,6 +158,7 @@ const TERMS_KO = `## 제1조 (목적)
 1. 결제하여 만든 결과물은 이용자가 개인적·상업적으로 이용할 수 있습니다. 다만 법령과 이 약관에 반하는 이용(타인 사칭, 명예훼손, 음란·폭력적 목적 등)은 금지합니다.
 2. 템플릿(장면·프롬프트·구성)과 예시 영상의 권리는 회사에 있습니다. 템플릿의 프롬프트는 공개되지 않으며, 서비스의 상당 부분을 복제하여 유사 서비스를 제공하는 행위는 금지합니다.
 3. 결과물의 공유 링크는 발급일로부터 **${SHARE_LINK_DAYS}일 뒤 만료**됩니다. 결과물 자체는 계정에 남습니다.
+4. **생성된 결과물이 제3자의 IP나 저작권을 침해하지 않도록 확인할 책임은 전적으로 사용자에게 있습니다.** 결과물을 게시·배포하거나 상업적으로 이용하기 전에 제3자의 지식재산권·저작권·상표권·퍼블리시티권 침해 여부를 스스로 확인하여야 하며, 이를 확인하지 않아 발생하는 분쟁과 손해에 대한 책임은 전적으로 사용자에게 있습니다.
 
 ## 제7조 (금지행위)
 
@@ -247,6 +248,7 @@ These terms govern the use of TWINGS (the "Service"), operated by ${BUSINESS.nam
 1. You may use a result you paid for personally and commercially, except for uses that are unlawful or breach these terms (impersonation, defamation, sexual or violent purposes and the like).
 2. Templates (scenes, prompts, composition) and sample films remain the Company's. Template prompts are not published, and reproducing a substantial part of the Service to offer a similar one is prohibited.
 3. A result's share link **expires ${SHARE_LINK_DAYS} days** after it is issued. The result itself stays in your account.
+4. **You are solely responsible for verifying that any generated result does not infringe any third party's intellectual property (IP) or copyright.** Before publishing, distributing, or commercially using a result, you must confirm for yourself that it does not infringe third-party intellectual property, copyright, trademark, or publicity rights, and you bear sole responsibility for any dispute or damages arising from a failure to do so.
 
 ## 7. Prohibited conduct
 

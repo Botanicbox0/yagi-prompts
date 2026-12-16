@@ -1,7 +1,7 @@
 import type { Locale } from '@/lib/i18n/config';
 import { OPEN_CAMPAIGNS_PATH, SOCIAL_PATH } from '@/lib/influencers/rules';
-import { templateHref } from '@/lib/prompts/links';
 import { campaignHubEn, campaignHubKo, type CampaignHubCopy } from '@/messages/campaign-hub';
+import { CampaignIllusionStage } from './campaign-illusion-stage';
 import { CampaignReelPreview } from './reel-preview';
 
 export interface CreatorCampaignHubProps {
@@ -9,12 +9,6 @@ export interface CreatorCampaignHubProps {
   copy?: CampaignHubCopy;
   influencersReady?: boolean;
 }
-
-const EXAMPLE_CAMPAIGN_TEMPLATE_SLUG = 'sakuranbo-pixel-cherry-cube';
-const EXAMPLE_CAMPAIGN_MEDIA = {
-  videoSrc: '/reel/campaigns/sakuranbo-yunseol.mp4',
-  posterSrc: '/reel/campaigns/sakuranbo-yunseol.jpg',
-};
 
 const FORMAT_EXAMPLES = [
   {
@@ -24,19 +18,19 @@ const FORMAT_EXAMPLES = [
   },
   {
     key: 'beauty' as const,
-    videoSrc: '/reel/landing/entry-zip.mp4',
-    posterSrc: '/reel/landing/entry-zip.jpg',
+    videoSrc: '/reel/campaigns/beauty-rose.mp4',
+    posterSrc: '/reel/campaigns/beauty-rose.jpg',
   },
   {
     key: 'trend' as const,
-    videoSrc: '/reel/campaigns/retro-phone-01.mp4',
-    posterSrc: '/reel/campaigns/retro-phone-01.jpg',
+    videoSrc: '/reel/brands/house-runway-1080p.mp4',
+    posterSrc: '/reel/brands/house-runway-1080p.jpg',
   },
 ] as const;
 
 /**
- * Sample TWINGS promotion campaign stage (`사쿠란보 픽셀 체리 큐브` · `@yunseolfromseoul`) shown
- * when no live public campaign is recruiting, keeping honest `sample` labeling and true 16:9 ratio.
+ * Interactive Campaign Transformation Showcase (promoted from LOOM `creator-campaigns-showcase` Variant A):
+ * Uses @yunseolfromseoul face + matched product/stage/garment reference -> finished film, with notification-only CTA.
  */
 export function CampaignHeroShowcase({
   locale = 'ko',
@@ -45,50 +39,7 @@ export function CampaignHeroShowcase({
   locale?: Locale;
   copy: CampaignHubCopy;
 }) {
-  const ex = copy.exampleCampaign;
-  return (
-    <article
-      data-campaign-hero-media
-      data-campaign-example="sakuranbo-yunseol"
-      className="mt-8 grid items-center gap-8 lg:grid-cols-12 lg:gap-10"
-    >
-      <div className="lg:col-span-7">
-        <CampaignReelPreview
-          videoSrc={EXAMPLE_CAMPAIGN_MEDIA.videoSrc}
-          posterSrc={EXAMPLE_CAMPAIGN_MEDIA.posterSrc}
-          title={ex.title}
-          ratio="16 / 9"
-          autoPlay
-          objectPosition="50% 25%"
-          className="rounded-[16px]"
-        />
-      </div>
-
-      <div className="min-w-0 lg:col-span-5">
-        <p className="text-[13px] font-semibold text-[#CC1573]">{ex.label}</p>
-        <h3 className="mt-2.5 text-[clamp(1.5rem,2.4vw,1.875rem)] leading-[1.22] font-semibold tracking-[-0.025em] text-[#09090B] [text-wrap:balance]">
-          {ex.title}
-        </h3>
-        <p className="mt-3 max-w-[50ch] text-[15px] leading-[1.55] text-[#52525B]">
-          {ex.summary}
-        </p>
-
-        <div className="mt-5 space-y-1.5 border-t border-[#09090B]/[0.08] pt-4 text-[13px] tabular-nums text-[#52525B]">
-          <p className="font-medium text-[#09090B]">{ex.creatorLine}</p>
-          <p>{ex.requirementsLine}</p>
-        </div>
-
-        <div className="mt-6">
-          <a
-            href={templateHref(locale, EXAMPLE_CAMPAIGN_TEMPLATE_SLUG)}
-            className="audience-button-quiet text-[15px]"
-          >
-            {ex.cta}
-          </a>
-        </div>
-      </div>
-    </article>
-  );
+  return <CampaignIllusionStage locale={locale} copy={copy} />;
 }
 
 /**

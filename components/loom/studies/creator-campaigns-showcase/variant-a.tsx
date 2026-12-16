@@ -4,15 +4,15 @@ import { useEffect, useState } from 'react';
 import { STUDY_FIXTURE } from './fixture';
 
 export default function VariantA({ state }: { state: string }) {
-  const [activeId, setActiveId] = useState<string>('beauty-seeding');
-  const isEmptyLive = state === 'empty-live';
+  const [activeId, setActiveId] = useState<string>('beauty-lipgloss');
+  const isEmptyLive = state !== 'recruiting';
   const isVirtualView = state === 'virtual-creator';
 
   useEffect(() => {
     if (state === 'virtual-creator') {
-      setActiveId('tea-lifestyle');
+      setActiveId('fashion-arrival');
     } else {
-      setActiveId('beauty-seeding');
+      setActiveId('beauty-lipgloss');
     }
   }, [state]);
 
@@ -81,7 +81,7 @@ export default function VariantA({ state }: { state: string }) {
                     <img
                       src={active.creatorSelfie}
                       alt={active.creatorName}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover object-top"
                     />
                   </div>
                   <p className="mt-2 truncate text-[11px] font-medium text-[#E4E4E7]">{active.creatorName}</p>
@@ -101,7 +101,7 @@ export default function VariantA({ state }: { state: string }) {
                     <img
                       src={active.productRef}
                       alt={active.productLabel}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover object-top"
                     />
                   </div>
                   <p className="mt-2 truncate text-[11px] font-medium text-[#E4E4E7]">{active.productLabel}</p>
@@ -182,7 +182,7 @@ export default function VariantA({ state }: { state: string }) {
             </span>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-3">
             {STUDY_FIXTURE.campaigns.map((camp) => (
               <article
                 key={camp.id}
@@ -191,13 +191,13 @@ export default function VariantA({ state }: { state: string }) {
                 <div>
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#101013]">
                     {/* eslint-disable-next-line @next/next/no-img-element -- campaign poster */}
-                    <img src={camp.outputPoster} alt={camp.title} className="h-full w-full object-cover" />
+                    <img src={camp.outputPoster} alt={camp.title} className="h-full w-full object-cover object-top" />
                     <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                       <span className="rounded-full bg-[#09090B]/80 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
                         {isEmptyLive ? '협업 예시' : camp.deadlineLabel}
                       </span>
                       <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-bold text-[#09090B]">
-                        배송·촬영 없음
+                        @yunseolfromseoul 예시
                       </span>
                     </div>
                   </div>

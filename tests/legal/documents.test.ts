@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ESCROW, LEGAL_DOCS, LEGAL_EFFECTIVE, businessFooterLines, businessRows, isLegalDoc, legalDocument } from '@/lib/legal/documents';
+import { subscriptionLegalDocument } from '@/lib/creator-subscriptions/legal-projection';
 import { legalHref, legalRest } from '@/lib/legal/links';
 import { LOCALES } from '@/lib/i18n/config';
 import { buildSitemap } from '@/lib/seo/sitemap';
@@ -266,5 +267,18 @@ describe('legal documents', () => {
     expect(tEn).toContain('## 8A. Maker templates and royalty payouts');
     expect(pKo).toContain('NHN Cloud Corp. (한국)');
     expect(pEn).toContain('NHN Cloud Corp. (Korea)');
+  });
+
+  it('states sole user responsibility for third-party IP and copyright clearance across both one-time and subscription terms', () => {
+    const koBase = legalDocument('terms', 'ko').body;
+    const enBase = legalDocument('terms', 'en').body;
+    const koSub = subscriptionLegalDocument('terms', 'ko', true).body;
+    const enSub = subscriptionLegalDocument('terms', 'en', true).body;
+    const koPhrase = '생성된 결과물이 제3자의 IP나 저작권을 침해하지 않도록 확인할 책임은 전적으로 사용자에게 있습니다.';
+    const enPhrase = "solely responsible for verifying that any generated result does not infringe any third party's intellectual property (IP) or copyright.";
+    expect(koBase).toContain(koPhrase);
+    expect(koSub).toContain(koPhrase);
+    expect(enBase).toContain(enPhrase);
+    expect(enSub).toContain(enPhrase);
   });
 });
