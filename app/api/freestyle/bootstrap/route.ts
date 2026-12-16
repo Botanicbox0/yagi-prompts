@@ -1,8 +1,7 @@
 import { getViewer } from '@/lib/auth/viewer';
 import { getTossGateway } from '@/lib/billing/toss-gateway';
 import { getSqlRunner } from '@/lib/db/connect';
-import { currentSelfie } from '@/lib/identity/selfie-service';
-import { petLibrary, petSchemaReady } from '@/lib/identity/pet-service';
+import { loadFreestyleBootstrap } from '@/lib/freestyle/bootstrap';
 import {
   FREESTYLE_CREDIT_PACKS,
   FREESTYLE_CREDIT_PACK_MAX_UNITS,
@@ -10,10 +9,6 @@ import {
   FREESTYLE_CREDIT_PACK_UNIT_CREDITS,
   FREESTYLE_CREDIT_PACK_UNIT_KRW,
 } from '@/lib/freestyle/credit-packs';
-import {
-  freestyleBillingEnvironment,
-  getFreestyleCreditBalance,
-} from '@/lib/freestyle/credits';
 import { freestyleCreditPacksOpen, freestyleStudioOpen } from '@/lib/freestyle/flags';
 import { freestyleJson } from '@/lib/freestyle/http';
 import { createFreestyleMediaStore } from '@/lib/freestyle/media';
@@ -26,15 +21,8 @@ import {
   freestyleVideoModels,
   happyWanPersonRefEnabled,
 } from '@/lib/freestyle/models';
-import {
-  listFreestyleSessions,
-  loadFreestyleSession,
-  resolveFreestyleFromRender,
-} from '@/lib/freestyle/runner';
 
 export const dynamic = 'force-dynamic';
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request) {
   if (!freestyleStudioOpen()) {
@@ -76,26 +64,27 @@ export async function GET(request: Request) {
   const requestedPreset = searchParams.get('preset')?.trim() || null;
 
   const [viewer, sql] = await Promise.all([getViewer(), getSqlRunner()]);
-  const preset =
-    requestedPreset && sql
-      ? await loadPublicFreestylePreset(sql, requestedPreset, viewer.userId, createFreestyleMediaStore()).catch(
-          () => null,
-        )
-      : null;
+  const packConfig = {
+    unitCredits: FREESTYLE_CREDIT_PACK_UNIT_CREDITS,
+    unitAmountKrw: FREESTYLE_CREDIT_PACK_UNIT_KRW,
+    minUnits: FREESTYLE_CREDIT_PACK_MIN_UNITS,
+    maxUnits: FREESTYLE_CREDIT_PACK_MAX_UNITS,
+  };
 
   if (!viewer.userId || !sql) {
+    const preset =
+      requestedPreset && sql
+        ? await loadPublicFreestylePreset(sql, requestedPreset, viewer.userId, createFreestyleMediaStore()).catch(
+            () => null,
+          )
+        : null;
     return freestyleJson({
       ok: true,
       signedIn: false,
       open: true,
       creditPacksOpen,
       packs: FREESTYLE_CREDIT_PACKS,
-      packConfig: {
-        unitCredits: FREESTYLE_CREDIT_PACK_UNIT_CREDITS,
-        unitAmountKrw: FREESTYLE_CREDIT_PACK_UNIT_KRW,
-        minUnits: FREESTYLE_CREDIT_PACK_MIN_UNITS,
-        maxUnits: FREESTYLE_CREDIT_PACK_MAX_UNITS,
-      },
+      packConfig,
       models,
       balance: null,
       hasSavedSelfie: false,
@@ -108,59 +97,15 @@ export async function GET(request: Request) {
     });
   }
 
-  const userId = viewer.userId;
-  const gateway = getTossGateway();
-  const env = freestyleBillingEnvironment(gateway?.kind ?? null);
-  const requestedSessionId = searchParams.get('project') ?? searchParams.get('sessionId');
-  const requestedFromRenderId = searchParams.get('fromRender');
-
-  const fromRenderResolved =
-    requestedFromRenderId && UUID_RE.test(requestedFromRenderId)
-      ? await resolveFreestyleFromRender(
-          { sql, gatewayKind: gateway?.kind ?? null },
-          userId,
-          requestedFromRenderId,
-        )
-      : { status: 'not_found' as const, sessionId: null, run: null };
-
-  const [balance, selfie, savedPets, sessions, templateRows] = await Promise.all([
-    getFreestyleCreditBalance(sql, userId, env),
-    currentSelfie(sql, userId),
-    petSchemaReady(sql)
-      .then((ready) => (ready ? petLibrary(sql, userId).then((lib) => lib.items) : []))
-      .catch(() => []),
-    listFreestyleSessions(sql, userId),
-    sql
-      .query<{ slug: string; title: string; titleKo: string | null }>(
-        `select p.slug, p.title, p.title_ko as "titleKo"
-           from prompt_items p
-          where p.status = 'published'
-            and p.audience = 'public'
-            and (
-              p.author_id = $1::uuid
-              or exists (
-                select 1 from platform_formats f
-                 where f.template_id = p.id and f.user_id = $1::uuid and f.status = 'accepted'
-              )
-            )
-          order by p.published_at desc nulls last
-          limit 40`,
-        [viewer.userId],
-      )
-      .then((res) => res.rows)
-      .catch(() => []),
-  ]);
-
-  const targetSessionId =
-    requestedSessionId && UUID_RE.test(requestedSessionId)
-      ? requestedSessionId
-      : preset
-        ? null
-        : fromRenderResolved.sessionId ?? sessions[0]?.id ?? null;
-
-  const activeSession = targetSessionId
-    ? await loadFreestyleSession({ sql, gatewayKind: gateway?.kind ?? null }, viewer.userId, targetSessionId)
-    : null;
+  const data = await loadFreestyleBootstrap(
+    { sql, gatewayKind: getTossGateway()?.kind ?? null },
+    viewer.userId,
+    {
+      presetSlug: requestedPreset,
+      sessionId: searchParams.get('project') ?? searchParams.get('sessionId'),
+      fromRenderId: searchParams.get('fromRender'),
+    },
+  );
 
   return freestyleJson({
     ok: true,
@@ -168,28 +113,8 @@ export async function GET(request: Request) {
     open: true,
     creditPacksOpen,
     packs: FREESTYLE_CREDIT_PACKS,
-    packConfig: {
-      unitCredits: FREESTYLE_CREDIT_PACK_UNIT_CREDITS,
-      unitAmountKrw: FREESTYLE_CREDIT_PACK_UNIT_KRW,
-      minUnits: FREESTYLE_CREDIT_PACK_MIN_UNITS,
-      maxUnits: FREESTYLE_CREDIT_PACK_MAX_UNITS,
-    },
+    packConfig,
     models,
-    balance,
-    hasSavedSelfie: Boolean(selfie),
-    savedPets,
-    publishedTemplates: templateRows,
-    sessions,
-    activeSession,
-    preset,
-    fromRender:
-      requestedFromRenderId && fromRenderResolved.run
-        ? {
-            status: fromRenderResolved.status,
-            run: fromRenderResolved.run,
-          }
-        : requestedFromRenderId
-          ? { status: 'not_found', run: null }
-          : null,
+    ...data,
   });
 }

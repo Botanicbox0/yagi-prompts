@@ -547,9 +547,12 @@ export async function listFreestyleSessions(
   if (!UUID_RE.test(userId) || !(await freestyleTablesReady(sql))) return [];
   const store = media ?? createFreestyleMediaStore();
   const { rows } = await sql.query<
-    SessionRow & { run_count: number; last_output_key: string | null }
+    Pick<SessionRow, 'id' | 'title' | 'locale' | 'promoted_format_id' | 'promoted_post_id' | 'updated_at' | 'created_at'> & {
+      run_count: number;
+      last_output_key: string | null;
+    }
   >(
-    `select s.*,
+    `select s.id, s.title, s.locale, s.promoted_format_id, s.promoted_post_id, s.updated_at, s.created_at,
             (select count(*)::int from freestyle_runs r where r.session_id = s.id) as run_count,
             (select r.output_storage_key from freestyle_runs r
               where r.session_id = s.id and r.status = 'succeeded' and r.output_storage_key is not null
@@ -625,22 +628,12 @@ export async function loadFreestyleSession(
   if (!UUID_RE.test(userId) || !UUID_RE.test(sessionId)) return null;
   if (!(await freestyleTablesReady(deps.sql))) return null;
 
-  const sessionRes = await deps.sql.query<SessionRow>(
-    'select * from freestyle_sessions where id = $1 and user_id = $2',
-    [sessionId, userId],
-  );
-  const session = sessionRes.rows[0];
-  if (!session) return null;
-
-  const activeRuns = await deps.sql.query<{ id: string }>(
-    "select id from freestyle_runs where session_id = $1 and user_id = $2 and status in ('queued', 'running')",
-    [sessionId, userId],
-  );
-  for (const active of activeRuns.rows) {
-    await pollFreestyleRun(deps, userId, active.id).catch(() => undefined);
-  }
-
-  const [assetsRes, messagesRes, runsRes] = await Promise.all([
+  // One round: the project and its three lists are independent reads keyed by the same two ids.
+  const [sessionRes, assetsRes, messagesRes, runsRes] = await Promise.all([
+    deps.sql.query<SessionRow>(
+      'select * from freestyle_sessions where id = $1 and user_id = $2',
+      [sessionId, userId],
+    ),
     deps.sql.query<AssetRow>(
       'select * from freestyle_assets where session_id = $1 and user_id = $2 order by coalesce(slot_index, 999) asc, created_at asc',
       [sessionId, userId],
@@ -655,9 +648,26 @@ export async function loadFreestyleSession(
     ),
   ]);
 
+  const session = sessionRes.rows[0];
+  if (!session) return null;
+
   const media = resolveMediaStore(deps);
   const now = deps.now?.() ?? new Date();
   const assetById = new Map(assetsRes.rows.map((a) => [a.id, a]));
+
+  // Unfinished runs are brought up to date before they are shown, together rather than one after
+  // another: each poll is its own provider call and settles only its own run, so a Compare-2 pair
+  // costs one wait instead of two. The poll's answer IS the run's current view, so the runs are
+  // not read a second time.
+  const polled = new Map<string, FreestyleRunView>();
+  await Promise.all(
+    runsRes.rows
+      .filter((r) => r.status === 'queued' || r.status === 'running')
+      .map(async (r) => {
+        const view = await pollFreestyleRun(deps, userId, r.id).catch(() => null);
+        if (view) polled.set(r.id, view);
+      }),
+  );
 
   return {
     id: session.id,
@@ -668,7 +678,7 @@ export async function loadFreestyleSession(
     promotedPostId: session.promoted_post_id,
     assets: assetsRes.rows.map((a) => toAssetView(a, media)),
     messages: messagesRes.rows.map(toMessageView),
-    runs: runsRes.rows.map((r) => toRunView(r, media, assetById, now)),
+    runs: runsRes.rows.map((r) => polled.get(r.id) ?? toRunView(r, media, assetById, now)),
     createdAt: iso(session.created_at),
     updatedAt: iso(session.updated_at),
   };
