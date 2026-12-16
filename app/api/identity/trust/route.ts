@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/auth/viewer';
 import { getSqlRunner } from '@/lib/db/connect';
+import { getSessionUser, isAuthConfigured } from '@/lib/supabase/auth-client';
 import {
+  confirmGlobalAccountIdentity,
   confirmPhoneVerificationOtp,
   loadCreatorTrustStatus,
+  saveCreatorSnsHandles,
   saveUserCountry,
   sendPhoneVerificationOtp,
 } from '@/lib/identity/phone-verify';
@@ -70,7 +73,12 @@ export async function POST(request: Request) {
       locale,
     });
     if (!res.ok) {
-      const status = res.code === 'rate_limited' ? 429 : res.code === 'phone_already_bound' ? 409 : 400;
+      const status =
+        res.code === 'rate_limited'
+          ? 429
+          : res.code === 'phone_account_limit_reached'
+            ? 409
+            : 400;
       return NextResponse.json(res, { status, headers: HEADERS });
     }
     return NextResponse.json(res, { headers: HEADERS });
@@ -84,8 +92,42 @@ export async function POST(request: Request) {
       countryCode: typeof body.countryCode === 'string' ? body.countryCode : null,
     });
     if (!res.ok) {
-      const status = res.code === 'phone_already_bound' ? 409 : 400;
+      const status = res.code === 'phone_account_limit_reached' ? 409 : 400;
       return NextResponse.json(res, { status, headers: HEADERS });
+    }
+    const status = await loadCreatorTrustStatus(sql, viewer.userId);
+    return NextResponse.json({ ok: true, status }, { headers: HEADERS });
+  }
+
+  if (action === 'verify_global_identity') {
+    let emailVerified = Boolean(viewer.email);
+    if (isAuthConfigured() && process.env.PLAYBOOK_MODE !== 'local') {
+      const sessionUser = await getSessionUser().catch(() => null);
+      const provider = String((sessionUser?.app_metadata as Record<string, unknown> | undefined)?.provider ?? '');
+      emailVerified = Boolean(
+        sessionUser?.email_confirmed_at ||
+          provider === 'google' ||
+          provider === 'apple' ||
+          provider === 'kakao',
+      );
+    }
+    const res = await confirmGlobalAccountIdentity(sql, {
+      userId: viewer.userId,
+      countryCode: typeof body.countryCode === 'string' ? body.countryCode : null,
+      emailVerified,
+    });
+    if (!res.ok) {
+      return NextResponse.json(res, { status: 400, headers: HEADERS });
+    }
+    const status = await loadCreatorTrustStatus(sql, viewer.userId);
+    return NextResponse.json({ ok: true, status }, { headers: HEADERS });
+  }
+
+  if (action === 'save_sns_handles') {
+    const handles = Array.isArray(body.handles) ? body.handles.map((v) => String(v ?? '')) : [];
+    const res = await saveCreatorSnsHandles(sql, viewer.userId, handles);
+    if (!res.ok) {
+      return NextResponse.json(res, { status: 400, headers: HEADERS });
     }
     const status = await loadCreatorTrustStatus(sql, viewer.userId);
     return NextResponse.json({ ok: true, status }, { headers: HEADERS });

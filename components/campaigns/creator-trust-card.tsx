@@ -5,21 +5,21 @@ import { useRouter } from 'next/navigation';
 import type { CreatorTrustStatus } from '@/lib/identity/phone-verify';
 
 const COUNTRY_LIST = [
-  { code: 'KR', labelKo: '대한민국 (+82)', labelEn: 'South Korea (+82)' },
-  { code: 'US', labelKo: '미국 (+1)', labelEn: 'United States (+1)' },
-  { code: 'JP', labelKo: '일본 (+81)', labelEn: 'Japan (+81)' },
-  { code: 'TW', labelKo: '대만 (+886)', labelEn: 'Taiwan (+886)' },
-  { code: 'SG', labelKo: '싱가포르 (+65)', labelEn: 'Singapore (+65)' },
-  { code: 'HK', labelKo: '홍콩 (+852)', labelEn: 'Hong Kong (+852)' },
-  { code: 'TH', labelKo: '태국 (+66)', labelEn: 'Thailand (+66)' },
-  { code: 'ID', labelKo: '인도네시아 (+62)', labelEn: 'Indonesia (+62)' },
-  { code: 'VN', labelKo: '베트남 (+84)', labelEn: 'Vietnam (+84)' },
-  { code: 'PH', labelKo: '필리핀 (+63)', labelEn: 'Philippines (+63)' },
-  { code: 'GB', labelKo: '영국 (+44)', labelEn: 'United Kingdom (+44)' },
-  { code: 'CA', labelKo: '캐나다 (+1)', labelEn: 'Canada (+1)' },
-  { code: 'AU', labelKo: '호주 (+61)', labelEn: 'Australia (+61)' },
-  { code: 'DE', labelKo: '독일 (+49)', labelEn: 'Germany (+49)' },
-  { code: 'FR', labelKo: '프랑스 (+33)', labelEn: 'France (+33)' },
+  { code: 'KR', labelKo: '대한민국 (+82 · 카카오 알림톡)', labelEn: 'South Korea (+82 · Kakao Alimtalk)' },
+  { code: 'US', labelKo: '미국 (이메일·소셜 인증)', labelEn: 'United States (Email / Social)' },
+  { code: 'JP', labelKo: '일본 (이메일·소셜 인증)', labelEn: 'Japan (Email / Social)' },
+  { code: 'TW', labelKo: '대만 (이메일·소셜 인증)', labelEn: 'Taiwan (Email / Social)' },
+  { code: 'SG', labelKo: '싱가포르 (이메일·소셜 인증)', labelEn: 'Singapore (Email / Social)' },
+  { code: 'HK', labelKo: '홍콩 (이메일·소셜 인증)', labelEn: 'Hong Kong (Email / Social)' },
+  { code: 'TH', labelKo: '태국 (이메일·소셜 인증)', labelEn: 'Thailand (Email / Social)' },
+  { code: 'ID', labelKo: '인도네시아 (이메일·소셜 인증)', labelEn: 'Indonesia (Email / Social)' },
+  { code: 'VN', labelKo: '베트남 (이메일·소셜 인증)', labelEn: 'Vietnam (Email / Social)' },
+  { code: 'PH', labelKo: '필리핀 (이메일·소셜 인증)', labelEn: 'Philippines (Email / Social)' },
+  { code: 'GB', labelKo: '영국 (이메일·소셜 인증)', labelEn: 'United Kingdom (Email / Social)' },
+  { code: 'CA', labelKo: '캐나다 (이메일·소셜 인증)', labelEn: 'Canada (Email / Social)' },
+  { code: 'AU', labelKo: '호주 (이메일·소셜 인증)', labelEn: 'Australia (Email / Social)' },
+  { code: 'DE', labelKo: '독일 (이메일·소셜 인증)', labelEn: 'Germany (Email / Social)' },
+  { code: 'FR', labelKo: '프랑스 (이메일·소셜 인증)', labelEn: 'France (Email / Social)' },
 ] as const;
 
 export interface CreatorTrustCardProps {
@@ -45,7 +45,12 @@ export function CreatorTrustCard({
   const [otpCode, setOtpCode] = useState<string>('');
   const [resendCooldown, setResendCooldown] = useState<number>(0);
   const [editingVerified, setEditingVerified] = useState<boolean>(false);
-  const [busy, setBusy] = useState<'country' | 'send' | 'verify' | null>(null);
+  const [snsHandles, setSnsHandles] = useState<string[]>(() => {
+    const list = [initial.snsUrl, ...(initial.extraSnsUrls ?? [])].filter((v): v is string => Boolean(v));
+    return list.length > 0 ? list : [];
+  });
+  const [newHandleInput, setNewHandleInput] = useState<string>('');
+  const [busy, setBusy] = useState<'country' | 'send' | 'verify' | 'global' | 'sns' | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [fieldOk, setFieldOk] = useState<string | null>(null);
   const otpInputRef = useRef<HTMLInputElement>(null);
@@ -58,17 +63,22 @@ export function CreatorTrustCard({
 
   if (!status.schemaReady) return null;
 
+  const activeCountry = country || status.countryCode || '';
+  const isDomesticKr = !activeCountry || activeCountry === 'KR';
   const countryDone = Boolean(status.countryCode);
-  const phoneDone = status.phoneVerified;
-  const snsDone = Boolean(status.snsUrl);
-  const allReady = countryDone && phoneDone;
+  const identityDone = status.identityVerified;
+  const snsDone = Boolean(status.snsUrl) || snsHandles.length > 0;
+  const allReady = countryDone && identityDone;
   const countryLabel =
-    COUNTRY_LIST.find((c) => c.code === status.countryCode)?.[isKo ? 'labelKo' : 'labelEn'] ??
+    COUNTRY_LIST.find((c) => c.code === status.countryCode)?.[isKo ? 'labelKo' : 'labelEn']?.split(' (')[0] ??
     status.countryCode ??
     '';
 
   async function handleCountryChange(nextCode: string) {
     setCountry(nextCode);
+    setChallengeId(null);
+    setDevCodeHint(null);
+    setOtpCode('');
     setFieldError(null);
     setFieldOk(null);
     if (!nextCode) return;
@@ -98,7 +108,7 @@ export function CreatorTrustCard({
   }
 
   async function handleSendOtp() {
-    if (!country) {
+    if (!activeCountry) {
       setFieldError(isKo ? '먼저 거주 국가를 선택해 주세요.' : 'Please choose your country first.');
       return;
     }
@@ -107,12 +117,11 @@ export function CreatorTrustCard({
     setFieldOk(null);
     setDevCodeHint(null);
     try {
-      // Ensure country is persisted if user jumped directly to phone OTP
-      if (!status.countryCode && country) {
+      if (!status.countryCode && activeCountry) {
         await fetch('/api/identity/trust', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'save_country', countryCode: country }),
+          body: JSON.stringify({ action: 'save_country', countryCode: activeCountry }),
         }).catch(() => undefined);
       }
       const res = await fetch('/api/identity/trust', {
@@ -121,7 +130,7 @@ export function CreatorTrustCard({
         body: JSON.stringify({
           action: 'send_otp',
           phone: phoneInput,
-          countryCode: country,
+          countryCode: activeCountry,
           locale,
         }),
       });
@@ -134,21 +143,25 @@ export function CreatorTrustCard({
       };
       if (!res.ok || !data.ok || !data.challengeId) {
         const msg =
-          data.code === 'phone_already_bound'
+          data.code === 'phone_account_limit_reached'
             ? isKo
-              ? '이미 다른 계정에 인증된 번호예요. 도움이 필요하면 고객센터로 문의해 주세요.'
-              : 'This phone number is already verified on another account.'
-            : data.code === 'rate_limited'
+              ? `이 번호는 최대 연동 한도(${status.maxAccountsPerPhone}개 계정)에 도달했어요. 스튜디오 추가 한도가 필요하면 문의해 주세요.`
+              : `This phone has reached the ${status.maxAccountsPerPhone}-account limit.`
+            : data.code === 'international_sms_disabled'
               ? isKo
-                ? '인증번호 발송 한도를 초과했어요. 잠시 후 다시 시도해 주세요.'
-                : 'Too many attempts. Please try again later.'
-              : data.code === 'invalid_phone'
+                ? '해외 거주 크리에이터는 문자 대신 이메일·소셜 계정 인증을 이용해 주세요.'
+                : 'International creators verify via Google/Apple/Email instead of SMS.'
+              : data.code === 'rate_limited'
                 ? isKo
-                  ? '휴대폰 번호 형식을 확인해 주세요. (예: 010-1234-5678)'
-                  : 'Please check your phone number format.'
-                : isKo
-                  ? '인증번호 발송이 잠시 원활하지 않아요. 잠시 후 다시 시도해 주세요.'
-                  : 'SMS service is temporarily unavailable. Please try again.';
+                  ? '인증번호 발송 한도를 초과했어요. 잠시 후 다시 시도해 주세요.'
+                  : 'Too many attempts. Please try again later.'
+                : data.code === 'invalid_phone'
+                  ? isKo
+                    ? '국내 휴대폰 번호 형식을 확인해 주세요. (예: 010-1234-5678)'
+                    : 'Please check your Korean mobile number format.'
+                  : isKo
+                    ? '알림톡·문자 발송이 잠시 원활하지 않아요. 잠시 후 다시 시도해 주세요.'
+                    : 'Verification delivery is temporarily unavailable.';
         setFieldError(msg);
         return;
       }
@@ -157,8 +170,8 @@ export function CreatorTrustCard({
       setDevCodeHint(data.devPreviewCode ?? null);
       setFieldOk(
         isKo
-          ? `${data.phoneMasked ?? ''}로 6자리 인증번호를 보냈어요. (5분 유효)`
-          : `Sent a 6-digit code to ${data.phoneMasked ?? ''} (valid 5 min).`,
+          ? `${data.phoneMasked ?? ''}로 카카오 알림톡 인증번호를 보냈어요. (미수신 시 문자로 자동 발송 · 5분 유효)`
+          : `Sent a 6-digit code via Kakao Alimtalk (SMS fallback) to ${data.phoneMasked ?? ''}.`,
       );
       window.setTimeout(() => otpInputRef.current?.focus(), 60);
     } catch {
@@ -181,7 +194,7 @@ export function CreatorTrustCard({
           action: 'verify_otp',
           challengeId,
           code: otpCode,
-          countryCode: country || status.countryCode,
+          countryCode: activeCountry,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -215,7 +228,108 @@ export function CreatorTrustCard({
     }
   }
 
-  // Collapsed single-line summary once verified
+  async function handleVerifyGlobalIdentity() {
+    if (!activeCountry || activeCountry === 'KR') return;
+    setBusy('global');
+    setFieldError(null);
+    setFieldOk(null);
+    try {
+      const res = await fetch('/api/identity/trust', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify_global_identity',
+          countryCode: activeCountry,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: CreatorTrustStatus;
+        code?: string;
+      };
+      if (!res.ok || !data.ok || !data.status) {
+        setFieldError(
+          isKo
+            ? '로그인된 Google·Apple 또는 인증된 이메일 계정으로만 글로벌 인증을 완료할 수 있어요.'
+            : 'Please sign in with a verified Google, Apple, or confirmed email account.',
+        );
+        return;
+      }
+      setStatus(data.status);
+      setEditingVerified(false);
+      setFieldOk(isKo ? '글로벌 계정 인증이 완료됐어요.' : 'Global account verified.');
+      router.refresh();
+    } catch {
+      setFieldError(isKo ? '네트워크 오류가 발생했습니다.' : 'Network error.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleAddSnsHandle() {
+    const val = newHandleInput.trim();
+    if (!val) return;
+    const nextList = [...snsHandles, val];
+    setBusy('sns');
+    setFieldError(null);
+    setFieldOk(null);
+    try {
+      const res = await fetch('/api/identity/trust', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_sns_handles', handles: nextList }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        status?: CreatorTrustStatus;
+        code?: string;
+      };
+      if (!res.ok || !data.ok || !data.status) {
+        setFieldError(
+          data.code === 'too_many_sns_handles'
+            ? isKo
+              ? 'SNS 페르소나는 계정당 최대 5개까지 등록할 수 있어요.'
+              : 'Up to 5 SNS personas can be saved per account.'
+            : isKo
+              ? 'Instagram·TikTok·YouTube 주소 또는 @핸들 형식으로 입력해 주세요.'
+              : 'Enter a valid Instagram, TikTok, YouTube URL or @handle.',
+        );
+        return;
+      }
+      setStatus(data.status);
+      const updated = [data.status.snsUrl, ...(data.status.extraSnsUrls ?? [])].filter((v): v is string => Boolean(v));
+      setSnsHandles(updated);
+      setNewHandleInput('');
+      setFieldOk(isKo ? 'SNS 페르소나 계정이 추가됐어요.' : 'SNS persona saved.');
+      router.refresh();
+    } catch {
+      setFieldError(isKo ? '네트워크 오류가 발생했습니다.' : 'Network error.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleRemoveSnsHandle(target: string) {
+    const nextList = snsHandles.filter((h) => h !== target);
+    setBusy('sns');
+    setFieldError(null);
+    try {
+      const res = await fetch('/api/identity/trust', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_sns_handles', handles: nextList }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; status?: CreatorTrustStatus };
+      if (res.ok && data.ok && data.status) {
+        setStatus(data.status);
+        setSnsHandles([data.status.snsUrl, ...(data.status.extraSnsUrls ?? [])].filter((v): v is string => Boolean(v)));
+        router.refresh();
+      }
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (allReady && !editingVerified) {
     return (
       <section
@@ -231,17 +345,25 @@ export function CreatorTrustCard({
           <span className="text-[#52525B]" data-trust-country={status.countryCode ?? ''}>
             · {countryLabel}
           </span>
-          <span className="font-mono text-[#52525B]" data-trust-phone-verified="true">
-            · {status.phoneMasked}
-          </span>
+          {status.phoneVerified && status.phoneMasked ? (
+            <span className="font-mono text-[#52525B]" data-trust-phone-verified="true">
+              · {status.phoneMasked}
+              {status.linkedAccountCount > 1
+                ? isKo
+                  ? ` (${status.linkedAccountCount}/${status.maxAccountsPerPhone} 계정)`
+                  : ` (${status.linkedAccountCount}/${status.maxAccountsPerPhone} accts)`
+                : ''}
+            </span>
+          ) : (
+            <span className="text-[#52525B]" data-trust-global-verified="true">
+              · {isKo ? '글로벌 이메일·소셜 인증' : 'Verified Email / Social'}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {!compact && (
-            <a
-              href={socialHref}
-              className="text-xs font-medium text-[#09090B] underline underline-offset-4"
-            >
-              {snsDone ? (isKo ? 'SNS 계정 관리' : 'Manage SNS') : isKo ? 'Instagram 연결' : 'Link Instagram'}
+            <a href={socialHref} className="text-xs font-medium text-[#09090B] underline underline-offset-4">
+              {snsDone ? (isKo ? 'SNS 페르소나 관리' : 'Manage SNS') : isKo ? 'Instagram 연결' : 'Link Instagram'}
             </a>
           )}
           <button
@@ -272,7 +394,7 @@ export function CreatorTrustCard({
           </h2>
         </div>
         <span className="inline-flex items-center rounded-full bg-[#F4F4F5] px-3 py-1 text-xs font-semibold text-[#52525B]">
-          {(countryDone ? 1 : 0) + (phoneDone ? 1 : 0)} / 2
+          {(countryDone ? 1 : 0) + (identityDone ? 1 : 0)} / 2
         </span>
       </div>
 
@@ -306,123 +428,226 @@ export function CreatorTrustCard({
           </select>
         </div>
 
-        {/* Step 2: Single primary CTA Phone OTP */}
-        <div className="rounded-xl border border-[#ECECEF] bg-[#FAFAFB] p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#09090B]">
-              {isKo ? '2. 휴대폰 번호 확인' : '2. Phone verification'}
-            </span>
-            {challengeId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setChallengeId(null);
-                  setOtpCode('');
-                  setDevCodeHint(null);
-                  setFieldError(null);
-                }}
-                className="text-[11px] font-medium text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
-              >
-                {isKo ? '번호 바꾸기' : 'Change number'}
-              </button>
-            )}
-          </div>
-
-          <div className="mt-2 space-y-2.5">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="tel"
-                data-trust-phone-input
-                disabled={Boolean(challengeId)}
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !challengeId && phoneInput.trim().length >= 7) {
-                    e.preventDefault();
-                    void handleSendOtp();
-                  }
-                }}
-                placeholder={country === 'KR' || !country ? '010-1234-5678' : '+1 415 555 0199'}
-                className="min-h-11 flex-1 rounded-xl border border-[#D4D4D8] bg-white px-3 text-sm text-[#09090B] outline-none focus:border-[#09090B] disabled:bg-[#F4F4F5] disabled:text-[#71717A]"
-              />
-              {!challengeId ? (
+        {/* Step 2: Domestic KR Kakao Alimtalk + Auto SMS Fallback OR Global Zero-SMS Email/OAuth Verification */}
+        {isDomesticKr ? (
+          <div className="rounded-xl border border-[#ECECEF] bg-[#FAFAFB] p-3.5" data-trust-channel="kr_alimtalk">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-[#09090B]">
+                  {isKo ? '2. 국내 휴대폰 본인 확인' : '2. Korean mobile verification'}
+                </span>
+                <span className="rounded-full bg-[#09090B] px-2 py-0.5 text-[10px] font-semibold text-white">
+                  {isKo ? '카카오 알림톡 · 문자 대체' : 'Kakao Alimtalk'}
+                </span>
+              </div>
+              {challengeId && (
                 <button
                   type="button"
-                  data-trust-send-otp
-                  disabled={busy !== null || !country || phoneInput.trim().length < 7}
-                  onClick={() => void handleSendOtp()}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#09090B] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                  onClick={() => {
+                    setChallengeId(null);
+                    setOtpCode('');
+                    setDevCodeHint(null);
+                    setFieldError(null);
+                  }}
+                  className="text-[11px] font-medium text-[#52525B] underline underline-offset-4 hover:text-[#09090B]"
                 >
-                  {busy === 'send' ? (isKo ? '보내는 중...' : 'Sending...') : isKo ? '인증번호 받기' : 'Send code'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy !== null || resendCooldown > 0}
-                  onClick={() => void handleSendOtp()}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-[#D4D4D8] bg-white px-4 text-xs font-medium text-[#52525B] hover:text-[#09090B] disabled:opacity-50"
-                >
-                  {resendCooldown > 0
-                    ? isKo
-                      ? `다시 받기 (${resendCooldown}초)`
-                      : `Resend (${resendCooldown}s)`
-                    : isKo
-                      ? '다시 받기'
-                      : 'Resend'}
+                  {isKo ? '번호 바꾸기' : 'Change number'}
                 </button>
               )}
             </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#71717A]">
+              {isKo
+                ? `AI 버추얼 인플루언서·다중 채널 운영 시 휴대폰 1대로 최대 ${status.maxAccountsPerPhone}개 계정까지 인증할 수 있어요. (자동 선발 캠페인은 캠페인당 1회 참여)`
+                : `AI virtual-influencer studios may verify up to ${status.maxAccountsPerPhone} accounts per mobile number (open auto-selected campaigns allow 1 slot per phone).`}
+            </p>
 
-            {challengeId && (
+            <div className="mt-2.5 space-y-2.5">
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
-                  ref={otpInputRef}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  data-trust-otp-input
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
+                  type="tel"
+                  data-trust-phone-input
+                  disabled={Boolean(challengeId)}
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && otpCode.replace(/\D/g, '').length === 6) {
+                    if (e.key === 'Enter' && !challengeId && phoneInput.trim().length >= 7) {
                       e.preventDefault();
-                      void handleVerifyOtp();
+                      void handleSendOtp();
                     }
                   }}
-                  placeholder={isKo ? '6자리 인증번호 입력' : 'Enter 6-digit code'}
-                  className="min-h-11 flex-1 rounded-xl border border-[#09090B] bg-white px-3 font-mono text-sm tracking-[0.2em] text-[#09090B] outline-none"
+                  placeholder="010-1234-5678"
+                  className="min-h-11 flex-1 rounded-xl border border-[#D4D4D8] bg-white px-3 text-sm text-[#09090B] outline-none focus:border-[#09090B] disabled:bg-[#F4F4F5] disabled:text-[#71717A]"
+                />
+                {!challengeId ? (
+                  <button
+                    type="button"
+                    data-trust-send-otp
+                    disabled={busy !== null || !activeCountry || phoneInput.trim().length < 7}
+                    onClick={() => void handleSendOtp()}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#09090B] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+                  >
+                    {busy === 'send' ? (isKo ? '보내는 중...' : 'Sending...') : isKo ? '알림톡 인증번호 받기' : 'Send code'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy !== null || resendCooldown > 0}
+                    onClick={() => void handleSendOtp()}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-[#D4D4D8] bg-white px-4 text-xs font-medium text-[#52525B] hover:text-[#09090B] disabled:opacity-50"
+                  >
+                    {resendCooldown > 0
+                      ? isKo
+                        ? `다시 받기 (${resendCooldown}초)`
+                        : `Resend (${resendCooldown}s)`
+                      : isKo
+                        ? '다시 받기'
+                        : 'Resend'}
+                  </button>
+                )}
+              </div>
+
+              {challengeId && (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    ref={otpInputRef}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    data-trust-otp-input
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && otpCode.replace(/\D/g, '').length === 6) {
+                        e.preventDefault();
+                        void handleVerifyOtp();
+                      }
+                    }}
+                    placeholder={isKo ? '6자리 인증번호 입력' : 'Enter 6-digit code'}
+                    className="min-h-11 flex-1 rounded-xl border border-[#09090B] bg-white px-3 font-mono text-sm tracking-[0.2em] text-[#09090B] outline-none"
+                  />
+                  <button
+                    type="button"
+                    data-trust-verify-otp
+                    disabled={busy !== null || otpCode.replace(/\D/g, '').length !== 6}
+                    onClick={() => void handleVerifyOtp()}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:opacity-40"
+                  >
+                    {busy === 'verify' ? (isKo ? '확인 중...' : 'Checking...') : isKo ? '확인' : 'Confirm'}
+                  </button>
+                </div>
+              )}
+
+              {devCodeHint && (
+                <p data-trust-dev-code={devCodeHint} className="font-mono text-[11px] text-[#52525B]">
+                  {isKo ? `로컬 테스트 인증번호: ${devCodeHint}` : `Local test code: ${devCodeHint}`}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-[#ECECEF] bg-[#FAFAFB] p-3.5" data-trust-channel="global_oauth_email">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#09090B]">
+                {isKo ? '2. 글로벌 계정 인증 (이메일 · Google / Apple)' : '2. Global Account Verification (Email · Google / Apple)'}
+              </span>
+              <span className="rounded-full bg-[#09090B] px-2 py-0.5 text-[10px] font-semibold text-white">
+                {isKo ? '문자 불필요' : 'No SMS required'}
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#52525B]">
+              {isKo
+                ? '해외 거주 크리에이터는 국제 문자 없이 현재 로그인된 Google·Apple 또는 인증된 이메일 계정으로 즉시 참여 인증을 완료합니다.'
+                : 'Creators outside South Korea verify instantly using their signed-in Google, Apple, or confirmed email account — no SMS needed.'}
+            </p>
+            <button
+              type="button"
+              data-trust-verify-global
+              disabled={busy !== null}
+              onClick={() => void handleVerifyGlobalIdentity()}
+              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:opacity-40"
+            >
+              {busy === 'global'
+                ? isKo
+                  ? '확인 중...'
+                  : 'Verifying...'
+                : isKo
+                  ? '로그인 계정으로 즉시 인증 완료'
+                  : 'Verify with signed-in account'}
+            </button>
+          </div>
+        )}
+
+        {/* Multi-Persona Instagram / SNS handles (AI Influencers & Multi-Channel Studios) */}
+        {!compact && (
+          <div className="rounded-xl border border-[#ECECEF] bg-[#FAFAFB] p-3.5" data-trust-sns-personas>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#09090B]">
+                {isKo ? '연동 Instagram · AI 인플루언서 채널 (최대 5개)' : 'Linked Instagram & AI Persona Channels (up to 5)'}
+              </span>
+              <span className="font-mono text-[11px] text-[#71717A]">{snsHandles.length} / 5</span>
+            </div>
+            {snsHandles.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {snsHandles.map((handle) => (
+                  <li
+                    key={handle}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D4D4D8] bg-white px-2.5 py-1 text-[11px] text-[#09090B]"
+                  >
+                    <span className="max-w-[200px] truncate font-mono">{handle.replace(/^https?:\/\//, '')}</span>
+                    <button
+                      type="button"
+                      aria-label="Remove handle"
+                      disabled={busy !== null}
+                      onClick={() => void handleRemoveSnsHandle(handle)}
+                      className="text-[#71717A] hover:text-[#09090B]"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {snsHandles.length < 5 && (
+              <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  data-trust-sns-input
+                  value={newHandleInput}
+                  onChange={(e) => setNewHandleInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newHandleInput.trim()) {
+                      e.preventDefault();
+                      void handleAddSnsHandle();
+                    }
+                  }}
+                  placeholder="@ai_persona_handle 또는 https://instagram.com/..."
+                  className="min-h-10 flex-1 rounded-xl border border-[#D4D4D8] bg-white px-3 text-xs text-[#09090B] outline-none focus:border-[#09090B]"
                 />
                 <button
                   type="button"
-                  data-trust-verify-otp
-                  disabled={busy !== null || otpCode.replace(/\D/g, '').length !== 6}
-                  onClick={() => void handleVerifyOtp()}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:opacity-40"
+                  data-trust-sns-add
+                  disabled={busy !== null || !newHandleInput.trim()}
+                  onClick={() => void handleAddSnsHandle()}
+                  className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-[#09090B] bg-white px-3.5 text-xs font-semibold text-[#09090B] hover:bg-[#09090B] hover:text-white disabled:opacity-40"
                 >
-                  {busy === 'verify' ? (isKo ? '확인 중...' : 'Checking...') : isKo ? '확인' : 'Confirm'}
+                  {isKo ? '+ 채널 추가' : '+ Add handle'}
                 </button>
               </div>
             )}
-
-            {devCodeHint && (
-              <p data-trust-dev-code={devCodeHint} className="font-mono text-[11px] text-[#52525B]">
-                {isKo ? `로컬 테스트 인증번호: ${devCodeHint}` : `Local test code: ${devCodeHint}`}
-              </p>
-            )}
-
-            {fieldError && (
-              <p role="alert" data-trust-notice="err" className="text-xs font-medium text-rose-600">
-                {fieldError}
-              </p>
-            )}
-            {fieldOk && (
-              <p role="status" data-trust-notice="ok" className="text-xs font-medium text-[#09090B]">
-                {fieldOk}
-              </p>
-            )}
           </div>
-        </div>
+        )}
+
+        {fieldError && (
+          <p role="alert" data-trust-notice="err" className="text-xs font-medium text-rose-600">
+            {fieldError}
+          </p>
+        )}
+        {fieldOk && (
+          <p role="status" data-trust-notice="ok" className="text-xs font-medium text-[#09090B]">
+            {fieldOk}
+          </p>
+        )}
       </div>
     </section>
   );

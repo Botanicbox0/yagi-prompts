@@ -27,7 +27,7 @@ describe('legal documents', () => {
   });
 
   it('states the owner-approved campaign service receipt and quote policy separately from template rendering',()=>{
-    expect(LEGAL_EFFECTIVE).toBe('2026-12-14');
+    expect(LEGAL_EFFECTIVE).toBe('2026-12-16');
     const ko=legalDocument('terms','ko').body,en=legalDocument('terms','en').body;
     expect(ko).toContain('TWINGS 자체 서비스 대금');expect(ko).toContain('총액, 세금 기준, 제공 범위, 시작 조건과 환불 조건');expect(ko).toContain('입금 확인');expect(ko).toContain('자동 실행하지 않습니다');
     expect(en).toContain("TWINGS's own service fees");expect(en).toContain('total, tax basis, scope, start conditions and refund conditions');expect(en).toContain('does not automatically');
@@ -251,5 +251,20 @@ describe('legal documents', () => {
     expect(legalDocument('terms', 'ko').body).not.toContain('"내 작품"');
     expect(legalDocument('terms', 'en').body).toContain('under "My results"');
     expect(legalDocument('terms', 'en').body).not.toContain('"My work"');
+  });
+
+  it('covers authorized pet & AI virtual influencer photos, maker royalty payouts (8A), and NHN Cloud Alimtalk/SMS disclosure', () => {
+    const tKo = legalDocument('terms', 'ko').body;
+    const tEn = legalDocument('terms', 'en').body;
+    const pKo = legalDocument('privacy', 'ko').body;
+    const pEn = legalDocument('privacy', 'en').body;
+    expect(tKo).toContain('반려동물 사진');
+    expect(tKo).toContain('AI 버추얼 인플루언서');
+    expect(tKo).toContain('## 제8조의2 (메이커 템플릿 등록과 수익 정산)');
+    expect(tKo).toContain('원천징수');
+    expect(tEn).toContain('pet photos you own');
+    expect(tEn).toContain('## 8A. Maker templates and royalty payouts');
+    expect(pKo).toContain('NHN Cloud Corp. (한국)');
+    expect(pEn).toContain('NHN Cloud Corp. (Korea)');
   });
 });

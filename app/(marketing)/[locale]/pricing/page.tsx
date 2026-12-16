@@ -63,10 +63,11 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
   const p = dict.pricing;
 
   const [catalog, availability] = await Promise.all([getPromptCatalog(), cachedSubscriptionAvailability()]);
-  // Image counts are expressed as individual image sheets (장) rather than multi-shot template packages:
-  // each for-sale image template's credit cost is normalized per frame, falling back to 1 image at the default engine.
+  // Image counts are expressed as individual 2K image sheets (장) rather than multi-shot template packages:
+  // exclude retired legacy `gpt-image-2` fixtures so plan cards reflect active 2K engines (Seedream 5.5 = 7 cr,
+  // Nano Banana 3 = 8 cr, GPT Image 2.6 Flare = 15 cr, Nano Banana Pro = 21 cr).
   const imageCredits = catalog.image
-    .filter((card) => isForSale(card) && engineOrdersOpen(card))
+    .filter((card) => isForSale(card) && engineOrdersOpen(card) && card.engine !== 'gpt-image-2')
     .map((card) => {
       const total = card.subscriptionCredits?.default ?? templateCredits(card);
       if (typeof total !== 'number' || !Number.isSafeInteger(total) || total <= 0) return null;
@@ -75,9 +76,12 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
     })
     .filter((credits): credits is number => credits !== null);
   const imageBasis = imageCredits.length > 0 ? 'catalog' as const : 'single' as const;
-  const oneImageCredits = templateCredits({ medium: 'image', engine: null, runtimeSeconds: null, aspectDefault: null, gallery: [] }) ?? 1;
-  const cheapestImage = imageCredits.length > 0 ? Math.min(...imageCredits) : oneImageCredits;
-  const costliestImage = imageCredits.length > 0 ? Math.max(...imageCredits) : oneImageCredits;
+  const standard2kSeedreamCredits =
+    templateCredits({ medium: 'image', engine: 'seedream-5.5', runtimeSeconds: null, aspectDefault: null, gallery: [] }) ?? 7;
+  const standard2kNanoBananaCredits =
+    templateCredits({ medium: 'image', engine: 'nano-banana-3', runtimeSeconds: null, aspectDefault: null, gallery: [] }) ?? 8;
+  const cheapestImage = imageCredits.length > 0 ? Math.min(standard2kSeedreamCredits, ...imageCredits) : standard2kSeedreamCredits;
+  const costliestImage = imageCredits.length > 0 ? Math.max(...imageCredits) : standard2kNanoBananaCredits;
   const appleFeeTier = resolveAppleStoreFeeTier();
   const plans: PublicCreatorPlan[] = CREATOR_PLAN_IDS.map((id) => {
     const plan = CREATOR_PLANS[id];
