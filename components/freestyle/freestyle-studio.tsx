@@ -2011,7 +2011,7 @@ export function FreestyleStudio({
                 <div
                   data-freestyle-source-card={effectiveSourceContext.id}
                   data-freestyle-recreate-chip
-                  className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-white/[0.12] bg-[#141418] p-2.5 text-xs"
+                  className="mb-3 flex flex-col gap-2.5 rounded-[16px] border border-white/[0.12] bg-[#141418] p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     {(effectiveSourceContext.previewUrl || effectiveSourceContext.posterUrl) && (
@@ -2041,23 +2041,29 @@ export function FreestyleStudio({
                         )}
                       </div>
                     )}
-                    <div className="min-w-0 space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
+                        <span className="whitespace-nowrap rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
                           {copy.sourceCardBadge}
                         </span>
-                        <span className="rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#D4D4D8]">
+                        <span className="whitespace-nowrap rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#D4D4D8]">
                           {effectiveSourceContext.medium === 'video'
                             ? copy.mediumVideo
                             : copy.mediumImage}{' '}
                           · {effectiveSourceContext.aspect}
-                          {effectiveSourceContext.medium === 'video' ? ' · 480p Draft' : ''}
-                          {effectiveSourceContext.modelLabel
-                            ? ` · ${effectiveSourceContext.modelLabel}`
-                            : ''}
                         </span>
+                        {effectiveSourceContext.medium === 'video' && (
+                          <span className="whitespace-nowrap rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#D4D4D8]">
+                            480p Draft
+                          </span>
+                        )}
+                        {effectiveSourceContext.modelLabel && (
+                          <span className="whitespace-nowrap rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium text-[#D4D4D8]">
+                            {effectiveSourceContext.modelLabel}
+                          </span>
+                        )}
                         {(activePreset || effectiveSourceContext.presetSlug) && (
-                          <span className="rounded-full border border-white/[0.16] bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
+                          <span className="whitespace-nowrap rounded-full border border-white/[0.16] bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
                             {copy.sourceCardPresetBadge}
                           </span>
                         )}

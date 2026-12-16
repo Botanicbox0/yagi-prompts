@@ -99,12 +99,12 @@ export function CampaignIllusionStage({
       {/* Main Transformation Grid */}
       <div className="grid items-center gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.25fr)]">
         {/* Left: Input Equation (Yunseol Face + Matched Campaign Reference) */}
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <p className="text-xs leading-relaxed text-[#A1A1AA]">{copy.stageNote}</p>
 
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <div className="rounded-2xl border border-white/[0.1] bg-[#101013] p-3">
-              <p className="text-[11px] font-semibold text-[#A1A1AA]">{copy.stageInputFaceLabel}</p>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
+            <div className="min-w-0 rounded-2xl border border-white/[0.1] bg-[#101013] p-2.5 sm:p-3">
+              <p className="truncate text-[11px] font-semibold text-[#A1A1AA]">{copy.stageInputFaceLabel}</p>
               <div className="mt-2 aspect-[4/5] overflow-hidden rounded-xl bg-[#17171C]">
                 {/* eslint-disable-next-line @next/next/no-img-element -- official @yunseolfromseoul face ref */}
                 <img
@@ -118,13 +118,13 @@ export function CampaignIllusionStage({
 
             <span
               aria-hidden="true"
-              className="flex size-8 items-center justify-center rounded-full border border-white/[0.14] bg-[#17171C] text-sm font-bold text-[#FF58AE]"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full border border-white/[0.14] bg-[#17171C] text-sm font-bold text-[#FF58AE] sm:size-8"
             >
               +
             </span>
 
-            <div className="rounded-2xl border border-white/[0.1] bg-[#101013] p-3">
-              <p className="text-[11px] font-semibold text-[#A1A1AA]">{copy.stageInputRefLabel}</p>
+            <div className="min-w-0 rounded-2xl border border-white/[0.1] bg-[#101013] p-2.5 sm:p-3">
+              <p className="truncate text-[11px] font-semibold text-[#A1A1AA]">{copy.stageInputRefLabel}</p>
               <div className="mt-2 aspect-[4/5] overflow-hidden rounded-xl bg-[#17171C]">
                 {/* eslint-disable-next-line @next/next/no-img-element -- authentic matched product/stage/garment ref */}
                 <img
@@ -151,7 +151,7 @@ export function CampaignIllusionStage({
         </div>
 
         {/* Right: Matched Live Autoplay Output Film + Notification CTA */}
-        <div className="overflow-hidden rounded-2xl border border-white/[0.12] bg-[#101013]">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#101013]">
           <div className="aspect-[16/10] w-full bg-[#08080A] sm:aspect-[16/11]">
             <video
               key={activeMedia.videoSrc}
