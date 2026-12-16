@@ -82,8 +82,8 @@ import {
   type CompiledPromptStepSnapshot,
 } from './compiled-prompt';
 import { buildRenderPrompt } from './prompt';
+import { ASSET_TASK_PREFIX } from './asset-task';
 import {
-  ASSET_TASK_PREFIX,
   RECIPE_ASSEMBLE_TASK_PREFIX,
   RECIPE_BATCH_TASK_PREFIX,
   advanceRenderVideoStep,

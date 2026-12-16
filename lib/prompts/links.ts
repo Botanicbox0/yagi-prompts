@@ -1,5 +1,6 @@
 import type { Locale } from '@/lib/i18n/config';
-import { MEDIA_KINDS, PROMPT_GALLERY_MAX, type MediaKind, type TemplateCast, type TemplateMedium } from './schemas';
+import { MEDIA_KINDS, PROMPT_GALLERY_MAX, type MediaKind } from './media-kinds';
+import type { TemplateCast, TemplateMedium } from './schemas';
 
 /**
  * Every path the template surface uses, spelled once (docs/TEMPLATES-IA.md §2).

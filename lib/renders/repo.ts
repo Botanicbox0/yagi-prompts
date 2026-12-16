@@ -15,6 +15,7 @@ import {
   type CompiledPromptSnapshot,
   type CompiledPromptStepSnapshot,
 } from './compiled-prompt';
+import { ASSET_TASK_PREFIX } from './asset-task';
 
 /**
  * Every `render_jobs` statement, in one driver-agnostic module (the same seam as
@@ -495,9 +496,6 @@ export async function releaseHeldRenderJobs(sql: SqlRunner, userId: string): Pro
   const { rows } = await sql.query<{ id: string }>(`update render_jobs set status = 'queued' where user_id = $1 and status = 'held' returning id`, [userId]);
   return rows.map((row) => row.id);
 }
-
-/** A job waiting on the bank's photo comparison (docs §8.2) carries the asset id here, under this prefix. */
-export const ASSET_TASK_PREFIX = 'asset:';
 
 export async function markRenderWaitingForAsset(sql: SqlRunner, id: string, assetId: string): Promise<void> {
   await sql.query(`update render_jobs set provider = 'modelark', provider_task_id = $2 where id = $1`, [id, `${ASSET_TASK_PREFIX}${assetId}`]);
