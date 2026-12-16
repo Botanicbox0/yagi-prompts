@@ -5,7 +5,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { LOOM_PERSONA_COOKIE, type LoomPersonaRole } from '@/lib/auth/loom-persona';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import { isLoomLocalStudioAllowed } from '@/lib/loom/access';
-import { recordLoomStudyPick, resolveLoomRefFile, saveLoomReferenceImage } from '@/lib/loom/pick-store';
+import {
+  recordLoomStudyPick,
+  resolveLoomRefFile,
+  saveLoomReferenceImage,
+  saveLoomStudyNote,
+  setLoomStudyStatus,
+} from '@/lib/loom/pick-store';
 import { sanitizeVerdict } from '@/lib/loom/reviews';
 import {
   addLoomPinComment,
@@ -291,6 +297,43 @@ export async function POST(request: NextRequest) {
     } catch (err) {
       return NextResponse.json(
         { ok: false, error: err instanceof Error ? err.message : 'Pick failed' },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+  }
+
+  if (action === 'save-study-note') {
+    const slug = sanitizeSlug(typeof body.slug === 'string' ? body.slug : '');
+    const note = typeof body.note === 'string' ? body.note : '';
+    const referenceImages = Array.isArray(body.referenceImages)
+      ? body.referenceImages.filter((item): item is string => typeof item === 'string')
+      : undefined;
+    if (!slug) {
+      return NextResponse.json({ ok: false, error: 'Invalid study slug.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    try {
+      const saved = saveLoomStudyNote({ slug, note, referenceImages });
+      return NextResponse.json({ ok: true, ...saved }, { headers: PRIVATE_HEADERS });
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : '메모 저장 실패' },
+        { status: 500, headers: PRIVATE_HEADERS },
+      );
+    }
+  }
+
+  if (action === 'set-study-status') {
+    const slug = sanitizeSlug(typeof body.slug === 'string' ? body.slug : '');
+    const status = body.status === 'reviewing' || body.status === 'selected' ? body.status : null;
+    if (!slug || !status) {
+      return NextResponse.json({ ok: false, error: '유효한 스터디 상태(reviewing/selected)가 필요합니다.' }, { status: 400, headers: PRIVATE_HEADERS });
+    }
+    try {
+      const saved = setLoomStudyStatus({ slug, status });
+      return NextResponse.json({ ok: true, ...saved }, { headers: PRIVATE_HEADERS });
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : '상태 변경 실패' },
         { status: 500, headers: PRIVATE_HEADERS },
       );
     }

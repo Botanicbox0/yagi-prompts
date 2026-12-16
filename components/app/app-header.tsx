@@ -83,18 +83,48 @@ export function AppHeader({
           : 'border-[#09090B]/[0.08] bg-white/88 text-[#09090B]'
       }`}
     >
-      <div className="mx-auto flex h-16 max-w-shell items-center justify-between px-gutter">
-        <div className="flex min-w-0 items-center gap-1.5 min-[360px]:gap-2 sm:gap-5">
+      <div className="mx-auto flex h-16 max-w-shell items-center justify-between gap-2 px-gutter">
+        <div className="flex min-w-0 items-center gap-6 xl:gap-9">
           <a
             href={`/${locale}`}
             className={`flex min-h-10 shrink-0 items-center ${dark ? 'text-[#EFEFF1]' : ''}`}
             title={dict.meta.siteName}
           >
             <TwingsLogo
-              size={16}
-              className="[&_[data-twings-mark]]:hidden sm:[&_[data-twings-mark]]:inline-block"
+              size={20}
+              className="[&_[data-twings-mark]]:hidden min-[360px]:[&_[data-twings-mark]]:inline-block"
             />
           </a>
+          <nav aria-label={dict.nav.primary} className="hidden items-center gap-6 lg:flex xl:gap-7">
+            {links.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                aria-current={link.active ? 'page' : undefined}
+                className={`inline-flex min-h-10 items-center text-[13.5px] tracking-[-0.01em] whitespace-nowrap transition-colors ${
+                  link.active
+                    ? dark
+                      ? 'font-semibold text-[#EFEFF1] underline decoration-2 underline-offset-8'
+                      : 'font-semibold text-[#09090B] underline decoration-2 underline-offset-8'
+                    : dark
+                      ? 'font-medium text-[#EFEFF1]/70 hover:text-[#EFEFF1]'
+                      : 'font-medium text-[#52525B] hover:text-[#09090B]'
+                }`}
+              >
+                {link.label}
+                {link.key === 'direct' && (
+                  <span
+                    aria-hidden="true"
+                    data-nav-studio-dot
+                    className="ml-1.5 inline-block size-1.5 shrink-0 rounded-full bg-accent-pink"
+                  />
+                )}
+              </a>
+            ))}
+          </nav>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 lg:gap-3">
           <AppAudienceSwitch
             ariaLabel={dict.audience.label}
             personalHref={`/${locale}`}
@@ -104,29 +134,6 @@ export function AppHeader({
             theme={theme}
             {...(signedIn === undefined ? {} : { signedIn })}
           />
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:gap-4">
-          <nav aria-label={dict.nav.primary} className="hidden items-center gap-5 lg:flex">
-            {links.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                aria-current={link.active ? 'page' : undefined}
-                className={`inline-flex min-h-10 items-center text-xs transition-colors ${
-                  link.active
-                    ? dark
-                      ? 'font-semibold text-[#EFEFF1] underline decoration-2 underline-offset-8'
-                      : 'font-semibold text-[#09090B] underline decoration-2 underline-offset-8'
-                    : dark
-                      ? 'font-medium text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
-                      : 'font-medium text-[#52525B] hover:text-[#09090B]'
-                }`}
-              >
-                {link.label}
-              </a>
-            ))}
-          </nav>
           <div className="hidden md:flex">
             <LocaleToggle current={locale} rest={rest} prefixed={false} />
           </div>

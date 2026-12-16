@@ -57,10 +57,10 @@ export function CreatorAccountView({
       <a
         data-creator-signin
         href={signInHref}
-        className={`inline-flex min-h-10 items-center rounded-full border px-3 py-2 text-xs font-medium transition-colors sm:px-4 ${
+        className={`inline-flex min-h-9 items-center rounded-full px-4 py-1.5 text-[13px] font-semibold transition-colors ${
           dark
-            ? 'border-white/[0.18] text-[#EFEFF1] hover:border-white/[0.34] hover:bg-white/[0.06]'
-            : 'border-current'
+            ? 'bg-[#EFEFF1] text-[#09090B] hover:bg-white'
+            : 'bg-[#09090B] text-white hover:bg-[#27272A]'
         }`}
       >
         {labels.signIn}
