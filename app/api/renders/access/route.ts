@@ -10,7 +10,7 @@ import { loadPromptBySlug } from '@/lib/prompts/repo';
 import { canStartRender, shouldUseStaffSunraLane } from '@/lib/renders/service';
 import { currentSelfie, selfieView, type SelfieView } from '@/lib/identity/selfie-service';
 import { petLibrary, petLimit, petSchemaReady, type PetView } from '@/lib/identity/pet-service';
-import { getSubscriptionSummary, getSubscriptionUsePercent } from '@/lib/creator-subscriptions/repo';
+import { getSubscriptionSummary, subscriptionUsePercent as usePercentOf } from '@/lib/creator-subscriptions/repo';
 import { subscriptionQaAllowed } from '@/lib/creator-subscriptions/access';
 import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
 import { billingConfigFromEnv } from '@/lib/creator-subscriptions/gateway';
@@ -108,29 +108,34 @@ export async function GET(request: Request): Promise<NextResponse> {
         statusAllowed
           ? candidate
           : null;
+      let templateRecipe: Awaited<ReturnType<typeof loadTemplateRecipe>> = null;
       if (template !== null) {
         const mr = getDictionary(locale).makerRecipe;
-        recipe = publicRecipeText(
-          await loadPublicRecipe(sql, template.id, {
+        // What the reader is shown and what the make is quoted on: two reads of one template, side by side.
+        const [shownRecipe, quotedRecipe] = await Promise.all([
+          loadPublicRecipe(sql, template.id, {
             selfie: mr.selfieLabel,
             reference: mr.referenceLabel,
             step: mr.stepResultLabel,
           }).catch(() => null),
-        );
+          loadTemplateRecipe(sql, template.id),
+        ]);
+        recipe = publicRecipeText(shownRecipe);
+        templateRecipe = quotedRecipe;
         const userId = viewer.userId;
         if (recipe) after(() => recordRecipeOpen(sql, template.id, userId));
       }
-      const templateRecipe = template ? await loadTemplateRecipe(sql, template.id) : null;
       try {
         // The same ledger the enqueue path charges (getSubscriptionLedger): a QA viewer's Sandbox store plan reads `test`.
         const environment = await resolveLedgerEnvironment(viewer, sql, billingConfigFromEnv()?.kind ?? 'live');
         if (environment === 'live' || subscriptionQaAllowed(viewer)) {
           subscription = await getSubscriptionSummary(sql, viewer.userId, { environment });
           // The same inputs the enqueue path quotes on (lib/renders/service.ts), so the number shown is the number reserved.
-          const fixedReferenceVideoSeconds = template && !templateRecipe && template.medium === 'video'
-            ? totalReferenceVideoSeconds(await listPromptReferences(sql, template.id))
-            : 0;
-          const makerMeta = template ? await loadTemplateMakerRoyaltyMeta(sql, template.id) : null;
+          const [references, makerMeta] = await Promise.all([
+            template && !templateRecipe && template.medium === 'video' ? listPromptReferences(sql, template.id) : null,
+            template ? loadTemplateMakerRoyaltyMeta(sql, template.id) : null,
+          ]);
+          const fixedReferenceVideoSeconds = references ? totalReferenceVideoSeconds(references) : 0;
           const quoteOptions = {
             recipe: templateRecipe,
             fixedReferenceVideoSeconds,
@@ -144,7 +149,9 @@ export async function GET(request: Request): Promise<NextResponse> {
             if (!subscriptionVideoBlocked) {
               live = true;
               subscriptionCreditsRequired = eligibility.quote.credits;
-              subscriptionUsePercent = await getSubscriptionUsePercent(sql, viewer.userId, environment, eligibility.quote.units);
+              // The summary above is this member's paid period: its capacity is the one every quote is a share of.
+              const capacity = subscription.monthlyCredits;
+              subscriptionUsePercent = usePercentOf(capacity, eligibility.quote.units);
               if (template && template.medium === 'video') {
                 const byResolutionPercent: Record<string, number> = {};
                 const byResolutionCredits: Record<string, number> = {};
@@ -152,7 +159,7 @@ export async function GET(request: Request): Promise<NextResponse> {
                   const resEligibility = subscriptionTemplateEligibility(template, res, quoteOptions);
                   if (!resEligibility) continue;
                   byResolutionCredits[res] = resEligibility.quote.credits;
-                  const pct = await getSubscriptionUsePercent(sql, viewer.userId, environment, resEligibility.quote.units);
+                  const pct = usePercentOf(capacity, resEligibility.quote.units);
                   if (pct !== null) byResolutionPercent[res] = pct;
                 }
                 if (Object.keys(byResolutionCredits).length > 0) {
