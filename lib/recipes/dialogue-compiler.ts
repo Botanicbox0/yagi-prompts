@@ -1,11 +1,12 @@
 /**
- * Parameterized multilingual + pet-profile (name & gender) + wardrobe recipe compiler (Recipe v3).
+ * Parameterized multilingual + pet-profile (name & gender) + wardrobe recipe compiler (Recipe v3 / v6 FOYEGE).
  *
  * Pure, browser- and server-safe (zero Node/DB imports):
  *  - Deterministic Korean Hangul final-consonant (받침) particle resolver
  *  - Region/locale default dialogue language selector (KR->ko, JP->ja, FR->fr, else en)
- *  - Same-gender two-speaker pitch/timbre separation (SPEAKER A human onscreen lip-sync vs
- *    SPEAKER B pet off-lip inner-thought VO with mouth strictly closed)
+ *  - FOYEGE live-action vocal restraint (zero cartoon/dubbing modifiers) + `{...}` prosody helper
+ *  - `ownerGender` x `petGender` automatic vocal-tract separation & `offLipPetVoMode: 'post_stem'`
+ *    hybrid extraction (silent solo pet close-up in video prompt + deterministic TTS `voiceOverlays`)
  *  - Literal split/join substitution so `$` sequences in pet names never behave as regex backrefs
  */
 
@@ -13,6 +14,31 @@ export const DIALOGUE_LANGUAGES = ['ko', 'en', 'ja', 'fr'] as const;
 export type DialogueLanguage = (typeof DIALOGUE_LANGUAGES)[number];
 
 export type DialoguePetGender = 'male' | 'female';
+export type DialogueOwnerGender = 'female' | 'male';
+export type OffLipPetVoMode = 'native' | 'post_stem' | 'auto';
+
+export interface DialoguePetVoWindowSpec {
+  id: string;
+  /** Dialogue token name (e.g. `c1_pet_one`, `line_dog`) whose compiled line moves to TTS post-processing. */
+  token: string;
+  startSec: number;
+  endSec: number;
+  voiceModel?: 'elevenlabs-tts' | 'minimax-tts';
+  voiceName?: string;
+  eqPreset?: 'warm_close_mic' | 'flat';
+  replaceWithRoomBed?: boolean;
+}
+
+export interface CompiledVoiceOverlayItem {
+  id: string;
+  startSec: number;
+  endSec: number;
+  text: string;
+  voiceModel: 'elevenlabs-tts' | 'minimax-tts';
+  voiceName: string;
+  eqPreset: 'warm_close_mic' | 'flat';
+  replaceWithRoomBed: boolean;
+}
 
 export const DIALOGUE_LANGUAGE_LABELS: Readonly<Record<DialogueLanguage, { ko: string; en: string; native: string }>> = {
   ko: { ko: '한국어', en: 'Korean', native: '한국어' },
@@ -40,6 +66,7 @@ export const BUILTIN_DIALOGUE_TOKENS = [
   'pet_name_object',
   'pet_gender',
   'language_name_en',
+  'owner_voice',
   'woman_voice',
   'pet_voice',
   'dog_voice',
@@ -51,8 +78,41 @@ export const BUILTIN_DIALOGUE_TOKENS = [
 
 export const BUILTIN_DIALOGUE_TOKEN_SET: ReadonlySet<string> = new Set(BUILTIN_DIALOGUE_TOKENS);
 
+export const SILENT_PET_SOLO_SHOT_CUE = '<quiet apartment room tone, pet mouth strictly closed>' as const;
+
+export const FOYEGE_ACTING_VOICE_LAW =
+  'FOYEGE ACTING & ANTI-DUBBING LAW — Understated live-action physical restraint: relaxed upper eyelids (no wide startled white sclera above iris, no circular O-mouths, no toothy commercial grins; cap amusement at 1–2mm closed-lip corner pull), simultaneous action-speech at 60% everyday home volume with natural falling sentence endings, and strictly ZERO cartoon or dubbing inflections.' as const;
+
+export const VOICE_SEPARATION_RULE =
+  "VOICE SEPARATION RULE (HARD 1-SHOT = 1-SPEAKER) — Never place SPEAKER A onscreen human speech and SPEAKER B off-lip pet inner-thought VO in the same camera shot. Every SPEAKER B line plays ONLY inside a dedicated tight solo pet close-up with ZERO human face, chin, neck, or lips anywhere in frame (collarbone-down crop if held) while Image 2's mouth stays strictly sealed shut (zero talking-animal mouth movement). Every SPEAKER A line plays with Image 1's mouth 100% unobstructed." as const;
+
 export function isDialogueLanguage(value: unknown): value is DialogueLanguage {
   return typeof value === 'string' && (DIALOGUE_LANGUAGES as readonly string[]).includes(value);
+}
+
+/**
+ * Formats a single spoken dialogue line using FOYEGE curly-brace prosody syntax:
+ * `Speaker (Korean, grounded low-mid chest voice ~190Hz): {보리야, 네 거 아니야.}`
+ */
+export function formatProsodyDialogueLine(
+  speaker: string,
+  langLabel: string,
+  physicalCue: string,
+  line: string,
+): string {
+  const cleanSpeaker = speaker.trim() || 'SPEAKER A';
+  const cleanLang = langLabel.trim() || 'English';
+  const cleanCue = physicalCue.trim();
+  let cleanLine = line.trim();
+  if (
+    (cleanLine.startsWith('{') && cleanLine.endsWith('}')) ||
+    (cleanLine.startsWith('"') && cleanLine.endsWith('"')) ||
+    (cleanLine.startsWith('“') && cleanLine.endsWith('”'))
+  ) {
+    cleanLine = cleanLine.slice(1, -1).trim();
+  }
+  const meta = cleanCue ? `${cleanLang}, ${cleanCue}` : cleanLang;
+  return `${cleanSpeaker} (${meta}): {${cleanLine}}`;
 }
 
 /**
@@ -127,101 +187,113 @@ export function koPetParticles(name: string): KoreanPetParticles {
 
 export interface DefaultVoiceCasting {
   languageNameEn: string;
+  /** Canonical owner voice casting (SPEAKER A, onscreen lip-sync). */
+  ownerVoice: string;
+  /** Legacy alias for `ownerVoice` (`{{woman_voice}}`). */
   womanVoice: string;
   petVoice: string;
   petVoShort: string;
   voiceSeparationRule: string;
+  isSameGenderPair: boolean;
+  recommendedOffLipMode: 'native' | 'post_stem';
+  defaultPetTtsVoice: { voiceModel: 'elevenlabs-tts'; voiceName: string };
 }
 
-export const VOICE_SEPARATION_RULE =
-  "VOICE SEPARATION RULE — Whenever SPEAKER B (the pet's inner-thought voiceover) speaks, Image 1's lips stay closed (listening/reacting silently) AND Image 2's mouth stays naturally closed (never animated like a cartoon talking animal). Only SPEAKER A (Image 1) speaks with onscreen human lip-sync.";
+const LANGUAGE_LOCALE_META: Readonly<
+  Record<
+    DialogueLanguage,
+    {
+      languageNameEn: string;
+      nationality: string;
+      femalePronounHint: string;
+      malePronounHint: string;
+    }
+  >
+> = {
+  ko: {
+    languageNameEn: 'everyday colloquial Korean (Seoul standard)',
+    nationality: 'Korean',
+    femalePronounHint: '',
+    malePronounHint: '',
+  },
+  en: {
+    languageNameEn: 'casual everyday conversational American English',
+    nationality: 'American',
+    femalePronounHint: '',
+    malePronounHint: '',
+  },
+  ja: {
+    languageNameEn: 'everyday colloquial Japanese (Tokyo standard)',
+    nationality: 'Japanese',
+    femalePronounHint: " (using 'あたし')",
+    malePronounHint: " (using '僕')",
+  },
+  fr: {
+    languageNameEn: 'everyday colloquial French (Parisian standard)',
+    nationality: 'French',
+    femalePronounHint: '',
+    malePronounHint: '',
+  },
+};
 
 /**
- * Language- and pet-gender-aware two-speaker voice casting.
- * Explicitly separates vocal register, brightness, and cadence when both owner and pet are female.
+ * Empirical v6 FOYEGE vocal-tract & mic-proximity two-speaker casting (`ownerGender` x `petGender`).
+ *
+ * Strips all dubbing/cartoon adjectives (`cheeky`, `sassy`, `higher-pitched`, `sly`, `playfully teasing`)
+ * across ko/en/ja/fr and flags same-gender pairs (`ownerGender === petGender`) for deterministic
+ * post-process TTS stem overlay (`recommendedOffLipMode: 'post_stem'`).
  */
-export function defaultVoiceCasting(lang: DialogueLanguage, petGender: DialoguePetGender): DefaultVoiceCasting {
-  if (lang === 'ko') {
-    if (petGender === 'female') {
-      return {
-        languageNameEn: 'natural conversational Korean (Seoul standard)',
-        womanVoice:
-          'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm, grounded, slightly low-mid register natural young Korean woman voice',
-        petVoice:
-          "SPEAKER B (Female pet Image 2 inner-thought VO, off-lip while pet's mouth stays strictly shut): distinctly brighter, higher-pitched, cheeky, sassy young-girl Korean feminine voiceover—clearly different in pitch, brightness, and cadence from Speaker A so both female speakers are effortlessly distinguishable",
-        petVoShort: 'bright, higher-pitched cheeky female inner-thought voiceover (mouth closed)',
-        voiceSeparationRule: VOICE_SEPARATION_RULE,
-      };
-    }
-    return {
-      languageNameEn: 'natural conversational Korean (Seoul standard)',
-      womanVoice: 'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm, slightly teasing natural young Korean woman voice',
-      petVoice:
-        "SPEAKER B (Male pet Image 2 inner-thought VO, off-lip while pet's mouth stays strictly shut): dry, deadpan, sly young Korean male inner-thought voiceover",
-      petVoShort: 'dry, deadpan young male inner-thought voiceover (mouth closed)',
-      voiceSeparationRule: VOICE_SEPARATION_RULE,
-    };
-  }
+export function defaultVoiceCasting(
+  lang: DialogueLanguage,
+  petGender: DialoguePetGender,
+  ownerGender: DialogueOwnerGender = 'female',
+): DefaultVoiceCasting {
+  const meta = LANGUAGE_LOCALE_META[lang];
+  const isSameGenderPair = ownerGender === petGender;
+  const recommendedOffLipMode: 'native' | 'post_stem' = isSameGenderPair ? 'post_stem' : 'native';
+  const defaultPetTtsVoice: { voiceModel: 'elevenlabs-tts'; voiceName: string } =
+    petGender === 'female'
+      ? { voiceModel: 'elevenlabs-tts', voiceName: 'Sarah' }
+      : { voiceModel: 'elevenlabs-tts', voiceName: 'Charlie' };
 
-  if (lang === 'ja') {
-    if (petGender === 'female') {
-      return {
-        languageNameEn: 'natural conversational Japanese (Tokyo standard)',
-        womanVoice: 'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm calm mid-low young Japanese woman voice',
-        petVoice:
-          "SPEAKER B (Female pet Image 2 inner-thought VO, mouth closed): distinctly brighter, higher-pitched cheeky young-girl Japanese feminine voiceover (using 'あたし') clearly separated in pitch from Speaker A",
-        petVoShort: 'bright higher-pitched cheeky female inner-thought voiceover (mouth closed)',
-        voiceSeparationRule: VOICE_SEPARATION_RULE,
-      };
-    }
-    return {
-      languageNameEn: 'natural conversational Japanese (Tokyo standard)',
-      womanVoice: 'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm playfully teasing young Japanese woman voice',
-      petVoice:
-        "SPEAKER B (Male pet Image 2 inner-thought VO, mouth closed): dry deadpan sly young Japanese male inner-thought voiceover (using '僕')",
-      petVoShort: 'dry deadpan young male inner-thought voiceover (mouth closed)',
-      voiceSeparationRule: VOICE_SEPARATION_RULE,
-    };
-  }
+  const ownerVoice =
+    ownerGender === 'male'
+      ? `SPEAKER A (Human man Image 1 / Adult_Man, onscreen lip-sync, 1.2m room-mic with soft room air): grounded late-20s ${meta.nationality} man with a warm low-mid baritone chest voice (~115–135 Hz), 60% relaxed home volume, slack jaw, soft falling sentence endings—zero announcer or dubbing cadence`
+      : `SPEAKER A (Human woman Image 1 / Adult_Woman, onscreen lip-sync, 1.2m room-mic with soft room air): grounded late-20s ${meta.nationality} woman with a warm low-mid contralto chest voice (~180–200 Hz), 60% relaxed home volume, slack jaw, subtle breathy fry, soft falling sentence endings—zero theatrical projection or dubbing cadence`;
 
-  if (lang === 'fr') {
-    if (petGender === 'female') {
-      return {
-        languageNameEn: 'natural conversational French (Parisian standard)',
-        womanVoice: 'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm mid-low young French woman voice',
-        petVoice:
-          'SPEAKER B (Female pet Image 2 inner-thought VO, mouth closed): distinctly brighter, higher-pitched sassy young-girl French feminine voiceover clearly separated in pitch from Speaker A',
-        petVoShort: 'bright higher-pitched cheeky female inner-thought voiceover (mouth closed)',
-        voiceSeparationRule: VOICE_SEPARATION_RULE,
-      };
-    }
-    return {
-      languageNameEn: 'natural conversational French (Parisian standard)',
-      womanVoice: 'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm playfully dry young French woman voice',
-      petVoice: 'SPEAKER B (Male pet Image 2 inner-thought VO, mouth closed): dry deadpan sly young French male inner-thought voiceover',
-      petVoShort: 'dry deadpan young male inner-thought voiceover (mouth closed)',
-      voiceSeparationRule: VOICE_SEPARATION_RULE,
-    };
-  }
+  let petVoice: string;
+  let petVoShort: string;
 
   if (petGender === 'female') {
-    return {
-      languageNameEn: 'natural conversational American English',
-      womanVoice:
-        'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm, grounded, natural mid-low register young adult woman speaking conversational English',
-      petVoice:
-        "SPEAKER B (Female pet Image 2 inner-thought VO, off-lip while pet's mouth stays strictly shut): distinctly brighter, higher-pitched, cheeky, sassy young-girl English feminine voiceover—clearly separated in pitch and playful attitude from Speaker A so both female speakers sound unmistakable",
-      petVoShort: 'bright, higher-pitched sassy female inner-thought voiceover (mouth closed)',
-      voiceSeparationRule: VOICE_SEPARATION_RULE,
-    };
+    if (isSameGenderPair) {
+      petVoice = `SPEAKER B (Female pet Image 2 / Little_Girl_VO inner-thought VO, off-lip while pet's mouth stays strictly shut, 10cm ultra-dry close-mic right beside the ear, zero room reverb): 8–10-year-old ${meta.nationality} little girl child vocal-tract timbre (~280–300 Hz, distinct younger child formants separated from Speaker A's adult chest voice)${meta.femalePronounHint}, spoken completely deadpan, flat, low-energy, and unbothered like a blunt sleepy little sister muttering—strictly zero cute caricature, zero giggles, zero cartoon acting`;
+      petVoShort =
+        'deadpan 8–10-year-old child inner-thought voiceover (~290Hz, 10cm ultra-dry close-mic, flat unbothered murmur, mouth strictly closed)';
+    } else {
+      petVoice = `SPEAKER B (Female pet Image 2 / Young_Woman_VO inner-thought VO, off-lip while pet's mouth stays strictly shut, 10cm ultra-dry close-mic right beside the ear, zero room reverb): clear mid-20s ${meta.nationality} young woman voice (~235–260 Hz)${meta.femalePronounHint}, spoken completely deadpan, flat, low-effort, and unbothered—zero theatrical cadence`;
+      petVoShort =
+        'deadpan mid-20s young woman inner-thought voiceover (~245Hz, 10cm ultra-dry close-mic, flat everyday murmur, mouth strictly closed)';
+    }
+  } else if (isSameGenderPair) {
+    petVoice = `SPEAKER B (Male pet Image 2 / Little_Boy_VO inner-thought VO, off-lip while pet's mouth stays strictly shut, 10cm ultra-dry close-mic right beside the ear, zero room reverb): 9–11-year-old ${meta.nationality} boy child vocal-tract timbre (~245–270 Hz, distinct younger child formants separated from Speaker A's adult baritone)${meta.malePronounHint}, spoken completely deadpan, flat, low-energy, and unbothered—strictly zero cartoon acting`;
+    petVoShort =
+      'deadpan 9–11-year-old boy inner-thought voiceover (~255Hz, 10cm ultra-dry close-mic, flat unbothered murmur, mouth strictly closed)';
+  } else {
+    petVoice = `SPEAKER B (Male pet Image 2 / Young_Man_VO inner-thought VO, off-lip while pet's mouth stays strictly shut, 10cm ultra-dry close-mic right beside the ear, zero room reverb): laid-back mid-20s ${meta.nationality} young man baritone/tenor (~115–135 Hz)${meta.malePronounHint}, completely deadpan flat low-effort everyday murmur—zero announcer tone`;
+    petVoShort =
+      'deadpan mid-20s young man inner-thought voiceover (~125Hz, 10cm ultra-dry close-mic, flat low-effort murmur, mouth strictly closed)';
   }
+
   return {
-    languageNameEn: 'natural conversational American English',
-    womanVoice: 'SPEAKER A (Human woman Image 1, onscreen lip-sync): warm, playfully dry young adult woman voice',
-    petVoice:
-      "SPEAKER B (Male pet Image 2 inner-thought VO, off-lip while pet's mouth stays strictly shut): dry, deadpan, sly young male inner-thought voiceover in English",
-    petVoShort: 'dry, deadpan young male inner-thought voiceover (mouth closed)',
+    languageNameEn: meta.languageNameEn,
+    ownerVoice,
+    womanVoice: ownerVoice,
+    petVoice,
+    petVoShort,
     voiceSeparationRule: VOICE_SEPARATION_RULE,
+    isSameGenderPair,
+    recommendedOffLipMode,
+    defaultPetTtsVoice,
   };
 }
 
@@ -234,6 +306,17 @@ export interface RecipeDialogueCompileInput {
   locale?: string | null;
   petName?: string | null;
   petGender?: DialoguePetGender | null;
+  ownerGender?: DialogueOwnerGender | null;
+  /**
+   * Controls off-lip pet voiceover compilation:
+   *  - `'native'` (default when omitted without `petVoWindows`): keeps pet VO lines inside video prompt
+   *  - `'post_stem'`: compiles solo pet VO lines to silent `<quiet apartment room tone, pet mouth strictly closed>`
+   *    and outputs deterministic TTS `voiceOverlays`
+   *  - `'auto'`: uses `'post_stem'` when `ownerGender === petGender` (same-gender collapse guard) and `'native'` for cross-gender pairs
+   */
+  offLipPetVoMode?: OffLipPetVoMode | null;
+  /** Optional solo-pet time windows binding dialogue tokens to deterministic `PostProcessSpec.voiceOverlays`. */
+  petVoWindows?: readonly DialoguePetVoWindowSpec[] | null;
   wardrobeId?: string | null;
   options?: {
     language?: {
@@ -246,6 +329,12 @@ export interface RecipeDialogueCompileInput {
     };
   };
   dialogue?: Partial<Record<DialogueLanguage, { male: Record<string, string>; female: Record<string, string> }>>;
+}
+
+export interface RecipeDialogueCompileOutput {
+  prompt: string;
+  offLipModeUsed: 'native' | 'post_stem';
+  voiceOverlays: CompiledVoiceOverlayItem[];
 }
 
 function defaultPreviewPetName(lang: DialogueLanguage, gender: DialoguePetGender): string {
@@ -266,25 +355,56 @@ function replaceTokenMap(template: string, map: Record<string, string>): string 
   return out;
 }
 
+const PET_VO_TOKEN_RE = /^(?:pet_|dog_|line_pet|line_dog|c\d+_pet_)/i;
+
+function collapseSilentPetSpeakerLines(prompt: string): string {
+  const escapedCue = SILENT_PET_SOLO_SHOT_CUE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const speakerCueLine = new RegExp(
+    `^[ \\t]*(?:Little_Girl_VO|Little_Boy_VO|Young_Man_VO|Young_Woman_VO|Pet_VO|SPEAKER\\s*B)\\s*\\([^\\n]*?\\)\\s*:\\s*(?:\\{${escapedCue}\\}|"${escapedCue}"|${escapedCue})[ \\t]*$`,
+    'gim',
+  );
+  return prompt
+    .replace(speakerCueLine, SILENT_PET_SOLO_SHOT_CUE)
+    .replaceAll(`{${SILENT_PET_SOLO_SHOT_CUE}}`, SILENT_PET_SOLO_SHOT_CUE)
+    .replaceAll(`"${SILENT_PET_SOLO_SHOT_CUE}"`, SILENT_PET_SOLO_SHOT_CUE);
+}
+
 /**
- * Compiles dialogue lines, Hangul batchim particles, two-speaker voice casting, and wardrobe
- * descriptions into a final step prompt. Safe against `$` regex traps via literal split/join.
+ * Compiles dialogue lines, Hangul batchim particles, two-speaker FOYEGE voice casting, wardrobe
+ * descriptions, and optional deterministic `post_stem` `voiceOverlays` for same-gender or multi-clip
+ * off-lip pet voiceover consistency.
  */
-export function compileRecipeStepDialogue(input: RecipeDialogueCompileInput): string {
-  const lang = isDialogueLanguage(input.language) &&
+export function compileRecipeStepDialogueWithOverlays(
+  input: RecipeDialogueCompileInput,
+): RecipeDialogueCompileOutput {
+  const lang =
+    isDialogueLanguage(input.language) &&
     (!input.options?.language?.choices?.length || input.options.language.choices.includes(input.language))
-    ? input.language
-    : resolveDefaultDialogueLanguage({
-        region: input.region,
-        locale: input.locale,
-        choices: input.options?.language?.choices,
-        fallback: input.options?.language?.defaultLanguage ?? null,
-      });
+      ? input.language
+      : resolveDefaultDialogueLanguage({
+          region: input.region,
+          locale: input.locale,
+          choices: input.options?.language?.choices,
+          fallback: input.options?.language?.defaultLanguage ?? null,
+        });
 
   const gender: DialoguePetGender = input.petGender === 'male' ? 'male' : 'female';
+  const ownerGender: DialogueOwnerGender = input.ownerGender === 'male' ? 'male' : 'female';
   const resolvedPetName = input.petName?.trim() || defaultPreviewPetName(lang, gender);
   const particles = koPetParticles(resolvedPetName);
-  const casting = defaultVoiceCasting(lang, gender);
+  const casting = defaultVoiceCasting(lang, gender, ownerGender);
+
+  const hasWindows = Boolean(input.petVoWindows && input.petVoWindows.length > 0);
+  const offLipModeUsed: 'native' | 'post_stem' =
+    input.offLipPetVoMode === 'post_stem'
+      ? 'post_stem'
+      : input.offLipPetVoMode === 'native'
+        ? 'native'
+        : input.offLipPetVoMode === 'auto'
+          ? casting.recommendedOffLipMode
+          : hasWindows && casting.isSameGenderPair
+            ? 'post_stem'
+            : 'native';
 
   const wardrobeChoices = input.options?.wardrobe?.choices ?? [];
   const chosenWardrobe =
@@ -292,6 +412,15 @@ export function compileRecipeStepDialogue(input: RecipeDialogueCompileInput): st
     wardrobeChoices.find((c) => c.id === input.options?.wardrobe?.defaultId) ??
     wardrobeChoices[0];
   const wardrobeDescription = chosenWardrobe?.description?.trim() || chosenWardrobe?.labelEn?.trim() || '';
+
+  const effectivePetVoice =
+    offLipModeUsed === 'post_stem'
+      ? `SPEAKER B (${gender === 'female' ? 'Female' : 'Male'} pet Image 2 solo close-up — POST-STEM SILENT MODE): generate ${SILENT_PET_SOLO_SHOT_CUE} with 0% spoken voice during solo pet close-ups; off-lip inner-thought VO (${casting.defaultPetTtsVoice.voiceModel} / ${casting.defaultPetTtsVoice.voiceName}) is composited deterministically in post-processing`
+      : casting.petVoice;
+  const effectivePetVoShort =
+    offLipModeUsed === 'post_stem'
+      ? `silent solo pet close-up (${SILENT_PET_SOLO_SHOT_CUE}; off-lip VO overlaid in post)`
+      : casting.petVoShort;
 
   const baseTokens: Record<string, string> = {
     pet_name: particles.base,
@@ -302,11 +431,12 @@ export function compileRecipeStepDialogue(input: RecipeDialogueCompileInput): st
     pet_name_object: particles.object,
     pet_gender: gender,
     language_name_en: casting.languageNameEn,
+    owner_voice: casting.ownerVoice,
     woman_voice: casting.womanVoice,
-    pet_voice: casting.petVoice,
-    dog_voice: casting.petVoice,
-    pet_vo_short: casting.petVoShort,
-    dog_vo_short: casting.petVoShort,
+    pet_voice: effectivePetVoice,
+    dog_voice: effectivePetVoice,
+    pet_vo_short: effectivePetVoShort,
+    dog_vo_short: effectivePetVoShort,
     voice_separation_rule: casting.voiceSeparationRule,
     wardrobe_description: wardrobeDescription,
   };
@@ -325,15 +455,70 @@ export function compileRecipeStepDialogue(input: RecipeDialogueCompileInput): st
     ...resolvedDialogue,
   };
 
-  let compiled = replaceTokenMap(input.prompt, combinedTokens);
-
-  if (
-    input.hasDialogue &&
-    input.isVideoStep !== false &&
-    !/VOICE SEPARATION RULE/i.test(compiled)
-  ) {
-    compiled = `${compiled}\n\n${casting.voiceSeparationRule}`;
+  const voiceOverlays: CompiledVoiceOverlayItem[] = [];
+  if (offLipModeUsed === 'post_stem') {
+    if (input.petVoWindows && input.petVoWindows.length > 0) {
+      for (const win of input.petVoWindows) {
+        const lineText = combinedTokens[win.token]?.trim();
+        if (lineText) {
+          voiceOverlays.push({
+            id: win.id,
+            startSec: win.startSec,
+            endSec: win.endSec,
+            text: lineText.slice(0, 200),
+            voiceModel: win.voiceModel ?? casting.defaultPetTtsVoice.voiceModel,
+            voiceName: win.voiceName ?? casting.defaultPetTtsVoice.voiceName,
+            eqPreset: win.eqPreset ?? 'warm_close_mic',
+            replaceWithRoomBed: win.replaceWithRoomBed ?? true,
+          });
+        }
+        combinedTokens[win.token] = SILENT_PET_SOLO_SHOT_CUE;
+      }
+    } else {
+      let autoIdx = 0;
+      for (const [key, lineText] of Object.entries(resolvedDialogue)) {
+        if (!PET_VO_TOKEN_RE.test(key)) continue;
+        const clean = lineText.trim();
+        if (clean) {
+          const startSec = Number((autoIdx * 2.5).toFixed(2));
+          voiceOverlays.push({
+            id: `pet_vo_${autoIdx + 1}`,
+            startSec,
+            endSec: Number((startSec + 2.0).toFixed(2)),
+            text: clean.slice(0, 200),
+            voiceModel: casting.defaultPetTtsVoice.voiceModel,
+            voiceName: casting.defaultPetTtsVoice.voiceName,
+            eqPreset: 'warm_close_mic',
+            replaceWithRoomBed: true,
+          });
+          autoIdx += 1;
+        }
+        combinedTokens[key] = SILENT_PET_SOLO_SHOT_CUE;
+      }
+    }
   }
 
-  return compiled;
+  let compiled = replaceTokenMap(input.prompt, combinedTokens);
+  if (offLipModeUsed === 'post_stem') {
+    compiled = collapseSilentPetSpeakerLines(compiled);
+  }
+
+  if (input.hasDialogue && input.isVideoStep !== false) {
+    if (!/FOYEGE ACTING/i.test(compiled)) {
+      compiled = `${compiled}\n\n${FOYEGE_ACTING_VOICE_LAW}`;
+    }
+    if (!/VOICE SEPARATION RULE/i.test(compiled)) {
+      compiled = `${compiled}\n\n${casting.voiceSeparationRule}`;
+    }
+  }
+
+  return { prompt: compiled, offLipModeUsed, voiceOverlays };
+}
+
+/**
+ * Compiles dialogue lines, Hangul batchim particles, two-speaker voice casting, and wardrobe
+ * descriptions into a final step prompt. Safe against `$` regex traps via literal split/join.
+ */
+export function compileRecipeStepDialogue(input: RecipeDialogueCompileInput): string {
+  return compileRecipeStepDialogueWithOverlays(input).prompt;
 }

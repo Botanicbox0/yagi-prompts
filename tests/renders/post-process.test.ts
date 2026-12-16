@@ -9,12 +9,17 @@ import { savePromptPostProcessSpec } from '@/lib/prompts/repo';
 import { loadPostProcessRun, type MediaRendererClient } from '@/lib/renders/media-renderer-client';
 import {
   PostProcessSpecSchema,
+  PostProcessVoiceOverlaySchema,
   computeSafeZoneBox,
   emptyPostProcessSpec,
   hasActivePostProcess,
   parsePostProcessSpecJson,
   validatePostProcessSpec,
 } from '@/lib/renders/post-process-contract';
+import type { SunraClient } from '@/lib/sunra/client';
+import { buildSunraTtsInput, sunraTtsEndpoint } from '@/lib/sunra/tts';
+// @ts-expect-error -- JS FFmpeg filter builder in services/media-renderer has no .d.ts
+import { buildPostProcessFfmpegArgs } from '../../services/media-renderer/render-ffmpeg.mjs';
 import { createRenderJob, runRenderPass, type RenderPassDeps } from '@/lib/renders/service';
 import { createLocalRenderStore, type RenderStore } from '@/lib/renders/store';
 import { storeStudioReferenceBytes } from '@/lib/renders/studio-references';
@@ -135,6 +140,111 @@ describe('PostProcess contract & safe-zone calibration', () => {
     expect(validatePostProcessSpec(withAudio, null, { id: audioId, kind: 'audio' })).toEqual({ ok: true });
     expect(validatePostProcessSpec(withAudio, null, null).ok).toBe(false);
     expect(validatePostProcessSpec(withAudio, null, { id: audioId, kind: 'image' }).ok).toBe(false);
+
+    // v6 off-lip voiceOverlays schema, overlap guard & FFmpeg warm_close_mic filtergraph
+    const parsedVoice = PostProcessVoiceOverlaySchema.parse({
+      id: 'ko_pv_1',
+      startSec: 12.375,
+      endSec: 14.333,
+      text: '언니, 딱 한 입만. 응?',
+      voiceName: 'Sarah',
+    });
+    expect(parsedVoice.voiceModel).toBe('elevenlabs-tts');
+    expect(parsedVoice.eqPreset).toBe('warm_close_mic');
+    expect(parsedVoice.replaceWithRoomBed).toBe(true);
+
+    expect(
+      PostProcessVoiceOverlaySchema.safeParse({
+        id: 'bad_win',
+        startSec: 14.5,
+        endSec: 14.0,
+        text: 'bad',
+        voiceName: 'Sarah',
+      }).success,
+    ).toBe(false);
+
+    const withVoices = {
+      ...base,
+      enabled: true,
+      voiceOverlays: [
+        parsedVoice,
+        {
+          id: 'ko_pv_2',
+          startSec: 16.167,
+          endSec: 18.042,
+          text: '배는 원래 따로거든.',
+          voiceModel: 'minimax-tts' as const,
+          voiceName: 'Lively_Girl',
+          eqPreset: 'warm_close_mic' as const,
+          replaceWithRoomBed: true,
+        },
+      ],
+    };
+    expect(hasActivePostProcess(withVoices)).toBe(true);
+    expect(validatePostProcessSpec(withVoices)).toEqual({ ok: true });
+    expect(
+      validatePostProcessSpec({
+        ...withVoices,
+        voiceOverlays: [
+          parsedVoice,
+          { ...parsedVoice, id: 'ko_pv_overlap', startSec: 13.5, endSec: 15.0 },
+        ],
+      }).ok,
+    ).toBe(false);
+    expect(
+      validatePostProcessSpec({
+        ...withVoices,
+        voiceOverlays: [
+          parsedVoice,
+          { ...parsedVoice, startSec: 16.0, endSec: 18.0 },
+        ],
+      }).ok,
+    ).toBe(false);
+
+    expect(sunraTtsEndpoint('elevenlabs-tts')).toBe('elevenlabs/multilingual-v2/text-to-speech');
+    expect(sunraTtsEndpoint('minimax-tts')).toBe('minimax/speech-2.8-hd/text-to-speech');
+    expect(buildSunraTtsInput({ text: 'hi', voiceModel: 'elevenlabs-tts', voiceName: 'Sarah' })).toEqual({
+      text: 'hi',
+      voice: 'Sarah',
+    });
+    expect(buildSunraTtsInput({ text: 'hi', voiceModel: 'minimax-tts', voiceName: 'Lively_Girl' })).toMatchObject({
+      text: 'hi',
+      voice_id: 'Lively_Girl',
+    });
+
+    const ffmpegArgs: string[] = buildPostProcessFfmpegArgs({
+      sourcePath: '/tmp/source.mp4',
+      logoPath: null,
+      audioPath: null,
+      voiceOverlayEntries: [
+        {
+          id: 'ko_pv_1',
+          path: '/tmp/vo_0.audio',
+          startSec: 12.375,
+          endSec: 14.333,
+          eqPreset: 'warm_close_mic',
+          replaceWithRoomBed: true,
+          durationSec: 2.2,
+        },
+      ],
+      outputPath: '/tmp/out.mp4',
+      spec: { ...withVoices, audioLoudness: 'dialogue_14lufs' },
+      width: 1280,
+      height: 720,
+      durationSec: 18.04,
+      hasAudio: true,
+    });
+    const fcIndex = ffmpegArgs.indexOf('-filter_complex');
+    expect(fcIndex).toBeGreaterThan(-1);
+    const fc = ffmpegArgs[fcIndex + 1]!;
+    expect(fc).toContain('highpass=f=90');
+    expect(fc).toContain('lowpass=f=9800');
+    expect(fc).toContain('equalizer=f=4200:t=q:w=1.2:g=-2.5');
+    expect(fc).toContain('equalizer=f=240:t=q:w=1.0:g=1.5');
+    expect(fc).toContain('atempo=');
+    expect(fc).toContain('adelay=12410|12410');
+    expect(fc).toContain('between(t\\,12.375\\,14.333)');
+    expect(fc).toContain('loudnorm=I=-14.0:TP=-1.0:LRA=7');
   });
 });
 
@@ -465,6 +575,148 @@ describe('Render service post-process integration (finish)', () => {
     expect(second).toMatchObject({ succeeded: 1, failed: 0 });
     expect(ppCalls).toHaveLength(1);
     expect(ppCalls[0]!.audioUrl).toBe(`https://r2.example.test/${bgm.asset.storageKey}`);
+    expect(await renderStore.read(`${created.id}/result.mp4`)).toEqual(PROCESSED_MP4_BYTES);
+  });
+
+  it('synthesizes PostProcessSpec.voiceOverlays via Sunra TTS in parallel and forwards voiceOverlayUrls in finish()', async () => {
+    const png = await makePngBytes();
+    await savePromptPostProcessSpec(h.sql, templateId, {
+      ...emptyPostProcessSpec(),
+      enabled: true,
+      audioLoudness: 'dialogue_14lufs',
+      voiceOverlays: [
+        {
+          id: 'ko_pv_1',
+          startSec: 12.375,
+          endSec: 14.333,
+          text: '{{pet_name_vocative}}, 딱 한 입만. 응?',
+          voiceModel: 'elevenlabs-tts',
+          voiceName: 'Sarah',
+          eqPreset: 'warm_close_mic',
+          replaceWithRoomBed: true,
+        },
+        {
+          id: 'ko_pv_2',
+          startSec: 16.167,
+          endSec: 18.042,
+          text: '배는 원래 따로거든.',
+          voiceModel: 'elevenlabs-tts',
+          voiceName: 'Sarah',
+          eqPreset: 'warm_close_mic',
+          replaceWithRoomBed: true,
+        },
+      ],
+    });
+
+    const renderStore: RenderStore = {
+      ...store,
+      url: async (key) => `https://r2.example.test/${key}`,
+    };
+
+    const created = await createRenderJob(
+      { sql: h.sql, store: renderStore, mode: 'liveness' },
+      ADMIN_VIEWER,
+      { templateSlug: VIDEO_TEMPLATE, aspect: '16:9', photo: { bytes: png, mime: 'image/png' }, locale: 'ko' },
+    );
+    if (!created.ok) throw new Error(created.code);
+
+    let done = false;
+    const ark: ArkClient = {
+      async createVideoTask() {
+        return { id: 'cgt-vo-test' };
+      },
+      async getVideoTask(): Promise<ArkTask> {
+        return {
+          id: 'cgt-vo-test',
+          model: 'seedance-2.0',
+          status: done ? 'succeeded' : 'running',
+          videoUrl: done ? 'https://ark.example.test/raw-vo.mp4' : null,
+          error: null,
+          completionTokens: 800,
+          createdAt: '2026-09-10T00:00:00Z',
+          updatedAt: '2026-09-10T00:00:00Z',
+        };
+      },
+    };
+
+    const ttsCalls: Array<{ endpoint: string; input: Record<string, unknown> }> = [];
+    const fakeSunra: SunraClient = {
+      async submit(endpoint, input) {
+        ttsCalls.push({ endpoint, input });
+        return { id: `tts_${ttsCalls.length}` };
+      },
+      async getTask(id) {
+        return {
+          id,
+          status: 'COMPLETED',
+          success: true,
+          url: `https://cdn.sunra.test/${id}.mp3`,
+          billedUsd: 0.01,
+          effectiveUsdWithFee: 0.0105,
+          totalTokens: null,
+          errorCode: null,
+          errorMessage: null,
+          errorRetryable: null,
+        };
+      },
+    };
+
+    const ppRequests: Array<{ voiceOverlayUrls?: unknown }> = [];
+    const fakeRenderer: MediaRendererClient = {
+      async postProcess(input) {
+        ppRequests.push({ voiceOverlayUrls: input.voiceOverlayUrls });
+        return { bytes: PROCESSED_MP4_BYTES, mime: 'video/mp4', durationMs: 280, rendererUsed: 'cloud_run' };
+      },
+      async renderMotion() {
+        throw new Error('unused');
+      },
+    };
+
+    const deps: RenderPassDeps = {
+      sql: h.sql,
+      store: renderStore,
+      assets: fakeAssets(),
+      siteUrl: 'https://twings.test',
+      mode: 'liveness',
+      notifier: null,
+      mediaRenderer: fakeRenderer,
+      engines: {
+        ark,
+        sunra: fakeSunra,
+        sunraImagePollIntervalMs: 0,
+        fetch: async () =>
+          new Response(RAW_MP4_BYTES, { status: 200, headers: { 'Content-Type': 'video/mp4' } }),
+      },
+    };
+
+    await runRenderPass(deps, { jobId: created.id });
+    done = true;
+    const second = await runRenderPass(deps, { jobId: created.id });
+    expect(second).toMatchObject({ succeeded: 1, failed: 0 });
+    expect(ttsCalls).toHaveLength(2);
+    expect(ttsCalls[0]).toEqual({
+      endpoint: 'elevenlabs/multilingual-v2/text-to-speech',
+      input: { text: '보리야, 딱 한 입만. 응?', voice: 'Sarah' },
+    });
+    expect(ppRequests).toHaveLength(1);
+    expect(ppRequests[0]!.voiceOverlayUrls).toEqual([
+      {
+        id: 'ko_pv_1',
+        url: 'https://cdn.sunra.test/tts_1.mp3',
+        startSec: 12.375,
+        endSec: 14.333,
+        eqPreset: 'warm_close_mic',
+        replaceWithRoomBed: true,
+      },
+      {
+        id: 'ko_pv_2',
+        url: 'https://cdn.sunra.test/tts_2.mp3',
+        startSec: 16.167,
+        endSec: 18.042,
+        eqPreset: 'warm_close_mic',
+        replaceWithRoomBed: true,
+      },
+    ]);
     expect(await renderStore.read(`${created.id}/result.mp4`)).toEqual(PROCESSED_MP4_BYTES);
   });
 });

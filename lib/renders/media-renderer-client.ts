@@ -1,4 +1,5 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import type { ResolvedVoiceOverlayUrl } from '@/lib/sunra/tts';
 import type { PostProcessSpec } from './post-process-contract';
 
 /**
@@ -16,6 +17,8 @@ export interface PostProcessRenderRequest {
   logoUrl?: string | null;
   audioUrl?: string | null;
   lutUrl?: string | null;
+  /** Resolved Sunra TTS off-lip voiceover stems to composite over solo pet / off-lip windows. */
+  voiceOverlayUrls?: ResolvedVoiceOverlayUrl[];
   spec: PostProcessSpec;
   aspect?: string;
 }

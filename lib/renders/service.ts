@@ -18,7 +18,9 @@ import { releaseAfterUse, releaseAfterUseEnabled } from '@/lib/identity/rotation
 import { ASSET_WAIT_HOURS, assetLibraryMode, ensureIdentityAsset, ensureVirtualGroup, identityStatusFor, loadIdentityGroup, needsIdentity, needsLiveness, pollIdentityAsset, recordIdentityUse, type AssetLibraryMode, type IdentityDeps } from '@/lib/identity/service';
 import { purchaseOpenFor } from '@/lib/auth/purchase-gate';
 import { personalMagi2Open, personalSunraFacesOpen, staffSunraTestOpen, type RenderPipelineMode } from '@/lib/flags';
-import { sunraConfigFromEnv } from '@/lib/sunra/client';
+import { createSunraClient, sunraConfigFromEnv, SunraError } from '@/lib/sunra/client';
+import { synthesizeSunraVoiceOverlays, type ResolvedVoiceOverlayUrl } from '@/lib/sunra/tts';
+import { compileRecipeStepDialogue } from '@/lib/recipes/dialogue-compiler';
 import { isPublicHttpsUrl, toSunraReferenceSyntax } from '@/lib/sunra/seedance';
 import { publicContentUrl } from '@/lib/content/asset-url';
 import { parsePromptMedia } from '@/lib/prompts/schemas';
@@ -2122,6 +2124,53 @@ async function applyTemplatePostProcess(
     }
   }
 
+  let voiceOverlayUrls: ResolvedVoiceOverlayUrl[] | undefined;
+  let ttsCostUsd = 0;
+  if (spec.voiceOverlays && spec.voiceOverlays.length > 0) {
+    const sunraClient =
+      deps.engines?.sunra ??
+      (() => {
+        const cfg = sunraConfigFromEnv();
+        return cfg ? createSunraClient(cfg, { fetch: deps.engines?.fetch }) : null;
+      })();
+    if (!sunraClient) {
+      throw new RenderFailure('engine_error', 'post-process voiceOverlays requires Sunra configuration', false);
+    }
+    const templateRecipe = await loadTemplateRecipe(deps.sql, job.templateId).catch(() => null);
+    const resolvedOverlays = spec.voiceOverlays.map((overlay) => {
+      const compiledText = compileRecipeStepDialogue({
+        prompt: overlay.text,
+        hasDialogue: false,
+        isVideoStep: false,
+        locale: job.locale,
+        petName: job.petName ?? null,
+        petGender: job.petGender ?? null,
+        options: templateRecipe?.options,
+        dialogue: templateRecipe?.dialogue,
+      });
+      const finalText = applyCustomTextInputs(
+        compiledText,
+        template?.textInputs ?? [],
+        job.customTextInputs,
+      ).trim();
+      return {
+        ...overlay,
+        text: (finalText || overlay.text).slice(0, 200),
+      };
+    });
+    try {
+      const synthesized = await synthesizeSunraVoiceOverlays(sunraClient, resolvedOverlays, {
+        pollIntervalMs: deps.engines?.sunraImagePollIntervalMs ?? 1200,
+      });
+      voiceOverlayUrls = synthesized.stems;
+      ttsCostUsd = synthesized.totalUsd;
+    } catch (error) {
+      const retryable = error instanceof SunraError ? error.retryable : true;
+      const message = error instanceof Error ? error.message : String(error);
+      throw new RenderFailure('engine_error', `post-process voiceOverlays TTS failed: ${message}`, retryable);
+    }
+  }
+
   const t0 = Date.now();
   try {
     const processed = await renderer.postProcess({
@@ -2129,6 +2178,7 @@ async function applyTemplatePostProcess(
       sourceUrl,
       logoUrl,
       audioUrl,
+      ...(voiceOverlayUrls ? { voiceOverlayUrls } : {}),
       spec,
       aspect: job.aspect,
     });
@@ -2143,7 +2193,11 @@ async function applyTemplatePostProcess(
       durationMs,
       finishedAt: now,
     }).catch(() => undefined);
-    return { ...output, bytes: processed.bytes, mime: processed.mime };
+    const nextCostUsd =
+      ttsCostUsd > 0
+        ? Math.round(((output.costUsd ?? 0) + ttsCostUsd) * 10000) / 10000
+        : output.costUsd;
+    return { ...output, bytes: processed.bytes, mime: processed.mime, costUsd: nextCostUsd };
   } catch (error) {
     const retryable = error instanceof MediaRendererError ? error.retryable : true;
     const message = error instanceof Error ? error.message : String(error);

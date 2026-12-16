@@ -152,7 +152,8 @@ describe('Recipe v3 multilingual pet sitcom compiler, wardrobe neck-down guard &
     });
     expect(enFemale).toContain("Coco, don't get too excited");
     expect(enFemale).toContain('smart girl');
-    expect(enFemale).toContain('distinctly brighter, higher-pitched');
+    expect(enFemale).toContain('10cm ultra-dry close-mic');
+    expect(enFemale).not.toMatch(/cheeky|sassy|higher-pitched/i);
 
     const frFemale = compileRecipeStepDialogue({
       prompt: template,
@@ -356,7 +357,7 @@ describe('Recipe v3 multilingual pet sitcom compiler, wardrobe neck-down guard &
 
     const setPrompt = buildStationaryPropsScenePlatePrompt({
       roomDescription: 'retro apartment living room with rust terracotta sofa',
-      stationaryProps: ['sushi tray', 'red wine bottle', 'stemmed wine glass', 'miniature dog glass'],
+      stationaryProps: ['sushi tray', 'red wine bottle', 'stemmed wine glass', 'tiny empty clear shot glass'],
     });
     expect(setPrompt).toContain('person-free and pet-free');
     expect(setPrompt).toContain('STATIONARY HERO PROPS BAKED-IN RULE');
