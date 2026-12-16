@@ -13,6 +13,8 @@
 export interface SessionGate<T> {
   /** Mirror of the studio's own state; the component keeps it current (including back to `null`). */
   set(session: T | null): void;
+  /** The session the studio has open right now, for a late answer to check it still applies. */
+  peek(): T | null;
   /** The known session, the one being created, or a new one from `create` (`null` when that fails). */
   ensure(create: () => Promise<T | null>): Promise<T | null>;
 }
@@ -23,6 +25,9 @@ export function createSessionGate<T>(): SessionGate<T> {
   return {
     set(session) {
       current = session;
+    },
+    peek() {
+      return current;
     },
     ensure(create) {
       if (current) return Promise.resolve(current);

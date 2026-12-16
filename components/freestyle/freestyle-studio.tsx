@@ -202,6 +202,22 @@ function AspectGlyph({ aspect }: { aspect: string }) {
 const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
 
+/** The sidebar row of a project, from the project itself (what `listFreestyleSessions` derives in SQL). */
+function sessionSummaryOf(session: FreestyleSessionView): FreestyleSessionSummary {
+  return {
+    id: session.id,
+    title: session.title,
+    locale: session.locale,
+    runCount: session.runs.length,
+    lastThumbnailUrl:
+      [...session.runs].reverse().find((r) => r.status === 'succeeded' && r.outputUrl)?.outputUrl ?? null,
+    promotedFormatId: session.promotedFormatId,
+    promotedPostId: session.promotedPostId,
+    updatedAt: session.updatedAt,
+    createdAt: session.createdAt,
+  };
+}
+
 function studioDraftStorageKey(sessionId: string | null | undefined): string {
   return `twings:studio:draft:${sessionId ?? 'new'}`;
 }
@@ -427,6 +443,41 @@ export function FreestyleStudio({
     [],
   );
 
+  /**
+   * Re-reads ONE project after a change to it (an upload, a generation, a pick). The bootstrap also
+   * re-reads the balance, the saved selfie and pets, the published templates and the whole project
+   * list - about ten more queries that none of those actions change - so it stays for first paint
+   * and for switching projects.
+   */
+  const reloadSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        const res = await fetch(`/api/freestyle/sessions/${sessionId}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; session?: FreestyleSessionView };
+        const session = data.session;
+        if (!data.ok || !session) return;
+        setSessions((prev) =>
+          (prev.some((s) => s.id === session.id)
+            ? prev.map((s) => (s.id === session.id ? sessionSummaryOf(session) : s))
+            : [sessionSummaryOf(session), ...prev]
+          ).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        );
+        // A late answer for a project the user has since left must not pull them back into it.
+        const open = sessionGate.peek();
+        if (open && open.id !== session.id) return;
+        setActiveSession(session);
+        setDraftSettings(session.settings);
+      } catch {
+        // Transient network error: what is on screen stays.
+      }
+    },
+    [sessionGate],
+  );
+
   useEffect(() => {
     if (didInitMountRef.current) return;
     didInitMountRef.current = true;
@@ -610,17 +661,7 @@ export function FreestyleStudio({
         setActiveSession(data.session);
         setDraftSettings(data.session.settings);
         setSessions((prev) => [
-          {
-            id: data.session!.id,
-            title: data.session!.title,
-            locale: data.session!.locale,
-            runCount: 0,
-            lastThumbnailUrl: null,
-            promotedFormatId: null,
-            promotedPostId: null,
-            updatedAt: data.session!.updatedAt,
-            createdAt: data.session!.createdAt,
-          },
+          sessionSummaryOf(data.session!),
           ...prev.filter((s) => s.id !== data.session!.id),
         ]);
         return data.session;
@@ -668,7 +709,8 @@ export function FreestyleStudio({
       setActiveSession(data.session);
       setDraftSettings(data.session.settings);
       updateComposerDraft('', studioDraftStorageKey(data.session.id));
-      void loadBootstrap({ sessionId: data.session.id });
+      const created = data.session;
+      setSessions((prev) => [sessionSummaryOf(created), ...prev.filter((s) => s.id !== created.id)]);
     }
   }
 
@@ -724,7 +766,7 @@ export function FreestyleStudio({
       if (opts?.role === 'person' || opts?.slotIndex === 1) {
         setPresetMissingFaceHighlight(false);
       }
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
       setUploadingAsset(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -756,7 +798,7 @@ export function FreestyleStudio({
         setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
         return;
       }
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
       setUploadingAsset(false);
     }
@@ -790,7 +832,7 @@ export function FreestyleStudio({
       }
       setPresetMissingFaceHighlight(false);
       setStatusNotice(copy.attachSelfieAdded);
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
       setUploadingAsset(false);
     }
@@ -809,7 +851,7 @@ export function FreestyleStudio({
     });
     const data = (await res.json()) as { ok?: boolean };
     if (res.ok && data.ok) {
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
     }
   }
 
@@ -832,7 +874,7 @@ export function FreestyleStudio({
         setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
         return;
       }
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
       if (a2uiSurface && pendingIntent) {
         void openConfirmationSurface(pendingIntent);
       }
@@ -848,7 +890,7 @@ export function FreestyleStudio({
       { method: 'DELETE', credentials: 'same-origin' },
     );
     if (res.ok) {
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
     }
   }
 
@@ -910,19 +952,7 @@ export function FreestyleStudio({
       setActiveSession(data.session);
       setDraftSettings(data.session.settings);
       setSessions((prev) => [
-        {
-          id: data.session!.id,
-          title: data.session!.title,
-          locale: data.session!.locale,
-          runCount: data.session!.runs.length,
-          lastThumbnailUrl:
-            [...data.session!.runs].reverse().find((r) => r.status === 'succeeded' && r.outputUrl)
-              ?.outputUrl ?? null,
-          promotedFormatId: data.session!.promotedFormatId,
-          promotedPostId: data.session!.promotedPostId,
-          updatedAt: data.session!.updatedAt,
-          createdAt: data.session!.createdAt,
-        },
+        sessionSummaryOf(data.session!),
         ...prev.filter((s) => s.id !== data.session!.id),
       ]);
       if (opts?.autoProceedIfReady && data.plan.readyToGenerate && !data.plan.clarification?.needed) {
@@ -1201,7 +1231,7 @@ export function FreestyleStudio({
       writeStudioDraft(studioDraftStorageKey(null), '');
       setPreviousDraft(null);
       if (data.balance) setBalance(data.balance);
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
       generatingRef.current = false;
       setGenerating(false);
@@ -1215,7 +1245,7 @@ export function FreestyleStudio({
       credentials: 'same-origin',
     });
     if (res.ok) {
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
     }
   }
 
@@ -1230,7 +1260,7 @@ export function FreestyleStudio({
         body: JSON.stringify({ fromRunId: run.id, role: 'reference' }),
       });
       if (res.ok) {
-        await loadBootstrap({ sessionId: activeSession.id });
+        await reloadSession(activeSession.id);
       }
     } else if (run.draftExpired) {
       setExpiredDraftBanner(true);
@@ -1272,7 +1302,7 @@ export function FreestyleStudio({
           ? '첨부한 이미지를 시작 장면으로 5초 480p 초안 영상을 만들어줘.'
           : 'Animate the attached image into a 5-second 480p draft video.',
     );
-    await loadBootstrap({ sessionId: activeSession.id });
+    await reloadSession(activeSession.id);
   }
 
   function handleRecreateItem(item: RecreateItem) {

@@ -147,8 +147,11 @@ describe('Twing Studio project gate', () => {
 
     gate.set({ id: 'open' });
     expect(await gate.ensure(fail)).toEqual({ id: 'open' });
+    expect(gate.peek()).toEqual({ id: 'open' });
     gate.set(null);
+    expect(gate.peek()).toBeNull();
     expect(await gate.ensure(async () => ({ id: 'fresh' }))).toEqual({ id: 'fresh' });
+    expect(gate.peek()).toEqual({ id: 'fresh' });
 
     const boom = createSessionGate<{ id: string }>();
     await expect(boom.ensure(async () => { throw new Error('offline'); })).rejects.toThrow('offline');
@@ -167,6 +170,16 @@ describe('Twing Studio island wiring', () => {
   it('asks the gate for the project instead of the session a handler closed over', () => {
     expect(source).toContain('sessionGate.ensure(');
     expect(source).not.toContain('if (activeSession) return activeSession;');
+  });
+
+  it('re-reads one project after a change to it and keeps the bootstrap for first paint and switching', () => {
+    // Mount (two branches), switching projects, and loading a preset: nothing else needs the whole bootstrap.
+    expect(source.match(/loadBootstrap\(\{/g)).toHaveLength(4);
+    expect(source).toContain('await loadBootstrap({ sessionId: id });');
+    expect(source).toContain('void loadBootstrap({ presetSlug: item.presetSlug });');
+    // Uploads, saved selfie/pet, asset edits, mask, delete, generate, pick, refine, image-to-video.
+    expect(source.match(/await reloadSession\(/g)).toHaveLength(10);
+    expect(source).toContain('fetch(`/api/freestyle/sessions/${sessionId}`');
   });
 
   it('holds a synchronous lock across a generate request, set before its first await', () => {
