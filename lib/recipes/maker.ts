@@ -6,7 +6,7 @@ import { extensionFor, type RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import { demand, PlatformError } from '@/lib/creator-platform/contract';
 import { FORMAT_REVISION_SETTING, canonicalJson, recipeSha256 } from '@/lib/creator-platform/format-revision';
-import { approvedCreator, lockUser } from '@/lib/creator-platform/service';
+import { approvedCreator, companyCreator, lockUser } from '@/lib/creator-platform/service';
 import { canonicalPost } from '@/lib/creator-platform/social';
 import { currentSelfie, savedSelfiePhoto } from '@/lib/identity/selfie-service';
 import { currentPet, petSchemaReady, readSavedPet, type PetGender } from '@/lib/identity/pet-service';
@@ -338,6 +338,8 @@ export async function makerAction(
 
     return deps.sql.transaction(async (tx) => {
       await lockUser(tx, userId);
+      const isCompany = await companyCreator(tx, userId);
+      const effectiveRoyalty = isCompany ? 0 : input.royalty;
       const studioColsReady = await creatorFormatColumnsReady(tx);
       const old = await tx.query<{ user_id: string; status: string }>(
         'select user_id,status from platform_formats where id=$1 for update',
@@ -360,7 +362,7 @@ export async function makerAction(
               example,
               JSON.stringify(input.disclosure),
               input.presentation,
-              input.royalty,
+              effectiveRoyalty,
               medium,
               look,
               postProcessSpec === null ? null : JSON.stringify(postProcessSpec),
@@ -380,7 +382,7 @@ export async function makerAction(
               example,
               JSON.stringify(input.disclosure),
               input.presentation,
-              input.royalty,
+              effectiveRoyalty,
               medium,
             ],
           );
@@ -410,7 +412,7 @@ export async function makerAction(
             medium,
             JSON.stringify(input.disclosure),
             input.presentation,
-            input.royalty,
+            effectiveRoyalty,
             input.revisionOf ?? null,
             look,
             postProcessSpec === null ? null : JSON.stringify(postProcessSpec),
@@ -430,7 +432,7 @@ export async function makerAction(
             medium,
             JSON.stringify(input.disclosure),
             input.presentation,
-            input.royalty,
+            effectiveRoyalty,
             input.revisionOf ?? null,
           ],
         );
@@ -480,12 +482,14 @@ export async function makerAction(
       if (row.status === 'submitted') return { id: input.id };
       demand(row.status === 'draft', 'conflict');
       const { medium } = await checkedRecipe(tx, row.id, row.recipe_v2);
-      demand(row.royalty_krw !== null && isRoyalty(row.royalty_krw), 'invalid');
+      const isCompany = await companyCreator(tx, userId);
+      const effectiveRoyalty = isCompany ? 0 : row.royalty_krw;
+      demand(effectiveRoyalty !== null && isRoyalty(effectiveRoyalty), 'invalid');
       const files = await listMakerFiles(tx, row.id);
       demand(row.example_url || files.some((file) => file.role === 'example'), 'example_required');
       await tx.query(
-        "update platform_formats set status='submitted',medium=$2,rights_at=now(),updated_at=now() where id=$1",
-        [row.id, medium === 'video' ? 'video' : 'image'],
+        "update platform_formats set status='submitted',medium=$2,royalty_krw=$3,rights_at=now(),updated_at=now() where id=$1",
+        [row.id, medium === 'video' ? 'video' : 'image', effectiveRoyalty],
       );
       return { id: input.id };
     });
@@ -535,9 +539,11 @@ export async function makerAction(
       const templateId = row.template_id!;
 
       const { recipe } = await checkedRecipe(tx, row.id, input.recipe);
+      const isCompany = await companyCreator(tx, userId);
+      const effectiveRoyalty = isCompany ? 0 : input.royalty;
       const primary = primaryStep(recipe);
       const runtimeSeconds = recipeRuntimeSeconds(recipe);
-      const priceKrw = quoteRecipeBase(recipe, input.royalty).proposedKrw;
+      const priceKrw = quoteRecipeBase(recipe, effectiveRoyalty).proposedKrw;
       const price1080Krw = price1080KrwFor(recipe, priceKrw);
 
       const { rows: exampleFiles } = await tx.query<{ storage_key: string; mime: string; kind: 'image' | 'video'; sha256: string }>(
@@ -652,7 +658,7 @@ export async function makerAction(
             example,
             JSON.stringify(input.disclosure),
             input.presentation,
-            input.royalty,
+            effectiveRoyalty,
             primary.kind,
             look,
             postProcessSpec === null ? null : JSON.stringify(postProcessSpec),
@@ -1100,7 +1106,7 @@ export async function loadMakerDraft(sql: SqlRunner, viewer: Viewer, id: string,
   if (!z.uuid().safeParse(id).success) return null;
   const userId = await makerGate(sql, viewer, access);
   try {
-    const row = await ownFormat(sql, userId, id);
+    const [row, isCompany] = await Promise.all([ownFormat(sql, userId, id), companyCreator(sql, userId)]);
     let keyframes: VideoKeyframe[] | null = null;
     try {
       const { rows: kfRows } = await sql.query<{ keyframes: unknown }>(
@@ -1136,7 +1142,7 @@ export async function loadMakerDraft(sql: SqlRunner, viewer: Viewer, id: string,
       exampleUrl: row.example_url,
       disclosure: parseDisclosure(row.disclosure),
       presentation: parsePresentation(row.presentation),
-      royaltyKrw: row.royalty_krw ?? ROYALTY_DEFAULT_KRW,
+      royaltyKrw: isCompany ? 0 : (row.royalty_krw ?? ROYALTY_DEFAULT_KRW),
       testRendersUsed: row.test_renders_used,
       files: await listMakerFiles(sql, id),
       revisionOf: row.revision_of,

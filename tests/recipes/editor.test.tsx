@@ -45,11 +45,20 @@ describe('recipe editor', () => {
     const outside = render(false);
     // One Seedream Pro picture: base 200원 (15 credits, the image minimum), raised by 300원 → 500원.
     expect(outside).toContain('data-recipe-price-base="200"');
+    expect(outside).toContain('data-recipe-price-input');
+    expect(outside).toContain('data-deliverable-royalty-slider');
     expect(outside).toMatch(/value="500"/);
     expect(outside).toMatch(/data-recipe-earning="\d+"/);
     expect(outside).toContain('한 번 만들 때');
     const company = render(true);
     expect(company).toContain('data-recipe-earning="company"');
+    expect(company).toContain('data-recipe-price-auto="company"');
+    expect(company).toContain('data-deliverable-pricing-auto');
+    expect(company).toContain('AUTO · 8% 마진 자동 책정');
+    expect(company).toContain('200원');
+    expect(company).not.toContain('data-recipe-price-input');
+    expect(company).not.toContain('data-deliverable-royalty-slider');
+    expect(company).not.toContain('500원');
     expect(company).toContain(ko.makerRecipe.earningCompany);
     expect(company).not.toContain('한 번 만들 때');
   });

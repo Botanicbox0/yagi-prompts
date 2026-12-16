@@ -16,7 +16,7 @@ import { STORE_IAP_PACKS } from '@/lib/mobile/iap/catalog';
 import { quoteVideo, type VideoModelKey } from '@/lib/video/models';
 import { IMAGE_ENGINES, type ImageEngineId } from '@/lib/images/engines';
 
-type PaymentChannel = 'web_toss' | 'google_play_15' | 'ios_small_15' | 'ios_standard_30';
+export type PaymentChannel = 'web_toss' | 'google_play_15' | 'ios_small_15' | 'ios_standard_30';
 
 interface VideoModelRow {
   id: string;
@@ -42,7 +42,7 @@ const VIDEO_MODEL_ROWS: readonly VideoModelRow[] = [
     source: 'BytePlus ModelArk',
     model: 'seedance-2.5',
     resolutions: ['480p', '720p', '1080p'],
-    note: '프롬프트 최대 15,000자 · 멀티컷·고난도 안무 특화',
+    note: '프롬프트 최대 20,000자 · 멀티컷·고난도 안무 특화',
   },
   {
     id: 'seedance-2.0',
@@ -77,6 +77,16 @@ const CHANNEL_META: Record<PaymentChannel, { label: string; feeRate: number; sho
   ios_standard_30: { label: 'Apple iOS Standard (30%)', feeRate: STORE_FEE_RATE_STANDARD, short: 'iOS 30%' },
 };
 
+/**
+ * Fraction of a VAT-inclusive KRW payment retained after VAT and channel fees.
+ * - `web_toss`: `NET_SHARE` already deducts both 10% VAT and 3.4% Toss PG fee (never divide by 1.1 twice).
+ * - Store channels: strip 10% VAT first, then deduct the store's 15% or 30% commission.
+ */
+export function netRevenueShareForChannel(channel: PaymentChannel): number {
+  if (channel === 'web_toss') return NET_SHARE;
+  return (1 - CHANNEL_META[channel].feeRate) / (1 + COST_ASSUMPTIONS.vatRate);
+}
+
 export interface UnitEconomicsSimulatorProps {
   theme?: 'dark' | 'light';
 }
@@ -89,7 +99,7 @@ export function UnitEconomicsSimulator({ theme = 'dark' }: UnitEconomicsSimulato
   const [currency, setCurrency] = useState<'KRW' | 'USD'>('KRW');
   const [makerRaiseKrw, setMakerRaiseKrw] = useState<number>(0);
 
-  const feeRate = CHANNEL_META[channel].feeRate;
+  const netShare = netRevenueShareForChannel(channel);
   const marginRate = marginPct / 100;
 
   const fmtMoney = (usd: number): string => {
@@ -126,7 +136,7 @@ export function UnitEconomicsSimulator({ theme = 'dark' }: UnitEconomicsSimulato
           perSecUsd,
           tenSecUsd,
           tenSecCredits: creditsForUsd(tenSecUsd),
-          tenSecRetailKrw: Math.ceil((tenSecUsd * fx) / Math.max(0.05, (1 - feeRate) * (1 - marginRate)) / 100) * 100,
+          tenSecRetailKrw: Math.ceil((tenSecUsd * fx) / Math.max(0.05, netShare * (1 - marginRate)) / 100) * 100,
         };
       });
       return { ...row, perRes };
@@ -146,8 +156,7 @@ export function UnitEconomicsSimulator({ theme = 'dark' }: UnitEconomicsSimulato
             : channel === 'ios_small_15'
               ? plan.appStoreAmountKrw
               : plan.appStoreStandard30AmountKrw;
-      const vatExclKrw = priceKrw / 1.1;
-      const netSettlementKrw = vatExclKrw * (1 - feeRate);
+      const netSettlementKrw = priceKrw * netShare;
       const maxProviderCostKrw = (plan.monthlyUnits * CREDIT_NET_KRW) * (1 - VIDEO_MARGIN.target);
       const netMarginPct = netSettlementKrw > 0 ? ((netSettlementKrw - maxProviderCostKrw) / netSettlementKrw) * 100 : 0;
       return {
@@ -161,7 +170,7 @@ export function UnitEconomicsSimulator({ theme = 'dark' }: UnitEconomicsSimulato
         imageCount: Math.floor(plan.monthlyUnits / 7),
       };
     });
-  }, [channel, feeRate]);
+  }, [channel, netShare]);
 
   const cardCls = isDark
     ? 'rounded-2xl border border-white/[0.08] bg-[#101013] p-5 text-[#F4F4F6]'

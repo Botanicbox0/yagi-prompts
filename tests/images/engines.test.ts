@@ -83,7 +83,7 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
   it('renders every OpenAI engine at its top tier — never below high (founder, 2026-09-06)', () => {
     expect(IMAGE_ENGINES['gpt-image-2'].quality).toBe('high');
     for (const id of ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'] as const) {
-      expect(['high', 'xhigh', 'max']).toContain(IMAGE_ENGINES[id].quality);
+      expect(IMAGE_ENGINES[id].quality).toBe('high');
     }
     for (const id of ['seedream-5.5', 'seedream-5.0-lite', 'nano-banana-3', 'nano-banana-2.1'] as const) expect(IMAGE_ENGINES[id].quality).toBeUndefined();
   });
@@ -193,9 +193,11 @@ describe('image engines (docs/TEMPLATES-IA.md §7)', () => {
     expect(estimateImageUsd('seedream-5.0-lite', 0)).toBe(0.035);
     expect(estimateImageUsd('seedream-5.0-lite', 1)).toBe(0.035);
     expect(estimateImageUsd('gpt-image-2', 1)).toBe(0.24);
-    // Measured 2026-10-24: $0.082 a render + $0.012 for the selfie — below gpt-image-2 high, the token count sets the bill.
+    // Measured Sunra 2.6 live estimate_cost (2K high portrait): $0.08 × 1.05 top-up = $0.084/render + $0.01/ref = $0.094 for both Flare & Sunburst.
+    expect(IMAGE_ENGINES['gpt-image-2.6-flare'].usdPerRender).toBe(0.084);
+    expect(IMAGE_ENGINES['gpt-image-2.6-sunburst'].usdPerRender).toBe(0.084);
     expect(estimateImageUsd('gpt-image-2.6-flare', 1)).toBe(0.094);
-    expect(estimateImageUsd('gpt-image-2.6-sunburst', 1)).toBeGreaterThanOrEqual(estimateImageUsd('gpt-image-2.6-flare', 1));
+    expect(estimateImageUsd('gpt-image-2.6-sunburst', 1)).toBe(0.094);
     expect(IMAGE_ENGINES['gpt-image-2'].maxReferenceImages).toBe(16);
     expect(IMAGE_ENGINES['seedream-5.5'].model).toBe('bytedance/seedream-5.5');
     expect(IMAGE_ENGINES['seedream-5.5'].provider).toBe('sunra');
