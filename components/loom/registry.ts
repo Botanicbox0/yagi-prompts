@@ -1,6 +1,26 @@
 import type { ComponentType } from 'react';
 import type { LoomStudyMeta, LoomVariantId } from '@/lib/loom/types';
 // @loom-registry-imports
+import { STUDY_META as pricingSubscriptionConversionMeta } from './studies/pricing-subscription-conversion/meta';
+import PricingSubscriptionConversionA from './studies/pricing-subscription-conversion/variant-a';
+import PricingSubscriptionConversionB from './studies/pricing-subscription-conversion/variant-b';
+import PricingSubscriptionConversionC from './studies/pricing-subscription-conversion/variant-c';
+import PricingSubscriptionConversionD from './studies/pricing-subscription-conversion/variant-d';
+import { STUDY_META as authAndFirstSelfieOnboardingMeta } from './studies/auth-and-first-selfie-onboarding/meta';
+import AuthAndFirstSelfieOnboardingA from './studies/auth-and-first-selfie-onboarding/variant-a';
+import AuthAndFirstSelfieOnboardingB from './studies/auth-and-first-selfie-onboarding/variant-b';
+import AuthAndFirstSelfieOnboardingC from './studies/auth-and-first-selfie-onboarding/variant-c';
+import AuthAndFirstSelfieOnboardingD from './studies/auth-and-first-selfie-onboarding/variant-d';
+import { STUDY_META as renderResultAndIterateLoopMeta } from './studies/render-result-and-iterate-loop/meta';
+import RenderResultAndIterateLoopA from './studies/render-result-and-iterate-loop/variant-a';
+import RenderResultAndIterateLoopB from './studies/render-result-and-iterate-loop/variant-b';
+import RenderResultAndIterateLoopC from './studies/render-result-and-iterate-loop/variant-c';
+import RenderResultAndIterateLoopD from './studies/render-result-and-iterate-loop/variant-d';
+import { STUDY_META as homeBelowFoldAndCommunityMeta } from './studies/home-below-fold-and-community/meta';
+import HomeBelowFoldAndCommunityA from './studies/home-below-fold-and-community/variant-a';
+import HomeBelowFoldAndCommunityB from './studies/home-below-fold-and-community/variant-b';
+import HomeBelowFoldAndCommunityC from './studies/home-below-fold-and-community/variant-c';
+import HomeBelowFoldAndCommunityD from './studies/home-below-fold-and-community/variant-d';
 import { STUDY_META as twingsHeaderHeroMeta } from './studies/twings-header-hero/meta';
 import TwingsHeaderHeroA from './studies/twings-header-hero/variant-a';
 import TwingsHeaderHeroB from './studies/twings-header-hero/variant-b';
@@ -44,6 +64,42 @@ export interface LoomStudyEntry {
 
 export const LOOM_STUDIES: Record<string, LoomStudyEntry> = {
   // @loom-registry-entries
+  'pricing-subscription-conversion': {
+    meta: pricingSubscriptionConversionMeta,
+    components: {
+      A: PricingSubscriptionConversionA,
+      B: PricingSubscriptionConversionB,
+      C: PricingSubscriptionConversionC,
+      D: PricingSubscriptionConversionD,
+    },
+  },
+  'auth-and-first-selfie-onboarding': {
+    meta: authAndFirstSelfieOnboardingMeta,
+    components: {
+      A: AuthAndFirstSelfieOnboardingA,
+      B: AuthAndFirstSelfieOnboardingB,
+      C: AuthAndFirstSelfieOnboardingC,
+      D: AuthAndFirstSelfieOnboardingD,
+    },
+  },
+  'render-result-and-iterate-loop': {
+    meta: renderResultAndIterateLoopMeta,
+    components: {
+      A: RenderResultAndIterateLoopA,
+      B: RenderResultAndIterateLoopB,
+      C: RenderResultAndIterateLoopC,
+      D: RenderResultAndIterateLoopD,
+    },
+  },
+  'home-below-fold-and-community': {
+    meta: homeBelowFoldAndCommunityMeta,
+    components: {
+      A: HomeBelowFoldAndCommunityA,
+      B: HomeBelowFoldAndCommunityB,
+      C: HomeBelowFoldAndCommunityC,
+      D: HomeBelowFoldAndCommunityD,
+    },
+  },
   'twings-header-hero': {
     meta: twingsHeaderHeroMeta,
     components: {
