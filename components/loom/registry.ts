@@ -1,6 +1,16 @@
 import type { ComponentType } from 'react';
 import type { LoomStudyMeta, LoomVariantId } from '@/lib/loom/types';
 // @loom-registry-imports
+import { STUDY_META as twingsHeaderHeroMeta } from './studies/twings-header-hero/meta';
+import TwingsHeaderHeroA from './studies/twings-header-hero/variant-a';
+import TwingsHeaderHeroB from './studies/twings-header-hero/variant-b';
+import TwingsHeaderHeroC from './studies/twings-header-hero/variant-c';
+import TwingsHeaderHeroD from './studies/twings-header-hero/variant-d';
+import { STUDY_META as creatorCampaignsShowcaseMeta } from './studies/creator-campaigns-showcase/meta';
+import CreatorCampaignsShowcaseA from './studies/creator-campaigns-showcase/variant-a';
+import CreatorCampaignsShowcaseB from './studies/creator-campaigns-showcase/variant-b';
+import CreatorCampaignsShowcaseC from './studies/creator-campaigns-showcase/variant-c';
+import CreatorCampaignsShowcaseD from './studies/creator-campaigns-showcase/variant-d';
 import { STUDY_META as templateCustomizerMakeMeta } from './studies/template-customizer-make/meta';
 import TemplateCustomizerMakeA from './studies/template-customizer-make/variant-a';
 import TemplateCustomizerMakeB from './studies/template-customizer-make/variant-b';
@@ -34,6 +44,24 @@ export interface LoomStudyEntry {
 
 export const LOOM_STUDIES: Record<string, LoomStudyEntry> = {
   // @loom-registry-entries
+  'twings-header-hero': {
+    meta: twingsHeaderHeroMeta,
+    components: {
+      A: TwingsHeaderHeroA,
+      B: TwingsHeaderHeroB,
+      C: TwingsHeaderHeroC,
+      D: TwingsHeaderHeroD,
+    },
+  },
+  'creator-campaigns-showcase': {
+    meta: creatorCampaignsShowcaseMeta,
+    components: {
+      A: CreatorCampaignsShowcaseA,
+      B: CreatorCampaignsShowcaseB,
+      C: CreatorCampaignsShowcaseC,
+      D: CreatorCampaignsShowcaseD,
+    },
+  },
   'template-customizer-make': {
     meta: templateCustomizerMakeMeta,
     components: {

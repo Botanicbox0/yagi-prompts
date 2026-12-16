@@ -107,6 +107,12 @@ export function LoomWorkbench({
   const [pickedMobile, setPickedMobile] = useState<LoomVariantId | null>(initialPicks.mobile);
   const [note, setNote] = useState<string>(meta.selectionNote ?? '');
   const [referenceImages, setReferenceImages] = useState<string[]>(() => [...(meta.referenceImages ?? [])]);
+  const [studyStatus, setStudyStatus] = useState<'reviewing' | 'selected'>(meta.status);
+  const [noteSaveState, setNoteSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const lastSavedNoteRef = useRef({
+    note: (meta.selectionNote ?? '').trim(),
+    refsKey: JSON.stringify(meta.referenceImages ?? []),
+  });
   const [uploadingRef, setUploadingRef] = useState(false);
   const [refDragOver, setRefDragOver] = useState(false);
   const refFileInputRef = useRef<HTMLInputElement>(null);
@@ -114,6 +120,57 @@ export function LoomWorkbench({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+
+  const persistStudyNote = async (nextNote: string, nextRefs: string[]) => {
+    if (!localStudio) return;
+    const normalizedNote = nextNote.trim();
+    const refsKey = JSON.stringify(nextRefs);
+    if (
+      normalizedNote === lastSavedNoteRef.current.note &&
+      refsKey === lastSavedNoteRef.current.refsKey
+    ) {
+      return;
+    }
+    setNoteSaveState('saving');
+    try {
+      const res = await fetch('/api/loom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save-study-note',
+          slug: meta.slug,
+          note: normalizedNote,
+          referenceImages: nextRefs,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean };
+      if (res.ok && data.ok) {
+        lastSavedNoteRef.current = { note: normalizedNote, refsKey };
+        setNoteSaveState('saved');
+      } else {
+        setNoteSaveState('error');
+      }
+    } catch {
+      setNoteSaveState('error');
+    }
+  };
+
+  useEffect(() => {
+    if (!localStudio) return;
+    const normalizedNote = note.trim();
+    const refsKey = JSON.stringify(referenceImages);
+    if (
+      normalizedNote === lastSavedNoteRef.current.note &&
+      refsKey === lastSavedNoteRef.current.refsKey
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void persistStudyNote(note, referenceImages);
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localStudio, note, referenceImages]);
 
   const variantById = new Map<LoomVariantId, LoomVariantSpec>(meta.variants.map((v) => [v.id, v]));
   const hasAnyPick = Boolean(pickedDesktop || pickedMobile);
@@ -427,6 +484,29 @@ export function LoomWorkbench({
 
             {localStudio ? (
               <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-loom-workbench-status
+                  disabled={Boolean(busyAction)}
+                  onClick={() => {
+                    const nextStatus: 'reviewing' | 'selected' = studyStatus === 'reviewing' ? 'selected' : 'reviewing';
+                    void runLocalAction(
+                      { action: 'set-study-status', slug: meta.slug, status: nextStatus },
+                      '상태 변경 중...',
+                      nextStatus === 'selected'
+                        ? '완료 보관함으로 이동했습니다 ✓'
+                        : '진행 중 스터디로 다시 열었습니다 ↺',
+                      () => setStudyStatus(nextStatus),
+                    );
+                  }}
+                  className={`min-h-8 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-40 ${
+                    studyStatus === 'selected'
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      : 'border-white/[0.14] bg-[#17171C] text-[#E4E4E7] hover:border-[#FF58AE]/60'
+                  }`}
+                >
+                  {studyStatus === 'selected' ? '완료됨 · 다시 검토 ↺' : '완료 보관 ✓'}
+                </button>
                 <button
                   type="button"
                   data-loom-workbench-fig
@@ -804,10 +884,29 @@ export function LoomWorkbench({
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
+                onBlur={() => void persistStudyNote(note, referenceImages)}
                 onPaste={handleNotePaste}
-                placeholder="믹스/수정 메모 (선택 · 스크린샷 Ctrl+V 붙여넣기·드래그 첨부 가능)"
+                placeholder="코멘트·수정 메모 (입력 즉시 자동 저장 · 스크린샷 Ctrl+V·드래그 첨부 가능)"
                 className="min-h-9 min-w-[14rem] flex-1 rounded-full border border-white/[0.12] bg-[#17171C] px-4 text-xs text-white placeholder:text-[#71717A] focus:border-[#FF58AE] focus:outline-none"
               />
+              {localStudio && noteSaveState !== 'idle' ? (
+                <span
+                  data-loom-note-save-state={noteSaveState}
+                  className={`shrink-0 text-[11px] font-medium ${
+                    noteSaveState === 'saved'
+                      ? 'text-emerald-300'
+                      : noteSaveState === 'error'
+                        ? 'text-rose-300'
+                        : 'text-[#A1A1AA]'
+                  }`}
+                >
+                  {noteSaveState === 'saving'
+                    ? '자동 저장 중...'
+                    : noteSaveState === 'saved'
+                      ? '메모 자동 저장됨 ✓'
+                      : '저장 재시도 필요'}
+                </span>
+              ) : null}
 
               {localStudio ? (
                 <>

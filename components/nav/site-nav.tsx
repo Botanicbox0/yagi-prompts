@@ -135,10 +135,12 @@ export function SiteNav({
       data-audience-switch
       className={
         isCreator
-          ? `flex shrink-0 items-center gap-0.5 rounded-full p-1 text-[0.6875rem] font-semibold sm:text-xs ${
-              isObsidian ? 'border border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
+          ? `flex shrink-0 items-center gap-0.5 rounded-full p-0.5 text-[11px] font-semibold ${
+              isObsidian
+                ? 'border border-white/[0.1] bg-[#17171C]/90'
+                : 'border border-[#09090B]/[0.07] bg-[#F4F4F5]/90'
             }`
-          : 'flex shrink-0 items-center gap-0.5 rounded-full border border-hairline p-0.5 text-[0.6875rem] font-medium sm:text-xs'
+          : 'flex shrink-0 items-center gap-0.5 rounded-full border border-hairline p-0.5 text-[11px] font-medium'
       }
     >
       {modes.map((mode) => (
@@ -149,7 +151,7 @@ export function SiteNav({
           data-audience={mode.id}
           className={
             isCreator
-              ? `inline-flex h-8 min-h-8 items-center justify-center rounded-full px-3 transition-colors sm:px-3.5 ${
+              ? `inline-flex h-7 min-h-7 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
                   mode.id === audience
                     ? isObsidian
                       ? 'bg-[#EFEFF1] text-[#09090B]'
@@ -158,7 +160,7 @@ export function SiteNav({
                       ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
                       : 'text-[#52525B] hover:text-[#09090B]'
                 }`
-              : `inline-flex min-h-10 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
+              : `inline-flex h-7 min-h-7 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
                   mode.id === audience ? 'bg-black text-white' : 'hover:bg-black/5'
                 }`
           }
@@ -202,52 +204,64 @@ export function SiteNav({
         >
           {/* No aria-label: the wordmark's own `aria-label` IS the accessible name (2026-08-16 —
               the mark became the logotype, so the text beside it would have been the same word
-              twice). */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-5">
+              twice). Magnific-inspired left cluster: authoritative 20px lockup + left-aligned primary nav. */}
+          <div className="flex min-w-0 items-center gap-6 xl:gap-9">
             <a
               href={audience === 'brand' ? `/${locale}/brands` : `/${locale}`}
               className={`flex min-h-10 shrink-0 items-center ${isObsidian ? 'text-[#EFEFF1]' : ''}`}
               title={labels.brand}
             >
-              <TwingsLogo size={16} className="[&_[data-twings-mark]]:hidden min-[440px]:[&_[data-twings-mark]]:inline-block" />
+              <TwingsLogo size={20} className="[&_[data-twings-mark]]:hidden min-[360px]:[&_[data-twings-mark]]:inline-block" />
             </a>
-            {(!isCreator || !creatorSession.signedIn) && modeLinks}
+            <div className="hidden items-center gap-6 lg:flex xl:gap-7">
+              {links.map((link) => {
+                const isDirectStudio = isCreator && link.href.endsWith('/direct');
+                return (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    aria-current={current(link) ? (link.href.includes('#') ? 'location' : 'page') : undefined}
+                    className={
+                      isCreator
+                        ? `relative inline-flex min-h-10 items-center text-[13.5px] tracking-[-0.01em] whitespace-nowrap transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-1.5 after:h-0.5 after:bg-current after:transition-opacity ${
+                            current(link)
+                              ? isObsidian
+                                ? 'font-semibold text-[#EFEFF1] after:opacity-100'
+                                : 'font-semibold text-[#09090B] after:opacity-100'
+                              : isObsidian
+                                ? 'font-medium text-[#EFEFF1]/70 after:opacity-0 hover:text-[#EFEFF1]'
+                                : 'font-medium text-[#52525B] after:opacity-0 hover:text-[#09090B]'
+                          }`
+                        : `relative inline-flex min-h-10 items-center text-[13.5px] font-medium tracking-[-0.01em] whitespace-nowrap after:pointer-events-none after:absolute after:inset-x-0 after:bottom-1.5 after:h-0.5 after:bg-current after:transition-opacity ${
+                            current(link) ? 'text-accent after:opacity-100' : 'after:opacity-0 hover:text-accent'
+                          }`
+                    }
+                  >
+                    <TextSwap>{link.label}</TextSwap>
+                    {isDirectStudio && (
+                      <span
+                        aria-hidden="true"
+                        data-nav-studio-dot
+                        className="ml-1.5 inline-block size-1.5 shrink-0 rounded-full bg-accent-pink"
+                      />
+                    )}
+                  </a>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 lg:gap-4">
-          <div className="hidden items-center gap-5 lg:flex">
-            {links.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                aria-current={current(link) ? (link.href.includes('#') ? 'location' : 'page') : undefined}
-                className={
-                  isCreator
-                    ? `relative inline-flex min-h-10 items-center text-xs transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:bottom-1.5 after:h-0.5 after:bg-current after:transition-opacity ${
-                        current(link)
-                          ? isObsidian
-                            ? 'font-semibold text-[#EFEFF1] after:opacity-100'
-                            : 'font-semibold text-[#09090B] after:opacity-100'
-                          : isObsidian
-                            ? 'font-medium text-[#EFEFF1]/65 after:opacity-0 hover:text-[#EFEFF1]'
-                            : 'font-medium text-[#52525B] after:opacity-0 hover:text-[#09090B]'
-                      }`
-                    : `relative inline-flex min-h-10 items-center text-xs font-medium after:pointer-events-none after:absolute after:inset-x-0 after:bottom-1.5 after:h-0.5 after:bg-current after:transition-opacity ${
-                        current(link) ? 'text-accent after:opacity-100' : 'after:opacity-0 hover:text-accent'
-                      }`
-                }
-              >
-                <TextSwap>{link.label}</TextSwap>
-              </a>
-            ))}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 lg:gap-3">
+          {(!isCreator || !creatorSession.signedIn) && modeLinks}
+          <div className="hidden items-center gap-3 lg:flex">
             {localeToggle}
             {audience === 'brand' && <a
               href={signInHref}
-              className="inline-flex min-h-10 items-center rounded-full border border-current px-4 py-2 text-xs font-medium"
+              className="inline-flex min-h-9 items-center rounded-full border border-current px-4 py-1.5 text-[13px] font-medium"
             >
               <TextSwap>{labels.signIn}</TextSwap>
             </a>}
-            {audience === 'brand' && primary && <a href={primary.href} className="inline-flex min-h-10 items-center rounded-full bg-black px-4 py-2 text-xs font-medium text-white">{primary.label} ↗</a>}
+            {audience === 'brand' && primary && <a href={primary.href} className="inline-flex min-h-9 items-center rounded-full bg-black px-4 py-1.5 text-[13px] font-medium text-white">{primary.label} ↗</a>}
           </div>
           {audience === 'creator' && creatorSession.signedIn && accountLabels && (
             <div className="hidden lg:flex lg:items-center lg:gap-2.5">

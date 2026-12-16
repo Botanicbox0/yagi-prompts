@@ -123,6 +123,8 @@ export function LiveAtlasInspector({
   const [inspected, setInspected] = useState<InspectedElement | null>(null);
   const [pinDraft, setPinDraft] = useState('');
   const [noteDraft, setNoteDraft] = useState('');
+  const [noteAutoSaveState, setNoteAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const lastSavedScreenNoteRef = useRef<{ screenId: string; note: string }>({ screenId: '', note: '' });
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [iframeReadyNonce, setIframeReadyNonce] = useState(0);
@@ -175,10 +177,63 @@ export function LiveAtlasInspector({
   );
 
   useEffect(() => {
-    setNoteDraft(activeReview?.note ?? '');
+    const nextNote = activeReview?.note ?? '';
+    lastSavedScreenNoteRef.current = { screenId: selectedScreen?.id ?? '', note: nextNote };
+    setNoteDraft(nextNote);
+    setNoteAutoSaveState('idle');
     setInspected(null);
     setPinDraft('');
   }, [selectedScreen?.id, activeReview?.note]);
+
+  const flushScreenNoteSilently = async (screenId: string, nextNote: string, currentVerdict?: ReviewVerdict) => {
+    if (!localStudio || !screenId) return;
+    if (
+      lastSavedScreenNoteRef.current.screenId === screenId &&
+      lastSavedScreenNoteRef.current.note === nextNote
+    ) {
+      return;
+    }
+    setNoteAutoSaveState('saving');
+    try {
+      const res = await fetch('/api/loom', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save-review',
+          screenId,
+          verdict: currentVerdict ?? 'needs_edit',
+          note: nextNote,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; reviewsStore?: LoomReviewsStoreData };
+      if (res.ok && data.ok) {
+        lastSavedScreenNoteRef.current = { screenId, note: nextNote };
+        if (data.reviewsStore) setStore(data.reviewsStore);
+        setNoteAutoSaveState('saved');
+      } else {
+        setNoteAutoSaveState('idle');
+      }
+    } catch {
+      setNoteAutoSaveState('idle');
+    }
+  };
+
+  useEffect(() => {
+    if (!localStudio || !selectedScreen) return;
+    if (
+      lastSavedScreenNoteRef.current.screenId === selectedScreen.id &&
+      lastSavedScreenNoteRef.current.note === noteDraft
+    ) {
+      return;
+    }
+    const targetScreenId = selectedScreen.id;
+    const targetVerdict = activeReview?.verdict;
+    const timer = window.setTimeout(() => {
+      void flushScreenNoteSilently(targetScreenId, noteDraft, targetVerdict);
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localStudio, noteDraft, selectedScreen?.id]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -1101,12 +1156,24 @@ export function LiveAtlasInspector({
 
               {/* Screen-level memo + 4-variant action */}
               <div className="space-y-2 border-t border-white/[0.08] pt-3">
-                <label className="block text-[11px] font-semibold text-[#D4D4D8]">화면 전체 메모</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-semibold text-[#D4D4D8]">화면 전체 메모</label>
+                  {localStudio && noteAutoSaveState !== 'idle' ? (
+                    <span className={`text-[10px] font-medium ${noteAutoSaveState === 'saved' ? 'text-emerald-300' : 'text-[#A1A1AA]'}`}>
+                      {noteAutoSaveState === 'saving' ? '자동 저장 중...' : '자동 저장됨 ✓'}
+                    </span>
+                  ) : null}
+                </div>
                 <textarea
                   rows={2}
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
-                  placeholder="이 화면의 전반적인 흐름·개선 방향 메모..."
+                  onBlur={() => {
+                    if (selectedScreen) {
+                      void flushScreenNoteSilently(selectedScreen.id, noteDraft, activeReview?.verdict);
+                    }
+                  }}
+                  placeholder="이 화면의 전반적인 흐름·개선 방향 메모 (입력 후 자동 저장)..."
                   className="w-full rounded-lg border border-white/[0.1] bg-[#08080A] p-2 text-xs text-white placeholder:text-[#71717A] focus:border-[#FF58AE] focus:outline-none"
                 />
                 <div className="flex gap-2">

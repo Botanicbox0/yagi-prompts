@@ -36,9 +36,9 @@ export function TwingsMark({ className }: { className?: string }) {
  * The lockup: rabbit, then the word. `size` is the wordmark height; the mark stands a little taller
  * because its ears carry the visual weight the letters' cap height does not.
  */
-export function TwingsLogo({ size = 18, className }: { size?: 16 | 18 | 22; className?: string }) {
-  const word = size === 16 ? 'h-[16px]' : size === 22 ? 'h-[22px]' : 'h-[18px]';
-  const mark = size === 16 ? 'h-[20px]' : size === 22 ? 'h-[28px]' : 'h-[22px]';
+export function TwingsLogo({ size = 18, className }: { size?: 16 | 18 | 20 | 22; className?: string }) {
+  const word = size === 16 ? 'h-[16px]' : size === 20 ? 'h-[19px]' : size === 22 ? 'h-[22px]' : 'h-[18px]';
+  const mark = size === 16 ? 'h-[20px]' : size === 20 ? 'h-[24px]' : size === 22 ? 'h-[28px]' : 'h-[22px]';
   return (
     <span data-twings-logo className={['inline-flex items-center gap-2.5', className].filter(Boolean).join(' ')}>
       <TwingsMark className={mark} />

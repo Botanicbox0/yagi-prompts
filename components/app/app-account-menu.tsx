@@ -34,15 +34,17 @@ export function AppAudienceSwitch({
       role="group"
       aria-label={ariaLabel}
       data-audience-switch
-      className={`flex shrink-0 items-center gap-0.5 rounded-full p-1 text-[0.6875rem] font-semibold sm:text-xs ${
-        dark ? 'border border-white/[0.08] bg-[#17171C]' : 'bg-[#F4F4F5]'
+      className={`flex shrink-0 items-center gap-0.5 rounded-full p-0.5 text-[11px] font-semibold ${
+        dark
+          ? 'border border-white/[0.1] bg-[#17171C]/90'
+          : 'border border-[#09090B]/[0.07] bg-[#F4F4F5]/90'
       }`}
     >
       <a
         href={personalHref}
         aria-current="page"
         data-audience="creator"
-        className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
+        className={`inline-flex h-7 min-h-7 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
           dark ? 'bg-[#EFEFF1] text-[#09090B]' : 'bg-[#09090B] text-white'
         }`}
       >
@@ -51,7 +53,7 @@ export function AppAudienceSwitch({
       <a
         href={brandHref}
         data-audience="brand"
-        className={`inline-flex h-8 min-h-8 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3.5 ${
+        className={`inline-flex h-7 min-h-7 items-center justify-center rounded-full px-2.5 transition-colors sm:px-3 ${
           dark
             ? 'text-[#EFEFF1]/65 hover:text-[#EFEFF1]'
             : 'text-[#52525B] hover:text-[#09090B]'

@@ -157,6 +157,89 @@ export function recordLoomStudyPick(input: RecordLoomPickInput): RecordLoomPickR
   };
 }
 
+function findStudyMetaAnchor(raw: string): string | null {
+  for (const key of ['selectedMobileVariant', 'selectedDesktopVariant', 'selectedVariant', 'status', 'createdAt']) {
+    const match = new RegExp(`^\\s*${key}:\\s*[^\\n]+$`, 'm').exec(raw);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/**
+ * Persists a Founder comment/note (and optional reference images) directly into
+ * `components/loom/studies/<slug>/meta.ts` WITHOUT requiring a variant pick or forcing
+ * `status: 'selected'`. Enables live auto-save on blur/debounce in LoomWorkbench.
+ */
+export function saveLoomStudyNote(input: {
+  rootDir?: string;
+  slug: string;
+  note: string;
+  referenceImages?: readonly string[];
+}): { slug: string; note: string; referenceImages: string[] } {
+  const rootDir = resolve(input.rootDir ?? process.cwd());
+  const metaPath = join(rootDir, 'components', 'loom', 'studies', input.slug, 'meta.ts');
+  if (!existsSync(metaPath)) {
+    throw new Error(`Study "${input.slug}" not found.`);
+  }
+
+  let raw = readFileSync(metaPath, 'utf8');
+  const cleanNote = (input.note ?? '').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  const anchor = findStudyMetaAnchor(raw);
+
+  if (cleanNote) {
+    if (/^\s*selectionNote:\s*[^\n]+$/m.test(raw)) {
+      raw = raw.replace(/^\s*selectionNote:\s*[^\n]+$/m, `  selectionNote: ${JSON.stringify(cleanNote)},`);
+    } else if (anchor) {
+      raw = raw.replace(anchor, `${anchor}\n  selectionNote: ${JSON.stringify(cleanNote)},`);
+    }
+  } else {
+    raw = removeMetaField(raw, 'selectionNote');
+  }
+
+  const refs = sanitizeRefPaths(input.referenceImages);
+  if (input.referenceImages !== undefined) {
+    const refAnchor = cleanNote
+      ? `  selectionNote: ${JSON.stringify(cleanNote)},`
+      : (findStudyMetaAnchor(raw) ?? '');
+    if (refs.length > 0 && refAnchor) {
+      raw = upsertMetaField(raw, 'referenceImages', JSON.stringify(refs), refAnchor);
+    } else if (refs.length === 0) {
+      raw = removeMetaField(raw, 'referenceImages');
+    }
+  }
+
+  writeFileSync(metaPath, raw, 'utf8');
+  return { slug: input.slug, note: cleanNote, referenceImages: refs };
+}
+
+/**
+ * Toggles a LOOM study between active (`reviewing`) and archived/completed (`selected`)
+ * directly in `components/loom/studies/<slug>/meta.ts`.
+ */
+export function setLoomStudyStatus(input: {
+  rootDir?: string;
+  slug: string;
+  status: 'reviewing' | 'selected';
+}): { slug: string; status: 'reviewing' | 'selected' } {
+  const rootDir = resolve(input.rootDir ?? process.cwd());
+  const metaPath = join(rootDir, 'components', 'loom', 'studies', input.slug, 'meta.ts');
+  if (!existsSync(metaPath)) {
+    throw new Error(`Study "${input.slug}" not found.`);
+  }
+
+  let raw = readFileSync(metaPath, 'utf8');
+  if (/status:\s*'[^']+'/.test(raw)) {
+    raw = raw.replace(/status:\s*'[^']+'/, `status: '${input.status}'`);
+  } else {
+    const anchor = findStudyMetaAnchor(raw);
+    if (anchor) {
+      raw = raw.replace(anchor, `${anchor}\n  status: '${input.status}',`);
+    }
+  }
+  writeFileSync(metaPath, raw, 'utf8');
+  return { slug: input.slug, status: input.status };
+}
+
 export function saveLoomReferenceImage(input: {
   rootDir?: string;
   slugOrId: string;
