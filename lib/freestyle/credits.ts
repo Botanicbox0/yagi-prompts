@@ -42,6 +42,14 @@ interface PackRow {
   status: string;
 }
 
+/** Spend order of top-up packs: the one that expires first, then the one bought first. */
+function byExpiryThenPurchase(a: PackRow & { created_at: Date | string }, b: PackRow & { created_at: Date | string }): number {
+  return (
+    new Date(a.expires_at).getTime() - new Date(b.expires_at).getTime() ||
+    new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  );
+}
+
 interface PackAllocation {
   packId: string;
   credits: number;
@@ -212,6 +220,10 @@ class InsufficientCreditsRollback extends Error {
  *
  * Global lock order:
  *   creator_subscriptions -> creator_subscription_periods -> creator_subscription_usage -> user_credit_packs -> user_credit_reservations.
+ * Packs are locked in `id` order here and in `settleFreestyleCredits`, and spent in expiry order
+ * after that. Locking them in spend order (as this did) is the reverse of a settlement's order for
+ * any two packs whose ids sort the other way, and an account without a subscription has no earlier
+ * lock in common to queue behind: a reservation and a two-pack settlement could deadlock.
  */
 export async function reserveFreestyleCredits(
   sql: SqlRunner,
@@ -330,18 +342,18 @@ export async function reserveFreestyleCredits(
 
       if (remainingNeeded > 0) {
         const packRows = (
-          await tx.query<PackRow>(
-            `select id, credits_total, credits_reserved, credits_consumed, expires_at, status
+          await tx.query<PackRow & { created_at: Date | string }>(
+            `select id, credits_total, credits_reserved, credits_consumed, expires_at, created_at, status
                from user_credit_packs
               where user_id = $1
                 and environment = $2
                 and status = 'active'
                 and expires_at > $3
-              order by expires_at asc, created_at asc
+              order by id asc
               for update`,
             [input.userId, input.environment, now],
           )
-        ).rows;
+        ).rows.sort(byExpiryThenPurchase);
 
         let leftToAllocate = remainingNeeded;
         for (const pack of packRows) {
