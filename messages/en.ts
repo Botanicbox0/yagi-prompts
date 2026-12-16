@@ -637,8 +637,8 @@ export const en = {
   creatorJourney: {
     jumpImages: "Jump to the {count}-shot photo series ↓",
     "eyebrow": "One photo into studio video & portraits",
-    "title": "Your face.\nYour next scene.",
-    "body": "Be the lead in a trend format. Watch the examples, choose a scene, and make it with your own face.",
+    "title": "Be the lead in your next scene.",
+    "body": "High-craft AI content creation, made effortless. Create with Twings and collaborate with brands through AI-powered visual formats.",
     "browse": "Find your template",
     "how": "How it works",
     "example": "A scene you can make yours",

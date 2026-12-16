@@ -78,7 +78,7 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
   const orderedVideos = railOrder(templates.video).map(clientSafeCard);
   const orderedImages = railOrder(templates.image).map(clientSafeCard);
   return <PersonalIdentity>
-    <MarketingNav locale={locale} dict={dict} rest="/" />
+    <MarketingNav locale={locale} dict={dict} rest="/" initialTheme="dark" scrollToLight />
     <SubscriptionAvailabilityProvider initialAvailability={availability}>
     <main id="main" data-creator-home>
       <CreatorHero locale={locale} dict={dict} featured={featured} evidence={evidenceWithMedia({ ...DEFAULT_HERO_EVIDENCE, ...heroEvidence() }, media)} />

@@ -5,8 +5,8 @@ import { STUDY_FIXTURE } from './fixture';
 
 export default function VariantD({ state }: { state: string }) {
   const [genreFilter, setGenreFilter] = useState<string>('all');
-  const [previewId, setPreviewId] = useState<string>('beauty-seeding');
-  const isEmptyLive = state === 'empty-live';
+  const [previewId, setPreviewId] = useState<string>('beauty-lipgloss');
+  const isEmptyLive = state !== 'recruiting';
   const isVirtualView = state === 'virtual-creator';
 
   const preview = STUDY_FIXTURE.campaigns.find((c) => c.id === previewId) ?? STUDY_FIXTURE.campaigns[0]!;
@@ -52,7 +52,7 @@ export default function VariantD({ state }: { state: string }) {
                 <span className="text-xs text-[#A1A1AA]">
                   {isVirtualView
                     ? 'AI 버추얼 인플루언서 · 멀티 인스타 계정 지원'
-                    : '택배 배송 0일 · 스튜디오 방문 0회'}
+                    : '새 캠페인 오픈 시 알림으로 먼저 안내'}
                 </span>
               </div>
             </div>

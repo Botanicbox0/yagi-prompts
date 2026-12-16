@@ -11,15 +11,19 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { AppHeader } from '@/components/app/app-header';
+import { CreatorHero } from '@/components/audience/creator-home';
 import { TwingsLogo } from '@/components/brand/twings-mark';
+import { CampaignHeroShowcase } from '@/components/campaigns/creator-campaign-hub';
 import { LoomCommandCenter } from '@/components/loom/command-center';
 import { LOOM_STUDIES, listLoomStudies } from '@/components/loom/registry';
 import { LoomWorkbench } from '@/components/loom/workbench';
 import { SiteNav } from '@/components/nav/site-nav';
+import { DEFAULT_HERO_EVIDENCE } from '@/lib/content/slots';
 import { SCREEN_ATLAS } from '@/lib/design/screen-atlas';
 import { saveLoomStudyNote, setLoomStudyStatus } from '@/lib/loom/pick-store';
 import type { LoomReviewsStoreData } from '@/lib/loom/reviews';
 import { LOOM_VARIANT_IDS } from '@/lib/loom/types';
+import { campaignHubKo } from '@/messages/campaign-hub';
 import { ko } from '@/messages/ko';
 
 const FORBIDDEN_PATTERN =
@@ -108,31 +112,36 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
     }
   });
 
-  it('registers twings-header-hero and creator-campaigns-showcase as active reviewing studies with 4 clean variants each', () => {
+  it('registers twings-header-hero and creator-campaigns-showcase as confirmed Variant A studies with 4 clean variants each', () => {
     const studies = listLoomStudies();
     expect(studies.length).toBeGreaterThanOrEqual(7);
 
     const headerStudy = LOOM_STUDIES['twings-header-hero'];
     const campaignStudy = LOOM_STUDIES['creator-campaigns-showcase'];
-    expect(headerStudy?.meta.status).toBe('reviewing');
-    expect(campaignStudy?.meta.status).toBe('reviewing');
+    expect(headerStudy?.meta.status).toBe('selected');
+    expect(headerStudy?.meta.selectedVariant).toBe('A');
+    expect(campaignStudy?.meta.status).toBe('selected');
+    expect(campaignStudy?.meta.selectedVariant).toBe('A');
 
     for (const id of LOOM_VARIANT_IDS) {
       for (const st of headerStudy!.meta.states) {
         const html = renderToStaticMarkup(createElement(headerStudy!.components[id], { state: st.id }));
         expect(html).toContain('다음 장면의 주인공은 나.');
         expect(html).toContain('고품질 AI 콘텐츠 제작이 쉬워집니다.');
+        expect(html).not.toMatch(/택배\s*배송|스튜디오\s*촬영\s*0회|배송\s*대기\s*0일/);
         expect(html).not.toMatch(FORBIDDEN_PATTERN);
       }
       for (const st of campaignStudy!.meta.states) {
         const html = renderToStaticMarkup(createElement(campaignStudy!.components[id], { state: st.id }));
         expect(html).toContain('사진');
+        expect(html).toContain('/reel/campaigns/yunseol-face-ref.jpg');
+        expect(html).not.toMatch(/택배\s*배송|스튜디오\s*촬영\s*0회|배송·촬영\s*없음|배송\s*0일/);
         expect(html).not.toMatch(FORBIDDEN_PATTERN);
       }
     }
   });
 
-  it('defaults LoomCommandCenter to the active reviewing bucket and separates completed studies into the archive tab', () => {
+  it('separates active reviewing studies from completed archived studies in LoomCommandCenter', () => {
     const studies = listLoomStudies();
     const reviewsStore: LoomReviewsStoreData = {
       schema: 'twings.loom.reviews.v1',
@@ -161,7 +170,8 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
       },
     };
 
-    const html = renderToStaticMarkup(
+    // With all 7 studies confirmed, LoomCommandCenter puts all 7 in the completed archive bucket
+    const allCompletedHtml = renderToStaticMarkup(
       <LoomCommandCenter
         studies={studies}
         screens={SCREEN_ATLAS}
@@ -169,21 +179,60 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
         localStudio
       />,
     );
+    expect(allCompletedHtml).toContain('data-loom-study-bucket');
+    expect(allCompletedHtml).toContain(`완료 · 반영됨 (${studies.length})`);
+    expect(allCompletedHtml).toContain('data-loom-open-pins-banner');
 
-    expect(html).toContain('data-loom-study-bucket');
-    expect(html).toContain('진행 중 (2)');
-    expect(html).toContain('완료 · 반영됨 (5)');
-    expect(html).toContain('data-loom-open-pins-banner');
-    // Active reviewing studies visible by default; completed studies cleanly separated out of active grid
-    expect(html).toContain('data-loom-study-card="twings-header-hero"');
-    expect(html).toContain('data-loom-study-card="creator-campaigns-showcase"');
-    expect(html).not.toContain('data-loom-study-card="video-discovery-bar"');
+    // When an active reviewing study exists, it defaults to the active bucket and excludes completed studies
+    const withActiveStudy = [
+      { ...studies[0]!, slug: 'active-demo', status: 'reviewing' as const },
+      ...studies,
+    ];
+    const activeHtml = renderToStaticMarkup(
+      <LoomCommandCenter
+        studies={withActiveStudy}
+        screens={SCREEN_ATLAS}
+        initialReviewsStore={reviewsStore}
+        localStudio
+      />,
+    );
+    expect(activeHtml).toContain('진행 중 (1)');
+    expect(activeHtml).toContain(`완료 · 반영됨 (${studies.length})`);
+    expect(activeHtml).toContain('data-loom-study-card="active-demo"');
+    expect(activeHtml).not.toContain('data-loom-study-card="video-discovery-bar"');
 
     const workbenchHtml = renderToStaticMarkup(
       <LoomWorkbench meta={LOOM_STUDIES['twings-header-hero']!.meta} localStudio />,
     );
     expect(workbenchHtml).toContain('data-loom-workbench-status');
-    expect(workbenchHtml).toContain('완료 보관');
+    expect(workbenchHtml).toContain('완료됨 · 다시 검토');
+  });
+
+  it('renders promoted Magnific Obsidian CreatorHero and authentic Yunseol CampaignHeroShowcase cleanly', () => {
+    const heroHtml = renderToStaticMarkup(
+      <CreatorHero dict={ko} locale="ko" evidence={DEFAULT_HERO_EVIDENCE} />,
+    );
+    expect(heroHtml).toContain('다음 장면의 주인공은 나.');
+    expect(heroHtml).toContain('고품질 AI 콘텐츠 제작이 쉬워집니다.');
+    expect(heroHtml).toContain('data-creator-hero-stage');
+    expect(heroHtml).toContain('data-hero-capability-rail');
+    expect(heroHtml).toContain('data-hero-evidence');
+    expect(heroHtml).toContain('data-hero-video');
+    expect(heroHtml.indexOf('data-hero-evidence')).toBeLessThan(heroHtml.indexOf('data-hero-video'));
+    expect(heroHtml).not.toContain('SEEDANCE 2.5');
+    expect(heroHtml).not.toMatch(FORBIDDEN_PATTERN);
+
+    const showcaseHtml = renderToStaticMarkup(
+      <CampaignHeroShowcase locale="ko" copy={campaignHubKo} />,
+    );
+    expect(showcaseHtml).toContain('/reel/campaigns/yunseol-face-ref.jpg');
+    expect(showcaseHtml).toContain('/reel/campaigns/yagi-lipgloss-ref.jpg');
+    expect(showcaseHtml).toContain('음악 홍보 캠페인');
+    expect(campaignHubKo.showcase.music.title).toContain('사쿠란보 음악 홍보 캠페인');
+    expect(showcaseHtml).toContain('/account?tab=settings#campaign-notifications');
+    expect(showcaseHtml).toContain('새 캠페인 오픈 알림 받기');
+    expect(showcaseHtml).not.toMatch(/택배\s*배송|스튜디오\s*촬영\s*0회|배송\s*없이|—/);
+    expect(showcaseHtml).not.toMatch(FORBIDDEN_PATTERN);
   });
 
   it('persists standalone study notes without picking a variant and toggles reviewing/selected status', () => {

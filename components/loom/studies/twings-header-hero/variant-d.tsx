@@ -177,7 +177,7 @@ export default function VariantD({ state }: { state: string }) {
               <div>
                 <p className="text-[11px] font-semibold text-[#FF8DC7]">브랜드 AI 콘텐츠 협업</p>
                 <h3 className="mt-1.5 text-lg font-bold tracking-tight text-white">
-                  택배·촬영 없이 사진 1장으로 브랜드 캠페인 참여
+                  사진 1장으로 참여하는 브랜드 협업 캠페인
                 </h3>
                 <p className="mt-2 text-xs leading-relaxed text-[#A1A1AA]">
                   모집 중인 브랜드 캠페인을 고르고 내 얼굴로 브랜드 릴스를 완성해 게시하면 원고료를 정산받습니다.

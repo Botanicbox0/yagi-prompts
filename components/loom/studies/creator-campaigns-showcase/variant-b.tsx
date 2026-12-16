@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { STUDY_FIXTURE } from './fixture';
 
 export default function VariantB({ state }: { state: string }) {
-  const [selectedId, setSelectedId] = useState<string>('fashion-lookbook');
-  const isEmptyLive = state === 'empty-live';
+  const [selectedId, setSelectedId] = useState<string>('beauty-lipgloss');
+  const isEmptyLive = state !== 'recruiting';
   const isVirtualView = state === 'virtual-creator';
 
   const selected = STUDY_FIXTURE.campaigns.find((c) => c.id === selectedId) ?? STUDY_FIXTURE.campaigns[0]!;
@@ -17,7 +17,7 @@ export default function VariantB({ state }: { state: string }) {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-2">
             <h1 className="text-[clamp(1.9rem,3.6vw,2.8rem)] leading-[1.08] font-bold tracking-[-0.035em] break-keep">
-              내 사진 1장으로, 네 가지 브랜드 캠페인의 주인공
+              내 사진 1장으로, 브랜드 캠페인의 주인공
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-[#63636B] break-keep">
               {STUDY_FIXTURE.subheading}
@@ -31,13 +31,13 @@ export default function VariantB({ state }: { state: string }) {
               {isEmptyLive ? '다음 캠페인 알림 받기' : '내 사진 등록하고 지원하기'}
             </button>
             <span className="rounded-full border border-[#09090B]/12 px-3.5 py-2 text-xs font-medium text-[#52525B]">
-              {isVirtualView ? '버추얼·멀티 계정 참여 가능' : '제품 배송 대기 0일'}
+              {isVirtualView ? '버추얼·멀티 계정 참여 가능' : '오픈 알림 운영 중'}
             </span>
           </div>
         </div>
 
-        {/* 4-Column Autoplay 9:16 Portrait Lookbook Wall */}
-        <div className="mt-7 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        {/* 3-Column Autoplay 9:16 Portrait Lookbook Wall */}
+        <div className="mt-7 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
           {STUDY_FIXTURE.campaigns.map((camp) => {
             const active = camp.id === selected.id;
             return (

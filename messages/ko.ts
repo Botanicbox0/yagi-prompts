@@ -646,8 +646,8 @@ export const ko: Dictionary = {
   creatorJourney: {
     jumpImages: "{count}장 화보집 바로 보기 ↓",
     "eyebrow": "내 사진 한 장으로 시작하는 영상·화보",
-    "title": "다음 장면의\n주인공은 나.",
-    "body": "내 얼굴로 트렌드 포맷의 주인공이 되는 곳. 예시 영상을 보고 마음에 드는 장면을 골라보세요.",
+    "title": "다음 장면의 주인공은 나.",
+    "body": "고품질 AI 콘텐츠 제작이 쉬워집니다. Twings와 함께 만들고, 다양한 브랜드와 AI 콘텐츠 기반으로 협업하세요.",
     "browse": "내가 나올 장면 고르기",
     "how": "이용 방법",
     "example": "내 얼굴로 만나볼 장면",

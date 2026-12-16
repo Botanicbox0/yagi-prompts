@@ -5,7 +5,7 @@ import { STUDY_FIXTURE } from './fixture';
 
 export default function VariantC({ state }: { state: string }) {
   const [activeStepIdx, setActiveStepIdx] = useState<number>(1);
-  const isEmptyLive = state === 'empty-live';
+  const isEmptyLive = state !== 'recruiting';
   const isVirtualView = state === 'virtual-creator';
 
   const openCampaigns = STUDY_FIXTURE.campaigns.filter((c) => c.track === 'open');
@@ -18,7 +18,7 @@ export default function VariantC({ state }: { state: string }) {
         <header className="max-w-2xl space-y-2.5">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F6F7] px-3 py-1 text-xs font-semibold text-[#09090B]">
             <span className="size-1.5 rounded-full bg-[#FF58AE]" />
-            배송 0일 · 촬영 0회 · 내 사진 1장 브랜드 협업
+            사진 1장 브랜드 협업 · 오픈 알림 운영 중
           </span>
           <h1 className="text-[clamp(1.9rem,3.6vw,2.85rem)] leading-[1.08] font-bold tracking-[-0.035em] break-keep">
             {STUDY_FIXTURE.heading}

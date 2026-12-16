@@ -12,7 +12,10 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     'Magnific 수준의 로고 비율·좌측 정렬 네비게이션을 적용하고, 대표 핀 코멘트("다음 장면의 주인공은 나." 한 줄 타이틀 + 소형 브랜드 협업 서브카피)를 가장 감도 높게 표현하는 4가지 헤더·히어로 시안.',
   createdAt: '2026-12-16',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'A',
   selectionNote:
     '대표 핀 반영: "다음 장면의 주인공은 나." 한 줄 타이틀 + 소형 서브카피 + Magnific 좌측 정렬 네비게이션',
   states: STUDY_FIXTURE.states,
