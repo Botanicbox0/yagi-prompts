@@ -170,8 +170,13 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
       },
     };
 
-    // With all 7 studies confirmed, LoomCommandCenter puts all 7 in the completed archive bucket
-    const allCompletedHtml = renderToStaticMarkup(
+    const activeStudies = studies.filter((s) => s.status === 'reviewing');
+    const completedStudies = studies.filter((s) => s.status === 'selected');
+    expect(activeStudies.length).toBeGreaterThanOrEqual(4);
+    expect(completedStudies.length).toBeGreaterThanOrEqual(7);
+
+    // Live registry defaults to the active reviewing bucket and separates completed studies into archive
+    const activeHtml = renderToStaticMarkup(
       <LoomCommandCenter
         studies={studies}
         screens={SCREEN_ATLAS}
@@ -179,33 +184,52 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
         localStudio
       />,
     );
-    expect(allCompletedHtml).toContain('data-loom-study-bucket');
-    expect(allCompletedHtml).toContain(`완료 · 반영됨 (${studies.length})`);
-    expect(allCompletedHtml).toContain('data-loom-open-pins-banner');
-
-    // When an active reviewing study exists, it defaults to the active bucket and excludes completed studies
-    const withActiveStudy = [
-      { ...studies[0]!, slug: 'active-demo', status: 'reviewing' as const },
-      ...studies,
-    ];
-    const activeHtml = renderToStaticMarkup(
-      <LoomCommandCenter
-        studies={withActiveStudy}
-        screens={SCREEN_ATLAS}
-        initialReviewsStore={reviewsStore}
-        localStudio
-      />,
-    );
-    expect(activeHtml).toContain('진행 중 (1)');
-    expect(activeHtml).toContain(`완료 · 반영됨 (${studies.length})`);
-    expect(activeHtml).toContain('data-loom-study-card="active-demo"');
+    expect(activeHtml).toContain('data-loom-study-bucket');
+    expect(activeHtml).toContain(`진행 중 (${activeStudies.length})`);
+    expect(activeHtml).toContain(`완료 · 반영됨 (${completedStudies.length})`);
+    expect(activeHtml).toContain('data-loom-open-pins-banner');
+    expect(activeHtml).toContain('data-loom-study-card="pricing-subscription-conversion"');
+    expect(activeHtml).toContain('data-loom-study-card="auth-and-first-selfie-onboarding"');
+    expect(activeHtml).toContain('data-loom-study-card="render-result-and-iterate-loop"');
+    expect(activeHtml).toContain('data-loom-study-card="home-below-fold-and-community"');
     expect(activeHtml).not.toContain('data-loom-study-card="video-discovery-bar"');
+    expect(activeHtml).not.toContain('data-loom-study-card="twings-header-hero"');
 
     const workbenchHtml = renderToStaticMarkup(
       <LoomWorkbench meta={LOOM_STUDIES['twings-header-hero']!.meta} localStudio />,
     );
     expect(workbenchHtml).toContain('data-loom-workbench-status');
     expect(workbenchHtml).toContain('완료됨 · 다시 검토');
+  });
+
+  it('registers all 4 pre-launch Day-1 UX/design studies with clean v2.4 tokens and <= 1 solid pink CTA per view', () => {
+    const prelaunchSlugs = [
+      'pricing-subscription-conversion',
+      'auth-and-first-selfie-onboarding',
+      'render-result-and-iterate-loop',
+      'home-below-fold-and-community',
+    ] as const;
+
+    const emojiOrCircled = /[⚡🔇🔒🎛🔓✦✨🔥🚀①②③④⑤—]|#71717A/i;
+
+    for (const slug of prelaunchSlugs) {
+      const entry = LOOM_STUDIES[slug];
+      expect(entry).toBeDefined();
+      expect(entry!.meta.status).toBe('reviewing');
+      expect(entry!.meta.variants).toHaveLength(4);
+      expect(entry!.meta.states).toHaveLength(3);
+
+      for (const id of LOOM_VARIANT_IDS) {
+        for (const st of entry!.meta.states) {
+          const html = renderToStaticMarkup(createElement(entry!.components[id], { state: st.id }));
+          expect(html.length).toBeGreaterThan(250);
+          expect(html).not.toMatch(FORBIDDEN_PATTERN);
+          expect(html).not.toMatch(emojiOrCircled);
+          const solidPinkMatches = html.match(/bg-\[#FF58AE\]/gi) ?? [];
+          expect(solidPinkMatches.length).toBeLessThanOrEqual(1);
+        }
+      }
+    }
   });
 
   it('renders promoted Magnific Obsidian CreatorHero and authentic Yunseol CampaignHeroShowcase cleanly', () => {
