@@ -157,6 +157,30 @@ describe('Twing Studio project gate', () => {
     await expect(boom.ensure(async () => { throw new Error('offline'); })).rejects.toThrow('offline');
     expect(await boom.ensure(async () => ({ id: 'after' }))).toEqual({ id: 'after' });
   });
+
+  it('never lets a stale in-flight ensure overwrite a session chosen via set()', async () => {
+    const gate = createSessionGate<{ id: string }>();
+    let release!: (value: { id: string } | null) => void;
+    const stale = gate.ensure(
+      () => new Promise<{ id: string } | null>((resolve) => { release = resolve; }),
+    );
+    // User switches to another project while creation is still in flight.
+    gate.set({ id: 'other' });
+    release({ id: 'stale-created' });
+    expect(await stale).toBeNull();
+    expect(gate.peek()).toEqual({ id: 'other' });
+
+    // Same when leaving to a preset/recreate draft (set(null)).
+    const gate2 = createSessionGate<{ id: string }>();
+    let release2!: (value: { id: string } | null) => void;
+    const stale2 = gate2.ensure(
+      () => new Promise<{ id: string } | null>((resolve) => { release2 = resolve; }),
+    );
+    gate2.set(null);
+    release2({ id: 'stale-2' });
+    expect(await stale2).toBeNull();
+    expect(gate2.peek()).toBeNull();
+  });
 });
 
 describe('Twing Studio island wiring', () => {
@@ -180,6 +204,9 @@ describe('Twing Studio island wiring', () => {
     // Uploads, saved selfie/pet, asset edits, mask, delete, generate, pick, refine, image-to-video.
     expect(source.match(/await reloadSession\(/g)).toHaveLength(10);
     expect(source).toContain('fetch(`/api/freestyle/sessions/${sessionId}`');
+    // Dropping late reloadSession responses must also cover open === null (preset/recreate draft).
+    expect(source).toContain('if (open?.id !== session.id) return;');
+    expect(source).not.toContain('if (open && open.id !== session.id) return;');
   });
 
   it('holds a synchronous lock across a generate request, set before its first await', () => {

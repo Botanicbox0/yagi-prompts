@@ -63,7 +63,9 @@ export default async function AppRootLayout({ children }: { children: ReactNode 
         <AppErrorCopyProvider copy={{ locale, ...appError, homeHref: templatesHref(locale, 'video') }}>
           {/* Not awaited: the header's account island reads it with `use()`, so it streams in behind the
               header instead of holding the page (components/app/viewer-session.tsx). */}
-          <ViewerSessionProvider session={viewerHeaderSession()}>{children}</ViewerSessionProvider>
+          <ViewerSessionProvider session={workspace ? Promise.resolve(null) : viewerHeaderSession()}>
+            {children}
+          </ViewerSessionProvider>
         </AppErrorCopyProvider>
         {!workspace && <RegisterServiceWorker />}
         {!workspace && <TwingsAiConcierge locale={locale} />}

@@ -21,26 +21,37 @@ export interface SessionGate<T> {
 
 export function createSessionGate<T>(): SessionGate<T> {
   let current: T | null = null;
-  let pending: Promise<T | null> | null = null;
+  let pending: { epoch: number; promise: Promise<T | null> } | null = null;
+  let epoch = 0;
   return {
     set(session) {
+      epoch += 1;
       current = session;
+      pending = null;
     },
     peek() {
       return current;
     },
     ensure(create) {
       if (current) return Promise.resolve(current);
-      if (pending) return pending;
-      const request: Promise<T | null> = create()
+      if (pending && pending.epoch === epoch) return pending.promise;
+      const startedEpoch = epoch;
+      let createdPromise: Promise<T | null>;
+      try {
+        createdPromise = create();
+      } catch (err) {
+        return Promise.reject(err);
+      }
+      const request: Promise<T | null> = createdPromise
         .then((session) => {
+          if (epoch !== startedEpoch) return null;
           if (session) current = session;
           return session;
         })
         .finally(() => {
-          if (pending === request) pending = null;
+          if (pending?.promise === request) pending = null;
         });
-      pending = request;
+      pending = { epoch: startedEpoch, promise: request };
       return request;
     },
   };

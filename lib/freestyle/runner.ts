@@ -1857,6 +1857,7 @@ export async function startFreestyleGeneration(
   // `freestyle_runs.message_id` is a foreign key and this id comes from the request body: one that is
   // not a message of this session is a malformed request, refused before any credit moves.
   if (input.messageId) {
+    if (!UUID_RE.test(input.messageId)) return { ok: false, code: 'invalid' };
     const owned = await deps.sql.query<{ id: string }>(
       'select id from freestyle_messages where id = $1 and session_id = $2 and user_id = $3',
       [input.messageId, sessionId, userId],
@@ -1920,6 +1921,7 @@ export async function startFreestyleGeneration(
   // --- Finalize 480p Draft -> 1080p ---
   if (input.mode === 'finalize') {
     if (!input.sourceRunId) return { ok: false, code: 'invalid' };
+    if (!UUID_RE.test(input.sourceRunId)) return { ok: false, code: 'not_found' };
     const sourceRun = (
       await deps.sql.query<RunRow>(
         'select * from freestyle_runs where id = $1 and session_id = $2 and user_id = $3',
@@ -1938,24 +1940,6 @@ export async function startFreestyleGeneration(
       new Date(sourceRun.draft_expires_at) <= now
     ) {
       return { ok: false, code: 'draft_expired' };
-    }
-
-    // Finishing a draft is deterministic: while one 1080p of this draft is in flight, a second
-    // request (a double click, a second tab) would pay again for the same film. Hand back the run
-    // that is already being made instead of reserving credits for a copy.
-    const inFlight = (
-      await deps.sql.query<RunRow>(
-        `select * from freestyle_runs
-          where source_run_id = $1 and session_id = $2 and user_id = $3
-            and kind = 'video_final' and status in ('queued', 'running')
-          order by created_at desc
-          limit 1`,
-        [sourceRun.id, sessionId, userId],
-      )
-    ).rows[0];
-    if (inFlight) {
-      const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
-      return { ok: true, batchId: null, runs: [toRunView(inFlight, media, assetById, now)], balance };
     }
 
     const sourceAssetIds = stringArray(sourceRun.input_asset_ids);
@@ -1992,47 +1976,95 @@ export async function startFreestyleGeneration(
       draftTaskId: sourceRun.draft_task_id,
     });
 
+    // Finishing a draft is deterministic: serialize concurrent finalize calls on the parent
+    // `sourceRun` row lock inside the same transaction as credit reservation + run insertion so
+    // two simultaneous requests (double-click or two tabs) can never double-reserve or double-submit.
     const runId = randomUUID();
-    const reserved = await reserveRuns(deps, { userId, environment, now }, [
-      {
-        id: runId,
-        credits: creditsNeeded,
-        medium: 'video',
-        reason: 'freestyle_finalize_1080',
-        insert: async (tx) =>
-          (
-            await tx.query<RunRow>(
-              `insert into freestyle_runs(
-                 id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
-                 aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
-                 source_run_id, provider, status, estimated_credits, created_at, updated_at
-               ) values(
-                 $1, $2, $3, null, $4, 'video', 'video_final', $5, 'finalize',
-                 $6, '1080p', $7, $8, $9, $10::jsonb,
-                 $11, $12, 'queued', $13, $14, $14
-               ) returning *`,
-              [
-                runId,
-                sessionId,
-                input.messageId ?? null,
-                userId,
-                'seedance-2.5',
-                sourceRun.aspect,
-                sourceRun.duration_seconds ?? 5,
-                sourceRun.user_prompt,
-                sourceRun.compiled_prompt,
-                JSON.stringify(sourceAssetIds),
-                sourceRun.id,
-                provider.name,
-                creditsNeeded,
-                now,
-              ],
-            )
-          ).rows[0]!,
-      },
-    ]);
-    if (!reserved.ok) return reservationFailure(reserved.refusal);
-    const inserted = reserved.rows[0]!;
+    let finalizeOutcome:
+      | { kind: 'not_found' }
+      | { kind: 'in_flight'; row: RunRow }
+      | { kind: 'created'; row: RunRow };
+    try {
+      finalizeOutcome = await deps.sql.transaction(async (tx) => {
+        const lockedSource = (
+          await tx.query<{ id: string }>(
+            'select id from freestyle_runs where id = $1 and session_id = $2 and user_id = $3 for update',
+            [sourceRun.id, sessionId, userId],
+          )
+        ).rows[0];
+        if (!lockedSource) return { kind: 'not_found' as const };
+
+        const existing = (
+          await tx.query<RunRow>(
+            `select * from freestyle_runs
+              where source_run_id = $1 and session_id = $2 and user_id = $3
+                and kind = 'video_final' and status in ('queued', 'running')
+              order by created_at desc
+              limit 1`,
+            [sourceRun.id, sessionId, userId],
+          )
+        ).rows[0];
+        if (existing) return { kind: 'in_flight' as const, row: existing };
+
+        const reserve = await reserveFreestyleCredits(tx, {
+          runRef: runId,
+          userId,
+          environment,
+          credits: creditsNeeded,
+          medium: 'video',
+          reason: 'freestyle_finalize_1080',
+          isStaff: deps.isStaff,
+          now,
+        });
+        if (!reserve.ok) throw new ReservationRefused(reserve);
+
+        const row = (
+          await tx.query<RunRow>(
+            `insert into freestyle_runs(
+               id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
+               aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
+               source_run_id, provider, status, estimated_credits, created_at, updated_at
+             ) values(
+               $1, $2, $3, null, $4, 'video', 'video_final', $5, 'finalize',
+               $6, '1080p', $7, $8, $9, $10::jsonb,
+               $11, $12, 'queued', $13, $14, $14
+             ) returning *`,
+            [
+              runId,
+              sessionId,
+              input.messageId ?? null,
+              userId,
+              'seedance-2.5',
+              sourceRun.aspect,
+              sourceRun.duration_seconds ?? 5,
+              sourceRun.user_prompt,
+              sourceRun.compiled_prompt,
+              JSON.stringify(sourceAssetIds),
+              sourceRun.id,
+              provider.name,
+              creditsNeeded,
+              now,
+            ],
+          )
+        ).rows[0]!;
+        return { kind: 'created' as const, row };
+      });
+    } catch (err) {
+      if (err instanceof ReservationRefused) return reservationFailure(err.refusal);
+      throw err;
+    }
+
+    if (finalizeOutcome.kind === 'not_found') return { ok: false, code: 'not_found' };
+    if (finalizeOutcome.kind === 'in_flight') {
+      const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
+      return {
+        ok: true,
+        batchId: null,
+        runs: [toRunView(finalizeOutcome.row, media, assetById, now)],
+        balance,
+      };
+    }
+    const inserted = finalizeOutcome.row;
 
     try {
       const { taskId } = await provider.submit(req);
@@ -2700,21 +2732,35 @@ export async function pollFreestyleRun(
     // (a timeout, a deploy). Nothing can ever finish this run, so nothing else would ever release
     // its credits or end the studio's polling: fail it and give the credits back.
     if (run.status === 'queued' && now.getTime() - new Date(run.created_at).getTime() > SUBMIT_ABANDONED_AFTER_MS) {
-      await settleFreestyleCredits(deps.sql, run.id, 'released', now);
-      const abandoned = await deps.sql.query<RunRow>(
-        `update freestyle_runs
-            set status = 'failed',
-                error_code = 'provider_unavailable',
-                error_detail = 'submit abandoned before a provider task was recorded',
-                finished_at = $2,
-                updated_at = $2
-          where id = $1
-            and status = 'queued'
-            and provider_task_id is null
-          returning *`,
-        [run.id, now],
-      );
-      return toRunView(abandoned.rows[0] ?? run, media, assetById, now);
+      const abandonedRow = await deps.sql.transaction(async (tx) => {
+        const abandoned = await tx.query<RunRow>(
+          `update freestyle_runs
+              set status = 'failed',
+                  error_code = 'provider_unavailable',
+                  error_detail = 'submit abandoned before a provider task was recorded',
+                  finished_at = $2,
+                  updated_at = $2
+            where id = $1
+              and status = 'queued'
+              and provider_task_id is null
+            returning *`,
+          [run.id, now],
+        );
+        const row = abandoned.rows[0] ?? null;
+        if (!row) return null;
+        await settleFreestyleCredits(tx, run.id, 'released', now);
+        return row;
+      });
+      const latest =
+        abandonedRow ??
+        (
+          await deps.sql.query<RunRow>(
+            'select * from freestyle_runs where id = $1 and user_id = $2',
+            [run.id, userId],
+          )
+        ).rows[0] ??
+        run;
+      return toRunView(latest, media, assetById, now);
     }
     return toRunView(run, media, assetById, now);
   }

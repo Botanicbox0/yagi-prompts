@@ -314,6 +314,13 @@ export function FreestyleStudio({
   // Handlers await and then call each other inside one click, so a guard read from state is read
   // from a stale render. These three hold the answer outside any render (lib/freestyle/session-gate.ts).
   const [sessionGate] = useState(() => createSessionGate<FreestyleSessionView>());
+  const setOpenSession = useCallback(
+    (next: FreestyleSessionView | null) => {
+      sessionGate.set(next);
+      setActiveSession(next);
+    },
+    [sessionGate],
+  );
   const requestLockRef = useRef(false);
   const generatingRef = useRef(false);
 
@@ -378,7 +385,7 @@ export function FreestyleStudio({
         setSavedPets(data.savedPets ?? []);
         setPublishedTemplates(data.publishedTemplates ?? []);
         setSessions(data.sessions ?? []);
-        setActiveSession(data.activeSession ?? null);
+        setOpenSession(data.activeSession ?? null);
         if (data.activeSession?.settings) {
           setDraftSettings(data.activeSession.settings);
         }
@@ -440,7 +447,7 @@ export function FreestyleStudio({
         // Ignore transient network errors on initial hydration
       }
     },
-    [],
+    [setOpenSession],
   );
 
   /**
@@ -466,16 +473,17 @@ export function FreestyleStudio({
             : [sessionSummaryOf(session), ...prev]
           ).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
         );
-        // A late answer for a project the user has since left must not pull them back into it.
+        // A late answer for a project the user has since left (including switching to a preset/recreate
+        // draft where open === null) must not pull them back into it.
         const open = sessionGate.peek();
-        if (open && open.id !== session.id) return;
-        setActiveSession(session);
+        if (open?.id !== session.id) return;
+        setOpenSession(session);
         setDraftSettings(session.settings);
       } catch {
         // Transient network error: what is on screen stays.
       }
     },
-    [sessionGate],
+    [sessionGate, setOpenSession],
   );
 
   useEffect(() => {
@@ -576,10 +584,6 @@ export function FreestyleStudio({
     };
   }, [openPanel, mobileRailOpen, mcpModalOpen]);
 
-  useEffect(() => {
-    sessionGate.set(activeSession);
-  }, [activeSession, sessionGate]);
-
   // Poll queued/running jobs: one round at a time (lib/freestyle/observe-runs.ts), re-armed only when
   // the set of unfinished runs changes rather than on every state change of the session.
   const activeSessionId = activeSession?.id ?? null;
@@ -615,8 +619,11 @@ export function FreestyleStudio({
   }, [activeSessionId, pendingRunKey]);
 
   const ensureSession = useCallback(
-    (opts?: { initialTitle?: string }): Promise<FreestyleSessionView | null> =>
-      sessionGate.ensure(async () => {
+    async (opts?: { initialTitle?: string }): Promise<FreestyleSessionView | null> => {
+      const existing = sessionGate.peek();
+      if (existing) return existing;
+      const created: { id: string | null } = { id: null };
+      const resolved = await sessionGate.ensure(async () => {
         const sourceCtx =
           draftSettings.sourceContext ??
           (recreateContext ? sourceContextFromRecreateItem(recreateContext) : null);
@@ -658,14 +665,19 @@ export function FreestyleStudio({
           setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
           return null;
         }
-        setActiveSession(data.session);
-        setDraftSettings(data.session.settings);
-        setSessions((prev) => [
-          sessionSummaryOf(data.session!),
-          ...prev.filter((s) => s.id !== data.session!.id),
-        ]);
+        created.id = data.session.id;
         return data.session;
-      }),
+      });
+      if (resolved && created.id === resolved.id) {
+        setActiveSession(resolved);
+        setDraftSettings(resolved.settings);
+        setSessions((prev) => [
+          sessionSummaryOf(resolved),
+          ...prev.filter((s) => s.id !== resolved.id),
+        ]);
+      }
+      return resolved;
+    },
     [activePreset, copy.errors, directReturnPath, draftSettings, locale, recreateContext, sessionGate],
   );
 
@@ -694,7 +706,7 @@ export function FreestyleStudio({
     setPreviousDraft(null);
     setOpenPanel(null);
     if (!signedIn) {
-      setActiveSession(null);
+      setOpenSession(null);
       updateComposerDraft('', studioDraftStorageKey(null));
       return;
     }
@@ -706,7 +718,7 @@ export function FreestyleStudio({
     });
     const data = (await res.json()) as { ok?: boolean; session?: FreestyleSessionView };
     if (res.ok && data.ok && data.session) {
-      setActiveSession(data.session);
+      setOpenSession(data.session);
       setDraftSettings(data.session.settings);
       updateComposerDraft('', studioDraftStorageKey(data.session.id));
       const created = data.session;
@@ -949,12 +961,13 @@ export function FreestyleStudio({
         writeStudioDraft(studioDraftStorageKey(null), '');
         setPreviousDraft(null);
       }
-      setActiveSession(data.session);
-      setDraftSettings(data.session.settings);
       setSessions((prev) => [
         sessionSummaryOf(data.session!),
         ...prev.filter((s) => s.id !== data.session!.id),
       ]);
+      if (sessionGate.peek()?.id !== data.session.id) return null;
+      setOpenSession(data.session);
+      setDraftSettings(data.session.settings);
       if (opts?.autoProceedIfReady && data.plan.readyToGenerate && !data.plan.clarification?.needed) {
         const nextMedium = data.plan.recommendedMedium ?? settings.medium;
         const intent: PendingGenerateIntent =
@@ -1318,7 +1331,7 @@ export function FreestyleStudio({
 
     // Start a fresh draft context if the current session already has messages or runs.
     if (activeSession && (activeSession.messages.length > 0 || activeSession.runs.length > 0)) {
-      setActiveSession(null);
+      setOpenSession(null);
       setActivePreset(null);
     }
 

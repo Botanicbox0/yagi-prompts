@@ -112,7 +112,9 @@ describe('the cached marketing tree stays session-free', () => {
 
   it('the layout does not wait for the viewer before sending the page', () => {
     const layout = readFileSync(join(root, 'app', '(app)', 'layout.tsx'), 'utf8');
-    expect(layout).toContain('<ViewerSessionProvider session={viewerHeaderSession()}>');
+    expect(layout).toContain(
+      '<ViewerSessionProvider session={workspace ? Promise.resolve(null) : viewerHeaderSession()}>',
+    );
     expect(layout).not.toMatch(/await\s+viewerHeaderSession\(/);
   });
 

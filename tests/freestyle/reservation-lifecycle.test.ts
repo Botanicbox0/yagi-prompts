@@ -82,7 +82,16 @@ describe('Twing Studio: a reservation never outlives the run that owns it', () =
       messageId: randomUUID(),
     });
 
+    const nonUuid = await startFreestyleGeneration(deps, USER.userId!, session!.id, {
+      medium: 'image',
+      mode: 'single',
+      prompt: 'Clean daylight portrait',
+      costConfirmed: true,
+      messageId: 'not-a-uuid',
+    });
+
     expect(result).toEqual({ ok: false, code: 'invalid' });
+    expect(nonUuid).toEqual({ ok: false, code: 'invalid' });
     expect(submit).not.toHaveBeenCalled();
     expect(await reservedCount(h.sql)).toBe(0);
     expect(await getFreestyleCreditBalance(h.sql, USER.userId!, 'test', now)).toEqual(before);
@@ -199,7 +208,62 @@ describe('Twing Studio: a reservation never outlives the run that owns it', () =
     expect(await getFreestyleCreditBalance(h.sql, USER.userId!, 'test', clock)).toEqual(before);
   });
 
-  it('does not charge twice for finishing the same draft while the first 1080p is still in flight', async () => {
+  it('does not release credits when provider_task_id lands between the initial read and the abandonment update', async () => {
+    const media = createMemoryMediaStore();
+    const provider = createFakeStudioProvider({ pollsBeforeDone: 2 });
+    const session = await createFreestyleSession(h.sql, USER.userId!, { locale: 'ko' }, media);
+
+    const runId = randomUUID();
+    const reserved = await reserveFreestyleCredits(h.sql, {
+      runRef: runId,
+      userId: USER.userId!,
+      environment: 'test',
+      credits: 7,
+      medium: 'image',
+      reason: 'freestyle_image_seedream-5.5',
+      now,
+    });
+    expect(reserved.ok).toBe(true);
+    await h.sql.query(
+      `insert into freestyle_runs(
+         id, session_id, user_id, medium, kind, model_id, aspect, resolution, user_prompt, compiled_prompt,
+         provider, status, estimated_credits, created_at, updated_at
+       ) values($1, $2, $3, 'image', 'image_gen', 'seedream-5.5', '9:16', '2K', 'p', 'p', 'sunra', 'queued', 7, $4, $4)`,
+      [runId, session!.id, USER.userId, now],
+    );
+
+    // Simulate a slow submit recording provider_task_id + status='running' right after pollFreestyleRun
+    // reads the queued row, just before the abandonment transaction runs.
+    let raced = false;
+    const racingSql: SqlRunner = (() => {
+      const wrap = (inner: SqlRunner): SqlRunner => ({
+        query: async (text, params) => {
+          if (!raced && /update freestyle_runs/i.test(text) && /provider_task_id is null/i.test(text)) {
+            raced = true;
+            await h.sql.query(
+              "update freestyle_runs set status = 'running', provider_task_id = 'late-task-1', updated_at = $2 where id = $1",
+              [runId, new Date(now.getTime() + 11 * 60_000)],
+            );
+          }
+          return inner.query(text, params);
+        },
+        transaction: (fn) => inner.transaction((tx) => fn(wrap(tx))),
+      });
+      return wrap(h.sql);
+    })();
+
+    const lateClock = new Date(now.getTime() + 11 * 60_000);
+    const view = await pollFreestyleRun(
+      { sql: racingSql, media, provider, env, now: () => lateClock },
+      USER.userId!,
+      runId,
+    );
+    expect(raced).toBe(true);
+    expect(view?.status).toBe('running');
+    expect(await reservedCount(h.sql)).toBe(1);
+  });
+
+  it('does not charge twice for finishing the same draft while the first 1080p is still in flight (concurrent Promise.all)', async () => {
     const media = createMemoryMediaStore();
     const provider = createFakeStudioProvider({ pollsBeforeDone: 1 });
     const deps = { sql: h.sql, media, provider, env, now: () => now };
@@ -228,8 +292,7 @@ describe('Twing Studio: a reservation never outlives the run that owns it', () =
         sourceRunId: polled!.id,
         costConfirmed: true,
       });
-    const first = await finalize();
-    const second = await finalize();
+    const [first, second] = await Promise.all([finalize(), finalize()]);
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
 
