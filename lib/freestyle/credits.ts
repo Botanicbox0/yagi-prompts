@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { FreestyleCreditBalanceView } from './contracts';
 
@@ -58,7 +59,8 @@ interface ReservationRow {
   state: 'reserved' | 'consumed' | 'released';
 }
 
-export async function freestyleCreditTablesReady(sql: SqlRunner): Promise<boolean> {
+/** Asked before every balance read, reservation and settlement; kept once it is yes (lib/db/schema-ready.ts). */
+export const freestyleCreditTablesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ ready: boolean }>(
       `select to_regclass('public.user_credit_packs') is not null
@@ -69,7 +71,7 @@ export async function freestyleCreditTablesReady(sql: SqlRunner): Promise<boolea
   } catch {
     return false;
   }
-}
+});
 
 export function subscriptionPlanAllowsVideo(planId: string | null | undefined): boolean {
   if (!planId) return false;

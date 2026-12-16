@@ -18,6 +18,7 @@ import {
   requestRemixPrep,
 } from '@/lib/brand-studio/remix-prep';
 import { classifySunraRefusal } from '@/lib/sunra/error-classify';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { currentSelfie, readSavedSelfie } from '@/lib/identity/selfie-service';
 import { ownPet, readSavedPet } from '@/lib/identity/pet-service';
@@ -523,7 +524,8 @@ function toRunView(
   };
 }
 
-export async function freestyleTablesReady(sql: SqlRunner): Promise<boolean> {
+/** Every runner entry point asks this first; the answer is kept once it is yes (lib/db/schema-ready.ts). */
+export const freestyleTablesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ ready: boolean }>(
       `select to_regclass('public.freestyle_sessions') is not null
@@ -535,7 +537,7 @@ export async function freestyleTablesReady(sql: SqlRunner): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 export async function listFreestyleSessions(
   sql: SqlRunner,

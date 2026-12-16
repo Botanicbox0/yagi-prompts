@@ -1,6 +1,7 @@
 import 'server-only';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { StudioMediaStore } from '@/lib/brand-studio/media-store';
 import { promptCharLimit } from '@/lib/engines/prompt-limits';
@@ -129,7 +130,7 @@ interface SessionAssetSnapshotRow {
   analysis: unknown;
 }
 
-export async function presetsTableReady(sql: SqlRunner): Promise<boolean> {
+export const presetsTableReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ ready: boolean }>(
       "select to_regclass('public.freestyle_studio_presets') is not null as ready",
@@ -138,7 +139,7 @@ export async function presetsTableReady(sql: SqlRunner): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 export function parsePresetSlots(raw: unknown): StudioPresetSlot[] {
   if (!Array.isArray(raw)) return [];
