@@ -8,15 +8,17 @@ import {
   FREESTYLE_IMAGE_RESOLUTIONS,
   FREESTYLE_LIMITS,
   FREESTYLE_VIDEO_RESOLUTIONS,
-  type FreestyleAssetRole,
-  type FreestyleCreditBalanceView,
-  type FreestyleDirectorPlan,
-  type FreestyleRunView,
-  type FreestyleSessionSettings,
-  type FreestyleSessionSummary,
-  type FreestyleSessionView,
-  type FreestyleSourceContext,
-  type PublicStudioPresetView,
+} from '@/lib/freestyle/options';
+import type {
+  FreestyleAssetRole,
+  FreestyleCreditBalanceView,
+  FreestyleDirectorPlan,
+  FreestyleRunView,
+  FreestyleSessionSettings,
+  FreestyleSessionSummary,
+  FreestyleSessionView,
+  FreestyleSourceContext,
+  PublicStudioPresetView,
 } from '@/lib/freestyle/contracts';
 import {
   quoteFreestyleCompareCredits,
