@@ -198,4 +198,55 @@ describe('Twing Studio: a reservation never outlives the run that owns it', () =
     expect(again?.status).toBe('failed');
     expect(await getFreestyleCreditBalance(h.sql, USER.userId!, 'test', clock)).toEqual(before);
   });
+
+  it('does not charge twice for finishing the same draft while the first 1080p is still in flight', async () => {
+    const media = createMemoryMediaStore();
+    const provider = createFakeStudioProvider({ pollsBeforeDone: 1 });
+    const deps = { sql: h.sql, media, provider, env, now: () => now };
+    const session = await createFreestyleSession(h.sql, USER.userId!, { locale: 'ko' }, media);
+
+    const draft = await startFreestyleGeneration(deps, USER.userId!, session!.id, {
+      medium: 'video',
+      mode: 'video',
+      videoModelId: 'seedance-2.5',
+      videoMode: 'blueprint',
+      videoResolution: '480p',
+      durationSeconds: 5,
+      prompt: 'Recreate the editorial pacing cleanly',
+      costConfirmed: true,
+    });
+    expect(draft.ok).toBe(true);
+    if (!draft.ok) return;
+    const polled = await pollFreestyleRun(deps, USER.userId!, draft.runs[0]!.id);
+    expect(polled?.canFinalize1080).toBe(true);
+
+    const submit = vi.spyOn(provider, 'submit');
+    const finalize = () =>
+      startFreestyleGeneration(deps, USER.userId!, session!.id, {
+        medium: 'video',
+        mode: 'finalize',
+        sourceRunId: polled!.id,
+        costConfirmed: true,
+      });
+    const first = await finalize();
+    const second = await finalize();
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+
+    expect(second.runs[0]!.id).toBe(first.runs[0]!.id);
+    expect(second.balance).toEqual(first.balance);
+    expect(submit).toHaveBeenCalledTimes(1);
+    const { rows } = await h.sql.query<{ runs: number; reservations: number }>(
+      `select (select count(*)::int from freestyle_runs where source_run_id = $1 and kind = 'video_final') as runs,
+              (select count(*)::int from user_credit_reservations where reason = 'freestyle_finalize_1080') as reservations`,
+      [polled!.id],
+    );
+    expect(rows[0]).toEqual({ runs: 1, reservations: 1 });
+
+    // Once that 1080p is done, finishing again is the user's choice and is a new run.
+    await pollFreestyleRun(deps, USER.userId!, first.runs[0]!.id);
+    const third = await finalize();
+    expect(third.ok).toBe(true);
+    if (third.ok) expect(third.runs[0]!.id).not.toBe(first.runs[0]!.id);
+  });
 });

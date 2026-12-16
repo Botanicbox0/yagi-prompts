@@ -1928,6 +1928,24 @@ export async function startFreestyleGeneration(
       return { ok: false, code: 'draft_expired' };
     }
 
+    // Finishing a draft is deterministic: while one 1080p of this draft is in flight, a second
+    // request (a double click, a second tab) would pay again for the same film. Hand back the run
+    // that is already being made instead of reserving credits for a copy.
+    const inFlight = (
+      await deps.sql.query<RunRow>(
+        `select * from freestyle_runs
+          where source_run_id = $1 and session_id = $2 and user_id = $3
+            and kind = 'video_final' and status in ('queued', 'running')
+          order by created_at desc
+          limit 1`,
+        [sourceRun.id, sessionId, userId],
+      )
+    ).rows[0];
+    if (inFlight) {
+      const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
+      return { ok: true, batchId: null, runs: [toRunView(inFlight, media, assetById, now)], balance };
+    }
+
     const sourceAssetIds = stringArray(sourceRun.input_asset_ids);
     const refVideo = sourceAssetIds.map((id) => assetById.get(id)).find((a) => a?.kind === 'video');
     const refSec =
