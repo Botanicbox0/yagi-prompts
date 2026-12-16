@@ -9,6 +9,8 @@ import { RegisterServiceWorker } from '@/components/pwa/register-sw';
 import { requestSurface } from '@/lib/routing/request-surface';
 import { templatesHref } from '@/lib/prompts/links';
 import { AppErrorCopyProvider } from '@/components/app/error-copy';
+import { ViewerSessionProvider } from '@/components/app/viewer-session';
+import { viewerHeaderSession } from '@/lib/auth/header-session';
 import { BottomTabs } from '@/components/app/bottom-tabs';
 import { TwingsAiConcierge } from '@/components/support/twings-ai-concierge';
 
@@ -59,7 +61,9 @@ export default async function AppRootLayout({ children }: { children: ReactNode 
       </head>
       <body>
         <AppErrorCopyProvider copy={{ locale, ...appError, homeHref: templatesHref(locale, 'video') }}>
-          {children}
+          {/* Not awaited: the header's account island reads it with `use()`, so it streams in behind the
+              header instead of holding the page (components/app/viewer-session.tsx). */}
+          <ViewerSessionProvider session={viewerHeaderSession()}>{children}</ViewerSessionProvider>
         </AppErrorCopyProvider>
         {!workspace && <RegisterServiceWorker />}
         {!workspace && <TwingsAiConcierge locale={locale} />}

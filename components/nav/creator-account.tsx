@@ -157,8 +157,13 @@ export function CreatorAccountView({
   );
 }
 
-export function useCreatorSession(enabled: boolean) {
-  const [session, setSession] = useState<CreatorSession>(ANONYMOUS_SESSION);
+/**
+ * `initial` is what the SERVER already verified for this request (the app header's first paint,
+ * `lib/auth/header-session.ts`). The island still asks `/api/account/session` after hydration: that
+ * answer adds the live render count, the maker handle and the template style, and replaces this one.
+ */
+export function useCreatorSession(enabled: boolean, initial: CreatorSession = ANONYMOUS_SESSION) {
+  const [session, setSession] = useState<CreatorSession>(initial);
   useEffect(() => {
     if (!enabled) { setSession(ANONYMOUS_SESSION); return; }
     return observeCreatorSession({

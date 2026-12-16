@@ -30,6 +30,11 @@ function isTabActive(key: PersonalNavKey, rest: string): boolean {
  * `/creators/workspace`, `/creators/workspace/formats/*`, `/identity/selfie`), matching `SiteNav`
  * (`비디오 · 이미지 · 캠페인 · Twing Studio · 커뮤니티 · 요금제` + `내 결과물`) so jumping
  * between marketing pages and app routes never changes top-level tabs.
+ *
+ * `signedIn` is passed by pages that are only reached with a session. It hides the personal | brand
+ * switch in the server HTML, and tells the account island to start from the server's own answer
+ * about the viewer (provided by the `(app)` layout, `components/app/viewer-session.tsx`) so its
+ * first paint is the account, not the sign-in button.
  */
 export function AppHeader({
   locale,
@@ -144,6 +149,7 @@ export function AppHeader({
             mobileLocaleToggle={<LocaleToggle current={locale} rest={rest} prefixed={false} />}
             theme={theme}
             locale={locale}
+            {...(signedIn ? { signedIn: true } : {})}
           />
         </div>
       </div>
