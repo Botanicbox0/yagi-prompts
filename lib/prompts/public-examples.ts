@@ -1,4 +1,5 @@
 import { publicContentUrl } from '@/lib/content/asset-url';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { TemplateMedium } from '@/lib/prompts/schemas';
 
@@ -22,14 +23,19 @@ export interface PublicTemplateExample {
   inputThumbUrl: string | null;
 }
 
+/** 0240 — kept once it is yes (lib/db/schema-ready.ts). */
+const examplesTableReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
+  const { rows: tableRows } = await sql.query<{ present: boolean }>(
+    `select to_regclass('public.template_public_examples') is not null as present`,
+  );
+  return Boolean(tableRows[0]?.present);
+});
+
 export async function loadPublicTemplateExamples(
   sql: SqlRunner,
   templateId: string,
 ): Promise<PublicTemplateExample[]> {
-  const { rows: tableRows } = await sql.query<{ present: boolean }>(
-    `select to_regclass('public.template_public_examples') is not null as present`,
-  );
-  if (!tableRows[0]?.present) return [];
+  if (!(await examplesTableReady(sql))) return [];
 
   const { rows } = await sql.query<{
     id: string;

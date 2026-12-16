@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { Viewer } from '@/lib/auth/identity';
 import { PlatformInput, demand, type RatingSummary } from './contract';
 import { canonicalPost } from './social';
 
-export async function platformReady(sql:SqlRunner):Promise<boolean> {
+export const platformReady=oncePerDatabase(async (sql:SqlRunner):Promise<boolean> => {
   const {rows}=await sql.query<{ready:boolean}>(`select to_regclass('public.platform_redemptions') is not null as ready`);
   return rows[0]?.ready===true;
-}
+});
 /** 0051 is applied separately from 0046. Every caller must keep working on the older schema. */
 export async function onboardingReady(sql:SqlRunner):Promise<boolean> {
   const {rows}=await sql.query<{ready:boolean}>(`select to_regclass('public.platform_creator_applications') is not null

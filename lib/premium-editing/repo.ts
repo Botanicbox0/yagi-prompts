@@ -1,3 +1,4 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { RenderStore } from '@/lib/renders/store';
 import type { EditPlan, EditScope, PublicEditSummary } from './contract';
@@ -39,11 +40,11 @@ export async function subscriptionRenderSchemaReady(sql: SqlRunner): Promise<boo
 /** Minimal presence probe for distinguishing a legacy queue from paid subscription jobs when
  * the stronger private-schema permission probe fails. It never selects private instructions.
  */
-export async function subscriptionUsageTrackingPresent(sql: SqlRunner): Promise<boolean> {
+export const subscriptionUsageTrackingPresent = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ present: boolean }>(`select (select count(*)=2 from pg_attribute a
     where a.attrelid=to_regclass('public.creator_subscription_usage') and a.attname in ('render_ref','state') and not a.attisdropped) as present`);
   return rows[0]?.present === true;
-}
+});
 
 export async function loadSubscriptionRender(sql: SqlRunner, renderId: string): Promise<SubscriptionRenderRequest | null> {
   const { rows } = await sql.query<SubscriptionRenderRequest>(`select ${PRIVATE_COLUMNS} from creator_subscription_renders where render_ref=$1`, [renderId]);

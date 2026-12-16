@@ -1,3 +1,4 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { studioReferencesSchemaReady } from '@/lib/renders/studio-references';
 import { parseDisclosure, recipeSchemaReady } from '@/lib/recipes/repo';
@@ -45,9 +46,19 @@ export function classifyTemplateAssetCategory(slotKey: string, role?: string | n
   return matchCategory(slotKey.toLowerCase()) ?? matchCategory((role ?? '').toLowerCase()) ?? 'asset';
 }
 
+const tableProbes = new Map<string, ReturnType<typeof oncePerDatabase>>();
+
+/** Kept once it is yes, per database and table (lib/db/schema-ready.ts). */
 async function tableExists(sql: SqlRunner, name: string): Promise<boolean> {
-  const { rows } = await sql.query<{ t: string | null }>('select to_regclass($1)::text as t', [`public.${name}`]);
-  return Boolean(rows[0]?.t);
+  let probe = tableProbes.get(name);
+  if (!probe) {
+    probe = oncePerDatabase(async (runner) => {
+      const { rows } = await runner.query<{ t: string | null }>('select to_regclass($1)::text as t', [`public.${name}`]);
+      return Boolean(rows[0]?.t);
+    });
+    tableProbes.set(name, probe);
+  }
+  return probe(sql);
 }
 
 /**

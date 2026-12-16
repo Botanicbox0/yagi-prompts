@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { coupleTemplatesOpen, petTemplatesOpen } from '@/lib/flags';
 import type { PromptRow } from '@/lib/prompts/repo';
@@ -118,10 +119,10 @@ export function slotKey(renderId: string, slot: RenderSlot): string {
 // storage rows (0079)
 // ---------------------------------------------------------------------------
 
-export async function slotSchemaReady(sql: SqlRunner): Promise<boolean> {
+export const slotSchemaReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ ready: boolean }>(`select to_regclass('public.render_slot_inputs') is not null as ready`);
   return rows[0]?.ready === true;
-}
+});
 
 export interface StoreSlotPhotosInput {
   renderId: string;
@@ -145,7 +146,7 @@ export interface PartnerCheckStamp { checkedAt: Date }
 export const PARTNER_CHECK_PASS = { verdict: 'pass', check: 'partner-photo-v1' } as const;
 
 /** True when `render_slot_inputs` has 0188's `photo_check` and `photo_checked_at`. Quietly false otherwise. */
-export async function photoCheckColumnsReady(sql: SqlRunner): Promise<boolean> {
+export const photoCheckColumnsReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ n: number }>(
       `select count(*)::int as n from information_schema.columns
@@ -155,7 +156,7 @@ export async function photoCheckColumnsReady(sql: SqlRunner): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 /** The live partner photo bound to this render id passed the check, or null (no pass, no columns, no photo). */
 export async function partnerCheckStamp(sql: SqlRunner, renderId: string): Promise<PartnerCheckStamp | null> {

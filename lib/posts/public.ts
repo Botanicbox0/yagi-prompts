@@ -1,3 +1,4 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { MakerFileMime } from '@/lib/recipes/assets';
 import { makerAvatarSrc, makerWorkSrc } from '@/lib/makers/links';
@@ -532,6 +533,14 @@ export async function listPublicPostsForSitemap(sql: SqlRunner): Promise<Sitemap
   }));
 }
 
+/** Kept once it is yes (lib/db/schema-ready.ts). */
+const formatsTableReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
+  const { rows } = await sql.query<{ exists: boolean }>(
+    `select to_regclass('public.platform_formats') is not null as exists`,
+  );
+  return rows[0]?.exists === true;
+});
+
 /**
  * Reads `platform_formats.example_url` for an accepted template and returns the normalized
  * Instagram post/reel metadata if the supplier provided an Instagram link. No new column needed.
@@ -541,10 +550,7 @@ export async function loadTemplateOriginalInstagram(
   templateId: string,
 ): Promise<ParsedInstagramPost | null> {
   if (!makerBlogOpen()) return null;
-  const { rows } = await sql.query<{ exists: boolean }>(
-    `select to_regclass('public.platform_formats') is not null as exists`,
-  );
-  if (rows[0]?.exists !== true) return null;
+  if (!(await formatsTableReady(sql))) return null;
 
   const { rows: formatRows } = await sql.query<{ example_url: string | null }>(
     `select f.example_url

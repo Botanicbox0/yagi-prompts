@@ -1,5 +1,5 @@
 import type { CreatorSession } from '@/lib/auth/observe-creator-session';
-import { makerHandleOf } from './profile';
+import { makerHandleOf } from './handle';
 
 export interface MakerSessionState {
   signedIn: boolean;

@@ -1,3 +1,4 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { extractTemplateSlugs, type PostBlock } from './schema';
 
@@ -31,13 +32,13 @@ export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
  * Migration 0198 probe (`to_regclass`), matching `recipeSchemaReady` / `creativeProfilesReady`.
  * Callers return empty reads and `unavailable` writes before 0198 is applied.
  */
-export async function postsReady(sql: SqlRunner): Promise<boolean> {
+export const postsReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ ready: boolean }>(
     `select to_regclass('public.creator_posts') is not null
         and to_regclass('public.creator_post_templates') is not null as ready`,
   );
   return rows[0]?.ready === true;
-}
+});
 
 /**
  * Looks up the published public `prompt_items` rows for the slugs referenced in `blocks`.
