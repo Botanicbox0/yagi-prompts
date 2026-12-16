@@ -16,6 +16,8 @@ import {
 } from '@/components/audience/sequence-dispatch';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 
+const KO_COPY = getDictionary('ko').creatorJourney.sequenceDispatch;
+
 function makeCard(overrides: Partial<PromptCard> = {}): PromptCard {
   return {
     id: '9a000000-0000-4000-8000-000000000001',
@@ -123,6 +125,7 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     const htmlKo = renderToStaticMarkup(
       <SequenceDispatchSection
         locale="ko"
+        copy={KO_COPY}
         hotVideos={hotVideos}
         imageSeries={imageSeries}
         cardSecondsPattern="{seconds}초"
@@ -250,6 +253,7 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     const htmlWithCastCounts = renderToStaticMarkup(
       <SequenceDispatchSection
         locale="ko"
+        copy={KO_COPY}
         hotVideos={[makeCard({ slug: 'aquarium-goldfish' })]}
         imageSeries={[threeShotSet]}
         cardSecondsPattern="{seconds}초"
@@ -320,6 +324,7 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     const htmlImageOnly = renderToStaticMarkup(
       <SequenceDispatchSection
         locale="ko"
+        copy={KO_COPY}
         hotVideos={[makeCard({ slug: 'aquarium-goldfish' })]}
         imageSeries={[makeCard({ slug: 'bridal-editorial-5-shots', medium: 'image' })]}
         cardSecondsPattern="{seconds}초"
@@ -353,6 +358,7 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     const html = renderToStaticMarkup(
       <SequenceDispatchSection
         locale="ko"
+        copy={KO_COPY}
         hotVideos={[]}
         imageSeries={[closedSeries, saleSeries]}
         cardSecondsPattern="{seconds}초"
@@ -368,6 +374,7 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     const htmlWithThree = renderToStaticMarkup(
       <SequenceDispatchSection
         locale="ko"
+        copy={KO_COPY}
         hotVideos={[
           makeCard({ slug: 'v1', video: { source: 'route', src: '/v1.mp4', mime: 'video/mp4' } }),
           makeCard({ slug: 'v2', video: { source: 'route', src: '/v2.mp4', mime: 'video/mp4' } }),
@@ -395,6 +402,7 @@ describe('SequenceDispatchSection & personal home editorial curation (2026-11-04
     const htmlEmpty = renderToStaticMarkup(
       <SequenceDispatchSection
         locale="ko"
+        copy={KO_COPY}
         hotVideos={[]}
         imageSeries={[]}
         cardSecondsPattern="{seconds}초"

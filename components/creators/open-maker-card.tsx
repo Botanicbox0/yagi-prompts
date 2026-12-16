@@ -1,22 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { getDictionary, type Dictionary } from '@/lib/i18n/dictionaries';
+import type { Dictionary } from '@/lib/i18n/dictionaries';
 
 export type OpenMakerCopy = Dictionary['creatorProgram']['openMaker'];
 
 export interface OpenMakerCardProps {
-  locale: 'ko' | 'en';
   workspaceHref?: string;
-  copy?: OpenMakerCopy;
+  /** Passed by the server page: a client island never imports the dictionaries (both locales, ~400 kB gzip). */
+  copy: OpenMakerCopy;
 }
 
 export function OpenMakerCard({
-  locale,
   workspaceHref = '/creators/workspace',
-  copy,
+  copy: c,
 }: OpenMakerCardProps) {
-  const c = copy ?? getDictionary(locale).creatorProgram.openMaker;
   const [rightsAgreed, setRightsAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

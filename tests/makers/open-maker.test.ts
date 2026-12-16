@@ -189,7 +189,7 @@ describe('Open Maker OWL-P onboarding, audio references & accruing payout UI', (
   });
 
   it('renders OpenMakerCard and accruing payout status in Design System v2 without shadow clutter', () => {
-    const openHtml = renderToStaticMarkup(createElement(OpenMakerCard, { locale: 'ko' }));
+    const openHtml = renderToStaticMarkup(createElement(OpenMakerCard, { copy: ko.creatorProgram.openMaker }));
     expect(openHtml).toContain('data-open-maker-activate');
     expect(openHtml).toContain('data-open-maker-pledge');
     expect(openHtml).toContain('#FF58AE');

@@ -44,6 +44,7 @@ describe('MakerMonetizationShowcase & Design System v2 personal landing', () => 
         cardSecondsPattern="{seconds}초"
         cardAuthorPattern="by {name}"
         cardAuthorAnonymous="작자 미상"
+        copy={getDictionary('ko').creatorJourney.sequenceDispatch}
       />,
     );
 
