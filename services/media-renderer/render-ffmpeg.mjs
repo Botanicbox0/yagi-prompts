@@ -163,6 +163,7 @@ export function buildPostProcessFfmpegArgs(options) {
     sourcePath,
     logoPath,
     audioPath = null,
+    voiceOverlayEntries = [],
     motionOverlayPath,
     motionOverlayFramesPattern = null,
     motionOverlayFps = 30,
@@ -180,6 +181,7 @@ export function buildPostProcessFfmpegArgs(options) {
   let logoIdx = null;
   let motionIdx = null;
   let audioIdx = null;
+  const voiceOverlayInputs = [];
 
   if (spec.logo && logoPath) {
     logoIdx = nextIdx++;
@@ -201,6 +203,12 @@ export function buildPostProcessFfmpegArgs(options) {
       args.push('-ss', String(startSec));
     }
     args.push('-stream_loop', '-1', '-t', String(durationSec), '-i', audioPath);
+  }
+  for (const vo of voiceOverlayEntries) {
+    if (!vo || !vo.path) continue;
+    const inputIdx = nextIdx++;
+    args.push('-i', vo.path);
+    voiceOverlayInputs.push({ ...vo, inputIdx });
   }
 
   const filterChains = [];
@@ -258,6 +266,64 @@ export function buildPostProcessFfmpegArgs(options) {
     currentVideo = 'v_sub';
   }
 
+  let baseAudioRef = hasAudio ? '0:a' : null;
+  if (voiceOverlayInputs.length > 0) {
+    const baseFilters = hasAudio
+      ? ['[0:a]aresample=48000']
+      : [`anullsrc=r=48000:cl=stereo,atrim=0:${Math.max(0.5, Number(durationSec) || 5).toFixed(3)}`];
+    if (hasAudio) {
+      for (const vo of voiceOverlayInputs) {
+        if (vo.replaceWithRoomBed === false) continue;
+        const s = Math.max(0, Number(vo.startSec ?? 0));
+        const e = Math.max(s + 0.1, Number(vo.endSec ?? s + 1));
+        const fade = Math.min(0.03, (e - s) / 4);
+        const sIn = (s + fade).toFixed(3);
+        const eOut = (e - fade).toFixed(3);
+        const sStr = s.toFixed(3);
+        const eStr = e.toFixed(3);
+        const fStr = fade.toFixed(3);
+        // 30ms smooth crossfade attenuation down to quiet apartment room-tone floor (-28dB = 0.04)
+        baseFilters.push(
+          `volume='if(between(t\\,${sStr}\\,${eStr})\\,if(lt(t\\,${sIn})\\,1-0.96*(t-${sStr})/${fStr}\\,if(gt(t\\,${eOut})\\,1-0.96*(${eStr}-t)/${fStr}\\,0.04))\\,1)':eval=frame`,
+        );
+      }
+    }
+    filterChains.push(`${baseFilters.join(',')}[a_vo_base]`);
+
+    const mixInputs = ['[a_vo_base]'];
+    voiceOverlayInputs.forEach((vo, idx) => {
+      const s = Math.max(0, Number(vo.startSec ?? 0));
+      const e = Math.max(s + 0.2, Number(vo.endSec ?? s + 1.5));
+      const maxSpeech = Math.max(0.45, e - s - 0.12);
+      const stemFilters = [
+        `[${vo.inputIdx}:a]aresample=48000`,
+        'silenceremove=start_periods=1:start_silence=0.02:start_threshold=-34dB:stop_periods=-1:stop_duration=0.07:stop_threshold=-34dB',
+      ];
+      if (vo.eqPreset !== 'flat') {
+        stemFilters.push(
+          'highpass=f=90',
+          'lowpass=f=9800',
+          'equalizer=f=4200:t=q:w=1.2:g=-2.5',
+          'equalizer=f=240:t=q:w=1.0:g=1.5',
+        );
+      }
+      if (Number.isFinite(Number(vo.durationSec)) && Number(vo.durationSec) > maxSpeech) {
+        const tempo = Math.min(1.52, Math.max(1.02, Number(vo.durationSec) / maxSpeech));
+        stemFilters.push(`atempo=${tempo.toFixed(4)}`);
+      }
+      const delayMs = Math.max(0, Math.round((s + 0.035) * 1000));
+      stemFilters.push('afade=t=in:st=0:d=0.012', `adelay=${delayMs}|${delayMs}`);
+      const label = `a_vo_${idx}`;
+      filterChains.push(`${stemFilters.join(',')}[${label}]`);
+      mixInputs.push(`[${label}]`);
+    });
+
+    filterChains.push(
+      `${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0[a_vo_mix]`,
+    );
+    baseAudioRef = 'a_vo_mix';
+  }
+
   let audioMap = null;
   const loud = buildLoudnessFilter(spec.audioLoudness);
   if (audioIdx !== null && spec.audio) {
@@ -270,9 +336,9 @@ export function buildPostProcessFfmpegArgs(options) {
     filterChains.push(`${bgmFilters.join(',')}[a_ext]`);
 
     let mixedLabel = 'a_ext';
-    if (spec.audio.mode === 'mix' && hasAudio) {
+    if (spec.audio.mode === 'mix' && baseAudioRef) {
       const origVol = Math.max(0, Math.min(1, Number(spec.audio.originalVolume ?? 0.25)));
-      filterChains.push(`[0:a]aresample=48000,volume=${origVol.toFixed(2)}[a_orig]`);
+      filterChains.push(`[${baseAudioRef}]aresample=48000,volume=${origVol.toFixed(2)}[a_orig]`);
       filterChains.push(`[a_orig][a_ext]amix=inputs=2:duration=first:dropout_transition=2[a_mix]`);
       mixedLabel = 'a_mix';
     }
@@ -282,11 +348,11 @@ export function buildPostProcessFfmpegArgs(options) {
     } else {
       audioMap = `[${mixedLabel}]`;
     }
-  } else if (hasAudio && loud) {
-    filterChains.push(`[0:a]${loud}[a_out]`);
+  } else if (baseAudioRef && loud) {
+    filterChains.push(`[${baseAudioRef}]${loud}[a_out]`);
     audioMap = '[a_out]';
-  } else if (hasAudio) {
-    audioMap = '0:a';
+  } else if (baseAudioRef) {
+    audioMap = baseAudioRef === '0:a' ? '0:a' : `[${baseAudioRef}]`;
   }
 
   const hasVideoFilter = currentVideo !== '0:v';

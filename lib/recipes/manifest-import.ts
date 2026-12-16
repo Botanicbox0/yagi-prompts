@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { auditFoyegeDialoguePromptGuardrails } from '@/lib/template-director/foyege-dialogue-guardrails';
 import {
   DIALOGUE_LANGUAGES,
   isDialogueLanguage,
@@ -29,6 +30,10 @@ const ManifestActSchema = z.object({
   duration: z.number().int().min(2).max(45),
   title: z.string().trim().max(120).optional(),
   prompt: z.string().trim().optional(),
+  /** Optional per-act scene plate relative path for Dual Scene Plate workflows (`scene_init` vs `scene_active`). */
+  scene_plate: z.string().trim().max(260).optional(),
+  /** Optional explicit `fixed_studio_slots` key bound to this act instead of all scene slots. */
+  scene_slot: z.string().trim().max(40).optional(),
 });
 
 const ManifestWardrobeChoiceSchema = z.object({
@@ -234,6 +239,8 @@ export function importVideoCreatorManifest(
   const videoAspect: '9:16' | '16:9' | '1:1' | '4:3' | '3:4' =
     sceneAspect === '4:5' ? '9:16' : sceneAspect;
   const creatorSlotIds: string[] = wardrobeSlotName ? [wardrobeSlotName] : [];
+  const sceneSlotByPath = new Map<string, string>();
+  const sceneSlotNames: string[] = [];
   for (const [rawName, cfg] of Object.entries(fixedSlots)) {
     const slotName = sanitizeKey(rawName, 'scene');
     if (slots[slotName]) continue;
@@ -241,20 +248,55 @@ export function importVideoCreatorManifest(
     const handle = resolveHandle(slotName, cfg.path, role, slotName);
     slots[slotName] = { kind: 'image', source: 'creator', asset: handle, role };
     creatorSlotIds.push(slotName);
+    if (role === 'scene') {
+      sceneSlotNames.push(slotName);
+      if (cfg.path) sceneSlotByPath.set(cfg.path.trim(), slotName);
+    }
     if (role === 'scene' && cfg.stationary_props_baked === false) {
       warnings.push(`공간 플레이트(${slotName})에 상시 소품 고정이 꺼져 있습니다. 와이드 컷 소품 유실 방지를 위해 소품 고정을 권장합니다.`);
     }
   }
+
+  // Dual Scene Plate support: register any distinct per-act `scene_plate` paths not already in `fixed_studio_slots`.
+  const actSceneSlotByIndex: Array<string | null> = m.acts.map((act, idx) => {
+    if (act.scene_slot) {
+      const explicit = sanitizeKey(act.scene_slot, 'scene');
+      if (slots[explicit]) return explicit;
+    }
+    const rawPath = act.scene_plate?.trim();
+    if (!rawPath) return null;
+    const existing = sceneSlotByPath.get(rawPath);
+    if (existing) return existing;
+    const baseName = idx === 0 ? 'scene_init' : sceneSlotNames.length === 1 ? 'scene_active' : `scene_${idx + 1}`;
+    let slotName = sanitizeKey(baseName, `scene_${idx + 1}`);
+    let suffix = 2;
+    while (slots[slotName]) {
+      slotName = sanitizeKey(`${baseName}_${suffix++}`, `scene_${idx + 1}`);
+    }
+    const handle = resolveHandle(slotName, rawPath, 'scene', slotName);
+    slots[slotName] = { kind: 'image', source: 'creator', asset: handle, role: 'scene' };
+    creatorSlotIds.push(slotName);
+    sceneSlotNames.push(slotName);
+    sceneSlotByPath.set(rawPath, slotName);
+    return slotName;
+  });
+
+  const hasPerActSceneRouting = actSceneSlotByIndex.some((s) => s !== null);
+  const nonSceneInputs = Object.keys(slots).filter((name) => slots[name]?.role !== 'scene');
+  const defaultSceneSlot = sceneSlotNames[0] ?? null;
 
   const langChoices: DialogueLanguage[] = (m.selectable_options?.language?.choices ?? [])
     .filter((code): code is DialogueLanguage => isDialogueLanguage(code));
   const normalizedLangChoices: DialogueLanguage[] =
     langChoices.length > 0 ? langChoices : m.has_dialogue ? [...DIALOGUE_LANGUAGES] : [];
 
-  const stepInputs = Object.keys(slots);
-  const tokenRefs = stepInputs.map((name) => `{{${name}}}`).join(', ');
   const steps: RecipeStep[] = m.acts.map((act, idx) => {
     const stepId = sanitizeKey(act.id, `act${idx + 1}`);
+    const stepSceneSlot = actSceneSlotByIndex[idx] ?? defaultSceneSlot;
+    const stepInputs = hasPerActSceneRouting
+      ? [...nonSceneInputs, ...(stepSceneSlot ? [stepSceneSlot] : [])]
+      : Object.keys(slots);
+    const tokenRefs = stepInputs.map((name) => `{{${name}}}`).join(', ');
     const providedPrompt = opts?.actPromptsById?.[act.id] ?? opts?.actPromptsById?.[stepId] ?? act.prompt;
     let promptText = providedPrompt?.trim() ?? '';
     if (!promptText) {
@@ -351,6 +393,23 @@ export function importVideoCreatorManifest(
       ok: false,
       error: `임포트된 레시피 검증 실패: ${checked.issues.map((i) => `${i.code}${i.step ? `(${i.step})` : ''}`).join(', ')}`,
     };
+  }
+
+  const koLines = dialogueMatrix?.ko
+    ? [...Object.values(dialogueMatrix.ko.female), ...Object.values(dialogueMatrix.ko.male)]
+    : [];
+  const guardrailAudit = auditFoyegeDialoguePromptGuardrails({
+    steps: steps.map((s, idx) => ({
+      id: s.id,
+      durationSec: s.kind === 'video' ? s.params.duration : 0,
+      prompt: s.prompt,
+      sceneSlot: actSceneSlotByIndex[idx] ?? defaultSceneSlot,
+    })),
+    noBgm: true,
+    koDialogueLines: koLines,
+  });
+  for (const v of guardrailAudit) {
+    warnings.push(`[${v.ruleId}] ${v.detail}`);
   }
 
   const slug = m.template_slug ?? 'imported-story-template';

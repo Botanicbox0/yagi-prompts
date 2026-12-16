@@ -15,6 +15,7 @@
  */
 
 import type { PersonalAudioMode, PersonalBgmMood } from './schema';
+import { sanitizeFoyegePetDialoguePrompt } from './foyege-dialogue-guardrails';
 
 export const GEMINI_DIRECTOR_THINKING_LEVEL = 'HIGH' as const;
 
@@ -333,12 +334,12 @@ export function enforcePersonalMorphicGuardrails(
   if (options.lockTemplateAudio) {
     // The template's sound is locked: its audio wording is left as written.
   } else if (options.audioMode === 'bgm') {
-    out = out
+    out = sanitizeFoyegePetDialoguePrompt(out, { noBgm: false })
       .replace(/Strict\s+No-BGM(?:\s+Personal)?\s+Audio\s+Rule:[^\n]*/gi, '')
       .replace(/,?\s*no background music\b/gi, '')
       .replace(/\bwith natural ambient on-site audio only\b/gi, 'with natural ambient audio and balanced musical underscore');
   } else {
-    out = out
+    out = sanitizeFoyegePetDialoguePrompt(out, { noBgm: true })
       .replace(/\bwith\s+background\s+music(?:\s+and\s+upbeat\s+soundtrack)?\b/gi, 'with natural ambient on-site audio only')
       .replace(/\bupbeat\s+soundtrack\b/gi, 'natural ambient sound');
   }

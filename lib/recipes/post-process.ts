@@ -27,6 +27,16 @@ export function sanitizeMakerPostProcessSpec(raw: unknown): PostProcessSpec | nu
       id: sub.id.trim() || `sub_${i + 1}`,
       text: sub.text.trim(),
     })),
+    ...(spec.voiceOverlays && spec.voiceOverlays.length > 0
+      ? {
+          voiceOverlays: spec.voiceOverlays.map((vo, i) => ({
+            ...vo,
+            id: vo.id.trim() || `vo_${i + 1}`,
+            text: vo.text.trim(),
+            voiceName: vo.voiceName.trim(),
+          })),
+        }
+      : { voiceOverlays: [] }),
     motionTemplateHtml: null,
     lutPreset: spec.lutPreset ?? null,
   };

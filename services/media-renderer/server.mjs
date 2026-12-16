@@ -115,6 +115,27 @@ async function handlePostProcess(body, workDir) {
     await downloadToFile(body.audioUrl, audioPath);
   }
 
+  const voiceOverlayEntries = [];
+  if (Array.isArray(body.voiceOverlayUrls) && body.voiceOverlayUrls.length > 0) {
+    const resolved = await Promise.all(
+      body.voiceOverlayUrls.map(async (vo, idx) => {
+        const stemPath = join(workDir, `vo_${idx}.audio`);
+        await downloadToFile(vo.url, stemPath);
+        const stemInfo = await probeMediaInfo(stemPath);
+        return {
+          id: String(vo.id || `vo_${idx + 1}`),
+          path: stemPath,
+          startSec: Number(vo.startSec ?? 0),
+          endSec: Number(vo.endSec ?? 0),
+          eqPreset: vo.eqPreset === 'flat' ? 'flat' : 'warm_close_mic',
+          replaceWithRoomBed: vo.replaceWithRoomBed !== false,
+          durationSec: stemInfo.durationSec,
+        };
+      }),
+    );
+    voiceOverlayEntries.push(...resolved);
+  }
+
   let motionOverlayPath = null;
   let rendererUsed = 'cloud_run';
   const useHyperframes =
@@ -146,6 +167,7 @@ async function handlePostProcess(body, workDir) {
     sourcePath,
     logoPath,
     audioPath,
+    voiceOverlayEntries,
     motionOverlayPath,
     outputPath,
     spec: body.spec || {},
