@@ -39,6 +39,8 @@ export function createEmptyBlock(
       };
     case 'template':
       return { type: 'template', slug: context.defaultTemplateSlug ?? '' };
+    case 'studio_preset':
+      return { type: 'studio_preset', slug: '', title: '', badge: '' };
     case 'instagram':
       return { type: 'instagram', url: '' };
   }
@@ -184,6 +186,13 @@ export function sanitizeDraftBlocks(blocks: readonly PostBlock[]): PostBlock[] {
         };
       case 'template':
         return { type: 'template', slug: block.slug.trim().toLowerCase() };
+      case 'studio_preset':
+        return {
+          type: 'studio_preset',
+          slug: block.slug.trim().toLowerCase(),
+          ...(block.title?.trim() ? { title: block.title.trim() } : {}),
+          ...(block.badge?.trim() ? { badge: block.badge.trim() } : {}),
+        };
       case 'instagram':
         return { type: 'instagram', url: block.url.trim() };
     }

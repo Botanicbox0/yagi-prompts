@@ -12,7 +12,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '결과 화면 하단을 차지하던 5개 불만 라디오 폼을 조용한 신고 드로어로 접고, 완성된 v1 영상을 보며 바로 "수정이 필요하신가요? Twing Studio에서 대화로 v2 다듬기"와 "템플릿으로 올려 수익 만들기"로 이어지는 핵심 리텐션 루프 + 검은 필러박스 없는 원본 비율 /renders 보관함 4시안.',
   createdAt: '2026-12-16',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'A',
+  selectionNote: "좋은데 이거 템플릿화에 대한 부분에서 hover했을때 어떤 방식으로 동작하는지를 더 잘 볼 수 있게 되면 좋을 것 같은데! 지금 완전 직관적이라 좋긴함! 완성 결과랑 수정까지 할 수 있는 부분. D안은 근데 3단계 생성 대기 화면이랑 푸쉬 알림 페이지가 보이지 않네. 이거 왜 이런거지?",
   states: STUDY_FIXTURE.states,
   variants: [
     {

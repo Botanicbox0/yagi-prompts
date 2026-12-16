@@ -88,6 +88,8 @@ function summarizeBlockForAi(block: PostBlock): string {
       return `${block.title}: ${block.prompt}`.slice(0, 380);
     case 'template':
       return block.slug.slice(0, 380);
+    case 'studio_preset':
+      return `${block.title || block.slug} (${block.slug})`.slice(0, 380);
     case 'instagram':
       return block.url.slice(0, 380);
   }
@@ -1567,6 +1569,32 @@ export function PostEditor({
                     }
                     case 'template':
                       return <div key={index}>{templateCard(block.slug, index, true)}</div>;
+                    case 'studio_preset':
+                      return (
+                        <div
+                          key={index}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#09090B]/10 bg-[#F6F6F7] p-4"
+                        >
+                          <div>
+                            <p className="text-[11px] font-semibold text-[#52525B]">
+                              {block.badge || 'Twing Studio Preset'}
+                            </p>
+                            <p className="mt-0.5 text-sm font-bold text-[#09090B]">
+                              {block.title || block.slug || 'studio_preset'}
+                            </p>
+                          </div>
+                          {block.slug ? (
+                            <a
+                              href={`/${locale}/direct?preset=${encodeURIComponent(block.slug)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-9 items-center rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white"
+                            >
+                              Twing Studio →
+                            </a>
+                          ) : null}
+                        </div>
+                      );
                     case 'instagram':
                       return parseInstagramPost(block.url) ? (
                         <InstagramEmbed key={index} url={block.url} labels={instagramLabels} />
@@ -1933,6 +1961,50 @@ export function PostEditor({
 
                       {block.type === 'template' &&
                         (block.slug ? templateCard(block.slug, index) : templatePicker(index))}
+
+                      {block.type === 'studio_preset' && (
+                        <div className="space-y-2.5 rounded-2xl border border-[#09090B]/10 bg-[#F6F6F7] p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#09090B]">
+                              {locale === 'ko' ? 'Twing Studio 프리셋 카드' : 'Twing Studio Preset Card'}
+                            </span>
+                            {block.slug ? (
+                              <a
+                                href={`/${locale}/direct?preset=${encodeURIComponent(block.slug)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-xs font-semibold text-[#CC1573] hover:underline"
+                              >
+                                /{locale}/direct?preset={block.slug} ↗
+                              </a>
+                            ) : null}
+                          </div>
+                          <input
+                            data-block-input
+                            type="text"
+                            value={block.slug}
+                            className={FIELD}
+                            placeholder={locale === 'ko' ? '프리셋 슬러그 (예: giant-brawl-60m-happywan-20s)' : 'Preset slug (e.g. giant-brawl-60m-happywan-20s)'}
+                            onChange={(event) => update({ ...block, slug: event.target.value })}
+                          />
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <input
+                              type="text"
+                              value={block.title ?? ''}
+                              className={FIELD}
+                              placeholder={locale === 'ko' ? '카드 제목 (선택)' : 'Card title (optional)'}
+                              onChange={(event) => update({ ...block, title: event.target.value })}
+                            />
+                            <input
+                              type="text"
+                              value={block.badge ?? ''}
+                              className={FIELD}
+                              placeholder={locale === 'ko' ? '배지 (예: HappyWan · 16:9 · 20s · 480p Draft)' : 'Badge (e.g. HappyWan · 16:9 · 20s)'}
+                              onChange={(event) => update({ ...block, badge: event.target.value })}
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       {/* Notion code-box style Prompt Block */}
                       {block.type === 'prompt' && (() => {

@@ -12,7 +12,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '/auth/choose의 핫핑크 로고를 모노크롬으로 바로잡고 "사진 1장 → 완성 장면" 가치를 즉시 납득시키는 로그인 화면과, 로그인 직후 /identity/selfie에서 [1. 정면 얼굴(필수)] + [2. 전신 컷(선택 · 패션/댄스용)]을 직관적으로 등록·동의하는 4가지 온보딩 흐름.',
   createdAt: '2026-12-16',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'D',
+  selectionNote: "소셜 로그인 진입 괜찮은데 워딩 수정하자. 불필요한 워딩이나 제품의 moat를 잘 설명하는 워딩이 들어갔는지 점검하고 gemma4에게 여러 시안을 추천받은 다음 가장 설득력높고 자연스러운걸로. 그리고 정면 얼굴 앵커 지금 이상한 yunseol사진으로 되어있는데 \"C:\\Users\\User\\Downloads\\model 1.png\" 이 얼굴로 넣어줘. 전신 레퍼런스는 필요하면 \"C:\\Users\\User\\Downloads\\hf_20260713_025754_3bdd771c-e0f8-4e2c-aecc-d9426b54347a.png\" 이거 쓰고.",
   states: STUDY_FIXTURE.states,
   variants: [
     {

@@ -12,7 +12,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '단건 결제 상단 노출을 걷어내고 월간 통합 크레딧 구독을 중심에 세운 4가지 요금제·정기결제 경험. 스타터(4,900원 이미지 전용)를 하단 컴팩트 바로 내리는 안(A)과 과감히 폐기하고 3티어(크리에이터·프로·울트라)로 집중하는 안(B), 월 제작량 계산기 안(C), 옵시디언 시네마 멤버십 안(D)을 비교하며 상단 상태 탭으로 /billing/subscription 정기결제 동의·카드 등록 화면까지 함께 검증합니다.',
   createdAt: '2026-12-16',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'A',
+  selectionNote: "워딩은 좀 바꿔야겠다. A안 맘에 들긴 하는데, 가장 고품질의 AI 콘텐츠를 가장 쉽게 만들어보세요! 그리고 설명글에는 개인 콘텐츠부터 AI 화보, 반려동물과 커플 콘텐츠까지. Twings로 구독하고 손쉽게 만드세요!",
   states: STUDY_FIXTURE.states,
   variants: [
     {

@@ -26,18 +26,20 @@ export function PersonalEntryStage({
   playLabel,
   pauseLabel,
   items = [],
+  locale = 'ko',
 }: {
   title: string;
   subtitle?: string;
   playLabel: string;
   pauseLabel: string;
   items?: readonly PersonalEntryShowcaseItem[];
+  locale?: 'ko' | 'en';
 }) {
   const { wall, playing, toggle } = useFilmWall();
+  const isKo = locale === 'ko';
 
   const tiles: PersonalEntryShowcaseItem[] = [];
   const seen = new Set<string>();
-  // Reserve at least 1 slot for the signature lead film so the 2×3 wall pairs live public templates with motion.
   for (const item of items) {
     if (tiles.length >= 5) break;
     if (!item.posterSrc || seen.has(item.id)) continue;
@@ -54,11 +56,19 @@ export function PersonalEntryStage({
   const hasVideo = tiles.some((tile) => Boolean(tile.videoSrc));
 
   return (
-    <section data-personal-auth-stage className={styles.stage}>
-      <div className={styles.stageHead}>
-        <p className={`${styles.title} ${styles.personalTitle}`}>{title}</p>
+    <section
+      data-personal-auth-stage
+      className={`${styles.stage} relative flex flex-col justify-between overflow-hidden rounded-3xl bg-[#08080A] text-[#EFEFF1]`}
+    >
+      <div className={`${styles.stageHead} relative z-10`}>
+        <p className="mb-2 text-[11px] font-semibold tracking-[0.06em] text-[#D4D4D8] uppercase">
+          TWINGS PERSONAL STUDIO
+        </p>
+        <p className={`${styles.title} ${styles.personalTitle} whitespace-pre-line break-keep`}>
+          {title}
+        </p>
         {subtitle ? (
-          <p data-personal-auth-subtitle className={styles.personalSubtitle}>
+          <p data-personal-auth-subtitle className={`${styles.personalSubtitle} break-keep`}>
             {subtitle}
           </p>
         ) : null}
@@ -99,6 +109,30 @@ export function PersonalEntryStage({
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Promoted Variant A proof chip: front portrait -> trend reels & 2K editorials */}
+      <div
+        data-personal-auth-proof
+        className="pointer-events-none relative z-10 mt-auto mx-5 mb-5 inline-flex max-w-md items-center gap-3 rounded-2xl border border-white/[0.14] bg-[#101013]/88 p-3 backdrop-blur-md"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- official onboarding front portrait guide */}
+        <img
+          src="/reel/onboarding/front-anchor-ref.jpg"
+          alt={isKo ? '정면 얼굴 참고 예시' : 'Front portrait example'}
+          className="size-13 shrink-0 rounded-xl object-cover object-top"
+        />
+        <span aria-hidden="true" className="text-sm font-bold text-[#EFEFF1]">
+          →
+        </span>
+        <div className="min-w-0 text-xs">
+          <p className="font-bold text-white break-keep">
+            {isKo ? '정면 사진 1장 → 트렌드 릴스 · 2K 화보' : '1 Front Photo → Trend Reels · 2K Editorials'}
+          </p>
+          <p className="mt-0.5 text-[#A1A1AA] break-keep">
+            {isKo ? '본인만 열람 · 계정당 인물 자산 그룹 1개 암호화 보관' : 'Private to you · 1 encrypted identity group per account'}
+          </p>
+        </div>
       </div>
     </section>
   );

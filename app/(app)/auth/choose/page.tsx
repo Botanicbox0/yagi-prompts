@@ -220,35 +220,93 @@ export default async function ChooseProviderPage(props: RouteProps) {
         });
       }
     }
+    const isKo = locale === 'ko';
     return (
-      <main data-auth-choose data-personal-auth className={styles.page}>
-        <div className={styles.layout}>
-          <PersonalEntryStage
-            title={personal.title}
-            subtitle={personal.subtitle}
-            playLabel={hero.playPreview}
-            pauseLabel={hero.pausePreview}
-            items={showcaseItems}
-          />
-          <div className={styles.card}>
-            <header className={styles.header}>
-              <a href={`/${locale}`} className={`${styles.logo} ${styles.logoBlue}`}>
-                <TwingsLogo size={22} />
+      <main
+        data-auth-choose
+        data-personal-auth
+        className="min-h-screen bg-[#08080A] p-3 text-[#EFEFF1] lg:bg-[#F6F6F7] lg:p-4 lg:text-[#09090B]"
+      >
+        {/* Promoted Desktop A (Split Obsidian Proof Stage + Monochrome White Card) · Mobile D (Obsidian AI Casting Pass) */}
+        <div className="mx-auto grid min-h-[calc(100vh-24px)] max-w-[1380px] gap-4 lg:min-h-[calc(100vh-32px)] lg:grid-cols-[minmax(0,1.15fr)_minmax(380px,460px)]">
+          <div className="hidden lg:flex">
+            <PersonalEntryStage
+              title={personal.title}
+              subtitle={personal.subtitle}
+              playLabel={hero.playPreview}
+              pauseLabel={hero.pausePreview}
+              items={showcaseItems}
+              locale={locale}
+            />
+          </div>
+
+          <div className="flex flex-col justify-between rounded-3xl border border-white/[0.1] bg-[#101013] p-6 text-[#EFEFF1] sm:p-8 lg:border-[#09090B]/[0.08] lg:bg-white lg:p-10 lg:text-[#09090B]">
+            <header className="flex items-center justify-between gap-4">
+              <a href={`/${locale}`} className="inline-flex items-center text-white transition-opacity hover:opacity-80 lg:text-[#09090B]">
+                <TwingsLogo size={20} />
               </a>
-              <nav data-auth-language className={styles.languages}>{languageLinks}</nav>
+              <nav data-auth-language className="flex items-center gap-3 text-xs font-medium text-[#A1A1AA] lg:text-[#63636B]">
+                {languageLinks}
+              </nav>
             </header>
-            <section className={styles.login} aria-labelledby="personal-auth-title">
-              <h1 id="personal-auth-title">{dict.auth.chooseTitle}</h1>
-              <p className={styles.loginHint}>{dict.auth.chooseLede}</p>
+
+            {/* Mobile D Obsidian Proof Header & Compact Video Preview */}
+            <div className="mt-6 space-y-4 lg:hidden">
+              <div className="space-y-2">
+                <span className="inline-flex rounded-full border border-white/[0.12] bg-[#17171C] px-3 py-1 text-[11px] font-medium text-[#D4D4D8]">
+                  {isKo ? '비공개 암호화 프로필 · 계정당 1그룹' : 'Encrypted private profile'}
+                </span>
+                <p className="whitespace-pre-line text-2xl leading-[1.15] font-bold tracking-[-0.03em] text-white break-keep">
+                  {personal.title}
+                </p>
+                <p className="text-xs leading-relaxed text-[#D4D4D8] break-keep">
+                  {personal.subtitle}
+                </p>
+              </div>
+              <div className="overflow-hidden rounded-2xl border border-white/[0.1] bg-[#08080A]">
+                <video
+                  src="/reel/brands/house-runway-1080p.mp4"
+                  poster="/reel/brands/house-runway-1080p.jpg"
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  className="aspect-[16/9] w-full object-cover object-[50%_20%]"
+                />
+              </div>
+            </div>
+
+            <section
+              className="my-auto mt-6 rounded-2xl border border-white/[0.08] bg-[#17171C] p-5 lg:mt-0 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:py-10"
+              aria-labelledby="personal-auth-title"
+            >
+              <h1
+                id="personal-auth-title"
+                className="text-xl font-bold tracking-[-0.03em] text-white lg:text-2xl lg:text-[#09090B]"
+              >
+                {personal.cardTitle}
+              </h1>
+              <p className="mt-2 text-sm leading-relaxed break-keep text-[#D4D4D8] lg:text-[#52525B]">
+                {personal.cardLede}
+              </p>
               {authError}
-              <div className={styles.providers}>{providers}</div>
-              <p data-auth-legal className={styles.legal}>{legal}</p>
+              <div className="mt-6 flex flex-col gap-2.5">{providers}</div>
+              <p data-auth-legal className="legal mt-5 text-xs leading-relaxed text-[#A1A1AA] lg:text-[#63636B]">
+                {legal}
+              </p>
             </section>
-            <footer className={styles.footer}>
-              <a href={consumerBack} data-auth-back>← {dict.auth.chooseBack}</a>
+
+            <footer className="mt-6 flex items-center justify-between border-t border-white/[0.08] pt-4 text-xs text-[#A1A1AA] lg:mt-0 lg:border-[#09090B]/[0.08] lg:text-[#63636B]">
+              <a href={consumerBack} data-auth-back className="inline-flex min-h-9 items-center font-medium hover:underline">
+                ← {dict.auth.chooseBack}
+              </a>
               {reviewLoginOpen() ? (
-                <a href={`/auth/review?locale=${locale}&next=${encodeURIComponent(next)}`} data-auth-review className={styles.footerQuiet}>{dict.auth.review.entryLink}</a>
-              ) : null}
+                <a href={`/auth/review?locale=${locale}&next=${encodeURIComponent(next)}`} data-auth-review className="opacity-75 hover:opacity-100">
+                  {dict.auth.review.entryLink}
+                </a>
+              ) : (
+                <span>{isKo ? '비공개 암호화 보관' : 'Encrypted private storage'}</span>
+              )}
             </footer>
           </div>
         </div>

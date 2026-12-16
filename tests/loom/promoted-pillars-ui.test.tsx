@@ -160,9 +160,11 @@ describe('LOOM promoted UI pillars (template detail, Twing Studio, maker publish
         ]}
       />,
     );
-    expect(html).toContain('다음 장면의 주인공은 나.');
-    expect(html).toContain('고품질 AI 콘텐츠 제작이 쉬워집니다.');
+    expect(html).toContain('사진 한 장으로 만드는');
+    expect(html).toContain('트렌드 릴스와 AI 화보');
     expect(html).toContain('data-personal-auth-subtitle');
+    expect(html).toContain('data-personal-auth-proof');
+    expect(html).toContain('/reel/onboarding/front-anchor-ref.jpg');
     expect(html).toContain('data-personal-auth-wall="6"');
     expect(html).toContain('data-personal-auth-pause');
   });

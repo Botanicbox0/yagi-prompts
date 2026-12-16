@@ -30,6 +30,7 @@ import { RenderStages } from '@/components/renders/render-stages';
 import { renderStage } from '@/components/renders/stage';
 import { WaitBrowse, pickWaitCards } from '@/components/renders/wait-browse';
 import { ShareResult } from '@/components/renders/share-result';
+import { RenderIterateAndMonetize } from '@/components/renders/render-iterate-and-monetize';
 import { TextSwap } from '@/components/ui/text-swap';
 import { NotifyChoice } from '@/components/notify/notify-choice';
 import { approvedCreator } from '@/lib/creator-platform/service';
@@ -50,8 +51,8 @@ export const dynamic = 'force-dynamic';
 const STRANDED_AFTER_MS = 45_000;
 
 const ACTION_BASE = 'inline-flex min-h-11 items-center justify-center rounded-full px-5 py-1 text-center text-sm leading-tight font-semibold break-keep transition-colors duration-[160ms]';
-const ACTION_PRIMARY = `${ACTION_BASE} bg-[#09090B] text-white hover:bg-[#27272A]`;
-const ACTION_SECONDARY = `${ACTION_BASE} border border-[#ECECEF] bg-white text-[#09090B] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]`;
+const ACTION_PRIMARY = `${ACTION_BASE} bg-[#FF58AE] text-[#09090B] font-bold hover:bg-[#FF389F]`;
+const ACTION_SECONDARY = `${ACTION_BASE} border border-[#09090B]/15 bg-white text-[#09090B] hover:border-[#09090B] hover:bg-[#F6F6F7]`;
 
 export default async function RenderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
@@ -150,10 +151,19 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
               )}
               {captureFrame && <PosterCapture renderId={job.id} src={mediaSrc} />}
             </div>
-            <section data-render-result className={set ? 'mt-4 max-w-detail' : 'mt-4 max-w-detail lg:mt-0 lg:min-w-0 lg:pb-1'}>
-              {/* Three things to do with it, in the order people do them. One row from 360px up:
-                  the last action takes what is left and may wrap its words. */}
-              <div data-result-actions className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+            <section data-render-result className={set ? 'mt-4 max-w-detail' : 'mt-4 max-w-2xl lg:mt-0 lg:min-w-0 lg:flex-1 lg:pb-1'}>
+              <h1 className="text-[1.45rem] leading-tight font-bold tracking-[-0.025em] break-keep text-[#09090B] sm:text-[1.75rem]">{title}</h1>
+              <p className="mt-1.5 text-xs text-[#63636B] tabular-nums">
+                {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
+              </p>
+              {job.shareExpiresAt && shareUrl && (
+                <p className="mt-2 text-xs text-[#09090B] opacity-70 tabular-nums">
+                  {interpolate(r.shareNote, { date: formatDate(job.shareExpiresAt, locale) ?? '' })}
+                </p>
+              )}
+
+              {/* Primary actions: Download (single pink CTA) · Share · One More · Twing Studio */}
+              <div data-result-actions className="mt-5 grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
                 {set ? (
                   <SaveFrames frames={frames} label={interpolate(r.frames.saveAll, { n: frames.length })} againLabel={r.frames.saveAgain} className={`${ACTION_PRIMARY}${shareUrl ? '' : ' col-span-2'}`} />
                 ) : (
@@ -172,24 +182,12 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
                 <a href={templatesHref(locale, job.medium === 'image' ? 'image' : 'video')} data-result-action="again" className={`${ACTION_SECONDARY} col-span-2`}>
                   {r.oneMore}
                 </a>
-                <a href={`/${locale}/direct`} data-result-action="studio" className={`${ACTION_SECONDARY}${showWritePost ? '' : ' col-span-2'}`}>
+                <a href={`/${locale}/direct?fromRender=${encodeURIComponent(job.id)}`} data-result-action="studio" className={`${ACTION_SECONDARY} col-span-2 sm:col-span-1`}>
                   {dict.nav.direct} →
                 </a>
-                {showWritePost && (
-                  <a href={postEditorHref('new')} data-result-write-post className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#09090B]/20 bg-white px-5 text-sm font-semibold text-[#09090B] transition-colors duration-[160ms] hover:border-[#09090B] hover:bg-[#F6F6F7]">
-                    {r.writePost} →
-                  </a>
-                )}
               </div>
-              <h1 className="mt-6 text-[1.35rem] leading-tight font-bold break-keep">{title}</h1>
-              <p className="mt-1 text-xs text-[#63636B] tabular-nums">
-                {set ? interpolate(r.frames.count, { n: frames.length }) : dict.nav[job.medium]} · {job.aspect} · {formatDate(job.finishedAt ?? job.createdAt, locale) ?? ''}
-              </p>
-              {job.shareExpiresAt && shareUrl && (
-                <p className="mt-3 text-xs text-[#09090B] opacity-70 tabular-nums">
-                  {interpolate(r.shareNote, { date: formatDate(job.shareExpiresAt, locale) ?? '' })}
-                </p>
-              )}
+
+              <RenderIterateAndMonetize renderId={job.id} locale={locale} showWritePost={showWritePost} writePostLabel={r.writePost} />
             </section>
           </div>
         )}
@@ -245,57 +243,66 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
           <WaitBrowse cards={pickWaitCards(catalog, { medium: job.medium, exclude: job.templateSlug })} locale={locale} dict={dict} />
         )}
 
-        {/* Founder, 2026-09-11: the complaint has a place to go, on the page it is about. */}
+        {/* Promoted LOOM Variant A: Quiet collapsible quality issue disclosure so celebration stays front & center */}
         {finished && (
-          <section id="feedback" data-render-feedback={feedback ? feedback.status : 'none'} className="mt-6 max-w-detail scroll-mt-24 rounded-[20px] border border-[#09090B]/[0.08] bg-white p-5 sm:p-6">
-            <p className="text-xs leading-relaxed text-[#63636B]">{r.aiNote}</p>
-            <p className="mt-4 text-lg font-bold tracking-tight text-[#09090B]">{r.feedback.title}</p>
-            <p className="mt-2 text-sm leading-relaxed text-[#52525B]">{r.feedback.lede}</p>
+          <details
+            id="feedback"
+            data-render-feedback={feedback ? feedback.status : 'none'}
+            open={feedbackOutcome !== null || job.status === 'failed' ? true : undefined}
+            className="mt-8 max-w-detail scroll-mt-24 rounded-2xl border border-[#09090B]/[0.08] bg-white px-5 py-4"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-[#52525B] [&::-webkit-details-marker]:hidden">
+              <span>{r.feedback.title} · {locale === 'ko' ? '품질 문제 신고 및 크레딧 복구 안내' : 'Report a quality issue & credit review'}</span>
+              <span aria-hidden="true" className="text-[#63636B]">▾</span>
+            </summary>
 
-            {feedbackOutcome === 'sent' && (
-              <div data-feedback-sent role="status" className="mt-4 rounded-2xl border border-[#FF58AE] bg-[#FFF5FA] px-4 py-3">
-                <p className="text-sm font-semibold text-[#09090B]">{r.feedback.sentTitle}</p>
-                <p className="mt-1 text-[0.9rem] text-[#52525B]">{r.feedback.sentBody}</p>
-              </div>
-            )}
-            {/* Audit P2-10: every non-`sent` outcome says something — `unavailable`, `not_found`
-                and `sign_in_required` used to fail in silence. */}
-            {feedbackOutcome !== null && feedbackOutcome !== 'sent' && (
-              <p data-feedback-error={feedbackOutcome === 'invalid' ? 'invalid' : 'unavailable'} role="alert" className="mt-6 rounded-2xl border border-[#CC1573]/30 bg-[#FFF5FA] px-4 py-3 text-[0.9rem] text-[#CC1573]">
-                {feedbackOutcome === 'invalid' ? r.feedback.errInvalid : r.feedback.errUnavailable}
-              </p>
-            )}
-            {feedback && feedbackOutcome !== 'sent' && (
-              <p data-feedback-existing className="mt-6 text-xs text-[#63636B] tabular-nums">
-                {interpolate(r.feedback.existing, { date: formatDate(feedback.updatedAt, locale) ?? '', status: r.feedback.statuses[feedback.status] })}
-              </p>
-            )}
+            <div className="mt-4 border-t border-[#09090B]/[0.06] pt-4">
+              <p className="text-xs leading-relaxed text-[#63636B]">{r.aiNote}</p>
+              <p className="mt-3 text-sm leading-relaxed text-[#52525B]">{r.feedback.lede}</p>
 
-            <form action={submitFeedbackAction} data-feedback-form className="mt-6 flex flex-col gap-5">
-              <input type="hidden" name="renderId" value={job.id} />
-              <fieldset>
-                <legend className="sr-only">{r.feedback.title}</legend>
-                <div className="flex flex-col gap-2">
-                  {FEEDBACK_REASONS.map((reason) => (
-                    <label key={reason} className="flex min-h-11 items-center gap-3 text-[0.95rem]">
-                      <input type="radio" name="reason" value={reason} required defaultChecked={feedback?.reason === reason} className="h-4 w-4" style={{ accentColor: 'var(--accent)' }} />
-                      {r.feedback.reasons[reason]}
-                    </label>
-                  ))}
+              {feedbackOutcome === 'sent' && (
+                <div data-feedback-sent role="status" className="mt-4 rounded-2xl border border-[#FF58AE] bg-[#FFF5FA] px-4 py-3">
+                  <p className="text-sm font-semibold text-[#09090B]">{r.feedback.sentTitle}</p>
+                  <p className="mt-1 text-[0.9rem] text-[#52525B]">{r.feedback.sentBody}</p>
                 </div>
-              </fieldset>
-              <label>
-                <span className="block text-xs font-medium text-[#52525B]">{r.feedback.message}</span>
-                <textarea name="message" rows={3} maxLength={2000} defaultValue={feedback?.message ?? ''} className="mt-2 w-full rounded-[20px] border border-[#ECECEF] bg-white px-4 py-3 text-body outline-none transition-colors duration-[160ms] focus:border-[#09090B]" />
-                <span className="mt-1 block text-xs text-[#63636B]">{r.feedback.messageHint}</span>
-              </label>
-              <div>
-                <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
-                  {r.feedback.submit} →
-                </button>
-              </div>
-            </form>
-          </section>
+              )}
+              {feedbackOutcome !== null && feedbackOutcome !== 'sent' && (
+                <p data-feedback-error={feedbackOutcome === 'invalid' ? 'invalid' : 'unavailable'} role="alert" className="mt-4 rounded-2xl border border-[#CC1573]/30 bg-[#FFF5FA] px-4 py-3 text-[0.9rem] text-[#CC1573]">
+                  {feedbackOutcome === 'invalid' ? r.feedback.errInvalid : r.feedback.errUnavailable}
+                </p>
+              )}
+              {feedback && feedbackOutcome !== 'sent' && (
+                <p data-feedback-existing className="mt-4 text-xs text-[#63636B] tabular-nums">
+                  {interpolate(r.feedback.existing, { date: formatDate(feedback.updatedAt, locale) ?? '', status: r.feedback.statuses[feedback.status] })}
+                </p>
+              )}
+
+              <form action={submitFeedbackAction} data-feedback-form className="mt-5 flex flex-col gap-5">
+                <input type="hidden" name="renderId" value={job.id} />
+                <fieldset>
+                  <legend className="sr-only">{r.feedback.title}</legend>
+                  <div className="flex flex-col gap-2">
+                    {FEEDBACK_REASONS.map((reason) => (
+                      <label key={reason} className="flex min-h-11 items-center gap-3 text-[0.95rem]">
+                        <input type="radio" name="reason" value={reason} required defaultChecked={feedback?.reason === reason} className="h-4 w-4" style={{ accentColor: 'var(--accent)' }} />
+                        {r.feedback.reasons[reason]}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label>
+                  <span className="block text-xs font-medium text-[#52525B]">{r.feedback.message}</span>
+                  <textarea name="message" rows={3} maxLength={2000} defaultValue={feedback?.message ?? ''} className="mt-2 w-full rounded-[20px] border border-[#ECECEF] bg-white px-4 py-3 text-body outline-none transition-colors duration-[160ms] focus:border-[#09090B]" />
+                  <span className="mt-1 block text-xs text-[#63636B]">{r.feedback.messageHint}</span>
+                </label>
+                <div>
+                  <button type="submit" className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#ECECEF] bg-white px-5 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:border-[#D4D4D8] hover:bg-[#F6F6F7]">
+                    {r.feedback.submit} →
+                  </button>
+                </div>
+              </form>
+            </div>
+          </details>
         )}
         {finished&&process.env.TWINGS_COMMUNITY==='on'?<a href={`/community?render=${job.id}`} className="mt-8 inline-flex min-h-12 items-center rounded-full border border-[#ECECEF] bg-white px-6 py-3 text-sm font-medium text-[#09090B] transition-colors duration-[160ms] hover:bg-[#F6F6F7]">{dict.community.ratingTitle}</a>:null}
       </main>

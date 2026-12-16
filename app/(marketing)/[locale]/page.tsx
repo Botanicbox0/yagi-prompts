@@ -19,8 +19,7 @@ import { FaqSection } from '@/lib/seo/faq-section';
 import { PromptRail } from '@/components/prompts/rails';
 import { railOrder } from '@/components/prompts/card-frame';
 import { CampaignRail } from '@/components/campaigns/rails';
-import { CreatorHero, CreatorHowItWorks, CreatorCampaignDoor, BrandDoor } from '@/components/audience/creator-home';
-import { MakerMonetizationShowcase } from '@/components/audience/maker-monetization-showcase';
+import { CreatorHero, CreatorHowItWorks, CreatorEcosystemBento, BrandDoor } from '@/components/audience/creator-home';
 import { cachedSubscriptionAvailability } from '@/lib/creator-subscriptions/cached-availability';
 import { SubscriptionAvailabilityProvider } from '@/components/twings/subscription-availability';
 import { DEFAULT_HERO_EVIDENCE, heroEvidence } from '@/lib/content/slots';
@@ -122,9 +121,9 @@ export default async function LandingPage({ params }: { params: Promise<{ locale
           <DirectSceneDoor locale={locale} copy={dict.creatorJourney.sequenceDispatch} className="flex flex-wrap items-center justify-between gap-4 border-t border-hairline pt-6" />
         </div>
       </section>
-      <CreatorHowItWorks dict={dict} />
-      <MakerMonetizationShowcase dict={dict} locale={locale} />
-      {recruiting.length > 0 ? <section data-section data-theme="light" className="section"><div className="audience-shell py-16"><CampaignRail id="campaigns" heading={dict.campaigns.railRecruiting} lede={dict.campaigns.railRecruitingLede} cards={recruiting} styles={styles} locale={locale} labels={campaignLabels(dict)} now={Date.now()} /><a href={campaignsHref(locale)} className="mt-8 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{dict.creatorJourney.campaignCta} ↗</a></div></section> : <CreatorCampaignDoor dict={dict} locale={locale} />}
+      <CreatorHowItWorks dict={dict} locale={locale} />
+      <CreatorEcosystemBento dict={dict} locale={locale} showCampaignCard={recruiting.length === 0} />
+      {recruiting.length > 0 ? <section data-section data-theme="light" className="section"><div className="audience-shell py-16"><CampaignRail id="campaigns" heading={dict.campaigns.railRecruiting} lede={dict.campaigns.railRecruitingLede} cards={recruiting} styles={styles} locale={locale} labels={campaignLabels(dict)} now={Date.now()} /><a href={campaignsHref(locale)} className="mt-8 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{dict.creatorJourney.campaignCta} ↗</a></div></section> : null}
       <FaqSection dict={dict} locale={locale} placement="landing" path={`/${locale}`} availability={availability} />
       <BrandDoor dict={dict} locale={locale} />
       {/* docs/PERSONAL-STUDIO.md §3.4.10 — the curation above owns every card's `hidden` here, so only the question. */}

@@ -89,13 +89,29 @@ export default async function BlogFeedPage({ params }: { params: Promise<Params>
       <JsonLd id="blog-feed-structured-data" data={structured} />
       <main id="main" data-blog-feed data-section data-theme="light" className="section">
         <div className="audience-shell pt-24 pb-20 lg:pt-28">
-          <header className="max-w-2xl">
-            <h1 className="audience-title break-keep text-[#09090B]">
-              {t.feedHeading}
-            </h1>
-            <p className="mt-3 text-sm leading-relaxed break-keep text-[#52525B] sm:text-base">
-              {t.feedLede}
-            </p>
+          <header className="flex flex-col gap-4 border-b border-[#09090B]/[0.08] pb-6 lg:flex-row lg:items-end lg:justify-between">
+            <div className="max-w-2xl">
+              <h1 className="audience-title break-keep text-[#09090B]">
+                {t.feedHeading}
+              </h1>
+              <p className="mt-2.5 text-sm leading-relaxed break-keep text-[#52525B] sm:text-base">
+                {t.feedLede}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={postEditorHref('new')}
+                className="inline-flex min-h-10 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F]"
+              >
+                + {t.feedComposePostCta}
+              </a>
+              <a
+                href={`${CREATOR_WORKSPACE_PATH}/formats/new`}
+                className="inline-flex min-h-10 items-center rounded-full border border-[#09090B]/15 bg-white px-4 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]"
+              >
+                + {t.feedComposeTemplateCta}
+              </a>
+            </div>
           </header>
 
           <div className="mt-8 grid gap-12 lg:grid-cols-[minmax(0,1fr)_19.5rem] lg:items-start">
@@ -106,18 +122,6 @@ export default async function BlogFeedPage({ params }: { params: Promise<Params>
               >
                 <p className="text-sm break-keep text-[#52525B]">{t.feedComposePrompt}</p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={postEditorHref('new')}
-                    className="inline-flex min-h-9 items-center rounded-full border border-[#09090B]/15 bg-white px-3.5 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]/35"
-                  >
-                    + {t.feedComposePostCta}
-                  </a>
-                  <a
-                    href={`${CREATOR_WORKSPACE_PATH}/formats/new`}
-                    className="inline-flex min-h-9 items-center rounded-full border border-[#09090B]/15 bg-white px-3.5 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]/35"
-                  >
-                    + {t.feedComposeTemplateCta}
-                  </a>
                   <a
                     href={directHref}
                     data-blog-feed-writer-link
@@ -164,7 +168,7 @@ export default async function BlogFeedPage({ params }: { params: Promise<Params>
                     ) : null}
 
                     {grid.length > 0 ? (
-                      <div className="divide-y divide-[#09090B]/[0.08]">
+                      <div className="md:divide-y md:divide-[#09090B]/[0.08]">
                         {grid.map((post) => (
                           <FeedPostCard
                             key={`${post.author.handle}:${post.slug}`}

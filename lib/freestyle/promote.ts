@@ -192,7 +192,7 @@ export async function promoteSessionToTemplateDraft(
   }
 
   const assetsRes = await deps.sql.query<AssetPromoteRow>(
-    'select id, kind, role, filename, mime, storage_key, duration_seconds, analysis from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
+    'select id, kind, role, filename, mime, storage_key, duration_seconds, analysis from freestyle_assets where session_id = $1 and user_id = $2 order by coalesce(slot_index, 999) asc, created_at asc',
     [sessionId, userId],
   );
   const allAssets = assetsRes.rows;
@@ -449,7 +449,9 @@ export async function promoteSessionToTemplateDraft(
       const step: Recipe['steps'][number] =
         run.medium === 'video'
           ? (() => {
-              const spec = videoEngineSpec('seedance-2.5');
+              const videoEngine: 'happywan' | 'seedance-2.5' =
+                run.model_id === 'happywan' ? 'happywan' : 'seedance-2.5';
+              const spec = videoEngineSpec(videoEngine);
               const dur = Math.max(
                 spec.minDurationSeconds,
                 Math.min(spec.maxDurationSeconds, run.duration_seconds ?? 5),
@@ -458,7 +460,7 @@ export async function promoteSessionToTemplateDraft(
               return {
                 id: stepId,
                 kind: 'video',
-                engine: 'seedance-2.5',
+                engine: videoEngine,
                 inputs: stepInputs,
                 prompt: stepPrompt,
                 params: {
