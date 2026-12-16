@@ -5,6 +5,7 @@ import { CreditPackCheckout } from '@/components/freestyle/credit-pack-checkout'
 import { getViewer } from '@/lib/auth/viewer';
 import { getTossGateway, tossConfigFromEnv } from '@/lib/billing/toss-gateway';
 import { getSqlRunner } from '@/lib/db/connect';
+import { freestyleBillingEnvironment } from '@/lib/freestyle/credits';
 import { freestyleCreditPacksOpen } from '@/lib/freestyle/flags';
 import { loadOwnCreditPackOrder, settleCreditPackClaim } from '@/lib/freestyle/pack-payments';
 import { getDictionary } from '@/lib/i18n/dictionaries';
@@ -45,11 +46,13 @@ export default async function CreditPackOrderPage({
   const gateway = getTossGateway();
   if (!gateway) notFound();
 
+  const sameEnvironment = order.environment === freestyleBillingEnvironment(gateway.kind);
+
   // The approval was sent and never recorded (its answer was lost, or the grant failed after it). The buyer is
   // sent here when that happens, so the provider's record settles the order on the way in: someone who was
   // charged lands on their credits instead of a payment form. A failure here is the tick's to finish.
   let settled = false;
-  if (order.status === 'pending' && order.payment_key) {
+  if (order.status === 'pending' && order.payment_key && sameEnvironment) {
     try {
       settled = (await settleCreditPackClaim({ sql, gateway }, order)) === 'paid';
     } catch {
@@ -61,7 +64,7 @@ export default async function CreditPackOrderPage({
   const dict = getDictionary(order.locale);
   const copy = getFreestyleCopy(order.locale);
   const isExpired = new Date(order.expires_at) <= new Date();
-  const canPay = order.status === 'pending' && !isExpired;
+  const canPay = order.status === 'pending' && !isExpired && sameEnvironment;
   const config = canPay && gateway.kind !== 'fake' ? tossConfigFromEnv() : null;
   const orderName =
     order.locale === 'ko'

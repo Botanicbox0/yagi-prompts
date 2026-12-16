@@ -420,4 +420,41 @@ describe('credit pack payments: an approval is never left without its credits', 
       .toEqual({ checked: 0, paid: 0, released: 0 });
     expect(await orderState(h.sql, order.id)).toMatchObject({ status: 'refunded' });
   });
+
+  it('never touches or wipes a live order claim when hit from a test/fake gateway', async () => {
+    const fake = createFakeTossGateway();
+    const order = await placeOrder(h.sql, fake);
+    // Simulate a live production order with a durable claim waiting for settlement in a shared DB.
+    await h.sql.query(
+      "update user_credit_pack_orders set environment = 'live', payment_key = 'live_pk_123', provider_status = 'CONFIRMING' where id = $1",
+      [order.id],
+    );
+    const row = await loadOwnCreditPackOrder(h.sql, USER, order.id);
+    expect(row?.environment).toBe('live');
+
+    // Reading via a test/fake gateway (e.g. a Preview deployment) must not query test Toss or wipe payment_key.
+    const retrieveSpy = vi.spyOn(fake, 'retrieve');
+    expect(await settleCreditPackClaim({ sql: h.sql, gateway: fake, now: () => T0 }, row!)).toBe('unsettled');
+    expect(retrieveSpy).not.toHaveBeenCalled();
+    expect(await orderState(h.sql, order.id)).toEqual({
+      status: 'pending',
+      payment_key: 'live_pk_123',
+      provider_status: 'CONFIRMING',
+    });
+
+    // Confirming a live order against a test/fake gateway must refuse with `unavailable` and preserve the claim.
+    fake.authorize(order.id, order.amount);
+    const confirmed = await confirmCreditPackOrder(
+      { sql: h.sql, gateway: fake, now: () => T0 },
+      USER,
+      { orderId: order.id, paymentKey: 'live_pk_123', amount: order.amount },
+    );
+    expect(confirmed).toEqual({ ok: false, code: 'unavailable' });
+    expect(await orderState(h.sql, order.id)).toEqual({
+      status: 'pending',
+      payment_key: 'live_pk_123',
+      provider_status: 'CONFIRMING',
+    });
+    expect(await packCount(h.sql, order.id)).toBe(0);
+  });
 });

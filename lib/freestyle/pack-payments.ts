@@ -275,6 +275,7 @@ async function settleClaim(
 ): Promise<'paid' | 'released' | 'open'> {
   const paymentKey = order.payment_key;
   if (!paymentKey) return 'open';
+  if (order.environment !== freestyleBillingEnvironment(deps.gateway.kind)) return 'open';
   let refused = mode === 'refused';
   let payment: TossPayment | null;
   try {
@@ -407,6 +408,9 @@ export async function confirmCreditPackOrder(
           )
         ).rows[0];
         if (!order) return { gate: 'not_found' as const };
+        if (order.environment !== freestyleBillingEnvironment(deps.gateway.kind)) {
+          return { gate: 'unavailable' as const };
+        }
         if (order.status === 'paid') {
           return { gate: 'already_paid' as const, order };
         }
