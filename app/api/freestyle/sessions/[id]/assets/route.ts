@@ -38,6 +38,11 @@ export async function POST(request: Request, { params }: Context) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const roleRaw = formData.get('role');
     const role = typeof roleRaw === 'string' ? roleRaw : undefined;
+    const slotIndexRaw = formData.get('slotIndex');
+    const slotIndexParsed =
+      typeof slotIndexRaw === 'string' && /^\d+$/.test(slotIndexRaw.trim())
+        ? Number.parseInt(slotIndexRaw.trim(), 10)
+        : undefined;
     const rightsRaw = formData.get('rightsConfirmed');
     const rightsConfirmed = rightsRaw === 'true' || rightsRaw === '1';
     const autoMaskRaw = formData.get('autoMaskFashion');
@@ -49,6 +54,7 @@ export async function POST(request: Request, { params }: Context) {
       bytes,
       filename: file.name || 'upload',
       role,
+      ...(slotIndexParsed !== undefined ? { slotIndex: slotIndexParsed } : {}),
       rightsConfirmed,
       autoMaskFashion,
       locale,
@@ -67,7 +73,16 @@ export async function POST(request: Request, { params }: Context) {
   }
 
   if (body.useSavedSelfie === true) {
-    const result = await attachSavedSelfieAsset(auth.deps, auth.viewer.userId, id);
+    const slotIndex =
+      typeof body.slotIndex === 'number' && Number.isInteger(body.slotIndex)
+        ? body.slotIndex
+        : undefined;
+    const result = await attachSavedSelfieAsset(
+      auth.deps,
+      auth.viewer.userId,
+      id,
+      slotIndex !== undefined ? { slotIndex } : undefined,
+    );
     if (!result.ok) {
       return freestyleJson(result, freestyleErrorStatus(result.code));
     }

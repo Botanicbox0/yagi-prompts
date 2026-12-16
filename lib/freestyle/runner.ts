@@ -200,6 +200,7 @@ interface AssetRow {
   id: string;
   session_id: string;
   user_id: string;
+  slot_index?: number | null;
   kind: FreestyleAssetKind;
   role: FreestyleAssetRole;
   filename: string;
@@ -321,6 +322,7 @@ function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView
   const mask = row.role === 'outfit' ? readFashionMaskFromAnalysis(row.analysis) : null;
   return {
     id: row.id,
+    slotIndex: typeof row.slot_index === 'number' ? row.slot_index : null,
     kind: row.kind,
     role: row.role,
     filename: row.filename,
@@ -340,6 +342,78 @@ function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView
       : null,
     createdAt: iso(row.created_at),
   };
+}
+
+/**
+ * Guard 3: Never delete a studio media key from R2/local storage if another `freestyle_assets` row
+ * or any published/draft `freestyle_studio_presets` slot still references that key.
+ */
+async function safeDeleteFreestyleMediaKey(
+  sql: SqlRunner,
+  media: StudioMediaStore,
+  storageKey: string | null | undefined,
+): Promise<void> {
+  if (!storageKey) return;
+  try {
+    const assetRef = await sql.query<{ used: boolean }>(
+      `select exists (
+         select 1
+           from freestyle_assets
+          where storage_key = $1
+             or (analysis->'fashionMask'->>'maskedStorageKey') = $1
+       ) as used`,
+      [storageKey],
+    );
+    if (assetRef.rows[0]?.used) return;
+  } catch {
+    return;
+  }
+  try {
+    const presetCheck = await sql.query<{ used: boolean }>(
+      `select case
+         when to_regclass('public.freestyle_studio_presets') is null then false
+         else exists (
+           select 1
+             from freestyle_studio_presets p,
+                  jsonb_array_elements(coalesce(p.slots, '[]'::jsonb)) elem
+            where elem->>'storageKey' = $1
+         )
+       end as used`,
+      [storageKey],
+    );
+    if (presetCheck.rows[0]?.used) return;
+  } catch {
+    return;
+  }
+  await media.delete(storageKey).catch(() => undefined);
+}
+
+async function resolveInsertSlotIndex(
+  sql: SqlRunner,
+  sessionId: string,
+  role: FreestyleAssetRole,
+  requestedSlotIndex?: number | null,
+): Promise<number | null> {
+  if (
+    typeof requestedSlotIndex === 'number' &&
+    Number.isInteger(requestedSlotIndex) &&
+    requestedSlotIndex >= 1 &&
+    requestedSlotIndex <= 20
+  ) {
+    return requestedSlotIndex;
+  }
+  if (role === 'person') {
+    try {
+      const existing = await sql.query<{ taken: boolean }>(
+        'select exists(select 1 from freestyle_assets where session_id = $1 and slot_index = 1) as taken',
+        [sessionId],
+      );
+      if (!existing.rows[0]?.taken) return 1;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function toMessageView(row: MessageRow): FreestyleMessageView {
@@ -537,7 +611,7 @@ export async function loadFreestyleSession(
 
   const [assetsRes, messagesRes, runsRes] = await Promise.all([
     deps.sql.query<AssetRow>(
-      'select * from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
+      'select * from freestyle_assets where session_id = $1 and user_id = $2 order by coalesce(slot_index, 999) asc, created_at asc',
       [sessionId, userId],
     ),
     deps.sql.query<MessageRow>(
@@ -634,10 +708,10 @@ export async function deleteFreestyleSession(
 
   const media = resolveMediaStore(deps);
   for (const a of assets.rows) {
-    await media.delete(a.storage_key).catch(() => undefined);
+    await safeDeleteFreestyleMediaKey(deps.sql, media, a.storage_key);
     const mask = readFashionMaskFromAnalysis(a.analysis);
     if (mask?.maskedStorageKey) {
-      await media.delete(mask.maskedStorageKey).catch(() => undefined);
+      await safeDeleteFreestyleMediaKey(deps.sql, media, mask.maskedStorageKey);
     }
   }
   for (const r of runs.rows) {
@@ -675,6 +749,7 @@ export async function uploadFreestyleAsset(
     bytes: Uint8Array;
     filename: string;
     role?: string | null;
+    slotIndex?: number | null;
     rightsConfirmed?: boolean;
     autoMaskFashion?: boolean;
     locale?: 'ko' | 'en';
@@ -823,17 +898,19 @@ export async function uploadFreestyleAsset(
   }
   const filename = sanitizeFilename(input.filename, `upload-${kind}`);
   const id = randomUUID();
+  const slotIndex = await resolveInsertSlotIndex(deps.sql, sessionId, role, input.slotIndex);
 
   const { rows } = await deps.sql.query<AssetRow>(
     `insert into freestyle_assets(
-       id, session_id, user_id, kind, role, filename, mime, size_bytes,
+       id, session_id, user_id, slot_index, kind, role, filename, mime, size_bytes,
        storage_key, duration_seconds, rights_confirmed_at, analysis, expires_at, created_at
-     ) values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)
+     ) values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15)
      returning *`,
     [
       id,
       sessionId,
       userId,
+      slotIndex,
       kind,
       role,
       filename,
@@ -856,6 +933,7 @@ export async function attachSavedSelfieAsset(
   deps: FreestyleDeps,
   userId: string,
   sessionId: string,
+  options?: { slotIndex?: number | null },
 ): Promise<
   | { ok: true; asset: FreestyleAssetView }
   | { ok: false; code: 'not_found' | 'selfie_missing' | 'limit_reached' | 'unavailable' }
@@ -889,17 +967,19 @@ export async function attachSavedSelfieAsset(
   const stored = await media.put(read.photo.bytes, 'image/png');
   const expiresAt = new Date(now.getTime() + FREESTYLE_LIMITS.draftExpiryDays * 86_400_000);
   const id = randomUUID();
+  const slotIndex = await resolveInsertSlotIndex(deps.sql, sessionId, 'person', options?.slotIndex);
 
   const { rows } = await deps.sql.query<AssetRow>(
     `insert into freestyle_assets(
-       id, session_id, user_id, kind, role, filename, mime, size_bytes,
+       id, session_id, user_id, slot_index, kind, role, filename, mime, size_bytes,
        storage_key, duration_seconds, rights_confirmed_at, analysis, expires_at, created_at
-     ) values($1, $2, $3, 'image', 'person', $4, 'image/png', $5, $6, null, $7, null, $8, $7)
+     ) values($1, $2, $3, $4, 'image', 'person', $5, 'image/png', $6, $7, null, $8, null, $9, $8)
      returning *`,
     [
       id,
       sessionId,
       userId,
+      slotIndex,
       sanitizeFilename(selfieRow.label ?? 'my-selfie.png', 'my-selfie.png'),
       read.photo.bytes.byteLength,
       stored.key,
@@ -1116,10 +1196,10 @@ export async function deleteFreestyleAsset(
   );
   if (rows.length === 0) return false;
   const media = resolveMediaStore(deps);
-  await media.delete(rows[0]!.storage_key).catch(() => undefined);
+  await safeDeleteFreestyleMediaKey(deps.sql, media, rows[0]!.storage_key);
   const mask = readFashionMaskFromAnalysis(rows[0]!.analysis);
   if (mask?.maskedStorageKey) {
-    await media.delete(mask.maskedStorageKey).catch(() => undefined);
+    await safeDeleteFreestyleMediaKey(deps.sql, media, mask.maskedStorageKey);
   }
   return true;
 }
@@ -1212,7 +1292,7 @@ export async function postFreestyleChatTurn(
 
   const [assetsRes, historyRes] = await Promise.all([
     deps.sql.query<AssetRow>(
-      'select * from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
+      'select * from freestyle_assets where session_id = $1 and user_id = $2 order by coalesce(slot_index, 999) asc, created_at asc',
       [sessionId, userId],
     ),
     deps.sql.query<MessageRow>(
@@ -1594,7 +1674,7 @@ export async function startFreestyleGeneration(
 
   const allAssets = (
     await deps.sql.query<AssetRow>(
-      'select * from freestyle_assets where session_id = $1 and user_id = $2 order by created_at asc',
+      'select * from freestyle_assets where session_id = $1 and user_id = $2 order by coalesce(slot_index, 999) asc, created_at asc',
       [sessionId, userId],
     )
   ).rows;

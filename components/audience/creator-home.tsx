@@ -180,20 +180,222 @@ export function CreatorHero({
   );
 }
 
-export function CreatorHowItWorks({ dict }: { dict: Dictionary }) {
+export function CreatorHowItWorks({ dict, locale = 'ko' }: { dict: Dictionary; locale?: Locale }) {
   const t = dict.creatorJourney;
-  const steps = [[t.step1Title,t.step1Body],[t.step2Title,t.step2Body],[t.step3Title,t.step3Body]];
-  return <section id="how-it-works" data-section data-theme="light" data-creator-journey className="section scroll-mt-24 border-y border-hairline">
-    <div className="audience-shell py-16 lg:py-24">
-      <p className="audience-eyebrow">{t.how}</p>
-      <h2 className="audience-heading mt-4 max-w-2xl">{t.stepsHeading}</h2>
-      {/* Step numbers are spec labels, the one place mono belongs (docs/design/IDENTITY.md §3). */}
-      <ol className="mt-10 grid gap-8 md:grid-cols-3">{steps.map(([title,body],index) => <li key={title} className="border-t border-hairline pt-5"><span className="font-mono text-xs tabular-nums text-muted">0{index+1}</span><h3 className="audience-subheading mt-4 text-xl">{title}</h3><p className="mt-3 text-sm leading-relaxed opacity-65">{body}</p></li>)}</ol>
-    </div>
-  </section>;
+  const isKo = locale === 'ko';
+  const steps = [
+    {
+      num: '01',
+      title: t.step1Title,
+      body: t.step1Body,
+      poster: '/reel/brands/house-runway-1080p.jpg',
+      video: '/reel/brands/house-runway-1080p.mp4',
+    },
+    {
+      num: '02',
+      title: t.step2Title,
+      body: t.step2Body,
+      poster: '/reel/campaigns/sakuranbo-yunseol.jpg',
+      video: '/reel/campaigns/sakuranbo-yunseol.mp4',
+    },
+    {
+      num: '03',
+      title: t.step3Title,
+      body: t.step3Body,
+      poster: '/reel/campaigns/beauty-rose.jpg',
+      video: '/reel/campaigns/beauty-rose.mp4',
+    },
+  ];
+  return (
+    <section
+      id="how-it-works"
+      data-section
+      data-theme="light"
+      data-creator-journey
+      className="section scroll-mt-24 border-t border-[#09090B]/[0.08]"
+    >
+      <div className="audience-shell py-12 lg:py-16">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold text-[#63636B]">{t.how}</p>
+            <h2 className="audience-heading mt-2 max-w-2xl break-keep text-[#09090B]">
+              {isKo ? '사진 한 장에서 영상 완성까지' : t.stepsHeading}
+            </h2>
+          </div>
+        </div>
+
+        {/* Desktop A: Compact 3-Step Hairline Bar */}
+        <ol className="mt-7 hidden gap-8 border-t border-[#09090B]/[0.08] pt-6 md:grid md:grid-cols-3">
+          {steps.map((step) => (
+            <li key={step.num} className="space-y-1.5">
+              <span className="font-mono text-xs font-bold text-[#63636B] tabular-nums">{step.num}</span>
+              <h3 className="text-base font-bold tracking-[-0.015em] break-keep text-[#09090B]">
+                {step.title}
+              </h3>
+              <p className="text-sm leading-relaxed break-keep text-[#52525B]">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+
+        {/* Mobile B: Ultra-Clean Visual 3-Film Strip (No Heavy Text Boxes) */}
+        <div className="mt-6 grid gap-5 md:hidden">
+          {steps.map((step) => (
+            <article key={step.num} className="space-y-2.5">
+              <div className="aspect-[16/10] overflow-hidden rounded-2xl bg-[#101013]">
+                <video
+                  src={step.video}
+                  poster={step.poster}
+                  muted
+                  loop
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-cover object-[50%_20%]"
+                />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold break-keep text-[#09090B]">{step.title}</h3>
+                <p className="text-xs leading-relaxed break-keep text-[#52525B]">{step.body}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
 }
 
-/** A white card on the canvas, like the brand side's blocks; the page keeps one blue button, so the door is quiet. */
+/**
+ * Promoted LOOM `home-below-fold-and-community` (Desktop A Visual Bento Duo · Mobile B Clean Closure):
+ * Pairs Twing Studio & template monetization (dark video card) with Brand Campaigns (light visual card),
+ * keeping the single `#FF58AE` CTA budget on `CreatorHero`.
+ */
+export function CreatorEcosystemBento({
+  dict,
+  locale,
+  showCampaignCard = true,
+}: {
+  dict: Dictionary;
+  locale: Locale;
+  showCampaignCard?: boolean;
+}) {
+  const isKo = locale === 'ko';
+  const t = dict.creatorJourney;
+  return (
+    <section
+      data-section
+      data-theme="light"
+      data-creator-ecosystem-bento
+      className="section"
+    >
+      <div className="audience-shell pb-14 lg:pb-20">
+        <div className={showCampaignCard ? 'grid gap-5 lg:grid-cols-2' : 'grid gap-5'}>
+          {/* Dark Video Card: Twing Studio & Maker Monetization */}
+          <article
+            data-maker-monetization-bento
+            className="relative flex min-h-[320px] flex-col justify-between overflow-hidden rounded-3xl bg-[#08080A] p-7 text-[#EFEFF1]"
+          >
+            <video
+              src="/reel/brands/house-runway-1080p.mp4"
+              poster="/reel/brands/house-runway-1080p.jpg"
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[50%_20%] opacity-42"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#08080A] via-[#08080A]/65 to-[#08080A]/50"
+            />
+            <div className="relative z-10 flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-white/[0.18] bg-white/[0.08] px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+                Twing Studio · AI 크리에이티브
+              </span>
+              <span className="rounded-full border border-white/[0.12] bg-[#101013]/75 px-3 py-1 text-[11px] font-medium text-[#D4D4D8]">
+                {t.makerShowcase.payoutBadge}
+              </span>
+            </div>
+            <div className="relative z-10 mt-10 space-y-3">
+              <h2 className="max-w-lg text-2xl font-bold leading-snug tracking-[-0.025em] break-keep text-white">
+                {isKo ? 'Twing Studio 연출과 수익화' : 'Direct in Twing Studio and publish'}
+              </h2>
+              <p className="max-w-md text-xs leading-relaxed break-keep text-[#D4D4D8] sm:text-sm">
+                {isKo
+                  ? '레퍼런스와 대화하며 초안을 만들고 세밀하게 다듬어 보세요. 내 얼굴을 제외한 포맷으로 공개해 수익을 낼 수 있습니다.'
+                  : 'Create drafts with references in conversation, refine v2, and publish your format without your face to earn from every creation.'}
+              </p>
+              <div className="flex flex-wrap gap-2.5 pt-2">
+                <a
+                  href={`/${locale}/direct`}
+                  className="inline-flex min-h-11 items-center rounded-full bg-white px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#EFEFF1]"
+                >
+                  {isKo ? 'Twing Studio 열기 →' : 'Open Twing Studio →'}
+                </a>
+                <a
+                  href="/creators/workspace"
+                  className="inline-flex min-h-11 items-center rounded-full border border-white/[0.24] px-4 text-xs font-semibold text-white transition-colors hover:border-white/55"
+                >
+                  {isKo ? '내 템플릿 올리기' : 'Publish a template'}
+                </a>
+              </div>
+            </div>
+          </article>
+
+          {/* Light Visual Card: Brand Campaigns */}
+          {showCampaignCard ? (
+            <article
+              data-creator-campaign-door
+              className="flex flex-col justify-between overflow-hidden rounded-3xl border border-[#09090B]/[0.09] bg-[#F6F6F7] p-7"
+            >
+              <div className="grid items-center gap-5 sm:grid-cols-[minmax(0,1fr)_172px]">
+                <div className="space-y-2.5">
+                  <span className="inline-flex rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[#52525B]">
+                    {dict.nav.campaigns}
+                  </span>
+                  <h2 className="text-2xl font-bold leading-snug tracking-[-0.025em] break-keep text-[#09090B]">
+                    {isKo ? '브랜드 캠페인' : 'Brand Campaigns'}
+                  </h2>
+                  <p className="text-xs leading-relaxed break-keep text-[#52525B] sm:text-sm">
+                    {isKo
+                      ? '글로벌 AI 플랫폼 협업으로 영상 9편, 200만 뷰 이상의 실적을 기록했습니다. 새로운 캠페인 오픈 알림을 받아 보세요.'
+                      : 'Verified with a global AI platform across 9 campaign films and 2M+ views. Get notified when new creator campaigns open.'}
+                  </p>
+                </div>
+                <div className="overflow-hidden rounded-2xl bg-[#101013]">
+                  <video
+                    src="/reel/campaigns/sakuranbo-yunseol.mp4"
+                    poster="/reel/campaigns/sakuranbo-yunseol.jpg"
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    className="aspect-[4/5] w-full object-cover object-[50%_20%]"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#09090B]/[0.08] pt-4">
+                <span className="text-xs font-medium text-[#63636B]">
+                  {isKo
+                    ? '글로벌 AI 플랫폼 협업 검증 · 영상 9편 · 200만 뷰+'
+                    : 'Global AI platform verified · 9 films · 2M+ views'}
+                </span>
+                <a
+                  href={campaignsHref(locale)}
+                  className="inline-flex min-h-10 items-center rounded-full bg-[#09090B] px-5 text-xs font-bold text-white transition-colors hover:bg-[#27272A]"
+                >
+                  {isKo ? '새 캠페인 오픈 알림 받기 →' : `${t.campaignCta} →`}
+                </a>
+              </div>
+            </article>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Kept exported for standalone/legacy consumers. */
 export function CreatorCampaignDoor({ dict, locale }: { dict: Dictionary; locale: Locale }) {
   const t = dict.creatorJourney;
   return <section data-section data-theme="light" data-creator-campaign-door className="section">

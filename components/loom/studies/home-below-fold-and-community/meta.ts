@@ -12,7 +12,11 @@ export const STUDY_META: LoomStudyMeta = {
   brief:
     '출시 첫날 글 수가 적어도 비어 보이지 않게 Substack형 제작 노트와 "이 글의 포맷 내 얼굴로 바로 만들기" 플레이어 카드를 결합한 /ko/blog 커뮤니티 허브 4시안 + /ko 갤러리 하단의 텍스트 박스 4연속 나열을 실제 영상 벤토로 압축한 하단 마감 구성.',
   createdAt: '2026-12-16',
-  status: 'reviewing',
+  status: 'selected',
+  selectedVariant: 'A',
+  selectedDesktopVariant: 'A',
+  selectedMobileVariant: 'B',
+  selectionNote: "줄 구분 깔끔하게 잘 되었는지 점검 최종으로 해줘. 워딩도 gemma4에게 맥락 주고 추천받아서 가장 가시적이고 자연스러운 버전을 너가 선택해줘. gemma에게 여러 버전 받아봐 워딩",
   states: STUDY_FIXTURE.states,
   variants: [
     {

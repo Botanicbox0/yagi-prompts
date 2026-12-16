@@ -172,26 +172,32 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
 
     const activeStudies = studies.filter((s) => s.status === 'reviewing');
     const completedStudies = studies.filter((s) => s.status === 'selected');
-    expect(activeStudies.length).toBeGreaterThanOrEqual(4);
-    expect(completedStudies.length).toBeGreaterThanOrEqual(7);
+    expect(completedStudies.length).toBeGreaterThanOrEqual(11);
 
-    // Live registry defaults to the active reviewing bucket and separates completed studies into archive
+    // Live registry defaults to the active bucket when reviewing studies exist, and archives all confirmed studies
+    const withSyntheticActive = [
+      {
+        ...studies[0]!,
+        slug: 'synthetic-active-study',
+        title: 'Synthetic Active Study',
+        status: 'reviewing' as const,
+      },
+      ...studies,
+    ];
     const activeHtml = renderToStaticMarkup(
       <LoomCommandCenter
-        studies={studies}
+        studies={withSyntheticActive}
         screens={SCREEN_ATLAS}
         initialReviewsStore={reviewsStore}
         localStudio
       />,
     );
     expect(activeHtml).toContain('data-loom-study-bucket');
-    expect(activeHtml).toContain(`진행 중 (${activeStudies.length})`);
+    expect(activeHtml).toContain(`진행 중 (${activeStudies.length + 1})`);
     expect(activeHtml).toContain(`완료 · 반영됨 (${completedStudies.length})`);
     expect(activeHtml).toContain('data-loom-open-pins-banner');
-    expect(activeHtml).toContain('data-loom-study-card="pricing-subscription-conversion"');
-    expect(activeHtml).toContain('data-loom-study-card="auth-and-first-selfie-onboarding"');
-    expect(activeHtml).toContain('data-loom-study-card="render-result-and-iterate-loop"');
-    expect(activeHtml).toContain('data-loom-study-card="home-below-fold-and-community"');
+    expect(activeHtml).toContain('data-loom-study-card="synthetic-active-study"');
+    expect(activeHtml).not.toContain('data-loom-study-card="pricing-subscription-conversion"');
     expect(activeHtml).not.toContain('data-loom-study-card="video-discovery-bar"');
     expect(activeHtml).not.toContain('data-loom-study-card="twings-header-hero"');
 
@@ -215,7 +221,7 @@ describe('TWINGS LOOM completed-study separation, autosave persistence, and new 
     for (const slug of prelaunchSlugs) {
       const entry = LOOM_STUDIES[slug];
       expect(entry).toBeDefined();
-      expect(entry!.meta.status).toBe('reviewing');
+      expect(entry!.meta.status).toBe('selected');
       expect(entry!.meta.variants).toHaveLength(4);
       expect(entry!.meta.states).toHaveLength(3);
 

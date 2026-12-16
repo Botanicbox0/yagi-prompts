@@ -198,6 +198,8 @@ const STUDIO_DEMO_FILES = new Set([
   '/reel/campaigns/yunseol-face-ref.jpg',
   '/reel/campaigns/yagi-lipgloss-ref.jpg',
   '/reel/campaigns/sakuranbo-stage-ref.jpg',
+  '/reel/onboarding/front-anchor-ref.jpg',
+  '/reel/onboarding/fullbody-anchor-ref.jpg',
   '/reel/campaigns/fashion-garment-ref.jpg',
   '/reel/campaigns/highteen.mp4',
   '/reel/campaigns/highteen.jpg',

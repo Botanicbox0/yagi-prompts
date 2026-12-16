@@ -60,22 +60,24 @@ export function SubscriptionCheckout({ planId, locale, copy, price, monthlyCredi
     inFlight.current = false;
     setBusy(false);
   }
-  return <section data-subscription-checkout data-subscription-plan={planId} className="mt-7 max-w-xl rounded-2xl border border-hairline p-5 sm:p-7">
-    <h2 className="text-xl font-semibold">{copy.planNames[planId]}</h2>
-    <p className="mt-3 text-2xl font-semibold">{interpolate(copy.monthlyPrice, { price })}</p>
-    {typeof monthlyCredits === 'number' && <p className="mt-2 text-sm font-medium">{interpolate(copy.monthlyCredits, { credits: formatCount(monthlyCredits, locale) })}</p>}
+  return <section data-subscription-checkout data-subscription-plan={planId} className="mt-6 rounded-2xl border border-[#09090B]/[0.08] bg-[#F6F6F7]/70 p-5 sm:p-6">
+    <h2 className="text-lg font-bold text-[#09090B]">{copy.planNames[planId]}</h2>
+    <p className="mt-2 text-2xl font-bold tracking-tight text-[#09090B] tabular-nums">{interpolate(copy.monthlyPrice, { price })}</p>
+    {typeof monthlyCredits === 'number' && <p className="mt-1.5 text-sm font-semibold text-[#09090B] tabular-nums">{interpolate(copy.monthlyCredits, { credits: formatCount(monthlyCredits, locale) })}</p>}
     {imageOnly && <StarterImageOnlyNotice step="checkout" locale={locale} copy={copy} />}
-    {liveQa ? <p data-subscription-live-qa className="mt-4 text-sm font-medium text-accent">{copy.liveQaMode}</p> : testMode && <p className="mt-4 text-sm text-accent">{copy.testMode}</p>}
+    {liveQa ? <p data-subscription-live-qa className="mt-4 text-sm font-medium text-[#CC1573]">{copy.liveQaMode}</p> : testMode && <p className="mt-4 text-sm text-[#CC1573]">{copy.testMode}</p>}
     {(planId === 'pro' || planId === 'ultra') && <SubscriptionEditLimit limit={premiumEditLimit} locale={locale} copy={copy} />}
-    <p className="mt-5 text-sm leading-relaxed opacity-75">{copy.renewalNotice}</p>
-    <p className="mt-3 text-sm leading-relaxed opacity-75">{copy.noRollover}</p>
-    <a href="/billing/subscription/terms" target="_blank" rel="noreferrer" className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">{copy.termsLink}</a>
-    {!available ? <p role="status" className="mt-4 text-sm leading-relaxed">{copy.preparing}</p> : <>
-      {imageOnly && <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-relaxed"><input data-starter-ack type="checkbox" checked={imageOnlyAck} disabled={busy} onChange={event => setImageOnlyAck(event.target.checked)} className="mt-1 size-4 shrink-0 accent-black" /><span>{copy.starterAck}</span></label>}
-      <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-relaxed"><input data-subscription-consent type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} className="mt-1 size-4 shrink-0 accent-black" /><span>{copy.consent}</span></label>
-      <button data-subscription-enroll type="button" disabled={!ready || busy} onClick={() => void begin()} className="mt-6 min-h-12 w-full rounded-full bg-black px-5 py-3 text-sm font-semibold text-white disabled:opacity-35">{busy ? copy.busy : copy.start}</button>
+    <div className="mt-4 space-y-2 rounded-2xl bg-white p-4 text-xs leading-relaxed text-[#52525B]">
+      <p>{copy.renewalNotice}</p>
+      <p>{copy.noRollover}</p>
+      <a href="/billing/subscription/terms" target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center font-semibold text-[#09090B] underline underline-offset-4">{copy.termsLink}</a>
+    </div>
+    {!available ? <p role="status" className="mt-4 text-sm leading-relaxed text-[#52525B]">{copy.preparing}</p> : <>
+      {imageOnly && <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-[#09090B]/[0.1] bg-white p-3.5 text-sm leading-relaxed"><input data-starter-ack type="checkbox" checked={imageOnlyAck} disabled={busy} onChange={event => setImageOnlyAck(event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#09090B]" /><span>{copy.starterAck}</span></label>}
+      <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-[#09090B]/[0.1] bg-white p-3.5 text-sm leading-relaxed"><input data-subscription-consent type="checkbox" checked={consent} disabled={busy} onChange={event => setConsent(event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#09090B]" /><span>{copy.consent}</span></label>
+      <button data-subscription-enroll type="button" disabled={!ready || busy} onClick={() => void begin()} className="mt-5 min-h-12 w-full rounded-full bg-[#FF58AE] px-5 py-3 text-sm font-bold text-[#09090B] transition-colors hover:bg-[#FF389F] disabled:opacity-35">{busy ? copy.busy : copy.start}</button>
     </>}
-    {error && <p role="alert" className="mt-4 text-sm text-accent">{error}</p>}
+    {error && <p role="alert" className="mt-4 text-sm text-[#CC1573]">{error}</p>}
   </section>;
 }
 

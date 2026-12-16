@@ -49,6 +49,7 @@ export const POST_BLOCK_TYPES = [
   'media',
   'prompt',
   'template',
+  'studio_preset',
   'instagram',
 ] as const;
 export type PostBlockType = (typeof POST_BLOCK_TYPES)[number];
@@ -184,6 +185,21 @@ const TemplateBlockSchema = z
   })
   .strict();
 
+const StudioPresetBlockSchema = z
+  .object({
+    type: z.literal('studio_preset'),
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .min(1)
+      .max(POST_TEMPLATE_SLUG_MAX)
+      .regex(POST_TEMPLATE_SLUG_PATTERN),
+    title: optionalSingleLineString(160),
+    badge: optionalSingleLineString(80),
+  })
+  .strict();
+
 const InstagramBlockSchema = z
   .object({
     type: z.literal('instagram'),
@@ -208,6 +224,7 @@ export const PostBlockSchema = z.discriminatedUnion('type', [
   MediaBlockSchema,
   PromptBlockSchema,
   TemplateBlockSchema,
+  StudioPresetBlockSchema,
   InstagramBlockSchema,
 ]);
 
@@ -218,6 +235,7 @@ export type PostListBlock = z.infer<typeof ListBlockSchema>;
 export type PostMediaBlock = z.infer<typeof MediaBlockSchema>;
 export type PostPromptBlock = z.infer<typeof PromptBlockSchema>;
 export type PostTemplateBlock = z.infer<typeof TemplateBlockSchema>;
+export type PostStudioPresetBlock = z.infer<typeof StudioPresetBlockSchema>;
 export type PostInstagramBlock = z.infer<typeof InstagramBlockSchema>;
 
 export const PostBlocksSchema = z.array(PostBlockSchema).max(POST_MAX_BLOCKS);
@@ -325,6 +343,13 @@ export function compactPostBlock(block: PostBlock): PostBlock {
         ...(block.note ? { note: block.note } : {}),
         ...(block.public ? { public: true } : {}),
       };
+    case 'studio_preset':
+      return {
+        type: 'studio_preset',
+        slug: block.slug,
+        ...(block.title ? { title: block.title } : {}),
+        ...(block.badge ? { badge: block.badge } : {}),
+      };
     default:
       return block;
   }
@@ -352,6 +377,18 @@ export function extractTemplateSlugs(
   const seen = new Set<string>();
   for (const block of blocks) {
     if (block.type === 'template' && typeof block.slug === 'string') {
+      seen.add(block.slug);
+    }
+  }
+  return [...seen];
+}
+
+export function extractStudioPresetSlugs(
+  blocks: ReadonlyArray<{ type: string; slug?: unknown }>,
+): string[] {
+  const seen = new Set<string>();
+  for (const block of blocks) {
+    if (block.type === 'studio_preset' && typeof block.slug === 'string') {
       seen.add(block.slug);
     }
   }

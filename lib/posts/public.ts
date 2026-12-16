@@ -41,6 +41,7 @@ export type PublicPostBlock =
   | { type: 'media'; workId: string; caption?: string }
   | PublicPostPromptBlock
   | { type: 'template'; slug: string }
+  | { type: 'studio_preset'; slug: string; title?: string; badge?: string }
   | { type: 'instagram'; url: string };
 
 export interface PublicPostMedia {
@@ -76,8 +77,15 @@ export interface PublicPost extends PublicPostSummary {
 
 export const FEED_POSTS_MAX = 60;
 
+export interface PublicFeedLinkedAction {
+  kind: 'template' | 'preset';
+  slug: string;
+  label?: string;
+}
+
 export interface PublicFeedPost extends PublicPostSummary {
   author: PublicPostAuthor;
+  linkedAction?: PublicFeedLinkedAction | null;
 }
 
 export interface TemplateStoryCard {
@@ -128,6 +136,13 @@ export function toPublicBlock(block: PostBlock): PublicPostBlock {
       return { type: 'prompt', title: block.title, kind: block.kind };
     case 'template':
       return { type: 'template', slug: block.slug };
+    case 'studio_preset':
+      return {
+        type: 'studio_preset',
+        slug: block.slug,
+        ...(block.title ? { title: block.title } : {}),
+        ...(block.badge ? { badge: block.badge } : {}),
+      };
     case 'instagram':
       return { type: 'instagram', url: block.url };
   }
@@ -613,6 +628,16 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
       height: row.cover_height,
     });
     const fallbackWid = firstMediaWorkId(publicBlocks);
+    let linkedAction: PublicFeedLinkedAction | null = null;
+    for (const block of publicBlocks) {
+      if (block.type === 'studio_preset') {
+        linkedAction = { kind: 'preset', slug: block.slug, ...(block.title ? { label: block.title } : {}) };
+        break;
+      }
+      if (block.type === 'template' && !linkedAction) {
+        linkedAction = { kind: 'template', slug: block.slug };
+      }
+    }
     return {
       slug: row.slug,
       title: row.title,
@@ -627,6 +652,7 @@ export async function listPublicBlogFeed(sql: SqlRunner, limit = FEED_POSTS_MAX)
         headline: row.headline ?? null,
         avatar: avatarVersion ? makerAvatarSrc(row.handle, avatarVersion) : null,
       },
+      ...(linkedAction ? { linkedAction } : {}),
     };
   });
 }

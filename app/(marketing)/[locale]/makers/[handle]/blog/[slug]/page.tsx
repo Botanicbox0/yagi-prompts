@@ -41,7 +41,10 @@ import {
   makerBlogPostRest,
   postAccessEndpoint,
 } from '@/lib/posts/links';
-import { extractTemplateSlugs, headingAnchorId } from '@/lib/posts/schema';
+import { extractStudioPresetSlugs, extractTemplateSlugs, headingAnchorId } from '@/lib/posts/schema';
+import { getSqlRunner } from '@/lib/db/connect';
+import { createFreestyleMediaStore } from '@/lib/freestyle/media';
+import { loadPublicFreestylePresetsBySlugs } from '@/lib/freestyle/presets';
 import { postDetailMetadata, postStructuredData } from '@/lib/posts/seo';
 import {
   BlogMakeProvider,
@@ -101,12 +104,22 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
   const t = dict.makerBlog;
   const labels = promptLabels(dict);
   const referencedSlugs = new Set(extractTemplateSlugs(post.blocks));
+  const referencedPresetSlugs = extractStudioPresetSlugs(post.blocks);
 
-  const [catalog, referencedCards, authorPosts, availability] = await Promise.all([
+  const [catalog, referencedCards, authorPosts, availability, presetsBySlug] = await Promise.all([
     getPromptCatalog(),
     referencedSlugs.size > 0 ? cachedPromptCardsBySlugs([...referencedSlugs]) : Promise.resolve([]),
     cachedPublicPostsByHandle(post.author.handle),
     cachedSubscriptionAvailability(),
+    referencedPresetSlugs.length > 0
+      ? getSqlRunner()
+          .then((sql) =>
+            sql
+              ? loadPublicFreestylePresetsBySlugs(sql, referencedPresetSlugs, createFreestyleMediaStore())
+              : new Map(),
+          )
+          .catch(() => new Map())
+      : Promise.resolve(new Map()),
   ]);
 
   const allCards = [...catalog.video, ...catalog.image];
@@ -452,6 +465,7 @@ export default async function MakerBlogPostPage({ params }: RouteParams) {
                         blocks={post.blocks}
                         works={post.works}
                         templatesBySlug={templatesBySlug}
+                        presetsBySlug={presetsBySlug}
                         makeCardsBySlug={makeCardsBySlug}
                         shopOpen={shopOpen}
                         locale={locale}

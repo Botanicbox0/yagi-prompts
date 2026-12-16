@@ -3,7 +3,13 @@ import { makerHref } from '@/lib/makers/links';
 import type { Locale } from '@/lib/i18n/config';
 import { formatPostDate, interpolate } from '@/lib/i18n/format';
 import { makerBlogPostHref } from '@/lib/posts/links';
-import type { PublicFeedPost, PublicPostMedia, PublicPostSummary } from '@/lib/posts/public';
+import { templateHref } from '@/lib/prompts/links';
+import type {
+  PublicFeedLinkedAction,
+  PublicFeedPost,
+  PublicPostMedia,
+  PublicPostSummary,
+} from '@/lib/posts/public';
 
 const COVER_FALLBACK_WASH = [
   'radial-gradient(120% 160% at 10% 0%, color-mix(in oklab, var(--accent) 14%, #F4F4F5) 0%, transparent 64%)',
@@ -91,6 +97,44 @@ function postMetaLine(
   return dateLabel ? `${dateLabel} · ${readTimeLabel}` : readTimeLabel;
 }
 
+function LinkedActionBar({
+  action,
+  locale,
+}: {
+  action: PublicFeedLinkedAction;
+  locale: Locale;
+}) {
+  const isKo = locale === 'ko';
+  const href =
+    action.kind === 'preset'
+      ? `/${locale}/direct?preset=${encodeURIComponent(action.slug)}`
+      : `${templateHref(locale, action.slug)}#make`;
+  const title = action.label || action.slug.replace(/-/g, ' ');
+  return (
+    <div
+      data-feed-linked-action={action.slug}
+      className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-[#F6F6F7] px-4 py-2.5 text-xs"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="size-1.5 shrink-0 rounded-full bg-[#FF58AE]" aria-hidden="true" />
+        <span className="truncate font-bold text-[#09090B]">{title}</span>
+      </div>
+      <a
+        href={href}
+        className="shrink-0 font-bold text-[#09090B] underline underline-offset-4 transition-opacity hover:opacity-70"
+      >
+        {isKo
+          ? action.kind === 'preset'
+            ? 'Twing Studio에서 내 얼굴로 만들기 →'
+            : '이 포맷 내 얼굴로 바로 만들기 →'
+          : action.kind === 'preset'
+            ? 'Open preset in Twing Studio →'
+            : 'Try this format →'}
+      </a>
+    </div>
+  );
+}
+
 export function FeaturedFeedCard({
   post,
   locale,
@@ -114,52 +158,63 @@ export function FeaturedFeedCard({
   return (
     <article
       data-blog-feed-featured={post.slug}
-      className="group relative border-b border-[#09090B]/[0.08] pb-8"
+      className="group relative flex flex-col overflow-hidden rounded-3xl border border-[#09090B]/[0.08] bg-white pb-6 md:block md:overflow-visible md:rounded-none md:border-0 md:border-b md:bg-transparent md:pb-8"
     >
-      <div className="flex items-center gap-2.5 text-xs text-[#63636B]">
-        <a
-          href={makerHref(locale, post.author.handle)}
-          className="relative z-10 inline-flex items-center gap-2 font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
-        >
-          <CreativeAvatar
-            handle={post.author.handle}
-            name={post.author.displayName}
-            src={post.author.avatar}
-            size={24}
-            eager
-          />
-          <span className="truncate">{authorHandle}</span>
-        </a>
-        <span aria-hidden="true">·</span>
-        <span className="shrink-0 tabular-nums text-[#71717A]">{metaLine}</span>
-      </div>
-
-      <h2 className="font-display mt-3 line-clamp-2 text-[1.45rem] font-bold leading-[1.22] tracking-[-0.025em] break-keep text-[#09090B] transition-colors group-hover:text-[#09090B]/80 sm:text-[1.75rem]">
-        <a
-          href={href}
-          className="after:absolute after:inset-0 focus-visible:outline-none"
-        >
-          {post.title}
-        </a>
-      </h2>
-
-      {post.summary ? (
-        <p className="mt-2.5 line-clamp-2 text-[15px] leading-relaxed break-keep text-[#52525B]">
-          {post.summary}
-        </p>
-      ) : null}
-
+      {/* Mobile B: cover sits cleanly on top (`aspect-[4/3]`); Desktop A: editorial flow */}
       {post.cover ? (
-        <div className="mt-5 aspect-[16/10] w-full overflow-hidden rounded-[14px] border border-[#09090B]/[0.06] bg-[#F4F4F5]">
+        <div className="aspect-[4/3] w-full overflow-hidden bg-[#F4F4F5] md:hidden">
           <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} eager />
         </div>
       ) : null}
 
-      {readLabel ? (
-        <div className="mt-4">
-          <span className="text-[13px] font-medium text-[#CC1573]">{readLabel} →</span>
+      <div className="px-5 pt-5 md:px-0 md:pt-0">
+        <div className="flex items-center gap-2.5 text-xs text-[#63636B]">
+          <a
+            href={makerHref(locale, post.author.handle)}
+            className="relative z-10 inline-flex items-center gap-2 font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
+          >
+            <CreativeAvatar
+              handle={post.author.handle}
+              name={post.author.displayName}
+              src={post.author.avatar}
+              size={24}
+              eager
+            />
+            <span className="truncate">{authorHandle}</span>
+          </a>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0 tabular-nums text-[#63636B]">{metaLine}</span>
         </div>
-      ) : null}
+
+        <h2 className="font-display mt-3 line-clamp-2 text-[1.35rem] font-bold leading-[1.22] tracking-[-0.025em] break-keep text-[#09090B] transition-colors group-hover:text-[#09090B]/80 sm:text-[1.75rem]">
+          <a
+            href={href}
+            className="after:absolute after:inset-0 focus-visible:outline-none"
+          >
+            {post.title}
+          </a>
+        </h2>
+
+        {post.summary ? (
+          <p className="mt-2.5 line-clamp-2 text-[15px] leading-relaxed break-keep text-[#52525B]">
+            {post.summary}
+          </p>
+        ) : null}
+
+        {post.cover ? (
+          <div className="mt-5 hidden aspect-[16/10] w-full overflow-hidden rounded-[16px] border border-[#09090B]/[0.06] bg-[#F4F4F5] md:block">
+            <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} eager />
+          </div>
+        ) : null}
+
+        {post.linkedAction ? (
+          <LinkedActionBar action={post.linkedAction} locale={locale} />
+        ) : readLabel ? (
+          <div className="mt-4">
+            <span className="text-[13px] font-medium text-[#CC1573]">{readLabel} →</span>
+          </div>
+        ) : null}
+      </div>
     </article>
   );
 }
@@ -185,52 +240,63 @@ export function FeedPostCard({
   return (
     <article
       data-blog-feed-card={post.slug}
-      className="group relative py-7 first:pt-6"
+      className="group relative mt-5 overflow-hidden rounded-3xl border border-[#09090B]/[0.08] bg-white pb-5 md:mt-0 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent md:py-7 md:first:pt-6"
     >
-      <div className="flex items-center gap-2 text-xs text-[#63636B]">
-        <a
-          href={makerHref(locale, post.author.handle)}
-          className="relative z-10 inline-flex min-w-0 items-center gap-2 font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
-        >
-          <CreativeAvatar
-            handle={post.author.handle}
-            name={post.author.displayName}
-            src={post.author.avatar}
-            size={22}
-          />
-          <span className="truncate">{authorHandle}</span>
-        </a>
-        <span aria-hidden="true">·</span>
-        <span className="shrink-0 tabular-nums text-[#71717A]">{metaLine}</span>
-      </div>
+      {/* Mobile B visual magazine header frame */}
+      {post.cover ? (
+        <div className="aspect-[4/3] w-full overflow-hidden bg-[#F4F4F5] md:hidden">
+          <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
+        </div>
+      ) : null}
 
-      <div
-        className={
-          post.cover
-            ? 'mt-3 grid gap-4 sm:grid-cols-[minmax(0,1fr)_11.5rem] sm:items-start sm:gap-6'
-            : 'mt-3'
-        }
-      >
-        <div className="min-w-0">
-          <h2 className="font-display line-clamp-2 text-[1.15rem] font-bold leading-snug tracking-[-0.02em] break-keep text-[#09090B] transition-colors group-hover:text-[#09090B]/80 sm:text-[1.25rem]">
-            <a
-              href={href}
-              className="after:absolute after:inset-0 focus-visible:outline-none"
-            >
-              {post.title}
-            </a>
-          </h2>
-          {post.summary ? (
-            <p className="mt-2 line-clamp-2 text-sm leading-relaxed break-keep text-[#52525B]">
-              {post.summary}
-            </p>
+      <div className="px-5 pt-4 md:px-0 md:pt-0">
+        <div className="flex items-center gap-2 text-xs text-[#63636B]">
+          <a
+            href={makerHref(locale, post.author.handle)}
+            className="relative z-10 inline-flex min-w-0 items-center gap-2 font-medium text-[#09090B] transition-colors hover:text-[#CC1573]"
+          >
+            <CreativeAvatar
+              handle={post.author.handle}
+              name={post.author.displayName}
+              src={post.author.avatar}
+              size={22}
+            />
+            <span className="truncate">{authorHandle}</span>
+          </a>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0 tabular-nums text-[#63636B]">{metaLine}</span>
+        </div>
+
+        <div
+          className={
+            post.cover
+              ? 'mt-3 grid gap-4 md:grid-cols-[minmax(0,1fr)_12.5rem] md:items-start md:gap-6'
+              : 'mt-3'
+          }
+        >
+          <div className="min-w-0">
+            <h2 className="font-display line-clamp-2 text-[1.15rem] font-bold leading-snug tracking-[-0.02em] break-keep text-[#09090B] transition-colors group-hover:text-[#09090B]/80 sm:text-[1.25rem]">
+              <a
+                href={href}
+                className="after:absolute after:inset-0 focus-visible:outline-none"
+              >
+                {post.title}
+              </a>
+            </h2>
+            {post.summary ? (
+              <p className="mt-2 line-clamp-2 text-sm leading-relaxed break-keep text-[#52525B]">
+                {post.summary}
+              </p>
+            ) : null}
+          </div>
+          {post.cover ? (
+            <div className="hidden aspect-[16/10] w-full overflow-hidden rounded-[14px] border border-[#09090B]/[0.06] bg-[#F4F4F5] md:block">
+              <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
+            </div>
           ) : null}
         </div>
-        {post.cover ? (
-          <div className="aspect-[16/10] w-full overflow-hidden rounded-[12px] border border-[#09090B]/[0.06] bg-[#F4F4F5]">
-            <PostCoverFrame cover={post.cover} alt={post.title} title={post.title} />
-          </div>
-        ) : null}
+
+        {post.linkedAction ? <LinkedActionBar action={post.linkedAction} locale={locale} /> : null}
       </div>
     </article>
   );
@@ -279,7 +345,7 @@ export function ProfilePostCard({
             {post.summary}
           </p>
         ) : null}
-        <p className="mt-auto pt-4 tabular-nums text-xs text-[#71717A]">{metaLine}</p>
+        <p className="mt-auto pt-4 tabular-nums text-xs text-[#63636B]">{metaLine}</p>
       </div>
     </article>
   );

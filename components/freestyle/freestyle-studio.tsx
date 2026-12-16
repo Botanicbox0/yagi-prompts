@@ -6,6 +6,7 @@ import {
   DEFAULT_FREESTYLE_SETTINGS,
   FREESTYLE_ASPECTS,
   FREESTYLE_IMAGE_RESOLUTIONS,
+  FREESTYLE_LIMITS,
   FREESTYLE_VIDEO_RESOLUTIONS,
   type FreestyleAssetRole,
   type FreestyleCreditBalanceView,
@@ -13,6 +14,7 @@ import {
   type FreestyleSessionSettings,
   type FreestyleSessionSummary,
   type FreestyleSessionView,
+  type PublicStudioPresetView,
 } from '@/lib/freestyle/contracts';
 import {
   quoteFreestyleCompareCredits,
@@ -72,6 +74,7 @@ interface BootstrapResponse {
   publishedTemplates: PublishedTemplateChoice[];
   sessions: FreestyleSessionSummary[];
   activeSession: FreestyleSessionView | null;
+  preset?: PublicStudioPresetView | null;
   fromRender?: {
     status: 'ok' | 'expired_draft' | 'not_found';
     run: FreestyleRunView | null;
@@ -171,6 +174,8 @@ export function FreestyleStudio({
   const [openPanel, setOpenPanel] = useState<'model' | 'settings' | null>(null);
   const [recreateContext, setRecreateContext] = useState<RecreateItem | null>(null);
   const [previousDraft, setPreviousDraft] = useState<string | null>(null);
+  const [activePreset, setActivePreset] = useState<PublicStudioPresetView | null>(null);
+  const [presetMissingFaceHighlight, setPresetMissingFaceHighlight] = useState(false);
 
   const [composerText, setComposerText] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
@@ -200,6 +205,7 @@ export function FreestyleStudio({
   const compareOutVideoEl = useRef<HTMLVideoElement | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const personFileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const popoverContainerRef = useRef<HTMLDivElement | null>(null);
   const didInitMountRef = useRef(false);
@@ -235,12 +241,21 @@ export function FreestyleStudio({
     [draftKey],
   );
 
+  const directReturnPath = activePreset
+    ? `/${locale}/direct?preset=${encodeURIComponent(activePreset.slug)}`
+    : `/${locale}/direct`;
+
   const loadBootstrap = useCallback(
-    async (opts?: { sessionId?: string | null; fromRenderId?: string | null }) => {
+    async (opts?: {
+      sessionId?: string | null;
+      fromRenderId?: string | null;
+      presetSlug?: string | null;
+    }) => {
       try {
         const sp = new URLSearchParams();
         if (opts?.sessionId) sp.set('project', opts.sessionId);
         if (opts?.fromRenderId) sp.set('fromRender', opts.fromRenderId);
+        if (opts?.presetSlug) sp.set('preset', opts.presetSlug);
         const qs = sp.toString() ? `?${sp.toString()}` : '';
         const res = await fetch(`/api/freestyle/bootstrap${qs}`, {
           credentials: 'same-origin',
@@ -258,6 +273,32 @@ export function FreestyleStudio({
         setActiveSession(data.activeSession ?? null);
         if (data.activeSession?.settings) {
           setDraftSettings(data.activeSession.settings);
+        }
+        if (data.preset) {
+          setActivePreset(data.preset);
+          setComposerText(data.preset.promptTemplate);
+          setDraftSettings((prev) => ({
+            ...prev,
+            medium: data.preset!.medium,
+            aspect: data.preset!.aspect,
+            durationSeconds:
+              data.preset!.medium === 'video'
+                ? (data.preset!.durationSeconds ?? 10)
+                : prev.durationSeconds,
+            videoResolution: '480p',
+            videoModelMode: data.preset!.medium === 'video' ? 'manual' : prev.videoModelMode,
+            selectedVideoModel:
+              data.preset!.medium === 'video' &&
+              (FREESTYLE_VIDEO_MODEL_IDS as readonly string[]).includes(data.preset!.modelId)
+                ? (data.preset!.modelId as FreestyleVideoModelId)
+                : prev.selectedVideoModel,
+            imageModelMode: data.preset!.medium === 'image' ? 'manual' : prev.imageModelMode,
+            selectedImageModel:
+              data.preset!.medium === 'image' &&
+              (FREESTYLE_IMAGE_MODEL_IDS as readonly string[]).includes(data.preset!.modelId)
+                ? (data.preset!.modelId as FreestyleImageModelId)
+                : prev.selectedImageModel,
+          }));
         }
         if (data.models?.videoModels && data.models.videoModels.length > 0) {
           setVideoCapabilities(data.models.videoModels);
@@ -282,11 +323,15 @@ export function FreestyleStudio({
     const sid = params.get('project') ?? params.get('session');
     const fromRenderId = params.get('fromRender');
     const recreateParam = params.get('recreate');
+    const presetSlug = params.get('preset')?.trim() || null;
+    const promptParam = params.get('prompt')?.trim() || null;
     if (params.get('topup') === 'success') {
       setTopupBanner('success');
       window.history.replaceState(null, '', window.location.pathname);
     }
-    if (!fromRenderId && !recreateParam) {
+    if (promptParam) {
+      setComposerText(promptParam);
+    } else if (!fromRenderId && !recreateParam && !presetSlug) {
       const saved = readStudioDraft(studioDraftStorageKey(sid));
       if (saved) setComposerText(saved);
     }
@@ -318,7 +363,7 @@ export function FreestyleStudio({
         );
       }
     }
-    void loadBootstrap({ sessionId: sid, fromRenderId });
+    void loadBootstrap({ sessionId: sid, fromRenderId, presetSlug });
   }, [loadBootstrap, locale, recreateItems]);
 
   useEffect(() => {
@@ -408,14 +453,21 @@ export function FreestyleStudio({
 
   const ensureSession = useCallback(async (): Promise<FreestyleSessionView | null> => {
     if (activeSession) return activeSession;
-    const res = await fetch('/api/freestyle/sessions', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ locale, settings: draftSettings }),
-    });
+    const res = activePreset
+      ? await fetch('/api/freestyle/sessions/from-preset', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ preset: activePreset.slug, locale }),
+        })
+      : await fetch('/api/freestyle/sessions', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ locale, settings: draftSettings }),
+        });
     if (res.status === 401) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
       return null;
     }
     const data = (await res.json()) as {
@@ -443,7 +495,7 @@ export function FreestyleStudio({
       ...prev.filter((s) => s.id !== data.session!.id),
     ]);
     return data.session;
-  }, [activeSession, copy.errors, draftSettings, locale]);
+  }, [activePreset, activeSession, copy.errors, directReturnPath, draftSettings, locale]);
 
   async function patchSettings(patch: Partial<FreestyleSessionSettings>) {
     const next = { ...settings, ...patch };
@@ -504,10 +556,13 @@ export function FreestyleStudio({
     await loadBootstrap({ sessionId: id });
   }
 
-  async function handleFileUpload(fileList: FileList | null) {
+  async function handleFileUpload(
+    fileList: FileList | null,
+    opts?: { role?: FreestyleAssetRole; slotIndex?: number },
+  ) {
     if (!fileList || fileList.length === 0) return;
     if (!signedIn) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
       return;
     }
     setUploadingAsset(true);
@@ -521,6 +576,8 @@ export function FreestyleStudio({
         const fd = new FormData();
         fd.append('file', file);
         fd.append('locale', locale);
+        if (opts?.role) fd.append('role', opts.role);
+        if (typeof opts?.slotIndex === 'number') fd.append('slotIndex', String(opts.slotIndex));
         const res = await fetch(`/api/freestyle/sessions/${session.id}/assets`, {
           method: 'POST',
           credentials: 'same-origin',
@@ -532,16 +589,20 @@ export function FreestyleStudio({
           break;
         }
       }
+      if (opts?.role === 'person' || opts?.slotIndex === 1) {
+        setPresetMissingFaceHighlight(false);
+      }
       await loadBootstrap({ sessionId: session.id });
     } finally {
       setUploadingAsset(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (personFileInputRef.current) personFileInputRef.current.value = '';
     }
   }
 
   async function handleAttachSavedSelfie() {
     if (!signedIn) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
       return;
     }
     setUploadingAsset(true);
@@ -554,7 +615,7 @@ export function FreestyleStudio({
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ useSavedSelfie: true }),
+        body: JSON.stringify({ useSavedSelfie: true, slotIndex: 1 }),
       });
       const data = (await res.json()) as { ok?: boolean; code?: string };
       if (!res.ok || !data.ok) {
@@ -565,6 +626,7 @@ export function FreestyleStudio({
         }
         return;
       }
+      setPresetMissingFaceHighlight(false);
       setStatusNotice(copy.attachSelfieAdded);
       await loadBootstrap({ sessionId: session.id });
     } finally {
@@ -631,8 +693,16 @@ export function FreestyleStudio({
   async function handleSendChat() {
     const text = composerText.trim();
     if (!text || sendingChat) return;
+    if (text.length > FREESTYLE_LIMITS.chatMessageMaxChars) {
+      setStatusNotice(
+        locale === 'ko'
+          ? '완성형 장문 프롬프트(4,000자 초과)가 세팅되어 있습니다. 대화 전송 대신 우측 "바로 생성" 버튼으로 실행해 주세요.'
+          : 'A full-length preset prompt (>4,000 chars) is loaded. Click "Generate" on the right to run it directly.',
+      );
+      return;
+    }
     if (!signedIn) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
       return;
     }
     setSendingChat(true);
@@ -686,7 +756,16 @@ export function FreestyleStudio({
 
   async function openConfirmationSurface(intent: PendingGenerateIntent) {
     if (!signedIn) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
+      return;
+    }
+    if (activePreset?.requiresPersonSlot && !hasPersonAsset) {
+      setPresetMissingFaceHighlight(true);
+      setErrorBanner(
+        locale === 'ko'
+          ? '이 프리셋은 내 얼굴 사진(@image1) 1장을 넣어야 시작됩니다. 위 슬롯에 사진을 올리거나 저장된 내 셀카를 선택해 주세요.'
+          : 'Add 1 photo of yourself (@image1) in the slot above or pick your saved selfie before generating.',
+      );
       return;
     }
     setQuotingCost(true);
@@ -742,7 +821,16 @@ export function FreestyleStudio({
     quotedCredits?: number,
   ) {
     if (!signedIn) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(`/${locale}/direct`)}`);
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
+      return;
+    }
+    if (activePreset?.requiresPersonSlot && !hasPersonAsset) {
+      setPresetMissingFaceHighlight(true);
+      setErrorBanner(
+        locale === 'ko'
+          ? '이 프리셋은 내 얼굴 사진(@image1) 1장을 넣어야 시작됩니다. 위 슬롯에 사진을 올리거나 저장된 내 셀카를 선택해 주세요.'
+          : 'Add 1 photo of yourself (@image1) in the slot above or pick your saved selfie before generating.',
+      );
       return;
     }
     if (generating) return;
@@ -1424,6 +1512,146 @@ export function FreestyleStudio({
                   </label>
                   {!hasConfirmedVideoRights && (
                     <p className="mt-1 text-[11px] text-[#EFEFF1]/55">{copy.rightsRequiredNotice}</p>
+                  )}
+                </div>
+              )}
+
+              {activePreset && (
+                <div
+                  data-freestyle-preset-banner={activePreset.slug}
+                  className="mb-3 space-y-3 rounded-[16px] border border-white/[0.14] bg-[#131318] p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
+                          <span className="size-1.5 rounded-full bg-[#FF58AE]" aria-hidden />
+                          {locale === 'ko' ? '블로그 프리셋 불러옴' : 'Blog Preset Loaded'}
+                        </span>
+                        <span className="rounded-full border border-white/[0.12] px-2 py-0.5 text-[10px] font-medium text-[#D4D4D8] tabular-nums">
+                          {activePreset.modelLabel} · {activePreset.aspect}
+                          {activePreset.durationSeconds ? ` · ${activePreset.durationSeconds}s` : ''} ·{' '}
+                          {activePreset.medium === 'video' ? '480p Draft' : activePreset.defaultResolution}
+                        </span>
+                      </div>
+                      <p className="font-semibold text-[#EFEFF1]">{activePreset.title}</p>
+                      {activePreset.medium === 'video' && (
+                        <p className="text-[11px] leading-relaxed text-[#A1A1AA]">
+                          {locale === 'ko'
+                            ? '기본 해상도가 480p 시안으로 맞춰져 있습니다. 먼저 480p로 움직임과 얼굴을 확인한 뒤 필요할 때 1080p로 올려 보세요.'
+                            : 'Defaulted to 480p Draft so you can verify likeness and motion first before switching to 1080p.'}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={copy.closeLabel}
+                      onClick={() => {
+                        setActivePreset(null);
+                        setPresetMissingFaceHighlight(false);
+                      }}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] text-[#EFEFF1]/65 hover:bg-white/[0.08] hover:text-[#EFEFF1]"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  {activePreset.requiresPersonSlot && (
+                    <div
+                      data-freestyle-preset-face-slot
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-[12px] border px-3.5 py-2.5 transition-colors ${
+                        hasPersonAsset
+                          ? 'border-emerald-400/35 bg-emerald-500/10'
+                          : presetMissingFaceHighlight
+                            ? 'border-[#FF58AE] bg-[#FF58AE]/10'
+                            : 'border-dashed border-white/[0.24] bg-[#17171C]'
+                      }`}
+                    >
+                      <input
+                        ref={personFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) =>
+                          void handleFileUpload(e.target.files, { role: 'person', slotIndex: 1 })
+                        }
+                        className="hidden"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#EFEFF1]">
+                          {hasPersonAsset
+                            ? locale === 'ko'
+                              ? '내 얼굴 사진(@image1) 준비 완료'
+                              : 'Your photo (@image1) is ready'
+                            : locale === 'ko'
+                              ? '+ 내 얼굴 사진 1장 넣기 (@image1 필수)'
+                              : '+ Drop 1 photo of yourself (@image1 required)'}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
+                          {hasPersonAsset
+                            ? locale === 'ko'
+                              ? '이제 우측 "바로 생성"을 누르면 프롬프트 그대로 제작이 시작됩니다.'
+                              : 'Click "Generate" on the right to run with your photo.'
+                            : locale === 'ko'
+                              ? '원작자 얼굴은 비공개로 제외되어 있습니다. 내 정면 사진만 넣으면 바로 시작됩니다.'
+                              : 'Creator likeness is stripped. Drop your front photo to bind @image1.'}
+                        </p>
+                      </div>
+                      {!hasPersonAsset && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={uploadingAsset}
+                            onClick={() => {
+                              if (!signedIn) {
+                                window.location.assign(
+                                  `/auth/signin?next=${encodeURIComponent(directReturnPath)}`,
+                                );
+                                return;
+                              }
+                              personFileInputRef.current?.click();
+                            }}
+                            className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3.5 text-[11px] font-bold text-[#09090B] hover:bg-white disabled:opacity-50"
+                          >
+                            {locale === 'ko' ? '얼굴 사진 올리기' : 'Upload face photo'}
+                          </button>
+                          {hasSavedSelfie && (
+                            <button
+                              type="button"
+                              disabled={uploadingAsset}
+                              onClick={() => void handleAttachSavedSelfie()}
+                              className="inline-flex min-h-8 items-center rounded-full border border-white/[0.2] bg-[#101013] px-3 text-[11px] font-semibold text-[#EFEFF1] hover:border-white/45 disabled:opacity-50"
+                            >
+                              {locale === 'ko' ? '저장된 내 셀카 끼우기' : 'Use saved selfie'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {activePreset.slots.some((s) => !s.placeholder) && !activeSession && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activePreset.slots
+                        .filter((s): s is Extract<typeof s, { placeholder: false }> => !s.placeholder)
+                        .map((slot) => (
+                          <div
+                            key={slot.slotIndex}
+                            className="inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-[#17171C] py-1 pr-3 pl-1.5"
+                          >
+                            {slot.kind === 'image' ? (
+                              // eslint-disable-next-line @next/next/no-img-element -- public preset non-person reference
+                              <img
+                                src={slot.url}
+                                alt={slot.filename}
+                                className="size-5 rounded-full object-cover"
+                              />
+                            ) : null}
+                            <span className="text-[11px] font-medium text-[#D4D4D8]">
+                              {slot.label} · {slot.filename}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
                   )}
                 </div>
               )}

@@ -13,6 +13,23 @@ import { shareOrCopy, type ShareOutcome } from '@/components/renders/share-resul
 
 type FilterKind = 'all' | 'video' | 'image';
 
+function nativeAspectCss(aspect: string | null | undefined): string {
+  switch (aspect) {
+    case '9:16':
+      return '9 / 16';
+    case '16:9':
+      return '16 / 9';
+    case '3:4':
+      return '3 / 4';
+    case '4:3':
+      return '4 / 3';
+    case '1:1':
+      return '1 / 1';
+    default:
+      return '4 / 5';
+  }
+}
+
 function ActiveRenderCard({
   item,
   locale,
@@ -97,7 +114,7 @@ function ActiveRenderCard({
                     ? 'font-semibold text-[#09090B]'
                     : step.state === 'done'
                       ? 'font-medium text-[#52525B]'
-                      : 'text-[#71717A]'
+                      : 'text-[#63636B]'
                 }`}
               >
                 {r.wait.steps[step.key]}
@@ -182,7 +199,11 @@ function CompletedRenderCard({
       data-status={item.job.status}
       className="flex flex-col overflow-hidden rounded-[20px] border border-[#09090B]/[0.08] bg-white"
     >
-      <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#09090B]">
+      <div
+        data-render-native-aspect={item.job.aspect}
+        className="relative w-full overflow-hidden bg-[#101013]"
+        style={{ aspectRatio: nativeAspectCss(item.job.aspect) }}
+      >
         {isVideo ? (
           <>
             <video
@@ -196,7 +217,7 @@ function CompletedRenderCard({
               aria-label={title}
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
-              className="h-full w-full object-contain"
+              className="h-full w-full object-cover object-[50%_15%]"
             />
             <button
               type="button"
@@ -260,7 +281,7 @@ function CompletedRenderCard({
               {r.status[item.job.status]}
             </span>
           </div>
-          <p className="mt-1 text-xs text-[#71717A] tabular-nums">
+          <p className="mt-1 text-xs text-[#63636B] tabular-nums">
             {formatDate(item.job.finishedAt ?? item.job.createdAt, locale) ?? ''}
           </p>
         </div>
@@ -273,6 +294,13 @@ function CompletedRenderCard({
               className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full bg-[#09090B] px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-85"
             >
               {r.download} ↓
+            </a>
+            <a
+              href={`/${locale}/direct?fromRender=${encodeURIComponent(item.job.id)}`}
+              data-render-card-v2
+              className="inline-flex min-h-9 items-center justify-center rounded-full border border-[#09090B]/20 px-3.5 text-xs font-semibold text-[#09090B] transition-colors hover:border-[#09090B]"
+            >
+              {locale === 'ko' ? 'v2 수정' : 'Refine v2'}
             </a>
             {item.shareUrl ? (
               <button

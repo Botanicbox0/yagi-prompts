@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { Dictionary } from '@/messages/en';
+import type { PublicStudioPresetView } from '@/lib/freestyle/contracts';
 import type { PromptCard } from '@/lib/prompts/catalog';
 import type { PublicPostBlock, PublicPostMedia } from '@/lib/posts/public';
 import { headingAnchorId } from '@/lib/posts/schema';
@@ -20,6 +21,7 @@ export function PostBlocks({
   blocks,
   works,
   templatesBySlug,
+  presetsBySlug,
   makeCardsBySlug,
   shopOpen = true,
   locale,
@@ -34,6 +36,7 @@ export function PostBlocks({
   blocks: readonly PublicPostBlock[];
   works: Readonly<Record<string, PublicPostMedia>>;
   templatesBySlug: ReadonlyMap<string, PromptCard>;
+  presetsBySlug?: ReadonlyMap<string, PublicStudioPresetView>;
   makeCardsBySlug?: ReadonlyMap<string, BlogMakeCardInfo>;
   shopOpen?: boolean;
   locale: string;
@@ -211,6 +214,66 @@ export function PostBlocks({
                   {shopOpen ? blogCopy.makeCardCta : blogCopy.makeCardCtaClosed} →
                 </a>
               </div>
+            );
+          }
+          case 'studio_preset': {
+            const preset = presetsBySlug?.get(block.slug);
+            const isKo = locale === 'ko';
+            const cardTitle = block.title || preset?.title || block.slug;
+            const metaParts = preset
+              ? [
+                  preset.modelLabel,
+                  preset.aspect,
+                  preset.durationSeconds ? `${preset.durationSeconds}s` : null,
+                  preset.medium === 'video' ? '480p Draft' : preset.defaultResolution,
+                ].filter(Boolean)
+              : [];
+            const badgeText = block.badge || (metaParts.length > 0 ? metaParts.join(' · ') : 'Twing Studio');
+            const directHref = `/${locale}/direct?preset=${encodeURIComponent(block.slug)}`;
+            return (
+              <section
+                key={index}
+                data-maker-blog-studio-preset={block.slug}
+                className={`overflow-hidden rounded-[20px] border p-5 sm:p-6 ${
+                  dark
+                    ? 'border-white/[0.12] bg-[#101013] text-[#EFEFF1]'
+                    : 'border-[#09090B]/[0.1] bg-[#F6F6F7] text-[#09090B]'
+                }`}
+              >
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 space-y-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        dark
+                          ? 'border border-white/[0.14] bg-white/[0.06] text-[#D4D4D8]'
+                          : 'border border-[#09090B]/[0.08] bg-white text-[#52525B]'
+                      }`}
+                    >
+                      <span className="size-1.5 rounded-full bg-[#FF58AE]" aria-hidden="true" />
+                      {badgeText}
+                    </span>
+                    <h3 className="text-base font-bold leading-snug tracking-[-0.02em] break-keep sm:text-lg">
+                      {cardTitle}
+                    </h3>
+                    <p
+                      className={`text-xs leading-relaxed break-keep ${
+                        dark ? 'text-[#A1A1AA]' : 'text-[#52525B]'
+                      }`}
+                    >
+                      {isKo
+                        ? '프롬프트와 모델·비율 설정이 그대로 세팅된 Twing Studio를 엽니다. 내 얼굴 사진(@image1) 1장만 넣고 480p 시안으로 바로 확인해 보세요.'
+                        : 'Opens Twing Studio with the exact prompt, model, and framing preloaded. Drop one photo of yourself (@image1) and test with a 480p draft.'}
+                    </p>
+                  </div>
+                  <a
+                    href={directHref}
+                    data-maker-blog-studio-preset-cta={block.slug}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F]"
+                  >
+                    {isKo ? 'Twing Studio에서 내 얼굴로 만들기 →' : 'Try in Twing Studio →'}
+                  </a>
+                </div>
+              </section>
             );
           }
           case 'instagram':

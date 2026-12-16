@@ -177,9 +177,9 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
         <section data-section data-theme="light" className="section">
           <div className="audience-shell pt-24 pb-14 lg:pt-28 lg:pb-20">
             <header className="max-w-3xl">
-              <p className="audience-eyebrow text-[#52525B]">{p.eyebrow}</p>
-              <h1 className="audience-title mt-4 text-[#09090B]">{p.line1}<br />{shopOpen && availability.status !== 'open' ? p.singleLine2 : p.line2}</h1>
-              <p data-service-definition className="mt-3 max-w-2xl text-sm leading-relaxed text-[#52525B]"><SubscriptionPricingText copy={textCopy} field="lede" oneTimeAvailable={shopOpen} /></p>
+              <p className="audience-eyebrow text-[#63636B]">{p.eyebrow}</p>
+              <h1 className="audience-title mt-3 break-keep text-[#09090B]">{p.line1}<br />{shopOpen && availability.status !== 'open' ? p.singleLine2 : p.line2}</h1>
+              <p data-service-definition className="mt-3 max-w-2xl break-keep text-sm leading-relaxed text-[#52525B] sm:text-[15px]"><SubscriptionPricingText copy={textCopy} field="lede" oneTimeAvailable={shopOpen} /></p>
             </header>
             {/* Reading order is selling order: what can be bought first (docs/PLATFORM-2.0.md §15.3-3). */}
             <div data-pricing-order={singleFirst ? 'single-first' : 'monthly-first'} className="mt-6">
@@ -197,7 +197,7 @@ export default async function PricingPage({ params }: { params: Promise<{ locale
               const title = locale === 'ko' ? card.titleKo || card.title : card.title;
               return <article key={card.slug} data-pricing-example={card.slug} className="min-w-0">
                 <CreatorPreview poster={card.poster} video={card.video} title={title} href={templateHref(locale, card.slug)} ratio="4 / 5" priority={false} fallback={null} labels={{ play: dict.creatorJourney.playPreview, pause: dict.creatorJourney.pausePreview }} />
-                <div className="mt-3 flex items-start justify-between gap-4"><a href={templateHref(locale, card.slug)} className="min-w-0 text-sm leading-relaxed font-medium text-[#09090B]">{title} ↗</a>{card.runtimeSeconds && <span className="shrink-0 text-xs leading-6 text-[#71717A] tabular-nums">{interpolate(dict.studio.runtimeLabel, { seconds: String(card.runtimeSeconds) })}</span>}</div>
+                <div className="mt-3 flex items-start justify-between gap-4"><a href={templateHref(locale, card.slug)} className="min-w-0 text-sm leading-relaxed font-medium text-[#09090B]">{title} ↗</a>{card.runtimeSeconds && <span className="shrink-0 text-xs leading-6 text-[#63636B] tabular-nums">{interpolate(dict.studio.runtimeLabel, { seconds: String(card.runtimeSeconds) })}</span>}</div>
               </article>;
             })}</div> : <p className="mt-7 text-sm text-[#52525B]">{p.examplesEmpty}</p>}
             <aside data-pricing-photo-guide className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-[#09090B]/[0.08] pt-6">

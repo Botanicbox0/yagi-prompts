@@ -132,6 +132,7 @@ export interface FreestyleFashionMaskView {
 
 export interface FreestyleAssetView {
   id: string;
+  slotIndex?: number | null;
   kind: FreestyleAssetKind;
   role: FreestyleAssetRole;
   filename: string;
@@ -144,6 +145,47 @@ export interface FreestyleAssetView {
   analysisSummary: string | null;
   fashionMask?: FreestyleFashionMaskView | null;
   createdAt: string;
+}
+
+export type PublicStudioPresetSlotView =
+  | {
+      slotIndex: number;
+      role: 'person';
+      kind: 'image';
+      placeholder: true;
+      required: true;
+      label: string;
+    }
+  | {
+      slotIndex: number;
+      role: Exclude<FreestyleAssetRole, 'person'>;
+      kind: FreestyleAssetKind;
+      placeholder: false;
+      filename: string;
+      mime: string;
+      durationSeconds: number | null;
+      label: string;
+      url: string;
+    };
+
+export interface PublicStudioPresetView {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string | null;
+  medium: 'image' | 'video';
+  modelId: string;
+  modelLabel: string;
+  aspect: FreestyleAspect;
+  durationSeconds: number | null;
+  defaultResolution: FreestyleVideoResolution | FreestyleImageResolution;
+  promptTemplate: string;
+  slots: PublicStudioPresetSlotView[];
+  requiresPersonSlot: boolean;
+  previewPosterUrl: string | null;
+  previewVideoUrl: string | null;
+  postId: string | null;
+  status: 'draft' | 'published' | 'hidden';
 }
 
 export interface FreestyleRunView {

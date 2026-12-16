@@ -15,6 +15,8 @@ import {
 } from '@/lib/freestyle/credits';
 import { freestyleCreditPacksOpen, freestyleStudioOpen } from '@/lib/freestyle/flags';
 import { freestyleJson } from '@/lib/freestyle/http';
+import { createFreestyleMediaStore } from '@/lib/freestyle/media';
+import { loadPublicFreestylePreset } from '@/lib/freestyle/presets';
 import {
   FREESTYLE_MODEL_EXPLANATIONS,
   FREESTYLE_VIDEO_MODEL_ID,
@@ -69,7 +71,17 @@ export async function GET(request: Request) {
   };
   const creditPacksOpen = freestyleCreditPacksOpen();
 
+  const { searchParams } = new URL(request.url);
+  const requestedPreset = searchParams.get('preset')?.trim() || null;
+
   const [viewer, sql] = await Promise.all([getViewer(), getSqlRunner()]);
+  const preset =
+    requestedPreset && sql
+      ? await loadPublicFreestylePreset(sql, requestedPreset, viewer.userId, createFreestyleMediaStore()).catch(
+          () => null,
+        )
+      : null;
+
   if (!viewer.userId || !sql) {
     return freestyleJson({
       ok: true,
@@ -90,12 +102,12 @@ export async function GET(request: Request) {
       sessions: [],
       activeSession: null,
       fromRender: null,
+      preset,
     });
   }
 
   const gateway = getTossGateway();
   const env = freestyleBillingEnvironment(gateway?.kind ?? null);
-  const { searchParams } = new URL(request.url);
   const requestedSessionId = searchParams.get('project') ?? searchParams.get('sessionId');
   const requestedFromRenderId = searchParams.get('fromRender');
 
@@ -136,7 +148,9 @@ export async function GET(request: Request) {
   const targetSessionId =
     requestedSessionId && UUID_RE.test(requestedSessionId)
       ? requestedSessionId
-      : fromRenderResolved.sessionId ?? sessions[0]?.id ?? null;
+      : preset
+        ? null
+        : fromRenderResolved.sessionId ?? sessions[0]?.id ?? null;
 
   const activeSession = targetSessionId
     ? await loadFreestyleSession({ sql, gatewayKind: gateway?.kind ?? null }, viewer.userId, targetSessionId)
@@ -160,6 +174,7 @@ export async function GET(request: Request) {
     publishedTemplates: templateRows,
     sessions,
     activeSession,
+    preset,
     fromRender:
       requestedFromRenderId && fromRenderResolved.run
         ? {
