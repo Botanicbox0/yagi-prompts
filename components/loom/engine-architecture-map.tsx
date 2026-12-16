@@ -63,7 +63,7 @@ const PIPELINE_STAGES: PipelineStage[] = [
     id: 'route',
     badge: 'VAULT · ENGINES',
     title: '서버 전용 프롬프트 볼트 · 멀티 엔진 라우팅',
-    subtitle: `HappyWan 주력 (720p/10초) · Seedance 2.5 (15,000자) · FX ${COST_ASSUMPTIONS.krwPerUsd.toLocaleString('ko-KR')}원 · 목표 마진 ${Math.round(VIDEO_MARGIN.target * 100)}%`,
+    subtitle: `HappyWan 주력 (720p/10초) · Seedance 2.5 (20,000자) · FX ${COST_ASSUMPTIONS.krwPerUsd.toLocaleString('ko-KR')}원 · 목표 마진 ${Math.round(VIDEO_MARGIN.target * 100)}%`,
     status: 'live',
     modules: [
       'lib/recipes/execute.ts',
@@ -75,7 +75,7 @@ const PIPELINE_STAGES: PipelineStage[] = [
       '브라우저에는 원본 프롬프트가 절대 노출되지 않으며(OpaqueCompiledPrompt), 서버에서 최종 치환 후 템플릿 특성에 맞는 최적 생성 엔진으로 병렬 디스패치합니다.',
     details: [
       { label: '기본 영상 엔진 (Sunra)', value: 'HappyWan · 720p/10초 기준 160크레딧 · 자연 현장음·기자 육성 특화 (최대 45초)' },
-      { label: '멀티컷 영상 엔진', value: 'Seedance 2.5 · 최대 15,000자 프롬프트 · 고난도 댄스/MV 멀티컷' },
+      { label: '멀티컷 영상 엔진', value: 'Seedance 2.5 · 최대 20,000자 프롬프트 · 고난도 댄스/MV 멀티컷' },
       { label: '이미지 엔진 라인업', value: 'GPT Image 2.6 Flare/Sunburst · Nano Banana 3(의상 기본) · Seedream 5.5' },
       { label: '환율·마진·스토어 기준', value: `${COST_ASSUMPTIONS.krwPerUsd.toLocaleString('ko-KR')}원/USD · 이미지 ${Math.round(IMAGE_MARGIN.target * 100)}% / 영상 ${Math.round(VIDEO_MARGIN.target * 100)}% 순마진 · 웹/Play 15%/iOS 15%·30% 차등가` },
     ],
@@ -206,7 +206,9 @@ export function EngineArchitectureMap() {
           {/* Engine comparison strip */}
           <div className="rounded-xl border border-white/[0.08] bg-[#08080A] p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white">개인 영상 · 이미지 모델 라우팅 매트릭스 (FX 1,380원)</span>
+              <span className="text-xs font-bold text-white">
+                개인 영상 · 이미지 모델 라우팅 매트릭스 (FX {COST_ASSUMPTIONS.krwPerUsd.toLocaleString('ko-KR')}원)
+              </span>
               <div className="inline-flex rounded-full border border-white/[0.1] p-0.5 text-[10px]">
                 <button
                   type="button"
@@ -236,7 +238,9 @@ export function EngineArchitectureMap() {
                 </div>
                 <div className="rounded-lg bg-[#101013] p-2.5">
                   <p className="text-[10px] text-[#A1A1AA]">10초 · 720p 원가 / 크레딧</p>
-                  <p className="mt-0.5 font-semibold text-emerald-300">$1.05 (~1,449원) · ~157크레딧</p>
+                  <p className="mt-0.5 font-semibold text-emerald-300">
+                    $1.05 (~{(1.05 * COST_ASSUMPTIONS.krwPerUsd).toLocaleString('ko-KR')}원) · 160크레딧
+                  </p>
                 </div>
                 <div className="rounded-lg bg-[#101013] p-2.5">
                   <p className="text-[10px] text-[#A1A1AA]">최적 용도</p>

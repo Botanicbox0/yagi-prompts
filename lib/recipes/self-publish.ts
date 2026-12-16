@@ -4,7 +4,7 @@ import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import { demand } from '@/lib/creator-platform/contract';
-import { lockUser } from '@/lib/creator-platform/service';
+import { companyCreator, lockUser } from '@/lib/creator-platform/service';
 import { assertNoTestMarkersForCloudPublish } from '@/lib/prompts/public-guard';
 import { markPromptQcNeedsHuman, markPromptQcPending } from '@/lib/prompts/qc-gate';
 import { catalogListedReady, insertPrompt, savePromptPostProcessSpec, setPromptLook } from '@/lib/prompts/repo';
@@ -151,7 +151,9 @@ export async function selfPublishFormat(
     ...(recipe.guide ?? []).flatMap((step) => [step.title, step.prompt, step.note]),
   ]);
   demand(blockedMarkers.length === 0, 'invalid');
-  demand(row.royalty_krw !== null && isRoyalty(row.royalty_krw), 'invalid');
+  const isCompany = await companyCreator(tx, userId);
+  const effectiveRoyalty = isCompany ? 0 : row.royalty_krw;
+  demand(effectiveRoyalty !== null && isRoyalty(effectiveRoyalty), 'invalid');
   const unlist = options.catalogListed === false;
   if (unlist) {
     demand(await catalogListedReady(tx), 'unavailable');
@@ -181,7 +183,7 @@ export async function selfPublishFormat(
   const primary = primaryStep(recipe);
   const runtimeSeconds = recipeRuntimeSeconds(recipe);
   // 720p is the price; 1080p is its own, the 1080p base plus the same raise (lib/recipes/resolution.ts).
-  const priceKrw = quoteRecipeBase(recipe, row.royalty_krw!).proposedKrw;
+  const priceKrw = quoteRecipeBase(recipe, effectiveRoyalty).proposedKrw;
   const price1080Krw = price1080KrwFor(recipe, priceKrw);
   const slug = selfPublishSlug(row.title, templateId);
   await insertPrompt(tx, {
@@ -225,7 +227,7 @@ export async function selfPublishFormat(
       // Pre-0088 schemas lack prompt_items.keyframes; publish still succeeds and runtime falls back to default beats.
     }
   }
-  await tx.query("update platform_formats set status='accepted',template_id=$2,rights_at=coalesce(rights_at,now()),updated_at=now() where id=$1", [row.id, templateId]);
+  await tx.query("update platform_formats set status='accepted',template_id=$2,royalty_krw=$3,rights_at=coalesce(rights_at,now()),updated_at=now() where id=$1", [row.id, templateId, effectiveRoyalty]);
   if (unlist) {
     await tx.query('update platform_formats set catalog_listed = false where id = $1', [row.id]);
   }

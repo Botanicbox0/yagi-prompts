@@ -221,7 +221,7 @@ export function RecipeEditor({
   const [example, setExample] = useState(draft?.exampleUrl ?? '');
   const [disclosure, setDisclosure] = useState(draft?.disclosure ?? { prompts: false, assets: false });
   const [presentation, setPresentation] = useState<'make-first' | 'story-first'>(draft?.presentation ?? 'make-first');
-  const [royalty, setRoyalty] = useState(draft?.royaltyKrw ?? ROYALTY_DEFAULT_KRW);
+  const [royalty, setRoyalty] = useState(company ? 0 : (draft?.royaltyKrw ?? ROYALTY_DEFAULT_KRW));
   const [priceText, setPriceText] = useState<string | null>(null);
   const [rights, setRights] = useState(draft?.status === 'accepted');
   const [status, setStatus] = useState<EditorDraft['status'] | null>(draft?.status ?? null);
@@ -290,20 +290,21 @@ export function RecipeEditor({
   );
 
   const checked = useMemo(() => parseRecipe(recipe), [recipe]);
+  const effectiveRoyalty = company ? 0 : royalty;
   const quote = useMemo(() => {
-    if (!checked.ok || !isRoyalty(royalty)) return null;
+    if (!checked.ok || !isRoyalty(effectiveRoyalty)) return null;
     try {
-      return quoteRecipeBase(checked.recipe, royalty);
+      return quoteRecipeBase(checked.recipe, effectiveRoyalty);
     } catch (error) {
       if (error instanceof RecipePricingError) return null;
       throw error;
     }
-  }, [checked, royalty]);
+  }, [checked, effectiveRoyalty]);
 
   const won = (n: number) => interpolate(copy.royaltyValue, { amount: n.toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US') });
   const typed = priceText === null ? null : Number(priceText);
   const priceIssue =
-    quote && typed !== null
+    !company && quote && typed !== null
       ? typed < quote.floorKrw
         ? interpolate(copy.priceTooLow, { amount: won(quote.floorKrw) })
         : typed > quote.floorKrw + ROYALTY_MAX_KRW
@@ -314,6 +315,7 @@ export function RecipeEditor({
       : null;
   const earning = quote ? makeEarning({ medium: quote.medium, providerUsd: quote.providerUsd, priceKrw: quote.proposedKrw, company }) : null;
   function changePrice(text: string) {
+    if (company) return;
     setPriceText(text);
     const value = Number(text);
     if (quote && text.trim() && isRoyalty(value - quote.floorKrw)) setRoyalty(value - quote.floorKrw);
@@ -519,7 +521,7 @@ export function RecipeEditor({
       example: example.trim(),
       disclosure,
       presentation,
-      royalty,
+      royalty: effectiveRoyalty,
       postProcessSpec: cleanPostProcess,
       ...(revisionOf ?? draft?.revisionOf ? { revisionOf: revisionOf ?? draft?.revisionOf } : {}),
     });
@@ -549,7 +551,7 @@ export function RecipeEditor({
         example: example.trim(),
         disclosure,
         presentation,
-        royalty,
+        royalty: effectiveRoyalty,
         postProcessSpec: cleanPostProcess,
         ...(capturedPoster?.dataUrl ? { posterDataUrl: capturedPoster.dataUrl } : {}),
       });
@@ -1842,58 +1844,79 @@ export function RecipeEditor({
 
             <section data-recipe-price className={PANEL}>
               {quote ? (
-                <>
-                  <label className="block text-sm font-semibold">
-                    {copy.priceLabel}
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      data-recipe-price-input
-                      min={quote.floorKrw}
-                      max={quote.floorKrw + ROYALTY_MAX_KRW}
-                      step={ROYALTY_STEP_KRW}
-                      value={priceText ?? String(quote.proposedKrw)}
-                      onChange={(e) => changePrice(e.target.value)}
-                      onBlur={() => {
-                        if (!priceIssue) setPriceText(null);
-                      }}
-                      aria-invalid={priceIssue ? true : undefined}
-                      className={`${FIELD} tabular-nums`}
-                    />
-                  </label>
-                  <p className={HINT}>
-                    <span data-recipe-price-base={quote.floorKrw} className="tabular-nums">
-                      {interpolate(copy.priceBase, { amount: won(quote.floorKrw) })}
-                    </span>{' '}
-                    · {copy.priceBaseHint}
-                  </p>
-                  {priceIssue ? (
-                    <p role="alert" className="text-sm text-[#09090B] font-medium">
-                      {priceIssue}
+                company ? (
+                  <div data-recipe-price-auto="company" className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center rounded-full bg-[#09090B] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white">
+                        {locale === 'en' ? 'AUTO · 8% margin auto-priced' : 'AUTO · 8% 마진 자동 책정'}
+                      </span>
+                      <span className="font-mono text-sm font-bold text-[#09090B] tabular-nums">
+                        {quote.baseCredits} cr · {won(quote.floorKrw)}
+                      </span>
+                    </div>
+                    <p className={HINT}>
+                      <span data-recipe-price-base={quote.floorKrw} className="tabular-nums">
+                        {interpolate(copy.priceBase, { amount: won(quote.floorKrw) })}
+                      </span>{' '}
+                      ·{' '}
+                      {locale === 'en'
+                        ? 'In-house accounts automatically price from engine, duration, resolution, and frame count (100% company settlement).'
+                        : '인하우스 계정은 엔진·길이·해상도·장수 기준 8% 마진 자동 가격으로 고정됩니다 (100% 회사 정산).'}
                     </p>
-                  ) : null}
-                  {company ? (
                     <p data-recipe-earning="company" className="text-sm">
                       {copy.earningCompany}
                     </p>
-                  ) : earning ? (
-                    <div data-recipe-earning={earning.creator} className="space-y-1 border-t border-hairline pt-4">
-                      <p className="font-display text-[1.6rem] leading-none font-black tabular-nums">
-                        {interpolate(copy.earningOne, { amount: won(earning.creator) })}
+                  </div>
+                ) : (
+                  <>
+                    <label className="block text-sm font-semibold">
+                      {copy.priceLabel}
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        data-recipe-price-input
+                        min={quote.floorKrw}
+                        max={quote.floorKrw + ROYALTY_MAX_KRW}
+                        step={ROYALTY_STEP_KRW}
+                        value={priceText ?? String(quote.proposedKrw)}
+                        onChange={(e) => changePrice(e.target.value)}
+                        onBlur={() => {
+                          if (!priceIssue) setPriceText(null);
+                        }}
+                        aria-invalid={priceIssue ? true : undefined}
+                        className={`${FIELD} tabular-nums`}
+                      />
+                    </label>
+                    <p className={HINT}>
+                      <span data-recipe-price-base={quote.floorKrw} className="tabular-nums">
+                        {interpolate(copy.priceBase, { amount: won(quote.floorKrw) })}
+                      </span>{' '}
+                      · {copy.priceBaseHint}
+                    </p>
+                    {priceIssue ? (
+                      <p role="alert" className="text-sm text-[#09090B] font-medium">
+                        {priceIssue}
                       </p>
-                      <p className="text-sm tabular-nums opacity-80">
-                        {interpolate(copy.earningMany, {
-                          n: (100).toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US'),
-                          amount: won(earning.creator * 100),
-                        })}
-                      </p>
-                      <p className={HINT}>{copy.earningRaise}</p>
-                      <p className={HINT}>
-                        {copy.earningRule} {copy.earningEstimate} {copy.earningSettle}
-                      </p>
-                    </div>
-                  ) : null}
-                </>
+                    ) : null}
+                    {earning ? (
+                      <div data-recipe-earning={earning.creator} className="space-y-1 border-t border-hairline pt-4">
+                        <p className="font-display text-[1.6rem] leading-none font-black tabular-nums">
+                          {interpolate(copy.earningOne, { amount: won(earning.creator) })}
+                        </p>
+                        <p className="text-sm tabular-nums opacity-80">
+                          {interpolate(copy.earningMany, {
+                            n: (100).toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US'),
+                            amount: won(earning.creator * 100),
+                          })}
+                        </p>
+                        <p className={HINT}>{copy.earningRaise}</p>
+                        <p className={HINT}>
+                          {copy.earningRule} {copy.earningEstimate} {copy.earningSettle}
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
+                )
               ) : (
                 <p className="text-sm">{copy.priceUnknown}</p>
               )}
@@ -2391,6 +2414,22 @@ export function RecipeEditor({
                   {locale === 'en'
                     ? `Base ${quote.baseCredits} cr + add-on · Est. creator payout ${earning ? won(earning.creator) : '—'}/make (80% net margin)`
                     : `기본 ${quote.baseCredits} cr + 추가 수익 · 1회 생성당 내 예상 수익 ${earning ? won(earning.creator) : '—'} (순마진 80%)`}
+                </p>
+              </div>
+            ) : company && quote ? (
+              <div data-deliverable-pricing-auto className="space-y-1.5 border-t border-[#E4E4E7] pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center rounded-full bg-[#09090B] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                    {locale === 'en' ? 'AUTO · 8% margin auto-priced' : 'AUTO · 8% 마진 자동 책정'}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[#09090B] tabular-nums">
+                    {quote.baseCredits} cr · {won(quote.floorKrw)}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug text-[#63636B]">
+                  {locale === 'en'
+                    ? '100% company settlement · automatically calculated from recipe specs.'
+                    : '100% 회사 정산 · 레시피 기준 8% 마진 자동 가격 적용'}
                 </p>
               </div>
             ) : null}

@@ -1797,7 +1797,10 @@ export function AdminTemplateStudio({
               mode="selector"
               initialMakers={companyMakers}
               value={companyMakerId}
-              onChange={setCompanyMakerId}
+              onChange={(nextId) => {
+                setCompanyMakerId(nextId);
+                if (nextId) setPriceAutoSync(true);
+              }}
               locked={makerLocked}
               lockedAuthorId={row?.authorId ?? ''}
               lockedHandle={row?.authorHandle ?? null}
@@ -2634,9 +2637,21 @@ export function AdminTemplateStudio({
             data-auto-price-sync={priceAutoSync ? 'true' : 'false'}
             className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-hairline bg-[var(--surface)]/40 px-3 py-2 text-[12px]"
           >
-            <span className="font-mono text-[0.72rem] font-medium">
-              {priceAutoSync ? ts.autoPriceBadge : ts.autoPriceManualBadge}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[0.72rem] font-medium">
+                {priceAutoSync ? ts.autoPriceBadge : ts.autoPriceManualBadge}
+              </span>
+              {companyMakerId && priceAutoSync && (
+                <span
+                  data-company-auto-price="true"
+                  className="rounded-full bg-[var(--admin-ink)] px-2 py-0.5 font-mono text-[10px] font-semibold text-white"
+                >
+                  {a.promptsNew === 'New template'
+                    ? 'AUTO · In-house 8% margin sync'
+                    : 'AUTO · 사내 계정 8% 마진 자동 동기화'}
+                </span>
+              )}
+            </div>
             {!priceAutoSync && autoPrices && (
               <button
                 type="button"

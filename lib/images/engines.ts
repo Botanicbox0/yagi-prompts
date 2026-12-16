@@ -294,9 +294,11 @@ export const IMAGE_ENGINES: Record<ImageEngineId, ImageEngine> = {
     provider: 'openai',
     model: 'gpt-image-2.6-flare',
     sizes: GPT_IMAGE_SIZES,
-    quality: 'xhigh',
-    usdPerRender: 0.082,
-    usdPerReference: 0.012,
+    // Sunra live estimate_cost (2K high portrait = 8 cr = $0.08; w/ 5% top-up = $0.084) + $0.01/ref.
+    // GPT Image 2.6 supports low · medium · high (no xhigh/max).
+    quality: 'high',
+    usdPerRender: 0.084,
+    usdPerReference: 0.01,
     maxReferenceImages: 16,
   },
   'gpt-image-2.6-sunburst': {
@@ -305,9 +307,10 @@ export const IMAGE_ENGINES: Record<ImageEngineId, ImageEngine> = {
     provider: 'openai',
     model: 'gpt-image-2.6-sunburst',
     sizes: GPT_IMAGE_SIZES,
-    quality: 'max',
-    usdPerRender: 0.6,
-    usdPerReference: 0.03,
+    // Identical Sunra 2.6 pricing as Flare (2K high portrait = $0.08 × 1.05 = $0.084) + $0.01/ref.
+    quality: 'high',
+    usdPerRender: 0.084,
+    usdPerReference: 0.01,
     maxReferenceImages: 16,
   },
   'gpt-image-2': {
