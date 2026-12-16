@@ -104,6 +104,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CHAT_TURNS_PER_HOUR = 30;
 
 /**
+ * How long a `queued` run may sit without a provider task before its submit is known to be dead.
+ * Longer than any invocation can live (the generate route is capped at 60 s, a function at 300 s),
+ * so the invocation that reserved the credits can no longer come back and record a task.
+ */
+const SUBMIT_ABANDONED_AFTER_MS = 10 * 60_000;
+
+/**
  * Genjutsu Bridge (Personal Twing Studio <- Brand Studio Remix Prep Worker):
  * When a user runs `direct_reference` video remixing and the clay silhouette + audio stem worker
  * is enabled, swaps the raw reference clip for a neutral grey clay motion guide + clean BGM stem,
@@ -2659,6 +2666,26 @@ export async function pollFreestyleRun(
     return toRunView(run, media, assetById, now);
   }
   if (!run.provider_task_id) {
+    // The invocation that reserved these credits died between the insert and recording the task
+    // (a timeout, a deploy). Nothing can ever finish this run, so nothing else would ever release
+    // its credits or end the studio's polling: fail it and give the credits back.
+    if (run.status === 'queued' && now.getTime() - new Date(run.created_at).getTime() > SUBMIT_ABANDONED_AFTER_MS) {
+      await settleFreestyleCredits(deps.sql, run.id, 'released', now);
+      const abandoned = await deps.sql.query<RunRow>(
+        `update freestyle_runs
+            set status = 'failed',
+                error_code = 'provider_unavailable',
+                error_detail = 'submit abandoned before a provider task was recorded',
+                finished_at = $2,
+                updated_at = $2
+          where id = $1
+            and status = 'queued'
+            and provider_task_id is null
+          returning *`,
+        [run.id, now],
+      );
+      return toRunView(abandoned.rows[0] ?? run, media, assetById, now);
+    }
     return toRunView(run, media, assetById, now);
   }
 

@@ -7,13 +7,17 @@ import { createMemoryMediaStore } from '@/lib/brand-studio/media-store';
 import { createFakeStudioProvider } from '@/lib/brand-studio/provider/fake';
 import { createFakeTossGateway } from '@/lib/billing/toss-fake';
 import type { SqlRunner } from '@/lib/db/sql-runner';
-import { getFreestyleCreditBalance } from '@/lib/freestyle/credits';
+import { getFreestyleCreditBalance, reserveFreestyleCredits } from '@/lib/freestyle/credits';
 import {
   confirmCreditPackOrder,
   createCreditPackOrder,
   recordCreditPackConsent,
 } from '@/lib/freestyle/pack-payments';
-import { createFreestyleSession, startFreestyleGeneration } from '@/lib/freestyle/runner';
+import {
+  createFreestyleSession,
+  pollFreestyleRun,
+  startFreestyleGeneration,
+} from '@/lib/freestyle/runner';
 import { viewerOf } from '@/tests/helpers/admin';
 import { emptyPromptHarness, type PromptHarness } from '@/tests/helpers/prompts';
 
@@ -145,5 +149,53 @@ describe('Twing Studio: a reservation never outlives the run that owns it', () =
       [session!.id],
     );
     expect(rows[0]!.n).toBe(0);
+  });
+
+  it('fails a queued run whose submit never recorded a task and releases its credits, once the submit can no longer be alive', async () => {
+    const media = createMemoryMediaStore();
+    const provider = createFakeStudioProvider({ pollsBeforeDone: 1 });
+    const session = await createFreestyleSession(h.sql, USER.userId!, { locale: 'ko' }, media);
+    const before = await getFreestyleCreditBalance(h.sql, USER.userId!, 'test', now);
+
+    // What a crashed invocation leaves behind: credits reserved, a queued run, no provider task.
+    const runId = randomUUID();
+    const reserved = await reserveFreestyleCredits(h.sql, {
+      runRef: runId,
+      userId: USER.userId!,
+      environment: 'test',
+      credits: 7,
+      medium: 'image',
+      reason: 'freestyle_image_seedream-5.5',
+      now,
+    });
+    expect(reserved.ok).toBe(true);
+    await h.sql.query(
+      `insert into freestyle_runs(
+         id, session_id, user_id, medium, kind, model_id, aspect, resolution, user_prompt, compiled_prompt,
+         provider, status, estimated_credits, created_at, updated_at
+       ) values($1, $2, $3, 'image', 'image_gen', 'seedream-5.5', '9:16', '2K', 'p', 'p', 'sunra', 'queued', 7, $4, $4)`,
+      [runId, session!.id, USER.userId, now],
+    );
+    expect(await reservedCount(h.sql)).toBe(1);
+
+    // One minute later the submit may still be running: nothing is touched.
+    let clock = new Date(now.getTime() + 60_000);
+    const deps = { sql: h.sql, media, provider, env, now: () => clock };
+    const early = await pollFreestyleRun(deps, USER.userId!, runId);
+    expect(early?.status).toBe('queued');
+    expect(await reservedCount(h.sql)).toBe(1);
+
+    // Past any function's lifetime, the run can never get a task: it fails and the credits return.
+    clock = new Date(now.getTime() + 11 * 60_000);
+    const late = await pollFreestyleRun(deps, USER.userId!, runId);
+    expect(late?.status).toBe('failed');
+    expect(late?.errorCode).toBe('provider_unavailable');
+    expect(await reservedCount(h.sql)).toBe(0);
+    expect(await getFreestyleCreditBalance(h.sql, USER.userId!, 'test', clock)).toEqual(before);
+
+    // Idempotent: a second poll changes nothing.
+    const again = await pollFreestyleRun(deps, USER.userId!, runId);
+    expect(again?.status).toBe('failed');
+    expect(await getFreestyleCreditBalance(h.sql, USER.userId!, 'test', clock)).toEqual(before);
   });
 });
