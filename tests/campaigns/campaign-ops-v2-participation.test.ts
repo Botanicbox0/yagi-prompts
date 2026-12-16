@@ -78,15 +78,24 @@ describe('Campaign Ops v2 participation, Open UGC cap, pre-publish draft & crawl
       consent: true as const,
     };
 
-    const r1 = await applyToCampaign({ sql }, creatorViewer(C1_ID, 'c1@test.local'), camp.slug, baseApply);
+    const r1 = await applyToCampaign({ sql }, creatorViewer(C1_ID, 'c1@test.local'), camp.slug, {
+      ...baseApply,
+      snsUrl: 'https://instagram.com/creator1',
+    });
     expect(r1).toMatchObject({ ok: true, resubmitted: false });
     expect((await loadApplication(sql, camp.id, C1_ID))?.status).toBe('selected');
 
-    const r2 = await applyToCampaign({ sql }, creatorViewer(C2_ID, 'c2@test.local'), camp.slug, baseApply);
+    const r2 = await applyToCampaign({ sql }, creatorViewer(C2_ID, 'c2@test.local'), camp.slug, {
+      ...baseApply,
+      snsUrl: 'https://instagram.com/creator2',
+    });
     expect(r2).toMatchObject({ ok: true, resubmitted: false });
     expect((await loadApplication(sql, camp.id, C2_ID))?.status).toBe('selected');
 
-    const r3 = await applyToCampaign({ sql }, creatorViewer(C3_ID, 'c3@test.local'), camp.slug, baseApply);
+    const r3 = await applyToCampaign({ sql }, creatorViewer(C3_ID, 'c3@test.local'), camp.slug, {
+      ...baseApply,
+      snsUrl: 'https://instagram.com/creator3',
+    });
     expect(r3).toEqual({ ok: false, code: 'slots_full' });
   });
 

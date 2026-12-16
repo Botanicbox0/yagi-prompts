@@ -1075,11 +1075,13 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
     const other = '11111111-1111-4111-8111-111111110252';
     await db.query(`insert into auth.users (id) values ($1), ($2)`, [user, other]);
     await db.query(`insert into profiles (id, country_code, phone_e164_masked, phone_sha256, phone_verified_at) values ($1, 'KR', '+82-10-****-1234', $2, now())`, [user, 'a'.repeat(64)]);
-    // Duplicate verified phone hash across accounts must be blocked (anti-sybil 1 phone = 1 account).
-    await expect(
-      db.query(`insert into profiles (id, phone_sha256) values ($1, $2)`, [other, 'a'.repeat(64)]),
-    ).rejects.toThrow();
-    await db.query(`insert into profiles (id, country_code) values ($1, 'US')`, [other]);
+    // Migration 0253 relaxes 1:1 phone_sha256 uniqueness so AI influencer studios may verify up to 5 accounts per phone,
+    // while adding global_identity_verified_at and extra_sns_urls.
+    await db.query(
+      `insert into profiles (id, country_code, phone_sha256, global_identity_verified_at, extra_sns_urls)
+       values ($1, 'US', $2, now(), array['https://instagram.com/ai_persona_b'])`,
+      [other, 'a'.repeat(64)],
+    );
 
     // Payout profile + payout request constraints.
     await db.query(
@@ -1092,19 +1094,23 @@ describe('migrations apply on a fresh database (PLAN §6)', () => {
        values ($1, 'cash', 'kr_individual_3_3', 50000, 1650, 48350, '카카오뱅크 ******1234')`,
       [user],
     );
-    // Safe to apply twice.
-    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0251_core_launch_ops.sql'), 'utf8'));
+    // Safe to apply 0253 twice.
+    await db.exec(readFileSync(join(MIGRATIONS_DIR, '0253_core_creator_trust_v2.sql'), 'utf8'));
     expect((await db.query<{ n: number }>('select count(*)::int as n from platform_payout_requests')).rows[0]!.n).toBe(1);
     await db.close();
 
     const glue = readFileSync(join(MIGRATIONS_DIR, '0252_glue_launch_ops.sql'), 'utf8');
+    const glue254 = readFileSync(join(MIGRATIONS_DIR, '0254_glue_creator_trust_v2.sql'), 'utf8');
     for (const table of ['platform_payout_profiles', 'platform_payout_requests', 'platform_credit_royalties', 'phone_verification_challenges']) {
       expect(glue).toContain(`'${table}'`);
     }
     expect(glue).toContain('enable row level security');
     expect(glue).toContain('force row level security');
     expect(glue).not.toMatch(/create\s+policy/i);
-    for (const file of ['0251_core_launch_ops.sql', '0252_glue_launch_ops.sql']) {
+    expect(glue254).toContain('enable row level security');
+    expect(glue254).toContain('force row level security');
+    expect(glue254).not.toMatch(/create\s+policy/i);
+    for (const file of ['0251_core_launch_ops.sql', '0252_glue_launch_ops.sql', '0253_core_creator_trust_v2.sql', '0254_glue_creator_trust_v2.sql']) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), 'utf8').startsWith('-- 클라우드 적용 필요'), file).toBe(true);
     }
   });

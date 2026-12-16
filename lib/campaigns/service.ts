@@ -36,7 +36,13 @@ import {
 } from './state';
 import { toCampaignCard, type CampaignCard } from './catalog';
 import { loadProfileSnsUrl, saveProfileSnsUrl } from '@/lib/contests/repo';
-import { loadCreatorTrustStatus, profileTrustSchemaReady } from '@/lib/identity/phone-verify';
+import {
+  loadCreatorPhoneHash,
+  loadCreatorTrustStatus,
+  normalizeSnsIdentityUrl,
+  profileTrustSchemaReady,
+  profileTrustV2SchemaReady,
+} from '@/lib/identity/phone-verify';
 import { loadCreatorProduction, loadCreatorProductions, type CreatorProduction } from './production';
 import { normalizeBrandPostUrl } from '@/lib/brands/workspace/schemas';
 import { campaignAccess } from '@/lib/influencers/visibility';
@@ -71,9 +77,12 @@ export type ApplyFailure =
   | { code: 'locked' }
   /** docs/PLATFORM-2.0.md §17.2 — an `influencers` campaign and a member without a verified 3,000+ account. */
   | { code: 'influencer_required' }
-  /** Migration 0251 — creator must select country & verify unique phone OTP before applying. */
+  /** Migration 0251/0253 — creator must select country & verify regional identity (KR phone / global OAuth email). */
   | { code: 'country_required' }
   | { code: 'phone_verification_required' }
+  | { code: 'global_verification_required' }
+  | { code: 'duplicate_phone_in_open_campaign' }
+  | { code: 'duplicate_sns_in_campaign' }
   | { code: 'invalid'; detail: string; field?: ApplyField }
   | { code: 'rate_limited' };
 
@@ -162,12 +171,19 @@ export async function applyToCampaign(
   if (recent >= APPLICATION_WRITES_PER_DAY) return { ok: false, code: 'rate_limited' };
 
   const trustSchema = await profileTrustSchemaReady(deps.sql);
+  const trustV2Schema = trustSchema ? await profileTrustV2SchemaReady(deps.sql) : false;
   const trustStatus = trustSchema ? await loadCreatorTrustStatus(deps.sql, userId) : null;
+  const phoneHash = trustSchema ? await loadCreatorPhoneHash(deps.sql, userId) : null;
   if (deps.requireCreatorTrust === true && trustStatus?.schemaReady) {
     if (!trustStatus.countryCode) return { ok: false, code: 'country_required' };
-    if (!trustStatus.phoneVerified) return { ok: false, code: 'phone_verification_required' };
+    if (trustStatus.countryCode === 'KR') {
+      if (!trustStatus.phoneVerified) return { ok: false, code: 'phone_verification_required' };
+    } else if (!trustStatus.identityVerified) {
+      return { ok: false, code: 'global_verification_required' };
+    }
   }
 
+  const normalizedSns = normalizeSnsIdentityUrl(parsed.data.snsUrl) ?? parsed.data.snsUrl.trim().toLowerCase().replace(/\/+$/, '');
   const v2Ready = await campaignOpsV2Ready(deps.sql);
 
   try {
@@ -185,7 +201,35 @@ export async function applyToCampaign(
               [state.campaign.id],
             )
           ).rows.map((r) => ({ selection_mode: 'brand_selects', participant_cap: null, slots: r.slots }))[0];
-      if (!locked) return { full: false as const, notFound: true as const };
+      if (!locked) return { full: false as const, notFound: true as const, dupPhone: false as const, dupSns: false as const };
+
+      if (trustV2Schema) {
+        // Prevent the exact same Instagram/SNS handle from entering the same campaign twice via different accounts.
+        const dupSnsRes = await tx.query<{ id: string }>(
+          `select id from campaign_applications
+            where campaign_id = $1 and normalized_sns_url = $2 and creator_id <> $3
+            limit 1`,
+          [state.campaign.id, normalizedSns, userId],
+        );
+        if (dupSnsRes.rows.length > 0) {
+          return { full: false as const, notFound: false as const, dupPhone: false as const, dupSns: true as const };
+        }
+
+        // On auto-selected `open_ugc` paid campaigns, allow 1 active slot per operator phone to block sybil farming.
+        // (`brand_selects` allows multiple AI influencer personas under 1 operator phone because the brand reviews each persona.)
+        if (locked.selection_mode === 'open_ugc' && phoneHash) {
+          const dupPhoneRes = await tx.query<{ id: string }>(
+            `select id from campaign_applications
+              where campaign_id = $1 and phone_sha256 = $2 and creator_id <> $3
+                and status in ('applied','selected','posted','verified','paid')
+              limit 1`,
+            [state.campaign.id, phoneHash, userId],
+          );
+          if (dupPhoneRes.rows.length > 0) {
+            return { full: false as const, notFound: false as const, dupPhone: true as const, dupSns: false as const };
+          }
+        }
+      }
 
       if (locked.selection_mode === 'open_ugc') {
         const held = (
@@ -199,7 +243,7 @@ export async function applyToCampaign(
         ).rows[0]!.n;
         const cap = Number(locked.participant_cap ?? locked.slots);
         if (state.existing === null && held >= cap) {
-          return { full: true as const, notFound: false as const };
+          return { full: true as const, notFound: false as const, dupPhone: false as const, dupSns: false as const };
         }
       }
 
@@ -217,7 +261,19 @@ export async function applyToCampaign(
           : {}),
       });
       await recordApplicationWrite(tx, userId, state.campaign.id);
-      if (trustStatus?.schemaReady) {
+      if (trustV2Schema && trustStatus?.schemaReady) {
+        await tx
+          .query(
+            `update campaign_applications
+                set country_code = $2,
+                    phone_verified = $3,
+                    phone_sha256 = $4,
+                    normalized_sns_url = $5
+              where id = $1`,
+            [application.id, trustStatus.countryCode, trustStatus.identityVerified, phoneHash, normalizedSns],
+          )
+          .catch(() => undefined);
+      } else if (trustStatus?.schemaReady) {
         await tx
           .query(
             `update campaign_applications set country_code = $2, phone_verified = $3 where id = $1`,
@@ -226,9 +282,11 @@ export async function applyToCampaign(
           .catch(() => undefined);
       }
       if (input.rememberSns === true) await saveProfileSnsUrl(tx, userId, parsed.data.snsUrl);
-      return { full: false as const, notFound: false as const, ...application };
+      return { full: false as const, notFound: false as const, dupPhone: false as const, dupSns: false as const, ...application };
     });
     if (out.notFound) return { ok: false, code: 'not_found' };
+    if (out.dupSns) return { ok: false, code: 'duplicate_sns_in_campaign' };
+    if (out.dupPhone) return { ok: false, code: 'duplicate_phone_in_open_campaign' };
     if (out.full) return { ok: false, code: 'slots_full' };
     return { ok: true, id: out.id, resubmitted: !out.created };
   } catch (error) {

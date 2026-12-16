@@ -91,8 +91,20 @@ export default async function CampaignApplyPage({
           : '지원 전 위에서 거주 국가를 선택해 저장해 주세요.';
       case 'phone_verification_required':
         return locale === 'en'
-          ? 'Please complete one-time phone verification above before applying.'
-          : '중복 참여 방지를 위해 지원 전 위에서 휴대폰 본인 확인을 완료해 주세요.';
+          ? 'Please complete Korean mobile verification above before applying.'
+          : '지원 전 위에서 국내 휴대폰(카카오 알림톡) 본인 확인을 완료해 주세요.';
+      case 'global_verification_required':
+        return locale === 'en'
+          ? 'Please complete global account verification above before applying.'
+          : '해외 거주 크리에이터는 지원 전 위에서 로그인 계정(이메일·소셜) 인증을 완료해 주세요.';
+      case 'duplicate_phone_in_open_campaign':
+        return locale === 'en'
+          ? 'This verified phone number already holds a spot in this open campaign.'
+          : '동일한 인증 휴대폰 번호로 이미 이 자동 선발 캠페인에 참여 중인 계정이 있습니다.';
+      case 'duplicate_sns_in_campaign':
+        return locale === 'en'
+          ? 'This Instagram/SNS handle is already entered in this campaign.'
+          : '이미 동일한 Instagram/SNS 계정으로 이 캠페인에 지원한 내역이 있습니다.';
       default:
         return null;
     }
