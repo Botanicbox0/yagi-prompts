@@ -1573,14 +1573,14 @@ export function PostEditor({
                       return (
                         <div
                           key={index}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#09090B]/10 bg-[#F6F6F7] p-4"
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#09090B]/10 bg-[#F6F6F7] p-5"
                         >
-                          <div>
+                          <div className="min-w-0 space-y-1">
                             <p className="text-[11px] font-semibold text-[#52525B]">
-                              {block.badge || 'Twing Studio Preset'}
+                              {block.badge || 'Twing Studio'}
                             </p>
-                            <p className="mt-0.5 text-sm font-bold text-[#09090B]">
-                              {block.title || block.slug || 'studio_preset'}
+                            <p className="text-base font-bold text-[#09090B]">
+                              {block.title || block.slug}
                             </p>
                           </div>
                           {block.slug ? (
@@ -1588,9 +1588,9 @@ export function PostEditor({
                               href={`/${locale}/direct?preset=${encodeURIComponent(block.slug)}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex min-h-9 items-center rounded-full bg-[#09090B] px-4 text-xs font-semibold text-white"
+                              className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F]"
                             >
-                              Twing Studio →
+                              Create this video in TWING STUDIO →
                             </a>
                           ) : null}
                         </div>
@@ -1963,7 +1963,7 @@ export function PostEditor({
                         (block.slug ? templateCard(block.slug, index) : templatePicker(index))}
 
                       {block.type === 'studio_preset' && (
-                        <div className="space-y-2.5 rounded-2xl border border-[#09090B]/10 bg-[#F6F6F7] p-4">
+                        <div className="space-y-3 rounded-2xl border border-[#09090B]/10 bg-[#F6F6F7] p-4">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-[#09090B]">
                               {locale === 'ko' ? 'Twing Studio 프리셋 카드' : 'Twing Studio Preset Card'}
@@ -1973,9 +1973,10 @@ export function PostEditor({
                                 href={`/${locale}/direct?preset=${encodeURIComponent(block.slug)}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-xs font-semibold text-[#CC1573] hover:underline"
+                                data-post-editor-studio-preset-cta={block.slug}
+                                className="inline-flex min-h-9 items-center justify-center rounded-full bg-[#FF58AE] px-4 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F]"
                               >
-                                /{locale}/direct?preset={block.slug} ↗
+                                Create this video in TWING STUDIO ↗
                               </a>
                             ) : null}
                           </div>
@@ -2073,7 +2074,13 @@ export function PostEditor({
 
                             <textarea
                               id={`block-prompt-body-${index}`}
-                              rows={5}
+                              rows={
+                                block.prompt.length > 2_000
+                                  ? 18
+                                  : block.prompt.length > 500
+                                    ? Math.min(14, Math.max(10, block.prompt.split('\n').length))
+                                    : 5
+                              }
                               disabled={locked}
                               value={block.prompt}
                               maxLength={POST_PROMPT_MAX}
@@ -2085,7 +2092,7 @@ export function PostEditor({
                                   prompt: event.target.value,
                                 })
                               }
-                              className="block w-full resize-y rounded-xl border border-[#E4E4E7] bg-white p-3.5 font-mono text-[13px] leading-relaxed text-[#18181B] placeholder:font-sans placeholder:text-[#A1A1AA] focus:border-[#09090B] focus:outline-none"
+                              className="block max-h-[62dvh] w-full resize-y rounded-xl border border-[#E4E4E7] bg-white p-3.5 font-mono text-[13px] leading-relaxed text-[#18181B] placeholder:font-sans placeholder:text-[#A1A1AA] focus:border-[#09090B] focus:outline-none"
                             />
 
                             {hasExtras ? (

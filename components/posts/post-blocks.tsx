@@ -230,6 +230,10 @@ export function PostBlocks({
               : [];
             const badgeText = block.badge || (metaParts.length > 0 ? metaParts.join(' · ') : 'Twing Studio');
             const directHref = `/${locale}/direct?preset=${encodeURIComponent(block.slug)}`;
+            const ctaLabel =
+              preset?.medium === 'image'
+                ? 'Create this image in TWING STUDIO'
+                : 'Create this video in TWING STUDIO';
             return (
               <section
                 key={index}
@@ -261,8 +265,8 @@ export function PostBlocks({
                       }`}
                     >
                       {isKo
-                        ? '프롬프트와 모델·비율 설정이 그대로 세팅된 Twing Studio를 엽니다. 내 얼굴 사진(@image1) 1장만 넣고 480p 시안으로 바로 확인해 보세요.'
-                        : 'Opens Twing Studio with the exact prompt, model, and framing preloaded. Drop one photo of yourself (@image1) and test with a 480p draft.'}
+                        ? '프롬프트와 모델·비율 설정이 그대로 세팅된 Twing Studio를 엽니다. 내 얼굴 사진 1장만 넣고 480p 시안으로 바로 확인해 보세요.'
+                        : 'Opens Twing Studio with the exact prompt, model, and framing preloaded. Drop one photo of yourself and test with a 480p draft.'}
                     </p>
                   </div>
                   <a
@@ -270,7 +274,7 @@ export function PostBlocks({
                     data-maker-blog-studio-preset-cta={block.slug}
                     className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors hover:bg-[#FF389F]"
                   >
-                    {isKo ? 'Twing Studio에서 내 얼굴로 만들기 →' : 'Try in Twing Studio →'}
+                    {ctaLabel} →
                   </a>
                 </div>
               </section>

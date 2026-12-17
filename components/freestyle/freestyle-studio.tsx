@@ -1700,7 +1700,16 @@ export function FreestyleStudio({
 
               <textarea
                 ref={composerInputRef}
-                rows={3}
+                rows={
+                  composerText.length > 2_000
+                    ? 16
+                    : composerText.length > 320 || composerText.split('\n').length > 4
+                      ? Math.min(
+                          14,
+                          Math.max(7, composerText.split('\n').length, Math.ceil(composerText.length / 80)),
+                        )
+                      : 3
+                }
                 value={composerText}
                 aria-label={copy.composerPlaceholder}
                 onChange={(e) => updateComposerDraft(e.target.value)}
@@ -1711,7 +1720,11 @@ export function FreestyleStudio({
                   }
                 }}
                 placeholder={copy.composerPlaceholder}
-                className="w-full resize-none bg-transparent text-sm leading-relaxed text-[#EFEFF1] placeholder:text-[#EFEFF1]/45 focus:outline-none"
+                className={`w-full bg-transparent text-sm leading-relaxed text-[#EFEFF1] placeholder:text-[#EFEFF1]/45 focus:outline-none ${
+                  composerText.length > 320 || composerText.split('\n').length > 4
+                    ? 'max-h-[52dvh] resize-y pr-1'
+                    : 'resize-none'
+                }`}
               />
 
               {/* Compact Bottom Composer Toolbar */}
