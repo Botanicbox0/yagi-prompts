@@ -327,6 +327,7 @@ describe('SPEC-TWING-STUDIO-BLOG-RECREATE-PRESET — 7 Guardrails', () => {
     expect(html).toContain('data-maker-blog-studio-preset="giant-brawl-60m-happywan-20s"');
     expect(html).toContain('href="/ko/direct?preset=giant-brawl-60m-happywan-20s"');
     expect(html).toContain('HappyWan · 16:9 · 20s · 480p Draft');
+    expect(html).toContain('Create this video in TWING STUDIO');
   });
 
   it('renders promoted render v2 loop + template hover popover, LOOM Variant D waiting state, and Home visual bento cleanly', () => {
