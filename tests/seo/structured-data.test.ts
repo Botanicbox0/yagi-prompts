@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { FAQ_CATALOG, FAQ_CATEGORIES, faqItems } from '@/lib/faq/catalog';
 import type { PromptCard } from '@/lib/prompts/catalog';
-import { brandCaseStudiesStructuredData, campaignServiceStructuredData, faqStructuredData, siteStructuredData, templateStructuredData } from '@/lib/seo/structured-data';
+import { brandCaseStudiesStructuredData, campaignServiceStructuredData, faqStructuredData, templateStructuredData } from '@/lib/seo/structured-data';
+import { siteStructuredData } from '@/lib/seo/site-structured-data';
 import { serializeJsonLd } from '@/lib/seo/json-ld';
 
 const origin = 'https://twings.example';

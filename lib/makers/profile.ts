@@ -1,7 +1,9 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import {
   CITY_MAX, DISPLAY_NAME_MAX, HEADLINE_MAX, countryOf, emailOf, lineOf, linksOf, storedLinks, toolsOf, type MakerLink,
 } from './fields';
+import { MAKER_HANDLE_PATTERN, makerHandleOf } from './handle';
 
 /**
  * docs/PLATFORM-2.0.md §7.5·§14.1·§20 — an AI creative's public identity: a handle, a short bio and
@@ -14,7 +16,8 @@ import {
  * module only writes `platform_creators` and the catalogue only reads the column.
  */
 
-export const MAKER_HANDLE_PATTERN = /^[a-z0-9_]{3,20}$/;
+// The handle rule is in `./handle` (pure, also read by the browser); re-exported so server importers are unchanged.
+export { MAKER_HANDLE_PATTERN, makerHandleOf };
 export const MAKER_BIO_MAX = 200;
 
 /** Names that would read as the studio speaking. Not a moderation list — just no impersonation (`@yagi` remains reserved and editable only by its existing owner). */
@@ -29,13 +32,6 @@ export class MakerProfileError extends Error {
     super(code);
     this.name = 'MakerProfileError';
   }
-}
-
-/** `@Jun_01 ` → `jun_01`. Anything outside 3–20 lowercase letters, digits and underscores is null. */
-export function makerHandleOf(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const handle = value.trim().replace(/^@/, '').toLowerCase();
-  return MAKER_HANDLE_PATTERN.test(handle) ? handle : null;
 }
 
 export function isReservedMakerHandle(handle: string): boolean {
@@ -53,25 +49,25 @@ export function makerBioOf(value: unknown): { ok: true; bio: string | null } | {
 }
 
 /** 0060 is applied separately from the code. Every caller must keep working without it. */
-export async function makerProfilesReady(sql: SqlRunner): Promise<boolean> {
+export const makerProfilesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ ready: boolean }>(
     `select (select count(*) from pg_attribute where attrelid = to_regclass('public.platform_creators')
                and attname in ('handle', 'public_profile', 'bio') and not attisdropped) = 3 as ready`,
   );
   return rows[0]?.ready === true;
-}
+});
 
 /** 0071 — the cover image. Readers see the column through `to_jsonb`; only a write needs this probe. */
-export async function creativeCoverReady(sql: SqlRunner): Promise<boolean> {
+export const creativeCoverReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ ready: boolean }>(
     `select exists (select 1 from pg_attribute where attrelid = to_regclass('public.platform_creators')
                and attname = 'cover_key' and not attisdropped) as ready`,
   );
   return rows[0]?.ready === true;
-}
+});
 
 /** 0065 — the full creative profile, works, recipe opens and access tokens. Probed, never assumed. */
-export async function creativeProfilesReady(sql: SqlRunner): Promise<boolean> {
+export const creativeProfilesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ ready: boolean }>(
     `select (select count(*) from pg_attribute where attrelid = to_regclass('public.platform_creators')
                and attname in ('display_name', 'links', 'avatar_key') and not attisdropped) = 3
@@ -79,7 +75,7 @@ export async function creativeProfilesReady(sql: SqlRunner): Promise<boolean> {
             and to_regclass('public.recipe_unlocks') is not null as ready`,
   );
   return rows[0]?.ready === true;
-}
+});
 
 export interface MakerSettings {
   handle: string | null;

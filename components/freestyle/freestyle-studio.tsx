@@ -8,13 +8,17 @@ import {
   FREESTYLE_IMAGE_RESOLUTIONS,
   FREESTYLE_LIMITS,
   FREESTYLE_VIDEO_RESOLUTIONS,
-  type FreestyleAssetRole,
-  type FreestyleCreditBalanceView,
-  type FreestyleRunView,
-  type FreestyleSessionSettings,
-  type FreestyleSessionSummary,
-  type FreestyleSessionView,
-  type PublicStudioPresetView,
+} from '@/lib/freestyle/options';
+import type {
+  FreestyleAssetRole,
+  FreestyleCreditBalanceView,
+  FreestyleDirectorPlan,
+  FreestyleRunView,
+  FreestyleSessionSettings,
+  FreestyleSessionSummary,
+  FreestyleSessionView,
+  FreestyleSourceContext,
+  PublicStudioPresetView,
 } from '@/lib/freestyle/contracts';
 import {
   quoteFreestyleCompareCredits,
@@ -37,6 +41,8 @@ import {
   type FreestyleVideoModelId,
 } from '@/lib/freestyle/models';
 import { DurationSlider } from '@/components/ui';
+import { mergePolledRuns, observeFreestyleRuns, type RunPollAnswer } from '@/lib/freestyle/observe-runs';
+import { createSessionGate } from '@/lib/freestyle/session-gate';
 import type { RecreateItem } from '@/lib/freestyle/recreate-feed';
 import type { Locale } from '@/lib/i18n/config';
 import { getFreestyleCopy } from '@/messages/freestyle-studio';
@@ -65,12 +71,21 @@ interface VideoModelCapability {
   personRefAllowed: boolean;
 }
 
+interface SavedPetChoice {
+  id: string;
+  name: string;
+  gender: 'male' | 'female';
+  imageUrl: string;
+  isDefault: boolean;
+}
+
 interface BootstrapResponse {
   ok: boolean;
   signedIn: boolean;
   creditPacksOpen: boolean;
   balance: FreestyleCreditBalanceView | null;
   hasSavedSelfie: boolean;
+  savedPets?: SavedPetChoice[];
   publishedTemplates: PublishedTemplateChoice[];
   sessions: FreestyleSessionSummary[];
   activeSession: FreestyleSessionView | null;
@@ -82,6 +97,74 @@ interface BootstrapResponse {
   models?: {
     videoModels?: VideoModelCapability[];
   };
+}
+
+const CLIENT_INQUIRY_RE =
+  /(?:\?|？|궁금|가능한지|가능할까|할\s*수\s*있|바꿀\s*수\s*있|될까|어떨까|알려줘)|\b(?:can\s+i|is\s+it\s+possible|could\s+you|wondering\s+if)\b/i;
+const CLIENT_PERSON_RE =
+  /(?:내\s*얼굴|내\s*사진|본인\s*얼굴|주인공을?\s*나|나로\s*바꿔|나랑|나와\s*|내가\s*나오|@image\s*1|@사진\s*1)|\b(?:my\s*face|my\s*selfie|with\s+me|replace.*with\s+me|@image1)\b/i;
+const CLIENT_PET_RE =
+  /(?:강아지|반려견|반려동물|고양이|멍멍이|냥이)|\b(?:pet|my\s+dog|my\s+cat|puppy|kitten)\b/i;
+const CLIENT_OUTFIT_RE =
+  /(?:옷은\s*다른\s*사진|다른\s*옷|이\s*옷으로|의상\s*(?:교체|변경|바꿔|사진)|옷\s*(?:바꿔|변경|갈아입)|패션\s*(?:교체|변경|바꿔))|\b(?:swap\s+(?:the\s+)?outfit|change\s+(?:the\s+)?(?:outfit|clothes)|different\s+outfit)\b/i;
+const CLIENT_ORDER_RE =
+  /(?:순서를?\s*바꿔|순서\s*변경|장면\s*순서|컷\s*순서|재구성)|\b(?:reorder\s+(?:the\s+)?scenes?|change\s+(?:the\s+)?scene\s+order)\b/i;
+
+function sourceContextFromRecreateItem(item: RecreateItem): FreestyleSourceContext {
+  return {
+    id: item.id,
+    source: item.kind,
+    title: item.title,
+    authorHandle: item.authorHandle,
+    detailHref: item.detailHref,
+    medium: item.medium,
+    aspect: item.aspect,
+    previewUrl: item.previewUrl,
+    previewKind: item.previewKind,
+    posterUrl: item.posterUrl,
+    referenceThumbs: item.referenceThumbs.slice(0, 4),
+    presetSlug: item.presetSlug ?? null,
+    templateSlug: item.templateSlug ?? null,
+    modelLabel: item.modelHint ? freestyleModelLabel(item.modelHint) : null,
+    durationSeconds: item.durationSeconds ?? null,
+  };
+}
+
+function deriveClientProjectTitle(input: {
+  message: string;
+  sourceTitle?: string | null;
+  presetTitle?: string | null;
+  medium: 'image' | 'video';
+  locale: Locale;
+}): string {
+  const isKo = input.locale === 'ko';
+  const msg = input.message.replace(/\s+/g, ' ').trim();
+  if (input.presetTitle?.trim()) {
+    return `${input.presetTitle.trim().slice(0, 28)} ${isKo ? '리믹스' : 'remix'}`;
+  }
+  const tags: string[] = [];
+  if (CLIENT_PET_RE.test(msg)) tags.push(isKo ? '반려동물' : 'Pet');
+  if (/대화|말하|dialogue|talk/i.test(msg)) tags.push(isKo ? '대화' : 'dialogue');
+  if (CLIENT_PERSON_RE.test(msg) && tags.length === 0) tags.push(isKo ? '인물 변경' : 'Person swap');
+  if (CLIENT_OUTFIT_RE.test(msg)) tags.push(isKo ? '의상 변경' : 'Outfit');
+  if (CLIENT_ORDER_RE.test(msg)) tags.push(isKo ? '순서 재구성' : 'Reorder');
+  if (tags.length > 0) {
+    const prefix = input.medium === 'video' ? (isKo ? '영상 ' : 'Video: ') : isKo ? '이미지 ' : 'Image: ';
+    return `${prefix}${tags.slice(0, 3).join('·')}`.slice(0, 40);
+  }
+  if (input.sourceTitle?.trim()) {
+    return `${input.sourceTitle.trim().slice(0, 28)} ${isKo ? '커스텀' : 'custom'}`;
+  }
+  if (msg.length >= 2) {
+    return (msg.split(/[.!?\n]/)[0] ?? msg).trim().slice(0, 34);
+  }
+  return input.medium === 'video'
+    ? isKo
+      ? '새 영상 프로젝트'
+      : 'New video project'
+    : isKo
+      ? '새 이미지 프로젝트'
+      : 'New image project';
 }
 
 interface PendingGenerateIntent {
@@ -118,6 +201,22 @@ function AspectGlyph({ aspect }: { aspect: string }) {
 
 const IMAGE_ACCEPT =
   'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,application/pdf,audio/mpeg,audio/wav';
+
+/** The sidebar row of a project, from the project itself (what `listFreestyleSessions` derives in SQL). */
+function sessionSummaryOf(session: FreestyleSessionView): FreestyleSessionSummary {
+  return {
+    id: session.id,
+    title: session.title,
+    locale: session.locale,
+    runCount: session.runs.length,
+    lastThumbnailUrl:
+      [...session.runs].reverse().find((r) => r.status === 'succeeded' && r.outputUrl)?.outputUrl ?? null,
+    promotedFormatId: session.promotedFormatId,
+    promotedPostId: session.promotedPostId,
+    updatedAt: session.updatedAt,
+    createdAt: session.createdAt,
+  };
+}
 
 function studioDraftStorageKey(sessionId: string | null | undefined): string {
   return `twings:studio:draft:${sessionId ?? 'new'}`;
@@ -157,6 +256,7 @@ export function FreestyleStudio({
   const [creditPacksOpen, setCreditPacksOpen] = useState(true);
   const [balance, setBalance] = useState<FreestyleCreditBalanceView | null>(null);
   const [hasSavedSelfie, setHasSavedSelfie] = useState(false);
+  const [savedPets, setSavedPets] = useState<SavedPetChoice[]>([]);
   const [publishedTemplates, setPublishedTemplates] = useState<PublishedTemplateChoice[]>([]);
   const [sessions, setSessions] = useState<FreestyleSessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<FreestyleSessionView | null>(null);
@@ -206,9 +306,23 @@ export function FreestyleStudio({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const personFileInputRef = useRef<HTMLInputElement | null>(null);
+  const petFileInputRef = useRef<HTMLInputElement | null>(null);
+  const outfitFileInputRef = useRef<HTMLInputElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const popoverContainerRef = useRef<HTMLDivElement | null>(null);
   const didInitMountRef = useRef(false);
+  // Handlers await and then call each other inside one click, so a guard read from state is read
+  // from a stale render. These three hold the answer outside any render (lib/freestyle/session-gate.ts).
+  const [sessionGate] = useState(() => createSessionGate<FreestyleSessionView>());
+  const setOpenSession = useCallback(
+    (next: FreestyleSessionView | null) => {
+      sessionGate.set(next);
+      setActiveSession(next);
+    },
+    [sessionGate],
+  );
+  const requestLockRef = useRef(false);
+  const generatingRef = useRef(false);
 
   const settings = activeSession?.settings ?? draftSettings;
   const videoModelMode = settings.videoModelMode ?? 'auto';
@@ -268,9 +382,10 @@ export function FreestyleStudio({
         setCreditPacksOpen(data.creditPacksOpen);
         setBalance(data.balance);
         setHasSavedSelfie(data.hasSavedSelfie);
+        setSavedPets(data.savedPets ?? []);
         setPublishedTemplates(data.publishedTemplates ?? []);
         setSessions(data.sessions ?? []);
-        setActiveSession(data.activeSession ?? null);
+        setOpenSession(data.activeSession ?? null);
         if (data.activeSession?.settings) {
           setDraftSettings(data.activeSession.settings);
         }
@@ -298,6 +413,25 @@ export function FreestyleStudio({
               (FREESTYLE_IMAGE_MODEL_IDS as readonly string[]).includes(data.preset!.modelId)
                 ? (data.preset!.modelId as FreestyleImageModelId)
                 : prev.selectedImageModel,
+            sourceContext: prev.sourceContext ?? {
+              id: `preset:${data.preset!.slug}`,
+              source: 'preset',
+              title: data.preset!.title,
+              authorHandle: null,
+              detailHref: null,
+              medium: data.preset!.medium,
+              aspect: data.preset!.aspect,
+              previewUrl: data.preset!.previewVideoUrl ?? data.preset!.previewPosterUrl ?? null,
+              previewKind: data.preset!.previewVideoUrl ? 'video' : 'image',
+              posterUrl: data.preset!.previewPosterUrl ?? null,
+              referenceThumbs: data.preset!.slots
+                .filter((s): s is Extract<typeof s, { placeholder: false }> => !s.placeholder && s.kind === 'image')
+                .map((s) => s.url)
+                .slice(0, 3),
+              presetSlug: data.preset!.slug,
+              modelLabel: data.preset!.modelLabel,
+              durationSeconds: data.preset!.durationSeconds,
+            },
           }));
         }
         if (data.models?.videoModels && data.models.videoModels.length > 0) {
@@ -313,7 +447,43 @@ export function FreestyleStudio({
         // Ignore transient network errors on initial hydration
       }
     },
-    [],
+    [setOpenSession],
+  );
+
+  /**
+   * Re-reads ONE project after a change to it (an upload, a generation, a pick). The bootstrap also
+   * re-reads the balance, the saved selfie and pets, the published templates and the whole project
+   * list - about ten more queries that none of those actions change - so it stays for first paint
+   * and for switching projects.
+   */
+  const reloadSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        const res = await fetch(`/api/freestyle/sessions/${sessionId}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; session?: FreestyleSessionView };
+        const session = data.session;
+        if (!data.ok || !session) return;
+        setSessions((prev) =>
+          (prev.some((s) => s.id === session.id)
+            ? prev.map((s) => (s.id === session.id ? sessionSummaryOf(session) : s))
+            : [sessionSummaryOf(session), ...prev]
+          ).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        );
+        // A late answer for a project the user has since left (including switching to a preset/recreate
+        // draft where open === null) must not pull them back into it.
+        const open = sessionGate.peek();
+        if (open?.id !== session.id) return;
+        setOpenSession(session);
+        setDraftSettings(session.settings);
+      } catch {
+        // Transient network error: what is on screen stays.
+      }
+    },
+    [sessionGate, setOpenSession],
   );
 
   useEffect(() => {
@@ -347,6 +517,7 @@ export function FreestyleStudio({
         const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(normalizedAspect)
           ? (normalizedAspect as (typeof FREESTYLE_ASPECTS)[number])
           : DEFAULT_FREESTYLE_SETTINGS.aspect;
+        const srcCtx = sourceContextFromRecreateItem(matched);
         setRecreateContext(matched);
         setComposerText(matched.safeDirectionHint);
         writeStudioDraft(studioDraftStorageKey(sid), matched.safeDirectionHint);
@@ -354,13 +525,27 @@ export function FreestyleStudio({
           ...prev,
           medium: matched.medium,
           aspect: validAspect,
+          sourceContext: srcCtx,
           ...(matched.medium === 'video' ? { videoResolution: '480p' } : {}),
+          ...(matched.durationSeconds ? { durationSeconds: matched.durationSeconds } : {}),
+          ...(matched.medium === 'video' &&
+          matched.modelHint &&
+          (FREESTYLE_VIDEO_MODEL_IDS as readonly string[]).includes(matched.modelHint)
+            ? {
+                videoModelMode: 'manual' as const,
+                selectedVideoModel: matched.modelHint as FreestyleVideoModelId,
+              }
+            : {}),
         }));
         setStatusNotice(
           locale === 'ko'
-            ? `"${matched.title}" 구도로 시작합니다. 내 얼굴이나 의상 사진을 더해 바로 생성해 보세요.`
-            : `Ready to recreate "${matched.title}". Attach your face or outfit reference and generate.`,
+            ? `"${matched.title}" 기준 작품이 연결되었습니다. 내 얼굴이나 요청 사항을 더해 생성 요청하기를 눌러 주세요.`
+            : `Linked "${matched.title}" as your reference work. Add your face photo or notes and click Request generation.`,
         );
+        if (matched.presetSlug && !presetSlug) {
+          void loadBootstrap({ sessionId: sid, fromRenderId, presetSlug: matched.presetSlug });
+          return;
+        }
       }
     }
     void loadBootstrap({ sessionId: sid, fromRenderId, presetSlug });
@@ -399,103 +584,102 @@ export function FreestyleStudio({
     };
   }, [openPanel, mobileRailOpen, mcpModalOpen]);
 
-  // Poll queued/running jobs automatically
+  // Poll queued/running jobs: one round at a time (lib/freestyle/observe-runs.ts), re-armed only when
+  // the set of unfinished runs changes rather than on every state change of the session.
+  const activeSessionId = activeSession?.id ?? null;
+  const pendingRunKey = (activeSession?.runs ?? [])
+    .filter((r) => r.status === 'queued' || r.status === 'running')
+    .map((r) => r.id)
+    .join(',');
   useEffect(() => {
-    if (!activeSession) return;
-    const pendingRuns = activeSession.runs.filter(
-      (r) => r.status === 'queued' || r.status === 'running',
-    );
-    if (pendingRuns.length === 0) return;
-
-    const timer = window.setInterval(() => {
-      void Promise.all(
-        pendingRuns.map(async (run) => {
-          const res = await fetch(`/api/freestyle/runs/${run.id}/poll`, {
+    if (!activeSessionId || !pendingRunKey) return;
+    return observeFreestyleRuns(
+      {
+        poll: async (runId, signal) => {
+          const res = await fetch(`/api/freestyle/runs/${runId}/poll`, {
             method: 'POST',
             credentials: 'same-origin',
+            signal,
           });
-          if (!res.ok) return null;
-          return (await res.json()) as {
-            ok?: boolean;
-            run?: FreestyleRunView;
-            balance?: FreestyleCreditBalanceView | null;
-          };
-        }),
-      ).then((results) => {
-        const updatedMap = new Map<string, FreestyleRunView>();
-        let latestBalance: FreestyleCreditBalanceView | null = null;
-        for (const item of results) {
-          if (item?.ok && item.run) {
-            updatedMap.set(item.run.id, item.run);
-          }
-          if (item?.balance) {
-            latestBalance = item.balance;
-          }
-        }
-        if (updatedMap.size > 0) {
-          setActiveSession((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  runs: prev.runs.map((r) => updatedMap.get(r.id) ?? r),
-                }
-              : prev,
-          );
-        }
-        if (latestBalance) {
-          setBalance(latestBalance);
-        }
-      });
-    }, 2500);
-
-    return () => window.clearInterval(timer);
-  }, [activeSession]);
-
-  const ensureSession = useCallback(async (): Promise<FreestyleSessionView | null> => {
-    if (activeSession) return activeSession;
-    const res = activePreset
-      ? await fetch('/api/freestyle/sessions/from-preset', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ preset: activePreset.slug, locale }),
-        })
-      : await fetch('/api/freestyle/sessions', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ locale, settings: draftSettings }),
-        });
-    if (res.status === 401) {
-      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
-      return null;
-    }
-    const data = (await res.json()) as {
-      ok?: boolean;
-      session?: FreestyleSessionView;
-      code?: string;
-    };
-    if (!res.ok || !data.ok || !data.session) {
-      setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
-      return null;
-    }
-    setActiveSession(data.session);
-    setSessions((prev) => [
-      {
-        id: data.session!.id,
-        title: data.session!.title,
-        locale: data.session!.locale,
-        runCount: 0,
-        lastThumbnailUrl: null,
-        promotedFormatId: null,
-        promotedPostId: null,
-        updatedAt: data.session!.updatedAt,
-        createdAt: data.session!.createdAt,
+          return res.ok ? ((await res.json()) as RunPollAnswer) : null;
+        },
+        setTimeout: (callback, ms) => window.setTimeout(callback, ms),
+        clearTimeout: (timer) => window.clearTimeout(timer),
       },
-      ...prev.filter((s) => s.id !== data.session!.id),
-    ]);
-    return data.session;
-  }, [activePreset, activeSession, copy.errors, directReturnPath, draftSettings, locale]);
+      pendingRunKey.split(','),
+      ({ runs, balance: latestBalance }) => {
+        setActiveSession((prev) => {
+          if (!prev || prev.id !== activeSessionId) return prev;
+          const merged = mergePolledRuns(prev.runs, runs);
+          return merged === prev.runs ? prev : { ...prev, runs: [...merged] };
+        });
+        if (latestBalance) setBalance(latestBalance);
+      },
+    );
+  }, [activeSessionId, pendingRunKey]);
+
+  const ensureSession = useCallback(
+    async (opts?: { initialTitle?: string }): Promise<FreestyleSessionView | null> => {
+      const existing = sessionGate.peek();
+      if (existing) return existing;
+      const created: { id: string | null } = { id: null };
+      const resolved = await sessionGate.ensure(async () => {
+        const sourceCtx =
+          draftSettings.sourceContext ??
+          (recreateContext ? sourceContextFromRecreateItem(recreateContext) : null);
+        const settingsToPersist: FreestyleSessionSettings = {
+          ...draftSettings,
+          ...(sourceCtx ? { sourceContext: sourceCtx } : {}),
+        };
+        const res = activePreset
+          ? await fetch('/api/freestyle/sessions/from-preset', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                preset: activePreset.slug,
+                locale,
+                ...(sourceCtx ? { sourceContext: sourceCtx } : {}),
+              }),
+            })
+          : await fetch('/api/freestyle/sessions', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                locale,
+                ...(opts?.initialTitle ? { title: opts.initialTitle } : {}),
+                settings: settingsToPersist,
+              }),
+            });
+        if (res.status === 401) {
+          window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
+          return null;
+        }
+        const data = (await res.json()) as {
+          ok?: boolean;
+          session?: FreestyleSessionView;
+          code?: string;
+        };
+        if (!res.ok || !data.ok || !data.session) {
+          setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
+          return null;
+        }
+        created.id = data.session.id;
+        return data.session;
+      });
+      if (resolved && created.id === resolved.id) {
+        setActiveSession(resolved);
+        setDraftSettings(resolved.settings);
+        setSessions((prev) => [
+          sessionSummaryOf(resolved),
+          ...prev.filter((s) => s.id !== resolved.id),
+        ]);
+      }
+      return resolved;
+    },
+    [activePreset, copy.errors, directReturnPath, draftSettings, locale, recreateContext, sessionGate],
+  );
 
   async function patchSettings(patch: Partial<FreestyleSessionSettings>) {
     const next = { ...settings, ...patch };
@@ -522,7 +706,7 @@ export function FreestyleStudio({
     setPreviousDraft(null);
     setOpenPanel(null);
     if (!signedIn) {
-      setActiveSession(null);
+      setOpenSession(null);
       updateComposerDraft('', studioDraftStorageKey(null));
       return;
     }
@@ -534,10 +718,11 @@ export function FreestyleStudio({
     });
     const data = (await res.json()) as { ok?: boolean; session?: FreestyleSessionView };
     if (res.ok && data.ok && data.session) {
-      setActiveSession(data.session);
+      setOpenSession(data.session);
       setDraftSettings(data.session.settings);
       updateComposerDraft('', studioDraftStorageKey(data.session.id));
-      void loadBootstrap({ sessionId: data.session.id });
+      const created = data.session;
+      setSessions((prev) => [sessionSummaryOf(created), ...prev.filter((s) => s.id !== created.id)]);
     }
   }
 
@@ -558,7 +743,7 @@ export function FreestyleStudio({
 
   async function handleFileUpload(
     fileList: FileList | null,
-    opts?: { role?: FreestyleAssetRole; slotIndex?: number },
+    opts?: { role?: FreestyleAssetRole; slotIndex?: number; autoMaskFashion?: boolean },
   ) {
     if (!fileList || fileList.length === 0) return;
     if (!signedIn) {
@@ -578,6 +763,7 @@ export function FreestyleStudio({
         fd.append('locale', locale);
         if (opts?.role) fd.append('role', opts.role);
         if (typeof opts?.slotIndex === 'number') fd.append('slotIndex', String(opts.slotIndex));
+        if (opts?.autoMaskFashion) fd.append('autoMaskFashion', 'true');
         const res = await fetch(`/api/freestyle/sessions/${session.id}/assets`, {
           method: 'POST',
           credentials: 'same-origin',
@@ -592,11 +778,41 @@ export function FreestyleStudio({
       if (opts?.role === 'person' || opts?.slotIndex === 1) {
         setPresetMissingFaceHighlight(false);
       }
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
       setUploadingAsset(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (personFileInputRef.current) personFileInputRef.current.value = '';
+      if (petFileInputRef.current) petFileInputRef.current.value = '';
+      if (outfitFileInputRef.current) outfitFileInputRef.current.value = '';
+    }
+  }
+
+  async function handleAttachSavedPet(petId: string) {
+    if (!signedIn) {
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
+      return;
+    }
+    setUploadingAsset(true);
+    setErrorBanner(null);
+    setStatusNotice(null);
+    try {
+      const session = await ensureSession();
+      if (!session) return;
+      const res = await fetch(`/api/freestyle/sessions/${session.id}/assets`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ savedPetId: petId }),
+      });
+      const data = (await res.json()) as { ok?: boolean; code?: string };
+      if (!res.ok || !data.ok) {
+        setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
+        return;
+      }
+      await reloadSession(session.id);
+    } finally {
+      setUploadingAsset(false);
     }
   }
 
@@ -628,7 +844,7 @@ export function FreestyleStudio({
       }
       setPresetMissingFaceHighlight(false);
       setStatusNotice(copy.attachSelfieAdded);
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
       setUploadingAsset(false);
     }
@@ -647,7 +863,7 @@ export function FreestyleStudio({
     });
     const data = (await res.json()) as { ok?: boolean };
     if (res.ok && data.ok) {
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
     }
   }
 
@@ -670,7 +886,7 @@ export function FreestyleStudio({
         setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
         return;
       }
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
       if (a2uiSurface && pendingIntent) {
         void openConfirmationSurface(pendingIntent);
       }
@@ -686,55 +902,188 @@ export function FreestyleStudio({
       { method: 'DELETE', credentials: 'same-origin' },
     );
     if (res.ok) {
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
     }
   }
 
-  async function handleSendChat() {
-    const text = composerText.trim();
-    if (!text || sendingChat) return;
+  async function sendDirectorTurn(
+    messageText: string,
+    opts?: { clearDraft?: boolean; autoProceedIfReady?: boolean },
+  ): Promise<{ session: FreestyleSessionView; plan: FreestyleDirectorPlan } | null> {
+    const text = messageText.trim();
+    if (!text || sendingChat) return null;
     if (text.length > FREESTYLE_LIMITS.chatMessageMaxChars) {
-      setStatusNotice(
-        locale === 'ko'
-          ? '완성형 장문 프롬프트(4,000자 초과)가 세팅되어 있습니다. 대화 전송 대신 우측 "바로 생성" 버튼으로 실행해 주세요.'
-          : 'A full-length preset prompt (>4,000 chars) is loaded. Click "Generate" on the right to run it directly.',
-      );
-      return;
+      setStatusNotice(copy.longPromptNotice);
+      return null;
     }
     if (!signedIn) {
       window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
-      return;
+      return null;
     }
     setSendingChat(true);
     setErrorBanner(null);
     setStatusNotice(null);
     try {
-      const session = await ensureSession();
-      if (!session) return;
+      const initialTitle = deriveClientProjectTitle({
+        message: text,
+        sourceTitle: effectiveSourceContext?.title ?? null,
+        presetTitle: activePreset?.title ?? null,
+        medium: settings.medium,
+        locale,
+      });
+      const session = await ensureSession({ initialTitle });
+      if (!session) return null;
       const res = await fetch(`/api/freestyle/sessions/${session.id}/chat`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, locale, settings: draftSettings }),
+        body: JSON.stringify({
+          message: text,
+          locale,
+          settings: {
+            ...draftSettings,
+            ...(effectiveSourceContext ? { sourceContext: effectiveSourceContext } : {}),
+          },
+        }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
         code?: string;
+        plan?: FreestyleDirectorPlan;
         session?: FreestyleSessionView;
       };
-      if (!res.ok || !data.ok || !data.session) {
+      if (!res.ok || !data.ok || !data.session || !data.plan) {
         setErrorBanner(copy.errors[data.code ?? 'unavailable'] ?? copy.errors.unavailable ?? '');
-        return;
+        return null;
       }
-      updateComposerDraft('', studioDraftStorageKey(session.id));
-      writeStudioDraft(studioDraftStorageKey(null), '');
-      setRecreateContext(null);
-      setPreviousDraft(null);
-      setActiveSession(data.session);
+      if (opts?.clearDraft !== false) {
+        updateComposerDraft('', studioDraftStorageKey(session.id));
+        writeStudioDraft(studioDraftStorageKey(null), '');
+        setPreviousDraft(null);
+      }
+      setSessions((prev) => [
+        sessionSummaryOf(data.session!),
+        ...prev.filter((s) => s.id !== data.session!.id),
+      ]);
+      if (sessionGate.peek()?.id !== data.session.id) return null;
+      setOpenSession(data.session);
       setDraftSettings(data.session.settings);
+      if (opts?.autoProceedIfReady && data.plan.readyToGenerate && !data.plan.clarification?.needed) {
+        const nextMedium = data.plan.recommendedMedium ?? settings.medium;
+        const intent: PendingGenerateIntent =
+          nextMedium === 'video'
+            ? {
+                medium: 'video',
+                mode: 'video',
+                videoModelId: effectiveVideoModel,
+                prompt: data.plan.compiledVideoPrompt,
+                videoMode:
+                  data.plan.recommendedVideoMode === 'blueprint'
+                    ? 'blueprint'
+                    : data.plan.recommendedVideoMode === 'direct_reference'
+                      ? 'direct_reference'
+                      : settings.videoMode,
+              }
+            : {
+                medium: 'image',
+                mode: settings.compareTwo ? 'compare_two' : 'single',
+                modelId: data.plan.recommendedImageModel,
+                prompt: data.plan.compiledImagePrompts.primary,
+              };
+        await executeGeneration(intent, false);
+      }
+      return { session: data.session, plan: data.plan };
     } finally {
       setSendingChat(false);
     }
+  }
+
+  async function handleSendChat() {
+    await sendDirectorTurn(composerText, { clearDraft: true, autoProceedIfReady: false });
+  }
+
+  async function handleRequestGeneration() {
+    if (!signedIn) {
+      window.location.assign(`/auth/signin?next=${encodeURIComponent(directReturnPath)}`);
+      return;
+    }
+    if (generating || quotingCost || sendingChat || requestLockRef.current) return;
+    // Set before the first await: a second click lands while the project is still being created,
+    // when no busy state has been rendered yet.
+    requestLockRef.current = true;
+    try {
+      await requestGeneration();
+    } finally {
+      requestLockRef.current = false;
+    }
+  }
+
+  async function requestGeneration() {
+    const trimmed = composerText.trim();
+    const initialTitle = deriveClientProjectTitle({
+      message: trimmed,
+      sourceTitle: effectiveSourceContext?.title ?? null,
+      presetTitle: activePreset?.title ?? null,
+      medium: settings.medium,
+      locale,
+    });
+
+    const session = await ensureSession({ initialTitle });
+    if (!session) return;
+
+    const currentAssets = session.assets ?? assets;
+    const hasPersonNow = currentAssets.some((a) => a.role === 'person');
+    const hasOutfitNow = currentAssets.some((a) => a.role === 'outfit');
+    const hasUncertainOutfitNow = currentAssets.some(
+      (a) => a.role === 'outfit' && a.fashionMask?.status === 'uncertain',
+    );
+    const hasPetNow = currentAssets.some(
+      (a) => a.kind === 'image' && (Boolean(a.petProfile) || /pet|dog|cat|강아지|고양이|반려/i.test(a.filename)),
+    );
+
+    // Full preset loaded (>4,000 char prompt or preset with @image1 requirement)
+    if (activePreset?.requiresPersonSlot && !hasPersonNow) {
+      setPresetMissingFaceHighlight(true);
+      await sendDirectorTurn(
+        locale === 'ko'
+          ? `"${activePreset.title}" 프리셋을 내 얼굴로 만들고 싶어요.`
+          : `I want to create "${activePreset.title}" with my face.`,
+        { clearDraft: false, autoProceedIfReady: false },
+      );
+      return;
+    }
+
+    const needsClarificationCheck =
+      trimmed.length > 0 &&
+      trimmed.length <= FREESTYLE_LIMITS.chatMessageMaxChars &&
+      (CLIENT_INQUIRY_RE.test(trimmed) ||
+        (CLIENT_PERSON_RE.test(trimmed) && !hasPersonNow) ||
+        (Boolean(effectiveSourceContext) && !hasPersonNow && !activePreset) ||
+        (CLIENT_PET_RE.test(trimmed) && !hasPetNow) ||
+        (CLIENT_OUTFIT_RE.test(trimmed) && !hasOutfitNow) ||
+        hasUncertainOutfitNow ||
+        CLIENT_ORDER_RE.test(trimmed));
+
+    if (needsClarificationCheck) {
+      await sendDirectorTurn(trimmed, { clearDraft: true, autoProceedIfReady: true });
+      return;
+    }
+
+    const intent: PendingGenerateIntent =
+      settings.medium === 'video'
+        ? {
+            medium: 'video',
+            mode: 'video',
+            videoModelId: effectiveVideoModel,
+            prompt: trimmed || activePreset?.promptTemplate || undefined,
+          }
+        : {
+            medium: 'image',
+            mode: settings.compareTwo ? 'compare_two' : 'single',
+            prompt: trimmed || activePreset?.promptTemplate || undefined,
+          };
+
+    await executeGeneration(intent, false);
   }
 
   const assets = useMemo(() => activeSession?.assets ?? [], [activeSession]);
@@ -833,7 +1182,7 @@ export function FreestyleStudio({
       );
       return;
     }
-    if (generating) return;
+    if (generating || generatingRef.current) return;
 
     const mustConfirm =
       opts.medium === 'video' || opts.mode === 'finalize' || effectiveAskBeforeGenerating;
@@ -842,6 +1191,7 @@ export function FreestyleStudio({
       return;
     }
 
+    generatingRef.current = true;
     setGenerating(true);
     setErrorBanner(null);
     setStatusNotice(null);
@@ -892,11 +1242,11 @@ export function FreestyleStudio({
       setPendingIntent(null);
       updateComposerDraft('', studioDraftStorageKey(session.id));
       writeStudioDraft(studioDraftStorageKey(null), '');
-      setRecreateContext(null);
       setPreviousDraft(null);
       if (data.balance) setBalance(data.balance);
-      await loadBootstrap({ sessionId: session.id });
+      await reloadSession(session.id);
     } finally {
+      generatingRef.current = false;
       setGenerating(false);
     }
   }
@@ -908,7 +1258,7 @@ export function FreestyleStudio({
       credentials: 'same-origin',
     });
     if (res.ok) {
-      await loadBootstrap({ sessionId: activeSession.id });
+      await reloadSession(activeSession.id);
     }
   }
 
@@ -923,7 +1273,7 @@ export function FreestyleStudio({
         body: JSON.stringify({ fromRunId: run.id, role: 'reference' }),
       });
       if (res.ok) {
-        await loadBootstrap({ sessionId: activeSession.id });
+        await reloadSession(activeSession.id);
       }
     } else if (run.draftExpired) {
       setExpiredDraftBanner(true);
@@ -965,33 +1315,65 @@ export function FreestyleStudio({
           ? '첨부한 이미지를 시작 장면으로 5초 480p 초안 영상을 만들어줘.'
           : 'Animate the attached image into a 5-second 480p draft video.',
     );
-    await loadBootstrap({ sessionId: activeSession.id });
+    await reloadSession(activeSession.id);
   }
 
   function handleRecreateItem(item: RecreateItem) {
     setErrorBanner(null);
+    setA2uiSurface(null);
+    setPendingIntent(null);
     const trimmed = composerText.trim();
     if (trimmed && trimmed !== item.safeDirectionHint.trim()) {
       setPreviousDraft(composerText);
     } else if (!trimmed) {
       setPreviousDraft(null);
     }
+
+    // Start a fresh draft context if the current session already has messages or runs.
+    if (activeSession && (activeSession.messages.length > 0 || activeSession.runs.length > 0)) {
+      setOpenSession(null);
+      setActivePreset(null);
+    }
+
+    const srcCtx = sourceContextFromRecreateItem(item);
     setRecreateContext(item);
     setStatusNotice(
       locale === 'ko'
-        ? `"${item.title}" 구도로 시작합니다. 내 얼굴이나 의상 사진을 더해 바로 생성해 보세요.`
-        : `Ready to recreate "${item.title}". Attach your face or outfit reference and generate.`,
+        ? `"${item.title}" 기준 작품이 연결되었습니다. 내 얼굴이나 요청 사항을 더해 생성 요청하기를 눌러 주세요.`
+        : `Linked "${item.title}" as your reference work. Add your face photo or notes and click Request generation.`,
     );
     updateComposerDraft(item.safeDirectionHint);
     const normalizedAspect = item.aspect === '4:5' ? '3:4' : item.aspect;
     const validAspect = (FREESTYLE_ASPECTS as readonly string[]).includes(normalizedAspect)
       ? (normalizedAspect as (typeof FREESTYLE_ASPECTS)[number])
       : settings.aspect;
-    void patchSettings({
+    const patch: Partial<FreestyleSessionSettings> = {
       medium: item.medium,
       aspect: validAspect,
+      sourceContext: srcCtx,
       ...(item.medium === 'video' ? { videoResolution: '480p' } : {}),
-    });
+      ...(item.durationSeconds ? { durationSeconds: item.durationSeconds } : {}),
+      ...(item.medium === 'video' &&
+      item.modelHint &&
+      (FREESTYLE_VIDEO_MODEL_IDS as readonly string[]).includes(item.modelHint)
+        ? {
+            videoModelMode: 'manual' as const,
+            selectedVideoModel: item.modelHint as FreestyleVideoModelId,
+          }
+        : {}),
+    };
+    if (activeSession && activeSession.messages.length === 0 && activeSession.runs.length === 0) {
+      void patchSettings(patch);
+    } else {
+      setDraftSettings((prev) => ({ ...prev, ...patch }));
+    }
+
+    if (item.presetSlug) {
+      void loadBootstrap({ presetSlug: item.presetSlug });
+    } else {
+      setActivePreset(null);
+    }
+
     composerInputRef.current?.focus({ preventScroll: true });
     composerInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
@@ -1091,6 +1473,10 @@ export function FreestyleStudio({
   const hasThreadActivity = Boolean(
     activeSession && (activeSession.messages.length > 0 || activeSession.runs.length > 0),
   );
+  const effectiveSourceContext: FreestyleSourceContext | null =
+    activeSession?.settings.sourceContext ??
+    draftSettings.sourceContext ??
+    (recreateContext ? sourceContextFromRecreateItem(recreateContext) : null);
 
   const railContent = (
     <div className="flex h-full flex-col justify-between gap-4 p-4">
@@ -1588,9 +1974,7 @@ export function FreestyleStudio({
                         </p>
                         <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
                           {hasPersonAsset
-                            ? locale === 'ko'
-                              ? '이제 우측 "바로 생성"을 누르면 프롬프트 그대로 제작이 시작됩니다.'
-                              : 'Click "Generate" on the right to run with your photo.'
+                            ? copy.presetReadyNotice
                             : locale === 'ko'
                               ? '원작자 얼굴은 비공개로 제외되어 있습니다. 내 정면 사진만 넣으면 바로 시작됩니다.'
                               : 'Creator likeness is stripped. Drop your front photo to bind @image1.'}
@@ -1656,20 +2040,121 @@ export function FreestyleStudio({
                 </div>
               )}
 
-              {recreateContext && (
+              <input
+                ref={petFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleFileUpload(e.target.files, { role: 'reference' })}
+                className="hidden"
+              />
+              <input
+                ref={outfitFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) =>
+                  void handleFileUpload(e.target.files, { role: 'outfit', autoMaskFashion: true })
+                }
+                className="hidden"
+              />
+
+              {effectiveSourceContext && (
                 <div
+                  data-freestyle-source-card={effectiveSourceContext.id}
                   data-freestyle-recreate-chip
-                  className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/[0.1] bg-[#17171C] px-3 py-1.5 text-xs"
+                  className="mb-3 flex flex-col gap-2.5 rounded-[16px] border border-white/[0.12] bg-[#141418] p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="shrink-0 rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]/75">
-                      {copy.recreateChipLabel}
-                    </span>
-                    <span className="truncate font-medium text-[#EFEFF1]">
-                      {recreateContext.title}
-                    </span>
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    {(effectiveSourceContext.previewUrl || effectiveSourceContext.posterUrl) && (
+                      <div className="relative h-16 w-12 shrink-0 overflow-hidden rounded-[10px] border border-white/[0.1] bg-[#0B0C0E]">
+                        {effectiveSourceContext.previewKind === 'video' &&
+                        effectiveSourceContext.previewUrl ? (
+                          <video
+                            src={`${effectiveSourceContext.previewUrl}#t=0.1`}
+                            poster={effectiveSourceContext.posterUrl ?? undefined}
+                            muted
+                            loop
+                            playsInline
+                            preload="metadata"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element -- public reference source preview
+                          <img
+                            src={
+                              effectiveSourceContext.posterUrl ??
+                              effectiveSourceContext.previewUrl ??
+                              ''
+                            }
+                            alt={effectiveSourceContext.title}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="whitespace-nowrap rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
+                          {copy.sourceCardBadge}
+                        </span>
+                        <span className="whitespace-nowrap rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#D4D4D8]">
+                          {effectiveSourceContext.medium === 'video'
+                            ? copy.mediumVideo
+                            : copy.mediumImage}{' '}
+                          · {effectiveSourceContext.aspect}
+                        </span>
+                        {effectiveSourceContext.medium === 'video' && (
+                          <span className="whitespace-nowrap rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#D4D4D8]">
+                            480p Draft
+                          </span>
+                        )}
+                        {effectiveSourceContext.modelLabel && (
+                          <span className="whitespace-nowrap rounded-full border border-white/[0.1] px-2 py-0.5 text-[10px] font-medium text-[#D4D4D8]">
+                            {effectiveSourceContext.modelLabel}
+                          </span>
+                        )}
+                        {(activePreset || effectiveSourceContext.presetSlug) && (
+                          <span className="whitespace-nowrap rounded-full border border-white/[0.16] bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1]">
+                            {copy.sourceCardPresetBadge}
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate font-semibold text-[#EFEFF1]">
+                        {effectiveSourceContext.title}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#EFEFF1]/55">
+                        {effectiveSourceContext.authorHandle && (
+                          <span>@{effectiveSourceContext.authorHandle}</span>
+                        )}
+                        {effectiveSourceContext.referenceThumbs.length > 1 && (
+                          <span className="inline-flex items-center -space-x-1.5">
+                            {effectiveSourceContext.referenceThumbs.slice(0, 3).map((thumb, ti) => (
+                              // eslint-disable-next-line @next/next/no-img-element -- source card reference thumbnail
+                              <img
+                                key={`src-thumb-${ti}`}
+                                src={thumb}
+                                alt=""
+                                className="h-5 w-5 rounded-full border border-[#141418] object-cover"
+                              />
+                            ))}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {effectiveSourceContext.detailHref && (
+                      <a
+                        href={effectiveSourceContext.detailHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-freestyle-source-link
+                        className="inline-flex min-h-8 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3 text-[11px] font-semibold text-[#EFEFF1] hover:border-white/[0.3]"
+                      >
+                        {effectiveSourceContext.source === 'template'
+                          ? copy.sourceCardOpenTemplate
+                          : copy.sourceCardOpenBlog}
+                      </a>
+                    )}
                     {previousDraft !== null && (
                       <button
                         type="button"
@@ -1677,8 +2162,9 @@ export function FreestyleStudio({
                           updateComposerDraft(previousDraft);
                           setPreviousDraft(null);
                           setRecreateContext(null);
+                          void patchSettings({ sourceContext: null });
                         }}
-                        className="rounded-full border border-white/[0.14] px-2.5 py-0.5 text-[11px] font-medium text-[#EFEFF1]/85 hover:border-white/[0.28]"
+                        className="rounded-full border border-white/[0.14] px-2.5 py-1 text-[11px] font-medium text-[#EFEFF1]/85 hover:border-white/[0.28]"
                       >
                         {copy.recreateRestoreDraftCta}
                       </button>
@@ -1689,8 +2175,9 @@ export function FreestyleStudio({
                       onClick={() => {
                         setRecreateContext(null);
                         setPreviousDraft(null);
+                        void patchSettings({ sourceContext: null });
                       }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-[#EFEFF1]/65 hover:bg-white/[0.08] hover:text-[#EFEFF1]"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[11px] text-[#EFEFF1]/65 hover:bg-white/[0.08] hover:text-[#EFEFF1]"
                     >
                       ✕
                     </button>
@@ -2139,25 +2626,11 @@ export function FreestyleStudio({
                   <button
                     type="button"
                     data-freestyle-generate
-                    disabled={generating || quotingCost || happywanPersonGated}
-                    onClick={() =>
-                      void executeGeneration(
-                        settings.medium === 'video'
-                          ? {
-                              medium: 'video',
-                              mode: 'video',
-                              videoModelId: effectiveVideoModel,
-                            }
-                          : {
-                              medium: 'image',
-                              mode: settings.compareTwo ? 'compare_two' : 'single',
-                            },
-                        false,
-                      )
-                    }
+                    disabled={generating || quotingCost || sendingChat || happywanPersonGated}
+                    onClick={() => void handleRequestGeneration()}
                     className="inline-flex min-h-10 items-center rounded-full bg-[#FF58AE] px-5 text-xs font-bold text-[#09090B] transition-colors duration-[160ms] hover:bg-[#FF389F] disabled:opacity-45"
                   >
-                    {generating || quotingCost
+                    {generating || quotingCost || sendingChat
                       ? copy.generatingLabel
                       : `${copy.generatePrimaryCta} · ${activeQuoteCredits} cr`}
                   </button>
@@ -2410,61 +2883,226 @@ export function FreestyleStudio({
                   <p className="whitespace-pre-line">{msg.content}</p>
                   {msg.role === 'assistant' && msg.directorPlan && (
                     <div className="mt-3 space-y-2.5 border-t border-white/[0.08] pt-3">
-                      <details className="text-xs text-[#EFEFF1]/65">
-                        <summary className="cursor-pointer font-semibold text-[#EFEFF1]">
-                          {copy.promptDisclosureLabel}
-                        </summary>
-                        <div className="mt-2 space-y-2 rounded-[10px] border border-white/[0.06] bg-[#17171C] p-3 text-[11px] leading-relaxed text-[#EFEFF1]/85">
-                          <p>{msg.directorPlan.compiledImagePrompts.primary}</p>
-                          {msg.directorPlan.compiledVideoPrompt && (
-                            <p className="border-t border-white/[0.08] pt-2">
-                              {msg.directorPlan.compiledVideoPrompt}
-                            </p>
+                      {msg.directorPlan.clarification?.needed ? (
+                        <div
+                          data-freestyle-clarification-card
+                          className="space-y-2.5 rounded-[14px] border border-white/[0.1] bg-[#151519] p-3 text-xs"
+                        >
+                          <p className="text-[11px] font-semibold text-[#EFEFF1]/75">
+                            {copy.clarifyTitle}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {msg.directorPlan.clarification.missingSlots.includes('person') &&
+                              !hasPersonAsset && (
+                                <>
+                                  {hasSavedSelfie && (
+                                    <button
+                                      type="button"
+                                      disabled={uploadingAsset}
+                                      onClick={() => void handleAttachSavedSelfie()}
+                                      className="inline-flex min-h-8 items-center rounded-full bg-[#EFEFF1] px-3 text-[11px] font-bold text-[#09090B] hover:bg-white disabled:opacity-50"
+                                    >
+                                      {copy.clarifyUseSelfie}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={uploadingAsset}
+                                    onClick={() => personFileInputRef.current?.click()}
+                                    className="inline-flex min-h-8 items-center rounded-full border border-white/[0.16] bg-[#101013] px-3 text-[11px] font-semibold text-[#EFEFF1] hover:border-white/35 disabled:opacity-50"
+                                  >
+                                    {copy.clarifyUploadFace}
+                                  </button>
+                                </>
+                              )}
+                            {msg.directorPlan.clarification.missingSlots.includes('pet') && (
+                              <>
+                                {savedPets.map((pet) => (
+                                  <button
+                                    key={pet.id}
+                                    type="button"
+                                    disabled={uploadingAsset}
+                                    onClick={() => void handleAttachSavedPet(pet.id)}
+                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[#EFEFF1] px-3 text-[11px] font-bold text-[#09090B] hover:bg-white disabled:opacity-50"
+                                  >
+                                    <span>
+                                      {pet.name} (
+                                      {pet.gender === 'male'
+                                        ? locale === 'ko'
+                                          ? '남아'
+                                          : 'M'
+                                        : locale === 'ko'
+                                          ? '여아'
+                                          : 'F'}
+                                      )
+                                    </span>
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  disabled={uploadingAsset}
+                                  onClick={() => petFileInputRef.current?.click()}
+                                  className="inline-flex min-h-8 items-center rounded-full border border-white/[0.16] bg-[#101013] px-3 text-[11px] font-semibold text-[#EFEFF1] hover:border-white/35 disabled:opacity-50"
+                                >
+                                  {copy.clarifyUploadPet}
+                                </button>
+                              </>
+                            )}
+                            {msg.directorPlan.clarification.missingSlots.includes('outfit') && (
+                              <button
+                                type="button"
+                                disabled={uploadingAsset}
+                                onClick={() => outfitFileInputRef.current?.click()}
+                                className="inline-flex min-h-8 items-center rounded-full border border-white/[0.16] bg-[#101013] px-3 text-[11px] font-semibold text-[#EFEFF1] hover:border-white/35 disabled:opacity-50"
+                              >
+                                {copy.clarifyUploadOutfit}
+                              </button>
+                            )}
+                            {msg.directorPlan.clarification.suggestBlueprintSwitch &&
+                              settings.videoMode !== 'blueprint' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void patchSettings({ videoMode: 'blueprint', medium: 'video' })
+                                  }
+                                  className="inline-flex min-h-8 items-center rounded-full border border-white/[0.2] bg-white/[0.08] px-3 text-[11px] font-semibold text-[#EFEFF1] hover:border-white/40"
+                                >
+                                  {copy.clarifySwitchBlueprint}
+                                </button>
+                              )}
+                          </div>
+                          {msg.directorPlan.clarification.quickReplies.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {msg.directorPlan.clarification.quickReplies.map((replyText, qi) => (
+                                <button
+                                  key={`${msg.id}-qr-${qi}`}
+                                  type="button"
+                                  disabled={sendingChat}
+                                  onClick={() => {
+                                    if (replyText.endsWith(' ')) {
+                                      updateComposerDraft(replyText);
+                                      composerInputRef.current?.focus({ preventScroll: true });
+                                    } else {
+                                      void sendDirectorTurn(replyText, {
+                                        clearDraft: false,
+                                        autoProceedIfReady: false,
+                                      });
+                                    }
+                                  }}
+                                  className="inline-flex min-h-8 items-center rounded-full border border-white/[0.12] bg-[#101013] px-3 text-left text-[11px] font-medium text-[#EFEFF1]/85 hover:border-white/30 hover:text-[#EFEFF1] disabled:opacity-45"
+                                >
+                                  {replyText}
+                                </button>
+                              ))}
+                            </div>
                           )}
+                          {(!msg.directorPlan.clarification.missingSlots.includes('person') ||
+                            hasPersonAsset) &&
+                            (!msg.directorPlan.clarification.missingSlots.includes('fashion_mask') ||
+                              !assets.some(
+                                (a) => a.role === 'outfit' && a.fashionMask?.status === 'uncertain',
+                              )) && (
+                              <div className="pt-1">
+                                <button
+                                  type="button"
+                                  disabled={generating || quotingCost}
+                                  onClick={() =>
+                                    void openConfirmationSurface(
+                                      (msg.directorPlan!.recommendedMedium ?? settings.medium) ===
+                                        'video'
+                                        ? {
+                                            medium: 'video',
+                                            mode: 'video',
+                                            videoResolution: '480p',
+                                            videoModelId: effectiveVideoModel,
+                                            prompt:
+                                              activePreset?.promptTemplate ||
+                                              msg.directorPlan!.compiledVideoPrompt,
+                                            videoMode:
+                                              msg.directorPlan!.recommendedVideoMode === 'blueprint'
+                                                ? 'blueprint'
+                                                : settings.videoMode,
+                                          }
+                                        : {
+                                            medium: 'image',
+                                            mode: settings.compareTwo ? 'compare_two' : 'single',
+                                            modelId: msg.directorPlan!.recommendedImageModel,
+                                            prompt:
+                                              activePreset?.promptTemplate ||
+                                              msg.directorPlan!.compiledImagePrompts.primary,
+                                          },
+                                    )
+                                  }
+                                  className="inline-flex min-h-9 items-center rounded-full bg-[#EFEFF1] px-4 text-xs font-bold text-[#09090B] hover:bg-white disabled:opacity-45"
+                                >
+                                  {copy.clarifyReadyCta}
+                                </button>
+                              </div>
+                            )}
                         </div>
-                      </details>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={generating}
-                          onClick={() =>
-                            void executeGeneration(
-                              {
-                                medium: 'image',
-                                mode: 'single',
-                                modelId: msg.directorPlan!.recommendedImageModel,
-                                prompt: msg.directorPlan!.compiledImagePrompts.primary,
-                              },
-                              !settings.askBeforeGenerating,
-                            )
-                          }
-                          className="inline-flex min-h-9 items-center rounded-full bg-[#EFEFF1] px-3.5 text-xs font-semibold text-[#09090B]"
-                        >
-                          {copy.generateSingleCta} ({freestyleModelLabel(msg.directorPlan.recommendedImageModel)})
-                        </button>
-                        <button
-                          type="button"
-                          disabled={generating}
-                          onClick={() =>
-                            void openConfirmationSurface({
-                              medium: 'video',
-                              mode: 'video',
-                              videoResolution: '480p',
-                              videoModelId: settings.selectedVideoModel,
-                              prompt: msg.directorPlan!.compiledVideoPrompt,
-                              videoMode:
-                                msg.directorPlan!.recommendedVideoMode === 'blueprint'
-                                  ? 'blueprint'
-                                  : msg.directorPlan!.recommendedVideoMode === 'direct_reference'
-                                    ? 'direct_reference'
-                                    : settings.videoMode,
-                            })
-                          }
-                          className="inline-flex min-h-9 items-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1]"
-                        >
-                          {copy.generateVideoCta} 480p Draft
-                        </button>
-                      </div>
+                      ) : (
+                        <>
+                          <details className="text-xs text-[#EFEFF1]/65">
+                            <summary className="cursor-pointer font-semibold text-[#EFEFF1]">
+                              {copy.promptDisclosureLabel}
+                            </summary>
+                            <div className="mt-2 space-y-2 rounded-[10px] border border-white/[0.06] bg-[#17171C] p-3 text-[11px] leading-relaxed text-[#EFEFF1]/85">
+                              <p>{msg.directorPlan.compiledImagePrompts.primary}</p>
+                              {msg.directorPlan.compiledVideoPrompt && (
+                                <p className="border-t border-white/[0.08] pt-2">
+                                  {msg.directorPlan.compiledVideoPrompt}
+                                </p>
+                              )}
+                            </div>
+                          </details>
+                          <div className="flex flex-wrap gap-2">
+                            {(msg.directorPlan.recommendedMedium === 'video' ||
+                              settings.medium === 'video') ? (
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() =>
+                                  void openConfirmationSurface({
+                                    medium: 'video',
+                                    mode: 'video',
+                                    videoResolution: '480p',
+                                    videoModelId: effectiveVideoModel,
+                                    prompt: msg.directorPlan!.compiledVideoPrompt,
+                                    videoMode:
+                                      msg.directorPlan!.recommendedVideoMode === 'blueprint'
+                                        ? 'blueprint'
+                                        : msg.directorPlan!.recommendedVideoMode === 'direct_reference'
+                                          ? 'direct_reference'
+                                          : settings.videoMode,
+                                  })
+                                }
+                                className="inline-flex min-h-9 items-center rounded-full bg-[#EFEFF1] px-3.5 text-xs font-semibold text-[#09090B]"
+                              >
+                                {copy.generateVideoCta} · 480p Draft
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={generating}
+                                onClick={() =>
+                                  void executeGeneration(
+                                    {
+                                      medium: 'image',
+                                      mode: 'single',
+                                      modelId: msg.directorPlan!.recommendedImageModel,
+                                      prompt: msg.directorPlan!.compiledImagePrompts.primary,
+                                    },
+                                    !settings.askBeforeGenerating,
+                                  )
+                                }
+                                className="inline-flex min-h-9 items-center rounded-full bg-[#EFEFF1] px-3.5 text-xs font-semibold text-[#09090B]"
+                              >
+                                {copy.generateSingleCta} ({freestyleModelLabel(msg.directorPlan.recommendedImageModel)})
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2789,6 +3427,20 @@ export function FreestyleStudio({
                             className="h-full w-full object-cover"
                           />
                         )}
+                        <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5">
+                          <span
+                            data-recreate-medium-badge={item.medium}
+                            className="rounded-full border border-white/[0.14] bg-[#09090B]/75 px-2.5 py-0.5 text-[10px] font-semibold text-[#EFEFF1] backdrop-blur-[4px]"
+                          >
+                            {item.medium === 'video' ? copy.mediumVideo : copy.mediumImage} ·{' '}
+                            {item.aspect}
+                          </span>
+                          {item.presetSlug && (
+                            <span className="rounded-full border border-white/[0.2] bg-[#09090B]/80 px-2 py-0.5 text-[10px] font-semibold text-[#EFEFF1] backdrop-blur-[4px]">
+                              {locale === 'ko' ? '프리셋' : 'Preset'}
+                            </span>
+                          )}
+                        </div>
                         {item.referenceThumbs.length > 0 && (
                           <div className="pointer-events-none absolute bottom-3 left-3 flex -space-x-2">
                             {item.referenceThumbs.slice(0, 3).map((thumb, ti) => (
@@ -2816,7 +3468,7 @@ export function FreestyleStudio({
                             onClick={() => handleRecreateItem(item)}
                             className="inline-flex min-h-9 flex-1 items-center justify-center rounded-full border border-white/[0.14] bg-[#17171C] px-3.5 text-xs font-semibold text-[#EFEFF1] transition-colors duration-[160ms] hover:border-white/[0.28]"
                           >
-                            {item.previewKind === 'image' ? copy.recreateImageActionCta : copy.recreateActionCta}
+                            {item.medium === 'image' ? copy.recreateImageActionCta : copy.recreateActionCta}
                           </button>
                           <a
                             href={item.detailHref}

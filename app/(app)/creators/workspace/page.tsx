@@ -353,7 +353,7 @@ export default async function CreatorWorkspacePage({ searchParams }: { searchPar
   if (openMaker) {
     return shell('open_maker', <>
       {declinedCard}
-      <OpenMakerCard locale={locale} workspaceHref={CREATOR_WORKSPACE_PATH} copy={t.openMaker} />
+      <OpenMakerCard workspaceHref={CREATOR_WORKSPACE_PATH} copy={t.openMaker} />
       {data.formats.length > 0 ? records : null}
     </>);
   }

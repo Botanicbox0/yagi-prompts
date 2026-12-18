@@ -14,13 +14,29 @@ import type {
   PublicPostSummary,
 } from '@/lib/posts/public';
 import { PostAccessProvider } from './post-access-context';
-import { PostBlocks } from './post-blocks';
 import { PostCoverFrame } from './post-cards';
 
 export interface InlineFullPostPayload {
   blocks: PublicPostBlock[];
   works: Readonly<Record<string, PublicPostMedia>>;
   templatesBySlug: Readonly<Record<string, PromptCard>>;
+}
+
+type PostBlocksComponent = typeof import('./post-blocks').PostBlocks;
+
+/**
+ * The blocks renderer is fetched when a card is unfolded, never with the page. `post-blocks` reaches the
+ * whole make studio (`blog-make-studio` → `TwingsStudio`, its director panel, their schemas and zod), and a
+ * card starts folded — most stay folded — so a static import put all of that on every profile and account
+ * page for nothing. Its privacy is still checked: `scripts/check-private-client.ts` follows `import()`.
+ */
+function loadPostBlocks(): Promise<PostBlocksComponent> {
+  return import('./post-blocks').then((mod) => mod.PostBlocks);
+}
+
+/** Pointing at or focusing the toggle starts the download early; a failure is the click's to report. */
+function warmPostBlocks(): void {
+  void loadPostBlocks().catch(() => undefined);
 }
 
 /**
@@ -63,6 +79,7 @@ export function InlineExpandablePostCard({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [fetched, setFetched] = useState<InlineFullPostPayload | null>(null);
+  const [Blocks, setBlocks] = useState<PostBlocksComponent | null>(null);
   const toggleRef = useRef<HTMLButtonElement | null>(null);
 
   const activeFullPost = initialFullPost ?? fetched;
@@ -96,10 +113,18 @@ export function InlineExpandablePostCard({
       return;
     }
     setExpanded(true);
+    setLoadError(false);
+    // Beside the post's own request, not after it. A failed chunk reads like a failed post: the
+    // reader gets the same notice with the link to the full page, and unfolding again retries.
+    if (!Blocks) {
+      void loadPostBlocks().then(
+        (component) => setBlocks(() => component),
+        () => setLoadError(true),
+      );
+    }
     if (activeFullPost || loading) return;
 
     setLoading(true);
-    setLoadError(false);
     try {
       const res = await fetch(
         `/api/posts/public/${encodeURIComponent(handle)}/${encodeURIComponent(post.slug)}`,
@@ -177,6 +202,8 @@ export function InlineExpandablePostCard({
                   type="button"
                   data-inline-blog-toggle
                   aria-expanded={expanded}
+                  onPointerEnter={warmPostBlocks}
+                  onFocus={warmPostBlocks}
                   onClick={() => void handleToggleExpand()}
                   className="inline-flex min-h-9 items-center rounded-full border border-[#27272A] bg-[#18181C] px-3.5 text-xs font-semibold text-[#EFEFF1] transition-colors hover:border-[#3F3F46] hover:bg-[#27272A]"
                 >
@@ -193,7 +220,7 @@ export function InlineExpandablePostCard({
           data-inline-blog-body={post.slug}
           className="mt-5 space-y-5 border-t border-[#27272A] pt-5"
         >
-          {loading && (
+          {(loading || (activeFullPost && !Blocks && !loadError)) && (
             <p className="text-sm text-[#A1A1AA]">{blogCopy.inlineLoading}</p>
           )}
           {loadError && (
@@ -204,10 +231,10 @@ export function InlineExpandablePostCard({
               </a>
             </div>
           )}
-          {activeFullPost && (
+          {activeFullPost && Blocks && (
             <>
               <PostAccessProvider accessEndpoint={accessEndpoint}>
-                <PostBlocks
+                <Blocks
                   blocks={activeFullPost.blocks}
                   works={activeFullPost.works}
                   templatesBySlug={templateMap}

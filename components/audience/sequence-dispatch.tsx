@@ -8,7 +8,7 @@ import { observeCardArming } from '@/lib/media/card-arming';
 import { useViewerLook } from '@/components/template-look/use-viewer-look';
 import { templateHref, templatesHref } from '@/lib/prompts/links';
 import type { Locale } from '@/lib/i18n/config';
-import { getDictionary, type Dictionary } from '@/lib/i18n/dictionaries';
+import type { Dictionary } from '@/lib/i18n/dictionaries';
 import { isForSale } from '@/lib/twings/products';
 import { TypographicPoster } from '@/components/prompts/poster';
 import { cardAuthor, cardRatio } from '@/components/prompts/card-frame';
@@ -56,7 +56,8 @@ export interface SequenceDispatchProps {
   cardAuthorPattern: string;
   cardAuthorAnonymous: string;
   initialPlanTier?: ViewerPlanTier;
-  copy?: Dictionary['creatorJourney']['sequenceDispatch'];
+  /** Passed by the server page: a client island never imports the dictionaries (both locales, ~400 kB gzip). */
+  copy: Dictionary['creatorJourney']['sequenceDispatch'];
   /**
    * docs/PERSONAL-STUDIO.md §3.4.10 — true only with `TWINGS_TEMPLATE_LOOK=on`. This curation already sets `hidden` on
    * every card of the home page, so the viewer's template style joins ITS pass (through `cardVisible`) instead of a
@@ -89,7 +90,7 @@ export function SequenceDispatchSection({
   cardAuthorPattern,
   cardAuthorAnonymous,
   initialPlanTier = 'standard',
-  copy: copyProp,
+  copy,
   look = false,
   hasPetTemplates = false,
   hasCoupleTemplates = false,
@@ -97,7 +98,6 @@ export function SequenceDispatchSection({
   filteredEmptyLabel,
   showDirectDoor = true,
 }: SequenceDispatchProps) {
-  const copy = copyProp ?? getDictionary(locale).creatorJourney.sequenceDispatch;
   const viewer = useViewerLook(look);
   const viewerStyle = viewer?.look ?? null;
   const viewerShowAll = viewer?.showAll ?? false;

@@ -153,13 +153,15 @@ export async function planChangeTablePresent(sql: SqlRunner): Promise<boolean> {
 /** SQL: "this row is paid by card". Reads through `to_jsonb`, so it also parses before 0227 added the column. */
 export const TOSS_ROW = (alias: string) => `coalesce(to_jsonb(${alias})->>'provider','toss')='toss'`;
 
-/** Display estimate against this member's stored contract, never today's pricing-model capacity. */
-export async function getSubscriptionUsePercent(sql: SqlRunner, userId: string, environment: BillingEnvironment, units: number): Promise<number | null> {
-  if (!UUID.test(userId) || !Number.isSafeInteger(units) || units <= 0) return null;
-  const { rows } = await sql.query<{ monthly_units: number }>(`select p.monthly_units from creator_subscriptions s
-    join creator_subscription_periods p on p.subscription_id=s.id and p.period_index=s.current_period_index
-    where s.user_id=$1 and s.environment=$2 and s.status in ('active','past_due') and p.status='paid'
-    order by s.created_at desc limit 1`, [userId, environment]);
-  const capacity = Number(rows[0]?.monthly_units);
-  return Number.isSafeInteger(capacity) && capacity > 0 ? units / capacity * 100 : null;
+/**
+ * Display estimate against this member's stored contract, never today's pricing-model capacity.
+ *
+ * `monthlyCredits` is `SubscriptionSummary.monthlyCredits` of a summary with `hasAccess`: the paid current
+ * period's own `monthly_units`. This used to be a query for that same number — the one open subscription of the
+ * account (`creator_subscriptions_one_open_per_user`) joined to its current paid period — asked again for every
+ * resolution a quote was shown at, right after `getSubscriptionSummary` had read the row.
+ */
+export function subscriptionUsePercent(monthlyCredits: number, units: number): number | null {
+  if (!Number.isSafeInteger(units) || units <= 0) return null;
+  return Number.isSafeInteger(monthlyCredits) && monthlyCredits > 0 ? units / monthlyCredits * 100 : null;
 }

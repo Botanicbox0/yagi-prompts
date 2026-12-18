@@ -1,3 +1,4 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { publicContentUrl } from '@/lib/content/asset-url';
 import { shapePromptMedia, type ShapedPromptMedia } from './shape';
@@ -378,6 +379,22 @@ function cardSubscriptionCredits(row: PromptRow, pricing: CardPricingInputs): Pr
   return { default: base.credits, ...(Object.keys(byResolution).length > 0 ? { byResolution } : {}) };
 }
 
+// Asked of the catalog here rather than through lib/renders/studio-references.ts: this file is also read by
+// browser components for its pure helpers, and the render modules are not part of that graph.
+const referenceTablesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
+  const { rows: referenceTables } = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.studio_reference_assets') is not null and to_regclass('public.prompt_item_references') is not null as ready`,
+  );
+  return referenceTables[0]?.ready === true;
+});
+
+const platformTablesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
+  const { rows: platformTables } = await sql.query<{ ready: boolean }>(
+    `select to_regclass('public.platform_formats') is not null and to_regclass('public.platform_creators') is not null as ready`,
+  );
+  return platformTables[0]?.ready === true;
+});
+
 /**
  * The pricing inputs of every published public template, in two queries for the whole catalogue: the raw recipe
  * (empty before 0059) and the fixed reference video seconds (empty before the reference tables). Only numbers
@@ -394,12 +411,7 @@ async function loadCardPricingInputs(sql: SqlRunner): Promise<CardPricingInputs>
     for (const row of rows) recipes.set(row.id, row.recipe);
   }
   const referenceVideoSeconds = new Map<string, number>();
-  // Asked of the catalog here rather than through lib/renders/studio-references.ts: this file is also read by
-  // browser components for its pure helpers, and the render modules are not part of that graph.
-  const { rows: referenceTables } = await sql.query<{ ready: boolean }>(
-    `select to_regclass('public.studio_reference_assets') is not null and to_regclass('public.prompt_item_references') is not null as ready`,
-  );
-  if (referenceTables[0]?.ready === true) {
+  if (await referenceTablesReady(sql)) {
     // The same sum as `totalReferenceVideoSeconds(listPromptReferences(...))`: each clip's seconds rounded up.
     const { rows } = await sql.query<{ prompt_id: string; seconds: number | string }>(
       `select r.prompt_id, sum(ceil(a.duration_seconds))::int as seconds
@@ -410,10 +422,7 @@ async function loadCardPricingInputs(sql: SqlRunner): Promise<CardPricingInputs>
     for (const row of rows) referenceVideoSeconds.set(row.prompt_id, Number(row.seconds));
   }
   const makerRoyaltiesKrw = new Map<string, number>();
-  const { rows: platformTables } = await sql.query<{ ready: boolean }>(
-    `select to_regclass('public.platform_formats') is not null and to_regclass('public.platform_creators') is not null as ready`,
-  );
-  if (platformTables[0]?.ready === true) {
+  if (await platformTablesReady(sql)) {
     const { rows } = await sql.query<{ template_id: string; royalty_krw: number | null }>(
       `select f.template_id, f.royalty_krw
          from platform_formats f

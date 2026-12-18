@@ -1,3 +1,4 @@
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { RenderProvider } from '@/lib/renders/repo';
 import { parseRecipe, type Recipe } from './schema';
@@ -23,10 +24,10 @@ export type Presentation = 'make-first' | 'story-first';
 export const MAKER_SANDBOX_ID = '7f1c5a00-0000-4000-8000-00000000a7e5';
 export const MAKER_SANDBOX_SLUG = 'maker-sandbox';
 
-export async function recipeSchemaReady(sql: SqlRunner): Promise<boolean> {
+export const recipeSchemaReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   const { rows } = await sql.query<{ ready: boolean }>(`select to_regclass('public.render_job_recipes') is not null and to_regclass('public.render_job_outputs') is not null as ready`);
   return rows[0]?.ready === true;
-}
+});
 
 /** A template's recipe, re-validated on the way out; null for every studio original (or before 0059). */
 export async function loadTemplateRecipe(sql: SqlRunner, templateId: string): Promise<Recipe | null> {

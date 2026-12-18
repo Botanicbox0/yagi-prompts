@@ -1,5 +1,5 @@
 import { isTemplateLook, type TemplateLook } from '@/lib/template-look/look';
-import { makerHandleOf } from '@/lib/makers/profile';
+import { makerHandleOf } from '@/lib/makers/handle';
 
 export type CreatorSessionMaker = {
   active: true;

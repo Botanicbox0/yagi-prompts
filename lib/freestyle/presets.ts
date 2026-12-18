@@ -1,6 +1,7 @@
 import 'server-only';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import type { StudioMediaStore } from '@/lib/brand-studio/media-store';
 import { promptCharLimit } from '@/lib/engines/prompt-limits';
@@ -10,12 +11,14 @@ import {
   FREESTYLE_ASSET_KINDS,
   FREESTYLE_ASSET_ROLES,
   FREESTYLE_LIMITS,
+  FreestyleSourceContextSchema,
   type FreestyleAspect,
   type FreestyleAssetKind,
   type FreestyleAssetRole,
   type FreestyleImageResolution,
   type FreestyleSessionSettings,
   type FreestyleSessionView,
+  type FreestyleSourceContext,
   type FreestyleVideoResolution,
   type PublicStudioPresetSlotView,
   type PublicStudioPresetView,
@@ -127,7 +130,7 @@ interface SessionAssetSnapshotRow {
   analysis: unknown;
 }
 
-export async function presetsTableReady(sql: SqlRunner): Promise<boolean> {
+export const presetsTableReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ ready: boolean }>(
       "select to_regclass('public.freestyle_studio_presets') is not null as ready",
@@ -136,7 +139,7 @@ export async function presetsTableReady(sql: SqlRunner): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 export function parsePresetSlots(raw: unknown): StudioPresetSlot[] {
   if (!Array.isArray(raw)) return [];
@@ -529,7 +532,11 @@ export async function loadPublicPresetSlotMedia(
 export async function materializeSessionFromPreset(
   deps: FreestyleDeps,
   userId: string,
-  input: { presetSlugOrId: string; locale?: 'ko' | 'en' },
+  input: {
+    presetSlugOrId: string;
+    locale?: 'ko' | 'en';
+    sourceContext?: FreestyleSourceContext | null;
+  },
 ): Promise<
   | { ok: true; session: FreestyleSessionView; preset: PublicStudioPresetView }
   | { ok: false; code: 'not_found' | 'limit_reached' | 'unavailable' }
@@ -542,6 +549,56 @@ export async function materializeSessionFromPreset(
 
   const media = deps.media ?? createFreestyleMediaStore(deps.env ?? process.env);
   const presetView = toPublicPresetView(row, media);
+  const locale = input.locale === 'en' ? 'en' : 'ko';
+
+  let resolvedSourceContext: FreestyleSourceContext | null = null;
+  if (input.sourceContext) {
+    const parsedSource = FreestyleSourceContextSchema.safeParse(input.sourceContext);
+    if (parsedSource.success) {
+      resolvedSourceContext = parsedSource.data;
+    }
+  }
+  if (!resolvedSourceContext) {
+    let linkedDetailHref: string | null = null;
+    let linkedAuthorHandle: string | null = null;
+    if (row.post_id) {
+      const postInfo = await deps.sql
+        .query<{ handle: string; slug: string }>(
+          `select pc.handle, cp.slug
+             from creator_posts cp
+             join platform_creators pc on pc.user_id = cp.user_id
+            where cp.id = $1::uuid
+            limit 1`,
+          [row.post_id],
+        )
+        .then((res) => res.rows[0] ?? null)
+        .catch(() => null);
+      if (postInfo) {
+        linkedAuthorHandle = postInfo.handle;
+        linkedDetailHref = `/${locale}/makers/${encodeURIComponent(postInfo.handle)}/blog/${encodeURIComponent(postInfo.slug)}`;
+      }
+    }
+    const nonPersonThumbs = presetView.slots
+      .filter((s): s is Extract<PublicStudioPresetSlotView, { placeholder: false }> => !s.placeholder && s.kind === 'image')
+      .map((s) => s.url)
+      .slice(0, 3);
+    resolvedSourceContext = {
+      id: `preset:${row.slug}`,
+      source: linkedDetailHref ? 'blog' : 'preset',
+      title: row.title,
+      authorHandle: linkedAuthorHandle,
+      detailHref: linkedDetailHref,
+      medium: row.medium,
+      aspect: row.aspect,
+      previewUrl: presetView.previewVideoUrl ?? presetView.previewPosterUrl ?? nonPersonThumbs[0] ?? null,
+      previewKind: presetView.previewVideoUrl ? 'video' : 'image',
+      posterUrl: presetView.previewPosterUrl ?? nonPersonThumbs[0] ?? null,
+      referenceThumbs: nonPersonThumbs,
+      presetSlug: row.slug,
+      modelLabel: presetView.modelLabel,
+      durationSeconds: presetView.durationSeconds,
+    };
+  }
 
   const settings: Partial<FreestyleSessionSettings> = {
     ...DEFAULT_FREESTYLE_SETTINGS,
@@ -561,13 +618,14 @@ export async function materializeSessionFromPreset(
         ? row.model_id
         : DEFAULT_FREESTYLE_SETTINGS.selectedImageModel,
     imageResolution: row.medium === 'image' && row.default_resolution === '1K' ? '1K' : '2K',
+    sourceContext: resolvedSourceContext,
   };
 
   const created = await createFreestyleSession(
     deps.sql,
     userId,
     {
-      locale: input.locale === 'en' ? 'en' : 'ko',
+      locale,
       title: row.title.slice(0, 120),
       settings,
     },

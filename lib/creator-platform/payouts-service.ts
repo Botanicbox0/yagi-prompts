@@ -1,5 +1,6 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { marginSplit } from './economics';
 import { encryptPayoutSecret, maskBankAccount, maskTaxId } from './payout-crypto';
@@ -97,7 +98,7 @@ export function calculateCashTaxBreakdown(grossKrw: number, taxType: MakerPayout
   return { withholdingTaxKrw, vatInvoiceKrw: 0, netPayoutKrw: Math.max(0, gross - withholdingTaxKrw) };
 }
 
-export async function payoutOpsSchemaReady(sql: SqlRunner): Promise<boolean> {
+export const payoutOpsSchemaReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ ok: boolean }>(
       `select (
@@ -110,7 +111,7 @@ export async function payoutOpsSchemaReady(sql: SqlRunner): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 export interface TemplateMakerRoyaltyMeta {
   formatId: string;

@@ -1,5 +1,5 @@
 import type { RenderJob } from '@/lib/renders/repo';
-import { ASSET_TASK_PREFIX } from '@/lib/renders/repo';
+import { ASSET_TASK_PREFIX } from '@/lib/renders/asset-task';
 
 /**
  * docs/PLATFORM-2.0.md §3.2-4 — the wait, told as three stages instead of one flat bar.

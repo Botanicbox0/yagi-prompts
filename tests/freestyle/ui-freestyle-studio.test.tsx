@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { FreestyleDirectPage } from '@/components/freestyle/freestyle-direct-page';
+import { buildRecreateFeed } from '@/lib/freestyle/recreate-feed';
 import type { PromptCard, PromptCatalog } from '@/lib/prompts/catalog';
 
 const HERO_CARD: PromptCard = {
@@ -36,16 +37,30 @@ const HERO_CARD: PromptCard = {
   publishedAt: '2026-12-01T00:00:00.000Z',
 };
 
+const IMAGE_CARD: PromptCard = {
+  ...HERO_CARD,
+  id: '9a000000-0000-4000-8000-000000000002',
+  slug: 'seoul-studio-lookbook',
+  title: 'Seoul Studio Lookbook',
+  titleKo: '서울 스튜디오 화보',
+  models: ['seedream-5.5'],
+  modelLabels: ['Seedream 5.5'],
+  medium: 'image',
+  runtimeSeconds: null,
+  aspectDefault: '3:4',
+  video: null,
+};
+
 const CATALOG: PromptCatalog = {
   yagi: [],
-  community: [HERO_CARD],
+  community: [HERO_CARD, IMAGE_CARD],
   video: [HERO_CARD],
-  image: [],
+  image: [IMAGE_CARD],
   makers: [],
   totals: {
     yagi: 0,
-    community: 1,
-    published: 1,
+    community: 2,
+    published: 2,
     useCases: ['editorial'],
     modelLabel: 'Seedance 2.5',
   },
@@ -60,6 +75,7 @@ describe('Twing Studio /{locale}/direct Obsidian v2.4 SSR UI & design guards', (
           videoCatalogHref={`/${locale}/video`}
           creatorWorkspaceHref="/creators/workspace/formats/new"
           catalog={CATALOG}
+          recreateItems={buildRecreateFeed({ posts: [], catalog: CATALOG, locale })}
         />,
       );
 
@@ -82,11 +98,15 @@ describe('Twing Studio /{locale}/direct Obsidian v2.4 SSR UI & design guards', (
       expect(html).toContain('data-freestyle-ask-toggle');
       if (locale === 'ko') {
         expect(html).toContain('다시 만들기');
+        expect(html).toContain('이 영상 커스텀하기');
         expect(html).toContain('이 이미지 커스텀하기');
+        expect(html).toContain('생성 요청하기');
         expect(html).toContain('내 프로젝트');
       } else {
         expect(html).toContain('Recreate');
+        expect(html).toContain('Customize this video');
         expect(html).toContain('Customize this image');
+        expect(html).toContain('Request generation');
         expect(html).toContain('My projects');
       }
 

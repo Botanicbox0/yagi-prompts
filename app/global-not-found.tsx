@@ -5,7 +5,7 @@ import MarketingNotFound from '@/app/(marketing)/[locale]/not-found';
 import { DEFAULT_LOCALE } from '@/lib/i18n/config';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { JsonLd } from '@/lib/seo/json-ld';
-import { siteStructuredData } from '@/lib/seo/structured-data';
+import { siteStructuredData } from '@/lib/seo/site-structured-data';
 import { siteUrl } from '@/lib/seo/site-url';
 
 const copy = getDictionary(DEFAULT_LOCALE);

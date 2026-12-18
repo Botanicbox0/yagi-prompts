@@ -1,53 +1,43 @@
 import { z } from 'zod';
 import {
+  FREESTYLE_ASPECTS,
+  FREESTYLE_IMAGE_RESOLUTIONS,
+  FREESTYLE_LIMITS,
+  FREESTYLE_VIDEO_MODES,
+  FREESTYLE_VIDEO_RESOLUTIONS,
+  type FreestyleAspect,
+  type FreestyleAssetKind,
+  type FreestyleAssetRole,
+  type FreestyleImageResolution,
+  type FreestyleVideoResolution,
+} from './options';
+import {
   FREESTYLE_IMAGE_MODEL_IDS,
   FREESTYLE_VIDEO_MODEL_ID,
   FREESTYLE_VIDEO_MODEL_IDS,
 } from './models';
 
-export const FREESTYLE_ASPECTS = ['9:16', '3:4', '1:1', '4:3', '16:9'] as const;
-export type FreestyleAspect = (typeof FREESTYLE_ASPECTS)[number];
+export * from './options';
 
-export const FREESTYLE_IMAGE_RESOLUTIONS = ['1K', '2K'] as const;
-export type FreestyleImageResolution = (typeof FREESTYLE_IMAGE_RESOLUTIONS)[number];
+export const FreestyleSourceContextSchema = z.object({
+  id: z.string().trim().min(1).max(160),
+  source: z.enum(['blog', 'template', 'preset']),
+  title: z.string().trim().min(1).max(200),
+  authorHandle: z.string().trim().max(80).nullable().optional(),
+  detailHref: z.string().trim().max(320).nullable().optional(),
+  medium: z.enum(['image', 'video']),
+  aspect: z.string().trim().max(16),
+  previewUrl: z.string().trim().max(500).nullable().optional(),
+  previewKind: z.enum(['image', 'video']).optional(),
+  posterUrl: z.string().trim().max(500).nullable().optional(),
+  referenceThumbs: z.array(z.string().trim().max(500)).max(4).default([]),
+  presetSlug: z.string().trim().max(120).nullable().optional(),
+  templateSlug: z.string().trim().max(120).nullable().optional(),
+  modelLabel: z.string().trim().max(80).nullable().optional(),
+  durationSeconds: z.number().int().min(1).max(60).nullable().optional(),
+});
 
-export const FREESTYLE_VIDEO_RESOLUTIONS = ['480p', '720p', '1080p'] as const;
-export type FreestyleVideoResolution = (typeof FREESTYLE_VIDEO_RESOLUTIONS)[number];
-
-export const FREESTYLE_VIDEO_MODES = ['direct_reference', 'blueprint'] as const;
-export type FreestyleVideoMode = (typeof FREESTYLE_VIDEO_MODES)[number];
-
-export const FREESTYLE_ASSET_KINDS = ['image', 'video', 'pdf', 'audio'] as const;
-export type FreestyleAssetKind = (typeof FREESTYLE_ASSET_KINDS)[number];
-
-export const FREESTYLE_ASSET_ROLES = [
-  'person',
-  'outfit',
-  'backdrop',
-  'prop',
-  'reference',
-  'video_ref',
-  'brief_pdf',
-  'audio_bgm',
-] as const;
-export type FreestyleAssetRole = (typeof FREESTYLE_ASSET_ROLES)[number];
-
-export const FREESTYLE_LIMITS = {
-  imageBytesMax: 12 * 1024 * 1024,
-  videoBytesMax: 50 * 1024 * 1024,
-  pdfBytesMax: 20 * 1024 * 1024,
-  audioBytesMax: 50 * 1024 * 1024,
-  maxImagesPerSession: 14,
-  maxVideosPerSession: 4,
-  maxPdfsPerSession: 3,
-  maxAudiosPerSession: 3,
-  minVideoSeconds: 2,
-  maxVideoSeconds: 45,
-  referenceVideoMinSeconds: 2,
-  referenceVideoMaxSeconds: 30,
-  chatMessageMaxChars: 4_000,
-  draftExpiryDays: 7,
-} as const;
+export type FreestyleSourceContext = z.infer<typeof FreestyleSourceContextSchema>;
 
 export const FreestyleSessionSettingsSchema = z.object({
   medium: z.enum(['image', 'video']).default('image'),
@@ -62,24 +52,11 @@ export const FreestyleSessionSettingsSchema = z.object({
   compareTwo: z.boolean().default(false),
   imageResolution: z.enum(FREESTYLE_IMAGE_RESOLUTIONS).default('2K'),
   askBeforeGenerating: z.boolean().default(true),
+  sourceContext: FreestyleSourceContextSchema.nullable().optional(),
 });
 
 export type FreestyleSessionSettings = z.infer<typeof FreestyleSessionSettingsSchema>;
 
-export const DEFAULT_FREESTYLE_SETTINGS: FreestyleSessionSettings = {
-  medium: 'image',
-  aspect: '9:16',
-  durationSeconds: 5,
-  videoResolution: '480p',
-  videoMode: 'direct_reference',
-  videoModelMode: 'auto',
-  selectedVideoModel: FREESTYLE_VIDEO_MODEL_ID,
-  imageModelMode: 'auto',
-  selectedImageModel: 'seedream-5.5',
-  compareTwo: false,
-  imageResolution: '2K',
-  askBeforeGenerating: true,
-};
 
 export interface PdfBriefDigest {
   summary: string;
@@ -91,8 +68,25 @@ export interface PdfBriefDigest {
   suggestedAspect: FreestyleAspect;
 }
 
+export type FreestyleClarificationMissingSlot =
+  | 'person'
+  | 'pet'
+  | 'outfit'
+  | 'scene_order'
+  | 'fashion_mask'
+  | 'direction';
+
+export interface FreestyleDirectorClarification {
+  needed: boolean;
+  missingSlots: FreestyleClarificationMissingSlot[];
+  quickReplies: string[];
+  suggestBlueprintSwitch?: boolean;
+}
+
 export interface FreestyleDirectorPlan {
   assistantReply: string;
+  suggestedProjectTitle?: string;
+  clarification?: FreestyleDirectorClarification;
   recommendedMedium: 'image' | 'video';
   recommendedImageModel: (typeof FREESTYLE_IMAGE_MODEL_IDS)[number];
   secondaryImageModel: (typeof FREESTYLE_IMAGE_MODEL_IDS)[number];
@@ -130,6 +124,12 @@ export interface FreestyleFashionMaskView {
   cropTopPercent: number;
 }
 
+export interface FreestylePetProfileRef {
+  id: string;
+  name: string;
+  gender: 'male' | 'female';
+}
+
 export interface FreestyleAssetView {
   id: string;
   slotIndex?: number | null;
@@ -144,6 +144,7 @@ export interface FreestyleAssetView {
   analyzed: boolean;
   analysisSummary: string | null;
   fashionMask?: FreestyleFashionMaskView | null;
+  petProfile?: FreestylePetProfileRef | null;
   createdAt: string;
 }
 

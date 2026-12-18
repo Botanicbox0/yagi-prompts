@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AssetRefSchema, type AssetRef } from '@/lib/content/schemas';
 import { VISIBILITY_ORDER, type Visibility } from '@/lib/content/visibility';
 import { USE_CASES, type UseCase } from './use-cases';
+import { MEDIA_KINDS, PROMPT_GALLERY_MAX, type MediaKind } from './media-kinds';
 
 /**
  * PLAN §13.1 — the prompt content contracts.
@@ -259,7 +260,7 @@ export const USE_CASE_MAX = 3;
  * and never a form field: it arrives with the set (lib/prompts/image-templates.ts) and every later
  * `/admin` edit carries it through `publishPromptMedia` unchanged.
  */
-export const PROMPT_GALLERY_MAX = 10;
+export { PROMPT_GALLERY_MAX };
 
 /** A set's frames: a recipe caps at ten steps, the gallery at ten images. */
 export const IMAGE_SET_FRAMES_MIN = 2;
@@ -294,8 +295,7 @@ export const PromptMediaSchema = z.object({
 });
 export type PromptMedia = z.infer<typeof PromptMediaSchema>;
 
-export const MEDIA_KINDS = ['poster', 'video', 'audio'] as const;
-export type MediaKind = (typeof MEDIA_KINDS)[number];
+export { MEDIA_KINDS, type MediaKind };
 
 /**
  * What the browser reports after uploading DIRECTLY to storage (2026-08-15).

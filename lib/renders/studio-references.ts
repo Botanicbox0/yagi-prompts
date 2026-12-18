@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { canonicalMime } from '@/lib/admin/direct-upload';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { probeMp4DurationSeconds, probeVideoDurationSeconds } from '@/lib/prompts/media';
 import { newAssetHandle, sniffMakerFile } from '@/lib/recipes/assets';
@@ -127,7 +128,7 @@ function normalizeLabel(raw: string | undefined, fallbackKind: StudioRefKind): s
 }
 
 /** True only when 0214 tables are present. Never throws. */
-export async function studioReferencesSchemaReady(sql: SqlRunner): Promise<boolean> {
+export const studioReferencesSchemaReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ a: string | null; b: string | null; c: string | null }>(
       `select to_regclass('public.studio_reference_assets')::text as a,
@@ -139,7 +140,7 @@ export async function studioReferencesSchemaReady(sql: SqlRunner): Promise<boole
   } catch {
     return false;
   }
-}
+});
 
 export async function presignStudioReferenceUpload(
   store: RenderStore,

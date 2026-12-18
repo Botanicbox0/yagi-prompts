@@ -18,8 +18,10 @@ import {
   requestRemixPrep,
 } from '@/lib/brand-studio/remix-prep';
 import { classifySunraRefusal } from '@/lib/sunra/error-classify';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import type { SqlRunner } from '@/lib/db/sql-runner';
 import { currentSelfie, readSavedSelfie } from '@/lib/identity/selfie-service';
+import { ownPet, readSavedPet } from '@/lib/identity/pet-service';
 import { getRenderStore, type RenderStore } from '@/lib/renders/store';
 import type { StorageDriver } from '@/lib/storage';
 import {
@@ -66,8 +68,10 @@ import {
   getFreestyleCreditBalance,
   reserveFreestyleCredits,
   settleFreestyleCredits,
+  type FreestyleBillingEnvironment,
+  type ReserveFreestyleCreditsResult,
 } from './credits';
-import { analyzePdfBrief, runFreestyleDirectorTurn } from './director';
+import { analyzePdfBrief, deriveFreestyleProjectTitle, runFreestyleDirectorTurn } from './director';
 import {
   analyzeFashionAssetMask,
   applyFashionHeadMask,
@@ -99,6 +103,13 @@ import {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHAT_TURNS_PER_HOUR = 30;
+
+/**
+ * How long a `queued` run may sit without a provider task before its submit is known to be dead.
+ * Longer than any invocation can live (the generate route is capped at 60 s, a function at 300 s),
+ * so the invocation that reserved the credits can no longer come back and record a task.
+ */
+const SUBMIT_ABANDONED_AFTER_MS = 10 * 60_000;
 
 /**
  * Genjutsu Bridge (Personal Twing Studio <- Brand Studio Remix Prep Worker):
@@ -318,8 +329,26 @@ function summarizeAnalysis(analysis: unknown): string | null {
   return null;
 }
 
+function readPetProfileFromAnalysis(
+  analysis: unknown,
+): { id: string; name: string; gender: 'male' | 'female' } | null {
+  if (!analysis || typeof analysis !== 'object') return null;
+  const raw = (analysis as Record<string, unknown>).petProfile;
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.id === 'string' &&
+    typeof obj.name === 'string' &&
+    (obj.gender === 'male' || obj.gender === 'female')
+  ) {
+    return { id: obj.id, name: obj.name, gender: obj.gender };
+  }
+  return null;
+}
+
 function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView {
   const mask = row.role === 'outfit' ? readFashionMaskFromAnalysis(row.analysis) : null;
+  const petProfile = readPetProfileFromAnalysis(row.analysis);
   return {
     id: row.id,
     slotIndex: typeof row.slot_index === 'number' ? row.slot_index : null,
@@ -340,6 +369,7 @@ function toAssetView(row: AssetRow, media: StudioMediaStore): FreestyleAssetView
           cropTopPercent: mask.cropTopPercent,
         }
       : null,
+    petProfile,
     createdAt: iso(row.created_at),
   };
 }
@@ -494,7 +524,8 @@ function toRunView(
   };
 }
 
-export async function freestyleTablesReady(sql: SqlRunner): Promise<boolean> {
+/** Every runner entry point asks this first; the answer is kept once it is yes (lib/db/schema-ready.ts). */
+export const freestyleTablesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
   try {
     const { rows } = await sql.query<{ ready: boolean }>(
       `select to_regclass('public.freestyle_sessions') is not null
@@ -506,7 +537,7 @@ export async function freestyleTablesReady(sql: SqlRunner): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 export async function listFreestyleSessions(
   sql: SqlRunner,
@@ -516,9 +547,12 @@ export async function listFreestyleSessions(
   if (!UUID_RE.test(userId) || !(await freestyleTablesReady(sql))) return [];
   const store = media ?? createFreestyleMediaStore();
   const { rows } = await sql.query<
-    SessionRow & { run_count: number; last_output_key: string | null }
+    Pick<SessionRow, 'id' | 'title' | 'locale' | 'promoted_format_id' | 'promoted_post_id' | 'updated_at' | 'created_at'> & {
+      run_count: number;
+      last_output_key: string | null;
+    }
   >(
-    `select s.*,
+    `select s.id, s.title, s.locale, s.promoted_format_id, s.promoted_post_id, s.updated_at, s.created_at,
             (select count(*)::int from freestyle_runs r where r.session_id = s.id) as run_count,
             (select r.output_storage_key from freestyle_runs r
               where r.session_id = s.id and r.status = 'succeeded' and r.output_storage_key is not null
@@ -594,22 +628,12 @@ export async function loadFreestyleSession(
   if (!UUID_RE.test(userId) || !UUID_RE.test(sessionId)) return null;
   if (!(await freestyleTablesReady(deps.sql))) return null;
 
-  const sessionRes = await deps.sql.query<SessionRow>(
-    'select * from freestyle_sessions where id = $1 and user_id = $2',
-    [sessionId, userId],
-  );
-  const session = sessionRes.rows[0];
-  if (!session) return null;
-
-  const activeRuns = await deps.sql.query<{ id: string }>(
-    "select id from freestyle_runs where session_id = $1 and user_id = $2 and status in ('queued', 'running')",
-    [sessionId, userId],
-  );
-  for (const active of activeRuns.rows) {
-    await pollFreestyleRun(deps, userId, active.id).catch(() => undefined);
-  }
-
-  const [assetsRes, messagesRes, runsRes] = await Promise.all([
+  // One round: the project and its three lists are independent reads keyed by the same two ids.
+  const [sessionRes, assetsRes, messagesRes, runsRes] = await Promise.all([
+    deps.sql.query<SessionRow>(
+      'select * from freestyle_sessions where id = $1 and user_id = $2',
+      [sessionId, userId],
+    ),
     deps.sql.query<AssetRow>(
       'select * from freestyle_assets where session_id = $1 and user_id = $2 order by coalesce(slot_index, 999) asc, created_at asc',
       [sessionId, userId],
@@ -624,9 +648,26 @@ export async function loadFreestyleSession(
     ),
   ]);
 
+  const session = sessionRes.rows[0];
+  if (!session) return null;
+
   const media = resolveMediaStore(deps);
   const now = deps.now?.() ?? new Date();
   const assetById = new Map(assetsRes.rows.map((a) => [a.id, a]));
+
+  // Unfinished runs are brought up to date before they are shown, together rather than one after
+  // another: each poll is its own provider call and settles only its own run, so a Compare-2 pair
+  // costs one wait instead of two. The poll's answer IS the run's current view, so the runs are
+  // not read a second time.
+  const polled = new Map<string, FreestyleRunView>();
+  await Promise.all(
+    runsRes.rows
+      .filter((r) => r.status === 'queued' || r.status === 'running')
+      .map(async (r) => {
+        const view = await pollFreestyleRun(deps, userId, r.id).catch(() => null);
+        if (view) polled.set(r.id, view);
+      }),
+  );
 
   return {
     id: session.id,
@@ -637,7 +678,7 @@ export async function loadFreestyleSession(
     promotedPostId: session.promoted_post_id,
     assets: assetsRes.rows.map((a) => toAssetView(a, media)),
     messages: messagesRes.rows.map(toMessageView),
-    runs: runsRes.rows.map((r) => toRunView(r, media, assetById, now)),
+    runs: runsRes.rows.map((r) => polled.get(r.id) ?? toRunView(r, media, assetById, now)),
     createdAt: iso(session.created_at),
     updatedAt: iso(session.updated_at),
   };
@@ -992,6 +1033,77 @@ export async function attachSavedSelfieAsset(
   return { ok: true, asset: toAssetView(rows[0]!, media) };
 }
 
+export async function attachSavedPetAsset(
+  deps: FreestyleDeps,
+  userId: string,
+  sessionId: string,
+  petId: string,
+): Promise<
+  | { ok: true; asset: FreestyleAssetView }
+  | { ok: false; code: 'not_found' | 'pet_missing' | 'limit_reached' | 'unavailable' }
+> {
+  if (!UUID_RE.test(userId) || !UUID_RE.test(sessionId) || !UUID_RE.test(petId)) {
+    return { ok: false, code: 'not_found' };
+  }
+  if (!(await freestyleTablesReady(deps.sql))) return { ok: false, code: 'unavailable' };
+
+  const sessionRes = await deps.sql.query<{ id: string }>(
+    'select id from freestyle_sessions where id = $1 and user_id = $2',
+    [sessionId, userId],
+  );
+  if (sessionRes.rows.length === 0) return { ok: false, code: 'not_found' };
+
+  const countRes = await deps.sql.query<{ n: number }>(
+    "select count(*)::int as n from freestyle_assets where session_id = $1 and kind = 'image'",
+    [sessionId],
+  );
+  if ((countRes.rows[0]?.n ?? 0) >= FREESTYLE_LIMITS.maxImagesPerSession) {
+    return { ok: false, code: 'limit_reached' };
+  }
+
+  const petRow = await ownPet(deps.sql, userId, petId);
+  if (!petRow) return { ok: false, code: 'pet_missing' };
+
+  const renderStore = deps.renderStore ?? (await getRenderStore());
+  const now = deps.now?.() ?? new Date();
+  const read = await readSavedPet(deps.sql, renderStore, userId, petRow.id, now);
+  if (!read.ok) return { ok: false, code: 'pet_missing' };
+
+  const media = resolveMediaStore(deps);
+  const stored = await media.put(read.photo.bytes, 'image/png');
+  const expiresAt = new Date(now.getTime() + FREESTYLE_LIMITS.draftExpiryDays * 86_400_000);
+  const id = randomUUID();
+  const analysis = {
+    petProfile: {
+      id: read.pet.id,
+      name: read.pet.name,
+      gender: read.pet.gender,
+    },
+  };
+
+  const { rows } = await deps.sql.query<AssetRow>(
+    `insert into freestyle_assets(
+       id, session_id, user_id, slot_index, kind, role, filename, mime, size_bytes,
+       storage_key, duration_seconds, rights_confirmed_at, analysis, expires_at, created_at
+     ) values($1, $2, $3, null, 'image', 'reference', $4, 'image/png', $5, $6, null, $7, $8::jsonb, $9, $7)
+     returning *`,
+    [
+      id,
+      sessionId,
+      userId,
+      sanitizeFilename(`pet-${read.pet.name}.png`, 'my-pet.png'),
+      read.photo.bytes.byteLength,
+      stored.key,
+      now,
+      JSON.stringify(analysis),
+      expiresAt,
+    ],
+  );
+
+  await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
+  return { ok: true, asset: toAssetView(rows[0]!, media) };
+}
+
 export async function attachRunOutputAsset(
   deps: FreestyleDeps,
   userId: string,
@@ -1315,8 +1427,16 @@ export async function postFreestyleChatTurn(
     [userMsgId, sessionId, userId, text, JSON.stringify(activeAssets.map((a) => a.id)), now],
   );
 
+  const settings = parseSettings(session.settings);
+  const effectiveLocale = input.locale ?? session.locale;
+
   if (!session.title) {
-    const derivedTitle = text.replace(/\s+/g, ' ').slice(0, 48);
+    const derivedTitle = deriveFreestyleProjectTitle({
+      message: text,
+      sourceTitle: settings.sourceContext?.title ?? null,
+      medium: settings.medium,
+      locale: effectiveLocale,
+    });
     await deps.sql.query(
       'update freestyle_sessions set title = $2, updated_at = $3 where id = $1',
       [sessionId, derivedTitle, now],
@@ -1327,7 +1447,6 @@ export async function postFreestyleChatTurn(
 
   const media = resolveMediaStore(deps);
   const effectiveEnv = deps.env ?? process.env;
-  const effectiveLocale = input.locale ?? session.locale;
 
   if (wantsFreestyleAudioPrecision(text) && freestyleAstraConfig(effectiveEnv)) {
     const videoAsset = activeAssets.find((a) => a.kind === 'video');
@@ -1377,6 +1496,8 @@ export async function postFreestyleChatTurn(
           }
         }
       }
+      const fashionMask = asset.role === 'outfit' ? readFashionMaskFromAnalysis(asset.analysis) : null;
+      const petProfile = readPetProfileFromAnalysis(asset.analysis);
       return {
         id: asset.id,
         kind: asset.kind,
@@ -1384,16 +1505,17 @@ export async function postFreestyleChatTurn(
         filename: asset.filename,
         durationSeconds: asset.duration_seconds !== null ? Number(asset.duration_seconds) : null,
         analysis: (asset.analysis as FilmSheet | PdfBriefDigest | null) ?? null,
+        fashionMaskStatus: fashionMask?.status ?? null,
+        petProfile,
         thumbBytes,
         thumbMime,
       };
     }),
   );
 
-  const settings = parseSettings(session.settings);
   const history = [...historyRes.rows].reverse().map((m) => ({ role: m.role, content: m.content }));
   const plan = await runFreestyleDirectorTurn({
-    locale: input.locale ?? session.locale,
+    locale: effectiveLocale,
     userMessage: text,
     history,
     settings,
@@ -1401,6 +1523,15 @@ export async function postFreestyleChatTurn(
     fetch: deps.fetch,
     env: deps.env,
   });
+
+  if (!session.title && plan.suggestedProjectTitle?.trim()) {
+    await deps.sql
+      .query('update freestyle_sessions set title = $2 where id = $1', [
+        sessionId,
+        plan.suggestedProjectTitle.trim().slice(0, 120),
+      ])
+      .catch(() => undefined);
+  }
 
   const assistantMsgId = randomUUID();
   const assistantCreatedAt = new Date(now.getTime() + 1);
@@ -1611,6 +1742,75 @@ function classifyFreestyleSubmitError(err: unknown): {
   return { code: 'provider_unavailable', detail: rawMessage.slice(0, 300) };
 }
 
+type ReservationRefusal = Extract<ReserveFreestyleCreditsResult, { ok: false }>;
+
+class ReservationRefused extends Error {
+  constructor(readonly refusal: ReservationRefusal) {
+    super(refusal.code);
+  }
+}
+
+interface ReservedRunSpec {
+  id: string;
+  credits: number;
+  medium: 'image' | 'video';
+  reason: string;
+  insert: (tx: SqlRunner) => Promise<RunRow>;
+}
+
+/**
+ * Credits and the run rows that own them, in ONE transaction.
+ *
+ * A reservation is only ever settled through its run: by `pollFreestyleRun`, or by the submit
+ * failure branch of the caller. Reserved in a transaction of its own, a failed
+ * `insert into freestyle_runs` (a database hiccup, a foreign key) left the credits reserved with no
+ * run that could ever release them. Here either both exist or neither does; in Compare-2 that holds
+ * for the pair, so a second run that cannot be paid for or written takes the first one back with it.
+ *
+ * Lock order is unchanged: every reservation first (creator_subscriptions -> periods -> usage ->
+ * user_credit_packs -> user_credit_reservations), the run rows after.
+ */
+async function reserveRuns(
+  deps: FreestyleDeps,
+  ctx: { userId: string; environment: FreestyleBillingEnvironment; now: Date },
+  specs: readonly ReservedRunSpec[],
+): Promise<{ ok: true; rows: RunRow[] } | { ok: false; refusal: ReservationRefusal }> {
+  try {
+    const rows = await deps.sql.transaction(async (tx) => {
+      for (const spec of specs) {
+        const reserve = await reserveFreestyleCredits(tx, {
+          runRef: spec.id,
+          userId: ctx.userId,
+          environment: ctx.environment,
+          credits: spec.credits,
+          medium: spec.medium,
+          reason: spec.reason,
+          isStaff: deps.isStaff,
+          now: ctx.now,
+        });
+        // Throwing is what rolls back the partial takes of a refused reservation and of its sibling.
+        if (!reserve.ok) throw new ReservationRefused(reserve);
+      }
+      const inserted: RunRow[] = [];
+      for (const spec of specs) inserted.push(await spec.insert(tx));
+      return inserted;
+    });
+    return { ok: true, rows };
+  } catch (err) {
+    if (err instanceof ReservationRefused) return { ok: false, refusal: err.refusal };
+    throw err;
+  }
+}
+
+function reservationFailure(refusal: ReservationRefusal, needed: number = refusal.needed) {
+  return {
+    ok: false as const,
+    code: refusal.code === 'insufficient_credits' ? ('insufficient_credits' as const) : ('unavailable' as const),
+    needed,
+    available: refusal.available,
+  };
+}
+
 export async function startFreestyleGeneration(
   deps: FreestyleDeps,
   userId: string,
@@ -1654,6 +1854,17 @@ export async function startFreestyleGeneration(
   ).rows[0];
   if (!session) return { ok: false, code: 'not_found' };
 
+  // `freestyle_runs.message_id` is a foreign key and this id comes from the request body: one that is
+  // not a message of this session is a malformed request, refused before any credit moves.
+  if (input.messageId) {
+    if (!UUID_RE.test(input.messageId)) return { ok: false, code: 'invalid' };
+    const owned = await deps.sql.query<{ id: string }>(
+      'select id from freestyle_messages where id = $1 and session_id = $2 and user_id = $3',
+      [input.messageId, sessionId, userId],
+    );
+    if (owned.rows.length === 0) return { ok: false, code: 'invalid' };
+  }
+
   const env = deps.env ?? process.env;
   const provider = resolveProvider(deps);
   if (!provider) return { ok: false, code: 'provider_unavailable' };
@@ -1670,6 +1881,22 @@ export async function startFreestyleGeneration(
   }
   if (!isVideoGeneration && settings.askBeforeGenerating && input.costConfirmed !== true) {
     return { ok: false, code: 'cost_confirmation_required' };
+  }
+
+  if (!session.title) {
+    const autoTitle = deriveFreestyleProjectTitle({
+      message: input.prompt ?? null,
+      sourceTitle: settings.sourceContext?.title ?? null,
+      medium: isVideoGeneration ? 'video' : 'image',
+      locale: session.locale,
+    });
+    await deps.sql
+      .query('update freestyle_sessions set title = $2, updated_at = $3 where id = $1', [
+        sessionId,
+        autoTitle,
+        now,
+      ])
+      .catch(() => undefined);
   }
 
   const allAssets = (
@@ -1694,6 +1921,7 @@ export async function startFreestyleGeneration(
   // --- Finalize 480p Draft -> 1080p ---
   if (input.mode === 'finalize') {
     if (!input.sourceRunId) return { ok: false, code: 'invalid' };
+    if (!UUID_RE.test(input.sourceRunId)) return { ok: false, code: 'not_found' };
     const sourceRun = (
       await deps.sql.query<RunRow>(
         'select * from freestyle_runs where id = $1 and session_id = $2 and user_id = $3',
@@ -1748,53 +1976,95 @@ export async function startFreestyleGeneration(
       draftTaskId: sourceRun.draft_task_id,
     });
 
+    // Finishing a draft is deterministic: serialize concurrent finalize calls on the parent
+    // `sourceRun` row lock inside the same transaction as credit reservation + run insertion so
+    // two simultaneous requests (double-click or two tabs) can never double-reserve or double-submit.
     const runId = randomUUID();
-    const reserve = await reserveFreestyleCredits(deps.sql, {
-      runRef: runId,
-      userId,
-      environment,
-      credits: creditsNeeded,
-      medium: 'video',
-      reason: 'freestyle_finalize_1080',
-      isStaff: deps.isStaff,
-      now,
-    });
-    if (!reserve.ok) {
-      return {
-        ok: false,
-        code: reserve.code === 'insufficient_credits' ? 'insufficient_credits' : 'unavailable',
-        needed: reserve.needed,
-        available: reserve.available,
-      };
+    let finalizeOutcome:
+      | { kind: 'not_found' }
+      | { kind: 'in_flight'; row: RunRow }
+      | { kind: 'created'; row: RunRow };
+    try {
+      finalizeOutcome = await deps.sql.transaction(async (tx) => {
+        const lockedSource = (
+          await tx.query<{ id: string }>(
+            'select id from freestyle_runs where id = $1 and session_id = $2 and user_id = $3 for update',
+            [sourceRun.id, sessionId, userId],
+          )
+        ).rows[0];
+        if (!lockedSource) return { kind: 'not_found' as const };
+
+        const existing = (
+          await tx.query<RunRow>(
+            `select * from freestyle_runs
+              where source_run_id = $1 and session_id = $2 and user_id = $3
+                and kind = 'video_final' and status in ('queued', 'running')
+              order by created_at desc
+              limit 1`,
+            [sourceRun.id, sessionId, userId],
+          )
+        ).rows[0];
+        if (existing) return { kind: 'in_flight' as const, row: existing };
+
+        const reserve = await reserveFreestyleCredits(tx, {
+          runRef: runId,
+          userId,
+          environment,
+          credits: creditsNeeded,
+          medium: 'video',
+          reason: 'freestyle_finalize_1080',
+          isStaff: deps.isStaff,
+          now,
+        });
+        if (!reserve.ok) throw new ReservationRefused(reserve);
+
+        const row = (
+          await tx.query<RunRow>(
+            `insert into freestyle_runs(
+               id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
+               aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
+               source_run_id, provider, status, estimated_credits, created_at, updated_at
+             ) values(
+               $1, $2, $3, null, $4, 'video', 'video_final', $5, 'finalize',
+               $6, '1080p', $7, $8, $9, $10::jsonb,
+               $11, $12, 'queued', $13, $14, $14
+             ) returning *`,
+            [
+              runId,
+              sessionId,
+              input.messageId ?? null,
+              userId,
+              'seedance-2.5',
+              sourceRun.aspect,
+              sourceRun.duration_seconds ?? 5,
+              sourceRun.user_prompt,
+              sourceRun.compiled_prompt,
+              JSON.stringify(sourceAssetIds),
+              sourceRun.id,
+              provider.name,
+              creditsNeeded,
+              now,
+            ],
+          )
+        ).rows[0]!;
+        return { kind: 'created' as const, row };
+      });
+    } catch (err) {
+      if (err instanceof ReservationRefused) return reservationFailure(err.refusal);
+      throw err;
     }
 
-    const inserted = await deps.sql.query<RunRow>(
-      `insert into freestyle_runs(
-         id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
-         aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
-         source_run_id, provider, status, estimated_credits, created_at, updated_at
-       ) values(
-         $1, $2, $3, null, $4, 'video', 'video_final', $5, 'finalize',
-         $6, '1080p', $7, $8, $9, $10::jsonb,
-         $11, $12, 'queued', $13, $14, $14
-       ) returning *`,
-      [
-        runId,
-        sessionId,
-        input.messageId ?? null,
-        userId,
-        'seedance-2.5',
-        sourceRun.aspect,
-        sourceRun.duration_seconds ?? 5,
-        sourceRun.user_prompt,
-        sourceRun.compiled_prompt,
-        JSON.stringify(sourceAssetIds),
-        sourceRun.id,
-        provider.name,
-        creditsNeeded,
-        now,
-      ],
-    );
+    if (finalizeOutcome.kind === 'not_found') return { ok: false, code: 'not_found' };
+    if (finalizeOutcome.kind === 'in_flight') {
+      const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
+      return {
+        ok: true,
+        batchId: null,
+        runs: [toRunView(finalizeOutcome.row, media, assetById, now)],
+        balance,
+      };
+    }
+    const inserted = finalizeOutcome.row;
 
     try {
       const { taskId } = await provider.submit(req);
@@ -1804,7 +2074,7 @@ export async function startFreestyleGeneration(
       );
       await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
       const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
-      return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted.rows[0]!, media, assetById, now)], balance };
+      return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted, media, assetById, now)], balance };
     } catch (err) {
       const classified = classifyFreestyleSubmitError(err);
       await settleFreestyleCredits(deps.sql, runId, 'released', now);
@@ -1878,53 +2148,47 @@ export async function startFreestyleGeneration(
       });
 
       const runId = randomUUID();
-      const reserve = await reserveFreestyleCredits(deps.sql, {
-        runRef: runId,
-        userId,
-        environment,
-        credits: creditsNeeded,
-        medium: 'image',
-        reason: `freestyle_image_${primaryModel}`,
-        isStaff: deps.isStaff,
-        now,
-      });
-      if (!reserve.ok) {
-        return {
-          ok: false,
-          code: reserve.code === 'insufficient_credits' ? 'insufficient_credits' : 'unavailable',
-          needed: reserve.needed,
-          available: reserve.available,
-        };
-      }
-
       const dbKind = usedImageAssets.length > 0 ? 'image_edit' : 'image_gen';
-      const inserted = await deps.sql.query<RunRow>(
-        `insert into freestyle_runs(
-           id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
-           aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
-           source_run_id, provider, status, estimated_credits, created_at, updated_at
-         ) values(
-           $1, $2, $3, null, $4, 'image', $5, $6, null,
-           $7, $8, null, $9, $10, $11::jsonb,
-           null, $12, 'queued', $13, $14, $14
-         ) returning *`,
-        [
-          runId,
-          sessionId,
-          input.messageId ?? null,
-          userId,
-          dbKind,
-          primaryModel,
-          aspect,
-          resolution,
-          rawUserPrompt || compiledPrimary,
-          compiledPrimary,
-          JSON.stringify(usedImageAssets.map((a) => a.id)),
-          provider.name,
-          creditsNeeded,
-          now,
-        ],
-      );
+      const reserved = await reserveRuns(deps, { userId, environment, now }, [
+        {
+          id: runId,
+          credits: creditsNeeded,
+          medium: 'image',
+          reason: `freestyle_image_${primaryModel}`,
+          insert: async (tx) =>
+            (
+              await tx.query<RunRow>(
+                `insert into freestyle_runs(
+                   id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
+                   aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
+                   source_run_id, provider, status, estimated_credits, created_at, updated_at
+                 ) values(
+                   $1, $2, $3, null, $4, 'image', $5, $6, null,
+                   $7, $8, null, $9, $10, $11::jsonb,
+                   null, $12, 'queued', $13, $14, $14
+                 ) returning *`,
+                [
+                  runId,
+                  sessionId,
+                  input.messageId ?? null,
+                  userId,
+                  dbKind,
+                  primaryModel,
+                  aspect,
+                  resolution,
+                  rawUserPrompt || compiledPrimary,
+                  compiledPrimary,
+                  JSON.stringify(usedImageAssets.map((a) => a.id)),
+                  provider.name,
+                  creditsNeeded,
+                  now,
+                ],
+              )
+            ).rows[0]!,
+        },
+      ]);
+      if (!reserved.ok) return reservationFailure(reserved.refusal);
+      const inserted = reserved.rows[0]!;
 
       try {
         const { taskId } = await provider.submit(req);
@@ -1934,7 +2198,7 @@ export async function startFreestyleGeneration(
         );
         await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
         const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
-        return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted.rows[0]!, media, assetById, now)], balance };
+        return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted, media, assetById, now)], balance };
       } catch (err) {
         const classified = classifyFreestyleSubmitError(err);
         await settleFreestyleCredits(deps.sql, runId, 'released', now);
@@ -2009,46 +2273,8 @@ export async function startFreestyleGeneration(
     const runAId = randomUUID();
     const runBId = randomUUID();
 
-    const reserveA = await reserveFreestyleCredits(deps.sql, {
-      runRef: runAId,
-      userId,
-      environment,
-      credits: creditsA,
-      medium: 'image',
-      reason: `freestyle_compare_a_${primaryModel}`,
-      isStaff: deps.isStaff,
-      now,
-    });
-    if (!reserveA.ok) {
-      return {
-        ok: false,
-        code: reserveA.code === 'insufficient_credits' ? 'insufficient_credits' : 'unavailable',
-        needed: creditsA + creditsB,
-        available: reserveA.available,
-      };
-    }
-
-    const reserveB = await reserveFreestyleCredits(deps.sql, {
-      runRef: runBId,
-      userId,
-      environment,
-      credits: creditsB,
-      medium: 'image',
-      reason: `freestyle_compare_b_${secondaryModel}`,
-      isStaff: deps.isStaff,
-      now,
-    });
-    if (!reserveB.ok) {
-      await settleFreestyleCredits(deps.sql, runAId, 'released', now);
-      return {
-        ok: false,
-        code: reserveB.code === 'insufficient_credits' ? 'insufficient_credits' : 'unavailable',
-        needed: creditsA + creditsB,
-        available: reserveB.available,
-      };
-    }
-
     const insertRun = async (
+      tx: SqlRunner,
       id: string,
       modelId: FreestyleImageModelId,
       compiledPrompt: string,
@@ -2056,7 +2282,7 @@ export async function startFreestyleGeneration(
       credits: number,
     ) => {
       const dbKind = usedAssets.length > 0 ? 'image_edit' : 'image_gen';
-      const { rows } = await deps.sql.query<RunRow>(
+      const { rows } = await tx.query<RunRow>(
         `insert into freestyle_runs(
            id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
            aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
@@ -2087,8 +2313,26 @@ export async function startFreestyleGeneration(
       return rows[0]!;
     };
 
-    const rowA = await insertRun(runAId, primaryModel, compiledPrimary, assetsA, creditsA);
-    const rowB = await insertRun(runBId, secondaryModel, compiledSecondary, assetsB, creditsB);
+    // Both reservations and both rows, or none: a pair the user cannot fully pay for starts nothing.
+    const reserved = await reserveRuns(deps, { userId, environment, now }, [
+      {
+        id: runAId,
+        credits: creditsA,
+        medium: 'image',
+        reason: `freestyle_compare_a_${primaryModel}`,
+        insert: (tx) => insertRun(tx, runAId, primaryModel, compiledPrimary, assetsA, creditsA),
+      },
+      {
+        id: runBId,
+        credits: creditsB,
+        medium: 'image',
+        reason: `freestyle_compare_b_${secondaryModel}`,
+        insert: (tx) => insertRun(tx, runBId, secondaryModel, compiledSecondary, assetsB, creditsB),
+      },
+    ]);
+    if (!reserved.ok) return reservationFailure(reserved.refusal, creditsA + creditsB);
+    const rowA = reserved.rows[0]!;
+    const rowB = reserved.rows[1]!;
 
     const [subA, subB] = await Promise.allSettled([provider.submit(reqA), provider.submit(reqB)]);
 
@@ -2383,25 +2627,6 @@ export async function startFreestyleGeneration(
     }
 
     const runId = randomUUID();
-    const reserve = await reserveFreestyleCredits(deps.sql, {
-      runRef: runId,
-      userId,
-      environment,
-      credits: creditsNeeded,
-      medium: 'video',
-      reason: `freestyle_video_${selectedVideoModel}_${effectiveMode}_${videoRes}`,
-      isStaff: deps.isStaff,
-      now,
-    });
-    if (!reserve.ok) {
-      return {
-        ok: false,
-        code: reserve.code === 'insufficient_credits' ? 'insufficient_credits' : 'unavailable',
-        needed: reserve.needed,
-        available: reserve.available,
-      };
-    }
-
     const dbKind: FreestyleRunView['kind'] =
       effectiveMode === 'direct_reference'
         ? 'video_reference'
@@ -2411,35 +2636,48 @@ export async function startFreestyleGeneration(
             ? 'video_reference'
             : 'video_text';
 
-    const inserted = await deps.sql.query<RunRow>(
-      `insert into freestyle_runs(
-         id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
-         aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
-         source_run_id, provider, status, estimated_credits, created_at, updated_at
-       ) values(
-         $1, $2, $3, null, $4, 'video', $5, $6, $7,
-         $8, $9, $10, $11, $12, $13::jsonb,
-         null, $14, 'queued', $15, $16, $16
-       ) returning *`,
-      [
-        runId,
-        sessionId,
-        input.messageId ?? null,
-        userId,
-        dbKind,
-        selectedVideoModel,
-        effectiveMode,
-        aspect,
-        videoRes,
-        duration,
-        input.prompt?.trim() || compiledPrompt,
-        compiledPrompt,
-        JSON.stringify(usedAssetIds),
-        provider.name,
-        creditsNeeded,
-        now,
-      ],
-    );
+    const reserved = await reserveRuns(deps, { userId, environment, now }, [
+      {
+        id: runId,
+        credits: creditsNeeded,
+        medium: 'video',
+        reason: `freestyle_video_${selectedVideoModel}_${effectiveMode}_${videoRes}`,
+        insert: async (tx) =>
+          (
+            await tx.query<RunRow>(
+              `insert into freestyle_runs(
+                 id, session_id, message_id, batch_id, user_id, medium, kind, model_id, video_mode,
+                 aspect, resolution, duration_seconds, user_prompt, compiled_prompt, input_asset_ids,
+                 source_run_id, provider, status, estimated_credits, created_at, updated_at
+               ) values(
+                 $1, $2, $3, null, $4, 'video', $5, $6, $7,
+                 $8, $9, $10, $11, $12, $13::jsonb,
+                 null, $14, 'queued', $15, $16, $16
+               ) returning *`,
+              [
+                runId,
+                sessionId,
+                input.messageId ?? null,
+                userId,
+                dbKind,
+                selectedVideoModel,
+                effectiveMode,
+                aspect,
+                videoRes,
+                duration,
+                input.prompt?.trim() || compiledPrompt,
+                compiledPrompt,
+                JSON.stringify(usedAssetIds),
+                provider.name,
+                creditsNeeded,
+                now,
+              ],
+            )
+          ).rows[0]!,
+      },
+    ]);
+    if (!reserved.ok) return reservationFailure(reserved.refusal);
+    const inserted = reserved.rows[0]!;
 
     try {
       const { taskId } = await provider.submit(req);
@@ -2449,7 +2687,7 @@ export async function startFreestyleGeneration(
       );
       await deps.sql.query('update freestyle_sessions set updated_at = $2 where id = $1', [sessionId, now]);
       const balance = await getFreestyleCreditBalance(deps.sql, userId, environment, now);
-      return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted.rows[0]!, media, assetById, now)], balance };
+      return { ok: true, batchId: null, runs: [toRunView(rows[0] ?? inserted, media, assetById, now)], balance };
     } catch (err) {
       const classified = classifyFreestyleSubmitError(err);
       await settleFreestyleCredits(deps.sql, runId, 'released', now);
@@ -2490,6 +2728,40 @@ export async function pollFreestyleRun(
     return toRunView(run, media, assetById, now);
   }
   if (!run.provider_task_id) {
+    // The invocation that reserved these credits died between the insert and recording the task
+    // (a timeout, a deploy). Nothing can ever finish this run, so nothing else would ever release
+    // its credits or end the studio's polling: fail it and give the credits back.
+    if (run.status === 'queued' && now.getTime() - new Date(run.created_at).getTime() > SUBMIT_ABANDONED_AFTER_MS) {
+      const abandonedRow = await deps.sql.transaction(async (tx) => {
+        const abandoned = await tx.query<RunRow>(
+          `update freestyle_runs
+              set status = 'failed',
+                  error_code = 'provider_unavailable',
+                  error_detail = 'submit abandoned before a provider task was recorded',
+                  finished_at = $2,
+                  updated_at = $2
+            where id = $1
+              and status = 'queued'
+              and provider_task_id is null
+            returning *`,
+          [run.id, now],
+        );
+        const row = abandoned.rows[0] ?? null;
+        if (!row) return null;
+        await settleFreestyleCredits(tx, run.id, 'released', now);
+        return row;
+      });
+      const latest =
+        abandonedRow ??
+        (
+          await deps.sql.query<RunRow>(
+            'select * from freestyle_runs where id = $1 and user_id = $2',
+            [run.id, userId],
+          )
+        ).rows[0] ??
+        run;
+      return toRunView(latest, media, assetById, now);
+    }
     return toRunView(run, media, assetById, now);
   }
 

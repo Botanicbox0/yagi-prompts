@@ -2,6 +2,7 @@ import { FREESTYLE_LIMITS } from '@/lib/freestyle/contracts';
 import { freestyleErrorStatus, freestyleJson, requireFreestyleRoute } from '@/lib/freestyle/http';
 import {
   attachRunOutputAsset,
+  attachSavedPetAsset,
   attachSavedSelfieAsset,
   confirmFreestyleFashionMask,
   deleteFreestyleAsset,
@@ -82,6 +83,19 @@ export async function POST(request: Request, { params }: Context) {
       auth.viewer.userId,
       id,
       slotIndex !== undefined ? { slotIndex } : undefined,
+    );
+    if (!result.ok) {
+      return freestyleJson(result, freestyleErrorStatus(result.code));
+    }
+    return freestyleJson({ ok: true, asset: result.asset }, 201);
+  }
+
+  if (typeof body.savedPetId === 'string') {
+    const result = await attachSavedPetAsset(
+      auth.deps,
+      auth.viewer.userId,
+      id,
+      body.savedPetId,
     );
     if (!result.ok) {
       return freestyleJson(result, freestyleErrorStatus(result.code));

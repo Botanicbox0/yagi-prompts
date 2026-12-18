@@ -82,8 +82,8 @@ import {
   type CompiledPromptStepSnapshot,
 } from './compiled-prompt';
 import { buildRenderPrompt } from './prompt';
+import { ASSET_TASK_PREFIX } from './asset-task';
 import {
-  ASSET_TASK_PREFIX,
   RECIPE_ASSEMBLE_TASK_PREFIX,
   RECIPE_BATCH_TASK_PREFIX,
   advanceRenderVideoStep,
@@ -2015,10 +2015,29 @@ async function finishRecipe(deps: RenderPassDeps, job: RenderJob, results: Recip
     await insertJobOutputs(sql, job.id, effectiveResults.map((result, index) => ({ stepId: result.step, key: keys[index]!, mime: result.mime, bytes: result.bytes })));
     if (deps.subscriptionSchemaReady) {
       await settleSubscriptionUsage(sql, job.id, 'completed');
-      await accrueSubscriptionMakerRoyalty(sql, job, usd).catch(() => undefined);
+      await accrueMakerRoyaltyAside(sql, job, usd);
     }
   });
   await cleanupCustomAudio(deps.store, job);
+}
+
+/**
+ * The maker's royalty is best effort; the render's finish is not, and they share one transaction. A statement
+ * that fails inside a Postgres transaction aborts all of it: with the error merely caught, the callback returned,
+ * `COMMIT` was answered with `ROLLBACK`, and the success mark and the credit settlement were undone with the
+ * royalty — the film stored, the job still `running`, collected again by every later pass. A savepoint confines
+ * a failed accrual to the accrual. `release` is inside the `try` on purpose: the accrual swallows some statement
+ * failures itself, and only the release then says the transaction is aborted.
+ */
+async function accrueMakerRoyaltyAside(sql: SqlRunner, job: RenderJob, recordedProviderUsd: number | null): Promise<void> {
+  await sql.query('savepoint maker_royalty');
+  try {
+    await accrueSubscriptionMakerRoyalty(sql, job, recordedProviderUsd);
+    await sql.query('release savepoint maker_royalty');
+  } catch (error) {
+    await sql.query('rollback to savepoint maker_royalty');
+    console.warn(`[renders] ${JSON.stringify({ event: 'maker_royalty_deferred', render: job.id, code: error instanceof Error ? error.name : 'unknown' })}`);
+  }
 }
 
 async function accrueSubscriptionMakerRoyalty(
@@ -2241,7 +2260,7 @@ async function finish(deps: RenderPassDeps, job: RenderJob, output: EngineOutput
     if (deps.subscriptionSchemaReady || await platformReady(sql)) await sql.query('update render_jobs set provider_completion_tokens=$2,cost_source=$3 where id=$1', [job.id, output.completionTokens ?? null, output.costSource ?? (output.costUsd === null ? null : 'estimate')]);
     if (deps.subscriptionSchemaReady) {
       await settleSubscriptionUsage(sql, job.id, 'completed');
-      await accrueSubscriptionMakerRoyalty(sql, job, finalOutput.costUsd).catch(() => undefined);
+      await accrueMakerRoyaltyAside(sql, job, finalOutput.costUsd);
     }
   });
   await cleanupCustomAudio(deps.store, job);

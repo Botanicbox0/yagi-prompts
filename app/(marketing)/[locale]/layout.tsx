@@ -12,7 +12,7 @@ import { LOCALES, isLocale, DEFAULT_LOCALE, type Locale } from '@/lib/i18n/confi
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { siteUrl } from '@/lib/seo/site-url';
 import { JsonLd } from '@/lib/seo/json-ld';
-import { siteStructuredData } from '@/lib/seo/structured-data';
+import { siteStructuredData } from '@/lib/seo/site-structured-data';
 
 /**
  * Root layout for the PUBLIC, locale-prefixed surface (§3.9 / §4).

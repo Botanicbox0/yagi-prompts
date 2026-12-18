@@ -1,10 +1,9 @@
 import type { FaqItem } from '@/lib/faq/catalog';
 import type { Locale } from '@/lib/i18n/config';
-import { BUSINESS } from '@/lib/legal/documents';
 import type { PromptCard } from '@/lib/prompts/catalog';
 
 export type StructuredData = Record<string, unknown>;
-const CONTEXT = 'https://schema.org';
+export const SCHEMA_ORG_CONTEXT = 'https://schema.org';
 
 export function seoUrl(origin: string, path: string): string {
   return new URL(path, `${origin.replace(/\/+$/, '')}/`).href;
@@ -21,38 +20,9 @@ function mediaUrl(origin: string, value: string | undefined): string | null {
   }
 }
 
-export function siteStructuredData(origin: string): StructuredData {
-  const url = seoUrl(origin, '/');
-  return {
-    '@context': CONTEXT,
-    '@graph': [
-      {
-        '@type': 'Organization',
-        '@id': `${url}#organization`,
-        name: 'TWINGS',
-        legalName: BUSINESS.nameKo,
-        alternateName: BUSINESS.name,
-        url,
-        logo: seoUrl(origin, '/brand/twings-mark-black.png'),
-        email: BUSINESS.email,
-        // Add sameAs only after an official company profile is verified; guessing social handles
-        // would claim an identity that the public site does not establish.
-      },
-      {
-        '@type': 'WebSite',
-        '@id': `${url}#website`,
-        name: 'TWINGS',
-        url,
-        inLanguage: ['ko', 'en'],
-        publisher: { '@id': `${url}#organization` },
-      },
-    ],
-  };
-}
-
 export function faqStructuredData(origin: string, path: string, locale: Locale, items: FaqItem[]): StructuredData {
   return {
-    '@context': CONTEXT,
+    '@context': SCHEMA_ORG_CONTEXT,
     '@type': 'FAQPage',
     '@id': `${seoUrl(origin, path)}#faq`,
     url: seoUrl(origin, path),
@@ -121,7 +91,7 @@ export function templateStructuredData(input: TemplateInput): StructuredData | n
       },
     });
   }
-  return graph.length ? { '@context': CONTEXT, '@graph': graph } : null;
+  return graph.length ? { '@context': SCHEMA_ORG_CONTEXT, '@graph': graph } : null;
 }
 
 export function campaignServiceStructuredData(input: {
@@ -136,7 +106,7 @@ export function campaignServiceStructuredData(input: {
   const url = seoUrl(input.origin, input.path);
   const organization = { '@id': `${seoUrl(input.origin, '/')}#organization` };
   return {
-    '@context': CONTEXT,
+    '@context': SCHEMA_ORG_CONTEXT,
     '@type': 'Service',
     '@id': `${url}#service`,
     url,
@@ -162,7 +132,7 @@ export function brandCaseStudiesStructuredData(input: {
   const page = seoUrl(input.origin, input.path ?? `/${input.locale}/brands`);
   const organization = { '@id': `${seoUrl(input.origin, '/')}#organization` };
   return {
-    '@context': CONTEXT,
+    '@context': SCHEMA_ORG_CONTEXT,
     '@type': 'ItemList',
     '@id': `${page}#case-studies`,
     url: input.path ? page : `${page}#morphic-case`,
@@ -198,7 +168,7 @@ export function castCollectionStructuredData(input: {
 }): StructuredData {
   const url = seoUrl(input.origin, input.path);
   return {
-    '@context': CONTEXT,
+    '@context': SCHEMA_ORG_CONTEXT,
     '@type': 'CollectionPage',
     '@id': `${url}#collection`,
     url,

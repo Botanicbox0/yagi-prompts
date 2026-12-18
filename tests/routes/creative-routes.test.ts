@@ -28,7 +28,7 @@ vi.mock('@/lib/identity/service', () => ({ assetLibraryMode: () => 'virtual', id
 vi.mock('@/lib/renders/service', () => ({ canStartRender: () => false }));
 vi.mock('@/lib/creator-subscriptions/gateway', () => ({ billingConfigFromEnv: () => ({ kind: 'test' }) }));
 vi.mock('@/lib/creator-subscriptions/access', () => ({ subscriptionQaAllowed: () => false }));
-vi.mock('@/lib/creator-subscriptions/repo', () => ({ getSubscriptionSummary: async () => null, getSubscriptionUsePercent: async () => null }));
+vi.mock('@/lib/creator-subscriptions/repo', () => ({ getSubscriptionSummary: async () => null, subscriptionUsePercent: () => null }));
 vi.mock('@/lib/creator-subscriptions/runtime', () => ({ premiumEditingOperational: async () => false }));
 vi.mock('@/lib/premium-editing/eligibility', () => ({ subscriptionTemplateEligibility: () => null }));
 vi.mock('@/lib/premium-editing/budget', async (original) => ({

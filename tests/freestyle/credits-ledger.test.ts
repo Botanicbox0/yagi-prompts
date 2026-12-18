@@ -189,6 +189,48 @@ describe('Freestyle credit ledger & Toss top-up packs', () => {
     expect(laterRow?.credits_consumed).toBe(0);
   });
 
+  it('spends the pack that expires first even when it is not the first one locked', async () => {
+    const gateway = createFakeTossGateway();
+    const laterOrder = await seedCreditPack(h, gateway, 'pack_1k', now, new Date('2027-06-01T00:00:00.000Z'));
+    const earlierOrder = await seedCreditPack(
+      h,
+      gateway,
+      'pack_1k',
+      new Date(now.getTime() + 1000),
+      new Date('2027-02-01T00:00:00.000Z'),
+    );
+    // Packs are locked in id order (the order a settlement locks them in); make that the reverse of
+    // the order they must be spent in.
+    await h.sql.query("update user_credit_packs set id = '00000000-0000-4000-8000-000000000001' where order_id = $1", [laterOrder]);
+    await h.sql.query("update user_credit_packs set id = 'ffffffff-ffff-4fff-bfff-ffffffffffff' where order_id = $1", [earlierOrder]);
+
+    // 1,200 credits: all 1,000 of the pack that expires first, then 200 of the later one.
+    const runRef = randomUUID();
+    const res = await reserveFreestyleCredits(h.sql, {
+      runRef,
+      userId: USER.userId!,
+      environment: 'test',
+      credits: 1_200,
+      medium: 'image',
+      reason: 'fifo_lock_order',
+      now,
+    });
+    expect(res.ok).toBe(true);
+    const reserved = async () =>
+      Object.fromEntries(
+        (
+          await h.sql.query<{ order_id: string; credits_reserved: number; credits_consumed: number }>(
+            'select order_id, credits_reserved, credits_consumed from user_credit_packs where user_id = $1',
+            [USER.userId],
+          )
+        ).rows.map((row) => [row.order_id, [row.credits_reserved, row.credits_consumed]]),
+      );
+    expect(await reserved()).toEqual({ [earlierOrder]: [1_000, 0], [laterOrder]: [200, 0] });
+
+    await settleFreestyleCredits(h.sql, runRef, 'consumed', now);
+    expect(await reserved()).toEqual({ [earlierOrder]: [0, 1_000], [laterOrder]: [0, 200] });
+  });
+
   it('skips Starter monthly credits for video generation while allowing them for images', async () => {
     expect(subscriptionPlanAllowsVideo('starter')).toBe(false);
     expect(subscriptionPlanAllowsVideo('creator')).toBe(true);
