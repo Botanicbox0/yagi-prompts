@@ -5,6 +5,7 @@ import { detectStorePlatformFromRequest, isNativeStoreApp } from '@/lib/mobile/s
 import { STORE_IAP_PACKS } from '@/lib/mobile/iap/catalog';
 import {
   getStoreWalletBalance,
+  listStoreWalletTransactions,
   verifyAndCreditStorePurchase,
   type VerifyAndCreditOutcome,
 } from '@/lib/mobile/iap/verify';
@@ -47,13 +48,17 @@ export async function GET(request: Request): Promise<NextResponse> {
     return json({ ok: false, code: 'unavailable' }, 503);
   }
 
-  const balance = await getStoreWalletBalance(sql, viewer.userId);
+  const [balance, transactions] = await Promise.all([
+    getStoreWalletBalance(sql, viewer.userId),
+    listStoreWalletTransactions(sql, viewer.userId),
+  ]);
   return json(
     {
       ok: true,
       platform,
       balance,
       packs: STORE_IAP_PACKS,
+      transactions,
     },
     200,
   );

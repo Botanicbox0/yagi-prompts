@@ -23,9 +23,17 @@ import { bottomTabItems } from '@/components/app/bottom-tabs';
 import { TwingsStudio, type StudioLabels, type StudioLive, type StudioStyle } from '@/components/twings/studio';
 import { getDictionary } from '@/lib/i18n/dictionaries';
 import { creditsRequiredForKrw, STORE_IAP_PACKS } from '@/lib/mobile/iap/catalog';
-import { getStoreWalletBalance, verifyAndCreditStorePurchase } from '@/lib/mobile/iap/verify';
+import {
+  didRefundStoreIapCredits,
+  getStoreWalletBalance,
+  listStoreWalletTransactions,
+  refundStoreIapRender,
+  verifyAndCreditStorePurchase,
+} from '@/lib/mobile/iap/verify';
 import { detectStorePlatform, isNativeStoreApp } from '@/lib/mobile/store-bridge';
-import { createStoreIapRenderJob } from '@/lib/renders/service';
+import { OpenAiImageError } from '@/lib/images/openai';
+import { createStoreIapRenderJob, MAX_ATTEMPTS, runRenderPass } from '@/lib/renders/service';
+import type { RenderNotifier, RenderNotifyInput } from '@/lib/renders/notify';
 import { createLocalRenderStore, type RenderStore } from '@/lib/renders/store';
 import { GET as verifyGET, POST as verifyPOST } from '@/app/api/mobile/iap/verify/route';
 import { POST as iapRenderPOST } from '@/app/api/mobile/iap/renders/route';
@@ -469,5 +477,206 @@ describe('Mobile store isolation, native IAP ledger & Apple auth gating', () => 
 
     expect(capacitorJson.server.allowNavigation).toContain('appleid.apple.com');
     expect(capacitorTs.server.allowNavigation).toContain('appleid.apple.com');
+  });
+
+  it('keeps pre-deduction across retryable attempts, auto-refunds store_iap_wallets on permanent failure once, and exposes ledger entries', async () => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
+    const member = viewerOf('free');
+    const { rows } = await h.sql.query<{
+      slug: string;
+      price_krw: number;
+      aspect_default: string;
+    }>(
+      "select slug, price_krw, coalesce(aspect_default, '9:16') as aspect_default from prompt_items where status = 'published' and audience = 'public' and medium = 'image' and price_cents > 0 and price_krw > 0 and coalesce(cast_kind, 'solo') = 'solo' order by slug asc limit 1",
+    );
+    const tpl = rows[0]!;
+    await verifyAndCreditStorePurchase(
+      h.sql,
+      {
+        userId: member.userId!,
+        storePlatform: 'ios-store',
+        productId: 'twings.credits.10000',
+        transactionId: 'ios-refund-pack-1',
+      },
+      { verifier: async () => ({ ok: true as const }) },
+    );
+
+    const created = await createStoreIapRenderJob(
+      { sql: h.sql, store, mode: 'virtual', pipelineMode: 'on' },
+      member,
+      {
+        storePlatform: 'ios-store',
+        requestId: randomUUID(),
+        templateSlug: tpl.slug,
+        aspect: tpl.aspect_default,
+        photo: { bytes: new Uint8Array([1, 2, 3, 4]), mime: 'image/png' },
+        locale: 'ko',
+      },
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const spent = created.creditsSpent;
+    expect(await getStoreWalletBalance(h.sql, member.userId!)).toBe(1000 - spent);
+
+    const notices: RenderNotifyInput[] = [];
+    const notifier: RenderNotifier = {
+      channel: 'email',
+      kind: 'test',
+      async send(notice) {
+        notices.push(notice);
+        return { ok: true, id: null };
+      },
+    };
+    const retryableOpenAi = {
+      edit: async () => {
+        throw new OpenAiImageError('temporary upstream 503', 503, 'server_error', 'server_error');
+      },
+    } as never;
+
+    // 1. Retryable attempt: credits stay locked (no premature refund during retries).
+    const retryReport = await runRenderPass(
+      {
+        sql: h.sql,
+        store,
+        notifier,
+        siteUrl: 'https://twings.app',
+        mode: 'virtual',
+        engines: { openai: retryableOpenAi },
+        tossGateway: null,
+        assets: null,
+      },
+      { jobId: created.id },
+    );
+    expect(retryReport).toMatchObject({ claimed: 1, requeued: 1, failed: 0 });
+    expect(await getStoreWalletBalance(h.sql, member.userId!)).toBe(1000 - spent);
+    expect(await didRefundStoreIapCredits(h.sql, created.id)).toBe(false);
+
+    // 2. Permanent failure: credits restore atomically inside the same pass + notification states creditsRestored.
+    const fatalOpenAi = {
+      edit: async () => {
+        throw new OpenAiImageError('safety blocked', 400, 'moderation_blocked', 'invalid_request_error');
+      },
+    } as never;
+    const failReport = await runRenderPass(
+      {
+        sql: h.sql,
+        store,
+        notifier,
+        siteUrl: 'https://twings.app',
+        mode: 'virtual',
+        engines: { openai: fatalOpenAi },
+        tossGateway: null,
+        assets: null,
+      },
+      { jobId: created.id },
+    );
+    expect(failReport).toMatchObject({ claimed: 1, failed: 1, notified: 1 });
+    expect(await getStoreWalletBalance(h.sql, member.userId!)).toBe(1000);
+    expect(await didRefundStoreIapCredits(h.sql, created.id)).toBe(true);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.failureReason).toContain(
+      getDictionary(notices[0]!.recipient.locale).renders.email.creditsRestored,
+    );
+
+    const walletRow = (
+      await h.sql.query<{ credits_balance: number; lifetime_spent: number }>(
+        'select credits_balance, lifetime_spent from store_iap_wallets where user_id = $1',
+        [member.userId],
+      )
+    ).rows[0]!;
+    expect(walletRow).toEqual({ credits_balance: 1000, lifetime_spent: 0 });
+
+    // 3. Strict idempotency under concurrent / repeated refund calls.
+    const [r1, r2] = await Promise.all([
+      refundStoreIapRender(h.sql, created.id),
+      refundStoreIapRender(h.sql, created.id),
+    ]);
+    expect(r1).toEqual({ refunded: false, creditsRestored: 0 });
+    expect(r2).toEqual({ refunded: false, creditsRestored: 0 });
+    expect(await getStoreWalletBalance(h.sql, member.userId!)).toBe(1000);
+
+    // 4. Transparent double-entry ledger returned by GET /api/mobile/iap/verify.
+    const txRows = await listStoreWalletTransactions(h.sql, member.userId!);
+    expect(txRows.map((t) => ({ kind: t.kind, delta: t.creditsDelta, renderId: t.renderId }))).toEqual(
+      expect.arrayContaining([
+        { kind: 'purchase', delta: 1000, renderId: null },
+        { kind: 'spend', delta: -spent, renderId: created.id },
+        { kind: 'refund', delta: spent, renderId: created.id },
+      ]),
+    );
+    const getRes = await verifyGET(
+      new Request('https://twings.app/api/mobile/iap/verify', {
+        headers: { 'user-agent': 'Mozilla/5.0 TwingsIOS/1.0' },
+      }),
+    );
+    expect(getRes.status).toBe(200);
+    const payload = (await getRes.json()) as {
+      ok: boolean;
+      balance: number;
+      transactions: Array<{ kind: string; creditsDelta: number; transactionId: string }>;
+    };
+    expect(payload.ok).toBe(true);
+    expect(payload.balance).toBe(1000);
+    expect(payload.transactions.some((t) => t.kind === 'refund' && t.creditsDelta === spent && t.transactionId === `refund:${created.id}`)).toBe(true);
+  });
+
+  it('auto-reconciles store_iap_wallets refunds for renders failed by stale-lease crash recovery', async () => {
+    vi.stubEnv('TWINGS_SINGLE_PURCHASE', 'on');
+    const member = viewerOf('free');
+    const { rows } = await h.sql.query<{
+      slug: string;
+      aspect_default: string;
+    }>(
+      "select slug, coalesce(aspect_default, '9:16') as aspect_default from prompt_items where status = 'published' and audience = 'public' and medium = 'image' and price_cents > 0 and price_krw > 0 and coalesce(cast_kind, 'solo') = 'solo' order by slug asc limit 1",
+    );
+    const tpl = rows[0]!;
+    await verifyAndCreditStorePurchase(
+      h.sql,
+      {
+        userId: member.userId!,
+        storePlatform: 'android-store',
+        productId: 'twings.credits.10000',
+        transactionId: 'android-stale-pack-1',
+      },
+      { verifier: async () => ({ ok: true as const }) },
+    );
+    const created = await createStoreIapRenderJob(
+      { sql: h.sql, store, mode: 'virtual', pipelineMode: 'on' },
+      member,
+      {
+        storePlatform: 'android-store',
+        requestId: randomUUID(),
+        templateSlug: tpl.slug,
+        aspect: tpl.aspect_default,
+        photo: { bytes: new Uint8Array([1, 2, 3, 4]), mime: 'image/png' },
+        locale: 'ko',
+      },
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    // Simulate a worker dying mid-render on its final attempt so recoverStaleRenderJobs marks it failed.
+    const oldClaim = new Date(Date.now() - 60 * 60_000).toISOString();
+    await h.sql.query(
+      "update render_jobs set status = 'running', attempts = $2, claimed_at = $3::timestamptz, provider_task_id = null where id = $1",
+      [created.id, MAX_ATTEMPTS, oldClaim],
+    );
+
+    const report = await runRenderPass(
+      {
+        sql: h.sql,
+        store,
+        notifier: null,
+        siteUrl: 'https://twings.app',
+        mode: 'virtual',
+        tossGateway: null,
+        assets: null,
+      },
+      { limit: 0 },
+    );
+    expect(report.recovered.failed).toBe(1);
+    expect(await getStoreWalletBalance(h.sql, member.userId!)).toBe(1000);
+    expect(await didRefundStoreIapCredits(h.sql, created.id)).toBe(true);
   });
 });

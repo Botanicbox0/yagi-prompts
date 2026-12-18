@@ -63,7 +63,13 @@ import { cleanCustomAudio, customAudioKey, type CustomAudioInput } from './custo
 import { parseSelectedFrames, selectiveOrderKrw, sliceCarouselRecipe } from '@/lib/twings/selective-frames';
 import { creditsRequiredForKrw } from '@/lib/mobile/iap/catalog';
 import { orderBreakEvenKrw } from '@/lib/twings/auto-price';
-import { toNativeIapOs } from '@/lib/mobile/iap/verify';
+import {
+  didRefundStoreIapCredits,
+  reconcileFailedStoreIapRenders,
+  refundStoreIapRender,
+  storeIapTablesReady,
+  toNativeIapOs,
+} from '@/lib/mobile/iap/verify';
 import { readMakerFile, resolveMakerFileMeta } from '@/lib/recipes/assets';
 import { totalReferenceVideoSeconds } from './studio-reference-contract';
 import { listPromptReferences, loadRenderJobReferences, loadStudioReferenceById, resolveTemplateFixedReferences, snapshotRenderJobReferences } from './studio-references';
@@ -974,6 +980,9 @@ export async function runRenderPass(deps: RenderPassDeps, options: RenderPassOpt
       report.failed += await expireUnpreparedSubscriptionRenders(deps.sql, now);
       await reconcileFinishedSubscriptionRenders(deps.sql);
     }
+    if (await storeIapTablesReady(deps.sql)) {
+      await reconcileFailedStoreIapRenders(deps.sql, now);
+    }
   }
 
   // 2 — claim and run.
@@ -1021,6 +1030,9 @@ export async function runRenderPass(deps: RenderPassDeps, options: RenderPassOpt
     if (deps.subscriptionSchemaReady) {
       await reconcileFinishedSubscriptionRenders(deps.sql);
       if (!isTargetedPoll) await deleteExpiredEditReferences(deps.sql, deps.store, now);
+    }
+    if (await storeIapTablesReady(deps.sql)) {
+      await reconcileFailedStoreIapRenders(deps.sql, now);
     }
     // 3c — docs/CAST-CATEGORIES.md §3: a pet or partner photo goes once its render is finished.
     try {
@@ -2289,7 +2301,10 @@ async function settleFailure(deps: RenderPassDeps, job: RenderJob, error: unknow
     }
     const outcome = await deps.sql.transaction(async sql => {
       const settled = await failUnlessCollected(sql, job.id, collector, { code, message: failure.message, finishedAt: now, now });
-      if (settled === 'failed' && deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'failed');
+      if (settled === 'failed') {
+        if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'failed');
+        if (await storeIapTablesReady(sql)) await refundStoreIapRender(sql, job.id, now);
+      }
       return settled;
     });
     if (outcome === 'failed') report.failed += 1;
@@ -2305,6 +2320,7 @@ async function settleFailure(deps: RenderPassDeps, job: RenderJob, error: unknow
   const failed = await deps.sql.transaction(async sql => {
     if (!(await markRenderFailed(sql, job.id, { code, message: failure.message, finishedAt: now, onlyRunning: true }))) return false;
     if (deps.subscriptionSchemaReady) await settleSubscriptionUsage(sql, job.id, 'failed');
+    if (await storeIapTablesReady(sql)) await refundStoreIapRender(sql, job.id, now);
     return true;
   });
   if (failed) {
@@ -2363,7 +2379,8 @@ async function notifyFinished(deps: RenderPassDeps, now: Date, report: RenderPas
     }
     const creditsRestored =
       job.status === 'failed' && payment === null
-        ? await didReleaseSubscriptionCredits(deps.sql, job.id)
+        ? (await didReleaseSubscriptionCredits(deps.sql, job.id)) ||
+          (await didRefundStoreIapCredits(deps.sql, job.id))
         : false;
     const recipient = await loadRecipient(deps.sql, job.userId);
     if (recipient === null) {
