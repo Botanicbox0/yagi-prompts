@@ -10,6 +10,7 @@ import { templateHref, templatesHref } from '@/lib/prompts/links';
 import { getPromptCatalog } from '@/lib/prompts/public-catalog';
 import { identityVerifyHref } from '@/lib/identity/links';
 import { runLiveRenderPass } from '@/lib/renders/runtime';
+import { didRefundStoreIapCredits } from '@/lib/mobile/iap/verify';
 import { failureReason, loadOwnRender } from '@/lib/renders/service';
 import { baseFailureCode } from '@/lib/renders/engines';
 import { FEEDBACK_REASONS, loadRenderFeedback } from '@/lib/renders/feedback';
@@ -70,7 +71,12 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
   const pending = job.status === 'queued' || job.status === 'running';
   const finished = job.status === 'succeeded' || job.status === 'failed';
   // "Not happy with the result?" — what they said before, and whether they just said it.
-  const feedback = finished ? await loadRenderFeedback(sql, job.id) : null;
+  const [feedback, storeIapRefunded] = finished
+    ? await Promise.all([
+        loadRenderFeedback(sql, job.id),
+        job.status === 'failed' ? didRefundStoreIapCredits(sql, job.id).catch(() => false) : Promise.resolve(false),
+      ])
+    : [null, false];
   const feedbackOutcome = typeof query.feedback === 'string' ? query.feedback : null;
   // 0055: when the provider's "done" was seen (the third stage) and whether the film has its frame.
   const extras = pending || job.status === 'succeeded' ? await loadRenderExtras(sql, job.id) : null;
@@ -225,7 +231,13 @@ export default async function RenderPage({ params, searchParams }: { params: Pro
             <p className="audience-heading text-[#09090B]">{r.failedTitle}</p>
             <p className="mt-4 text-[0.9375rem] text-[#09090B]">{failureReason(job.errorCode, locale)}</p>
             {/* The refund is the sentence a reader looks for first after a failure: full ink, framed. */}
-            <p data-render-refund className="mt-4 border-l-2 border-[#09090B] pl-3 text-[0.9375rem] text-[#09090B]">{r.notCharged}</p>
+            <p
+              data-render-refund
+              data-store-iap-refunded={storeIapRefunded || undefined}
+              className="mt-4 border-l-2 border-[#09090B] pl-3 text-[0.9375rem] text-[#09090B]"
+            >
+              {storeIapRefunded ? r.email.creditsRestored : r.notCharged}
+            </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               {(baseFailureCode(job.errorCode) === 'identity_required' || baseFailureCode(job.errorCode) === 'face_policy') && (
                 <a href={identityVerifyHref(`${templateUrl}#make`)} data-identity-door className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#09090B] px-6 text-sm font-semibold text-white transition-colors duration-[160ms] hover:bg-[#27272A]">

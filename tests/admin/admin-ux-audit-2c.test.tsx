@@ -52,7 +52,8 @@ async function html(node: ReactNode | Promise<ReactNode>) {
 const ko = getDictionary('ko');
 const en = getDictionary('en');
 const TEMPLATE = 'neon-alley-dolly';
-const NOW = new Date('2026-12-10T09:00:00Z');
+// Relative to wall clock because RenderBoardPage reads `new Date()` for the 7-day summary window.
+const NOW = new Date();
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
 
 describe('admin UX audit PR 2C — five non-brand admin screens', () => {

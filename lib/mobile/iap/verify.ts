@@ -1,4 +1,5 @@
 import type { SqlRunner } from '@/lib/db/sql-runner';
+import { oncePerDatabase } from '@/lib/db/schema-ready';
 import { constantTimeEqual } from '@/lib/renders/share';
 import { getStoreIapPack } from './catalog';
 import { assertConsumableTransaction, verifyAppleJws } from './apple-jws';
@@ -68,6 +69,189 @@ export const defaultStoreReceiptVerifier: StoreReceiptVerifier = async (input) =
   }
   return { ok: false, code: 'iap_verifier_unconfigured' };
 };
+
+export const storeIapTablesReady = oncePerDatabase(async (sql: SqlRunner): Promise<boolean> => {
+  try {
+    const { rows } = await sql.query<{ ready: boolean }>(
+      "select to_regclass('public.store_iap_wallets') is not null and to_regclass('public.store_iap_transactions') is not null as ready",
+    );
+    return rows[0]?.ready === true;
+  } catch {
+    return false;
+  }
+});
+
+export interface StoreWalletTransactionView {
+  id: string;
+  platform: NativeIapOs;
+  productId: string;
+  transactionId: string;
+  kind: 'purchase' | 'spend' | 'refund' | 'restore';
+  creditsDelta: number;
+  status: 'pending' | 'verified' | 'refunded' | 'rejected';
+  renderId: string | null;
+  createdAt: string;
+}
+
+export async function listStoreWalletTransactions(
+  sql: SqlRunner,
+  userId: string,
+  limit = 20,
+): Promise<StoreWalletTransactionView[]> {
+  if (!(await storeIapTablesReady(sql))) return [];
+  try {
+    const safeLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+    const { rows } = await sql.query<{
+      id: string;
+      platform: NativeIapOs;
+      product_id: string;
+      transaction_id: string;
+      kind: StoreWalletTransactionView['kind'];
+      credits_delta: number;
+      status: StoreWalletTransactionView['status'];
+      render_id: string | null;
+      created_at: string | Date;
+    }>(
+      `select id, platform, product_id, transaction_id, kind, credits_delta, status, render_id, created_at
+         from store_iap_transactions
+        where user_id = $1
+        order by created_at desc, id desc
+        limit $2`,
+      [userId, safeLimit],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      platform: row.platform,
+      productId: row.product_id,
+      transactionId: row.transaction_id,
+      kind: row.kind,
+      creditsDelta: Number(row.credits_delta),
+      status: row.status,
+      renderId: row.render_id,
+      createdAt:
+        row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function didRefundStoreIapCredits(
+  sql: SqlRunner,
+  renderId: string,
+): Promise<boolean> {
+  if (!(await storeIapTablesReady(sql))) return false;
+  try {
+    const { rows } = await sql.query<{ ok: number }>(
+      "select 1 as ok from store_iap_transactions where render_id = $1 and kind = 'refund' limit 1",
+      [renderId],
+    );
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Restores pre-deducted Store IAP wallet credits when a render permanently fails.
+ *
+ * Idempotent by `UNIQUE (platform, transaction_id)` on `refund:<renderId>`: safe to call inline
+ * inside the failure transaction (zero "ghost debit" delay) and again from crash/stale recovery.
+ */
+export async function refundStoreIapRender(
+  sql: SqlRunner,
+  renderId: string,
+  now: Date = new Date(),
+): Promise<{ refunded: boolean; creditsRestored: number }> {
+  if (!(await storeIapTablesReady(sql))) return { refunded: false, creditsRestored: 0 };
+  return sql.transaction(async (tx) => {
+    const spend = (
+      await tx.query<{
+        id: string;
+        user_id: string;
+        platform: NativeIapOs;
+        product_id: string;
+        transaction_id: string;
+        credits_delta: number;
+        environment: 'sandbox' | 'production' | 'local';
+      }>(
+        `select id, user_id, platform, product_id, transaction_id, credits_delta, environment
+           from store_iap_transactions
+          where render_id = $1 and kind = 'spend' and credits_delta < 0
+          limit 1
+          for update`,
+        [renderId],
+      )
+    ).rows[0];
+    if (!spend) return { refunded: false, creditsRestored: 0 };
+
+    const credits = Math.abs(Number(spend.credits_delta));
+    if (!Number.isSafeInteger(credits) || credits <= 0) {
+      return { refunded: false, creditsRestored: 0 };
+    }
+
+    const refundTxId = `refund:${renderId}`;
+    const inserted = await tx.query<{ id: string }>(
+      `insert into store_iap_transactions
+         (user_id, platform, product_id, transaction_id, kind, credits_delta, status, environment, render_id, receipt_meta, verified_at)
+       values ($1, $2, $3, $4, 'refund', $5, 'refunded', $6, $7, $8::jsonb, $9::timestamptz)
+       on conflict (platform, transaction_id) do nothing
+       returning id`,
+      [
+        spend.user_id,
+        spend.platform,
+        spend.product_id,
+        refundTxId,
+        credits,
+        spend.environment,
+        renderId,
+        JSON.stringify({ spendTransactionId: spend.transaction_id, reason: 'render_failed' }),
+        now.toISOString(),
+      ],
+    );
+    if (inserted.rows.length === 0) {
+      return { refunded: false, creditsRestored: 0 };
+    }
+
+    await tx.query(
+      `update store_iap_wallets
+          set credits_balance = credits_balance + $2,
+              lifetime_spent = greatest(lifetime_spent - $2, 0)
+        where user_id = $1`,
+      [spend.user_id, credits],
+    );
+    return { refunded: true, creditsRestored: credits };
+  });
+}
+
+/** Handles Store IAP renders failed by stale-lease recovery or a worker crash after terminal write. */
+export async function reconcileFailedStoreIapRenders(
+  sql: SqlRunner,
+  now: Date = new Date(),
+): Promise<number> {
+  if (!(await storeIapTablesReady(sql))) return 0;
+  const { rows } = await sql.query<{ render_id: string }>(
+    `select s.render_id
+       from store_iap_transactions s
+       join render_jobs j on j.id = s.render_id
+      where s.kind = 'spend'
+        and s.credits_delta < 0
+        and j.status = 'failed'
+        and not exists (
+          select 1 from store_iap_transactions r
+           where r.platform = s.platform
+             and r.transaction_id = 'refund:' || s.render_id::text
+        )
+      order by j.finished_at asc nulls last
+      limit 50`,
+  );
+  let refunded = 0;
+  for (const row of rows) {
+    const res = await refundStoreIapRender(sql, row.render_id, now);
+    if (res.refunded) refunded += 1;
+  }
+  return refunded;
+}
 
 export async function getStoreWalletBalance(sql: SqlRunner, userId: string): Promise<number> {
   try {
